@@ -633,6 +633,87 @@ public class CoreBankingServiceLiveIntegrationTests : IAsyncLifetime
         await Run("Workbook terms: 9 monthly periods, 6 of them grace", repayments: 9, every: 1, grace: 6);
     }
 
+    /// <summary>
+    /// Read-only (calculateLoanSchedule computes and stores nothing). The PM's reference example for CRMSQA#8:
+    /// ₦1,000,000 at 12% a year, 12 equal monthly instalments, declining balance, no grace or fees. Independently
+    /// calculated as ₦88,848.79 a month with a final instalment of ₦88,848.76 and total interest ₦66,185.45.
+    /// Runs it on each monthly product without charges until one accepts it, and prints the schedule beside the
+    /// product's day-count settings, since those decide whether core banking reproduces the textbook figures.
+    /// </summary>
+    [SkippableFact]
+    public async Task PmReferenceExample_ThroughCoreBankingCalculator()
+    {
+        Skip.If(_fineractHttpClient is null || _fineractTestClientId <= 0, "FineractDirect or TestClientId not configured");
+
+        var catalogue = await _fineractService!.GetLoanProductsAsync(activeOnly: false);
+        Assert.True(catalogue.IsSuccess, catalogue.Error);
+        var accepted = 0;
+
+        foreach (var listed in catalogue.Value.Where(p => p.RepaymentFrequencyType.StartsWith("Month", StringComparison.OrdinalIgnoreCase)))
+        {
+            var product = await _fineractService.GetLoanProductAsync(listed.Id);
+            if (product.IsFailure || product.Value.ProductCharges.Count > 0)
+                continue;
+            var monthlyRate = product.Value.InterestRateFrequencyType.Contains("month", StringComparison.OrdinalIgnoreCase);
+
+            var body = new Dictionary<string, object>
+            {
+                ["dateFormat"] = "dd MMMM yyyy", ["locale"] = "en",
+                ["clientId"] = _fineractTestClientId, ["productId"] = listed.Id, ["loanType"] = "individual",
+                ["principal"] = 1_000_000m,
+                ["loanTermFrequency"] = 12, ["loanTermFrequencyType"] = 2,
+                ["numberOfRepayments"] = 12, ["repaymentEvery"] = 1, ["repaymentFrequencyType"] = 2,
+                ["interestRatePerPeriod"] = monthlyRate ? 1m : 12m, ["interestRateFrequencyType"] = monthlyRate ? 2 : 3,
+                ["amortizationType"] = 1, ["interestType"] = 0, ["interestCalculationPeriodType"] = 1,
+                ["transactionProcessingStrategyId"] = listed.TransactionProcessingStrategyId,
+                ["expectedDisbursementDate"] = "01 June 2026", ["submittedOnDate"] = "01 June 2026"
+            };
+
+            var response = await _fineractHttpClient!.PostAsJsonAsync("loans?command=calculateLoanSchedule", body);
+            var text = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                var reasons = text;
+                try
+                {
+                    using var error = System.Text.Json.JsonDocument.Parse(text);
+                    if (error.RootElement.TryGetProperty("errors", out var errors))
+                        reasons = string.Join(" | ", errors.EnumerateArray().Select(e => e.GetProperty("developerMessage").GetString()));
+                }
+                catch (System.Text.Json.JsonException) { }
+                _output.WriteLine($"[{listed.Id}] {listed.Name}: refused ({(int)response.StatusCode}) {reasons}");
+                continue;
+            }
+
+            var raw = await (await _fineractHttpClient.GetAsync($"loanproducts/{listed.Id}")).Content.ReadAsStringAsync();
+            using var productJson = System.Text.Json.JsonDocument.Parse(raw);
+            string Setting(string name) => productJson.RootElement.TryGetProperty(name, out var e)
+                ? (e.ValueKind == System.Text.Json.JsonValueKind.Object && e.TryGetProperty("value", out var v) ? v.ToString() : e.ToString()) : "-";
+            _output.WriteLine($"[{listed.Id}] {listed.Name}: daysInYear={Setting("daysInYearType")}, daysInMonth={Setting("daysInMonthType")}, " +
+                $"interestCalculationPeriod={Setting("interestCalculationPeriodType")}, recalculation={Setting("isInterestRecalculationEnabled")}, " +
+                $"digits={(productJson.RootElement.TryGetProperty("currency", out var c) && c.TryGetProperty("decimalPlaces", out var d) ? d.ToString() : "-")}, " +
+                $"inMultiplesOf={(productJson.RootElement.TryGetProperty("currency", out var c2) && c2.TryGetProperty("inMultiplesOf", out var m) ? m.ToString() : "-")}, " +
+                $"installmentInMultiplesOf={Setting("installmentAmountInMultiplesOf")}");
+
+            using var schedule = System.Text.Json.JsonDocument.Parse(text);
+            _output.WriteLine($"  totalInterest={schedule.RootElement.GetProperty("totalInterestCharged")} totalRepayment={schedule.RootElement.GetProperty("totalRepaymentExpected")}");
+            foreach (var p in schedule.RootElement.GetProperty("periods").EnumerateArray())
+            {
+                if (!p.TryGetProperty("period", out var n) || n.ValueKind != System.Text.Json.JsonValueKind.Number) continue;
+                var due = p.GetProperty("dueDate");
+                _output.WriteLine($"  #{n} {due[0]}-{due[1].GetInt32():D2}-{due[2].GetInt32():D2} days={p.GetProperty("daysInPeriod")} " +
+                    $"principal={p.GetProperty("principalDue")} interest={p.GetProperty("interestDue")} " +
+                    $"total={p.GetProperty("totalDueForPeriod")} balance={p.GetProperty("principalLoanBalanceOutstanding")}");
+            }
+            accepted++;
+        }
+
+        // Every product that accepts it, not just the first: instalment rounding is a product setting, and
+        // only a product without it can reproduce the textbook figures to the kobo.
+        if (accepted == 0)
+            _output.WriteLine("No monthly product without charges accepted the PM's example.");
+    }
+
     /// <summary>Read-only. Products shaped like RH-SHF's: one repayment, monthly interval of several months.</summary>
     [SkippableFact]
     public async Task ListSinglePaymentProducts()
