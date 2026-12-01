@@ -76,7 +76,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                 row.ConstantItem(150).AlignRight().Column(t =>
                 {
                     t.Item().AlignRight().Text(data.Workspace.Reference).Bold().FontSize(11);
-                    t.Item().AlignRight().Text($"Generated {data.GeneratedAt.ToLocalTime():dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
+                    t.Item().AlignRight().Text($"Generated {Wat(data.GeneratedAt):dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
                 });
             });
             col.Item().PaddingTop(8).LineHorizontal(1.5f).LineColor(Color.FromHex(BoaBrand.Primary));
@@ -112,7 +112,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Approved amount", w.ApprovedAmount is { } a ? $"{ccy} {a:N2}" : "—"),
             ("Decision", w.DecisionOutcome?.ToString() ?? "Pending"),
             ("Decided by", w.DecidedBy ?? "—"),
-            ("Decided at", w.DecidedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "—")));
+            ("Decided at", w.DecidedAt is { } decidedAt ? Wat(decidedAt).ToString("dd MMM yyyy HH:mm") : "—")));
 
         if (!string.IsNullOrWhiteSpace(w.BranchResolutionNote))
             col.Item().PaddingTop(4).Text($"Branch routing: {w.BranchResolutionNote}").FontSize(8).Italic().FontColor(Colors.Grey.Darken1);
@@ -276,7 +276,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             .SemiBold().FontColor(Color.FromHex(r.AllGatesPass ? BoaBrand.Accent : "#b45309"));
 
         // Season cashflow and break-even, as on the tab.
-        col.Item().PaddingTop(6).Text("Season cashflow").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Season cashflow").SemiBold().FontSize(9);
         col.Item().Element(c => KeyValues(c,
             ("Gross revenue", $"{ccy} {r.GrossRevenue:N2}"),
             ("Own production cost", $"{ccy} {r.OwnProductionCost:N2}"),
@@ -284,7 +284,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Own cash costs", $"{ccy} {r.OwnCashCosts:N2}"),
             ("Total cost", $"{ccy} {r.TotalCost:N2}"),
             ("Cash available for debt service", $"{ccy} {r.CashAvailableForDebtService:N2}")));
-        col.Item().PaddingTop(6).Text("Break-even sensitivities").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Break-even sensitivities").SemiBold().FontSize(9);
         col.Item().Element(c => KeyValues(c,
             ("Hectares", $"{r.TotalHectares:N1} ha"),
             ("Blended yield", $"{r.BlendedYieldKgPerHectare:N0} kg/ha"),
@@ -299,7 +299,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Para(col, "Basis of the cost assumptions", r.AssumptionBasisNote);
         if (!string.IsNullOrWhiteSpace(r.OverrideJustification))
             Para(col, "Override justification", r.OverrideJustification);
-        col.Item().PaddingTop(3).Text($"Prepared by {r.PreparedByName} on {r.SavedAt.ToLocalTime():dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
+        col.Item().PaddingTop(3).Text($"Prepared by {r.PreparedByName} on {Wat(r.SavedAt):dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
     }
 
     /// <summary>
@@ -326,7 +326,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Upfront fees (core banking product)", $"{ccy} {b.UpfrontFees:N2}"),
             ("Farmers", fa.FarmerCount is { } fc ? fc.ToString("N0") : "—")));
 
-        col.Item().PaddingTop(6).Text("Economics of production").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Economics of production").SemiBold().FontSize(9);
         if (fa.FarmPlans.Count > 0)
         {
             var keep = 1m - b.AggregationLossPercent / 100m;
@@ -354,7 +354,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Bank charges on sales", $"{ccy} {b.BankCharges:N2} ({b.BankChargesPercent:0.##}%)"),
             ("Direct project cost", $"{ccy} {b.DirectProjectCost:N2}")));
 
-        col.Item().PaddingTop(6).Text("Profitability and viability").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Profitability and viability").SemiBold().FontSize(9);
         col.Item().Element(c => KeyValues(c,
             ("Net project profit", $"{ccy} {b.NetProfit:N2}"),
             ("Interest", $"{ccy} {r.InterestCharge:N2}"),
@@ -368,7 +368,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Cash after repayment", $"{ccy} {b.CashAfterRepayment:N2} ({(b.CoversNextCycle ? "covers" : "does not cover")} next season's field costs and overheads; for information)"),
             ("Repayment capacity", r.RepaymentCapacityRating.ToString())));
 
-        col.Item().PaddingTop(6).Text("Risk acceptance criteria").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Risk acceptance criteria").SemiBold().FontSize(9);
         col.Item().Table(table =>
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2.4f); c.RelativeColumn(2.2f); c.RelativeColumn(1.2f); });
@@ -396,7 +396,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             if (narrative is not null) c.Item().PaddingTop(2).Text(narrative).FontSize(8);
         });
 
-        col.Item().PaddingTop(6).Text("Repayment").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Repayment").SemiBold().FontSize(9);
         col.Item().Table(table =>
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); });
@@ -407,7 +407,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Td(table, $"{ccy} {r.AmountDueAtHarvest:N2}");
         });
 
-        col.Item().PaddingTop(6).Text("Supporting figures (not acceptance criteria)").SemiBold().FontSize(9);
+        col.Item().EnsureSpace(80).PaddingTop(6).Text("Supporting figures (not acceptance criteria)").SemiBold().FontSize(9);
         col.Item().Element(c => KeyValues(c,
             // IRR is stored as a fraction (0.18 is 18%).
             ("IRR", r.Irr is { } irr ? $"{irr * 100:0.##}%" : "—"),
@@ -422,7 +422,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Para(col, "Basis of the cost assumptions", r.AssumptionBasisNote);
         if (!string.IsNullOrWhiteSpace(r.OverrideJustification))
             Para(col, "Override justification", r.OverrideJustification);
-        col.Item().PaddingTop(3).Text($"Prepared by {r.PreparedByName} on {r.SavedAt.ToLocalTime():dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
+        col.Item().PaddingTop(3).Text($"Prepared by {r.PreparedByName} on {Wat(r.SavedAt):dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
     }
 
     /// <summary>The memorandum heading BOA's calculator prints above a bank-model appraisal: who it is
@@ -519,7 +519,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                     ("Property", c.PropertyDescription ?? "—"),
                     ("Property value", c.PropertyValue is { } pv ? $"{ccy} {pv:N2}" : "—"),
                     ("Title ref.", c.TitleReferenceNumber ?? "—"),
-                    ("Recorded by", $"{c.RecordedByName} ({c.RecordedAt.ToLocalTime():dd MMM yyyy})")));
+                    ("Recorded by", $"{c.RecordedByName} ({Wat(c.RecordedAt):dd MMM yyyy})")));
                 if (!string.IsNullOrWhiteSpace(c.Notes))
                     box.Item().PaddingTop(3).Text(c.Notes).FontSize(8).FontColor(Colors.Grey.Darken2);
             });
@@ -551,7 +551,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                 {
                     Td(table, v.UserName, true);
                     Td(table, v.Vote.ToString(), true);
-                    Td(table, v.VotedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm"), true);
+                    Td(table, Wat(v.VotedAt).ToString("dd MMM yyyy HH:mm"), true);
                     Td(table, v.Comment ?? "—", true);
                 }
             });
@@ -567,7 +567,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
 
         foreach (var r in rats.OrderBy(r => r.RatifiedAt))
         {
-            col.Item().Text($"{r.Outcome} — {r.FinalApproverName} on {r.RatifiedAt.ToLocalTime():dd MMM yyyy HH:mm}"
+            col.Item().Text($"{r.Outcome} — {r.FinalApproverName} on {Wat(r.RatifiedAt):dd MMM yyyy HH:mm}"
                 + (r.ApprovedAmount is { } a ? $" — {ccy} {a:N2}" : "")).FontSize(9);
             if (!string.IsNullOrWhiteSpace(r.Notes))
                 col.Item().Text(r.Notes).FontSize(8).FontColor(Colors.Grey.Darken2);
@@ -577,8 +577,8 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             col.Item().PaddingTop(5).Element(c => KeyValues(c,
                 ("Offer status", offer.Status.ToString()),
                 ("Offer amount", offer.ApprovedAmount is { } a ? $"{ccy} {a:N2}" : "—"),
-                ("Generated", offer.GeneratedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")),
-                ("FAC responded", offer.FacRespondedAt?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "—"),
+                ("Generated", Wat(offer.GeneratedAt).ToString("dd MMM yyyy HH:mm")),
+                ("FAC responded", offer.FacRespondedAt is { } respondedAt ? Wat(respondedAt).ToString("dd MMM yyyy HH:mm") : "—"),
                 ("Signed copies", offer.SignedDocuments.Count.ToString())));
     }
 
@@ -596,7 +596,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Th(table, "Booked", true); Th(table, "Officer", true); Th(table, "Amount"); Th(table, "Core banking loan", true); Th(table, "Status", true);
             foreach (var d in ds.OrderBy(d => d.BookedAt))
             {
-                Td(table, d.BookedAt.ToLocalTime().ToString("dd MMM yyyy"), true);
+                Td(table, Wat(d.BookedAt).ToString("dd MMM yyyy"), true);
                 Td(table, d.DisbursementOfficerName, true);
                 Td(table, $"{ccy} {d.DisbursedAmount:N2}");
                 Td(table, d.FineractLoanAccountNumber ?? "—", true);
@@ -617,7 +617,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Recommended amount", a.RecommendedAmount is { } ra ? $"{ccy} {ra:N2}" : "—"),
             ("Critical red flags", a.HasCriticalRedFlags ? "Yes" : "No"),
             ("Model", a.ModelVersion),
-            ("Generated", a.GeneratedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm"))));
+            ("Generated", Wat(a.GeneratedAt).ToString("dd MMM yyyy HH:mm"))));
 
         if (!string.IsNullOrWhiteSpace(a.ExecutiveSummary))
             Para(col, "Executive summary", a.ExecutiveSummary);
@@ -641,7 +641,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Th(table, "When", true); Th(table, "Action", true); Th(table, "Actor", true); Th(table, "Note", true);
             foreach (var e in h.OrderBy(x => x.ChangedAt))
             {
-                Td(table, e.ChangedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm"), true);
+                Td(table, Wat(e.ChangedAt).ToString("dd MMM yyyy HH:mm"), true);
                 Td(table, e.Action, true);
                 Td(table, e.Actor, true);
                 Td(table, e.Note ?? "—", true);
@@ -656,6 +656,10 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             c.Item().Text(title).Bold().FontSize(11).FontColor(Color.FromHex(BoaBrand.Primary));
             c.Item().PaddingTop(2).LineHorizontal(0.75f).LineColor(Color.FromHex(BoaBrand.Subtle));
         });
+
+    // The server runs on UTC; the bank reads West Africa Time, which has no daylight saving.
+    private static DateTime Wat(DateTime utc) => (utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : utc) + TimeSpan.FromHours(1);
+    private static DateTime Wat(DateTimeOffset at) => at.UtcDateTime + TimeSpan.FromHours(1);
 
     private static void Empty(ColumnDescriptor col, string text) =>
         col.Item().PaddingTop(3).Text(text).FontSize(8).Italic().FontColor(Colors.Grey.Darken1);
