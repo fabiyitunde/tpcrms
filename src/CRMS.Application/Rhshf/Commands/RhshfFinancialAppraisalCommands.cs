@@ -109,11 +109,12 @@ public class RemoveRhshfFarmPlanHandler : IRequestHandler<RemoveRhshfFarmPlanCom
 /// <para>
 /// Tenor and interest rate are not among them. They are the loan's terms, not assumptions, and are
 /// read from the core banking product at save time: the officer cannot type a different figure, so
-/// the appraisal, the offer letter and the booked loan all use the same ones.
+/// the appraisal, the offer letter and the booked loan all use the same ones. Nor are peak turnover
+/// and the upfront fees: they come from the FAC's statements and the product's charges.
 /// </para></summary>
 public record SaveRhshfFinancialAppraisalCommand(
     string Reference, Guid UserId,
-    decimal OwnProductionCost, decimal HarvestAndLogisticsCost,
+    decimal FieldOpCostPerHectare, decimal ManagementOverheads, decimal AggregationLossPercent,
     string? AssumptionBasisNote, string Recommendation, string? SummaryNotes, string? OverrideJustification)
     : IRequest<ApplicationResult>;
 
@@ -121,15 +122,17 @@ public class SaveRhshfFinancialAppraisalHandler : IRequestHandler<SaveRhshfFinan
 {
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IRhshfAppraisalThresholdsRepository _thresholdsRepo;
+    private readonly IRhshfFinancialStatementRepository _statements;
     private readonly Services.RhshfProductTermsResolver _terms;
     private readonly IUnitOfWork _uow;
 
     public SaveRhshfFinancialAppraisalHandler(
         IRhshfCreditProfileRepository repo, IRhshfAppraisalThresholdsRepository thresholdsRepo,
-        Services.RhshfProductTermsResolver terms, IUnitOfWork uow)
+        IRhshfFinancialStatementRepository statements, Services.RhshfProductTermsResolver terms, IUnitOfWork uow)
     {
         _repo = repo;
         _thresholdsRepo = thresholdsRepo;
+        _statements = statements;
         _terms = terms;
         _uow = uow;
     }
@@ -156,9 +159,16 @@ public class SaveRhshfFinancialAppraisalHandler : IRequestHandler<SaveRhshfFinan
             return ApplicationResult.Failure(
                 $"The appraisal needs the loan's tenor and interest rate from core banking. {terms.Error}");
 
+        var peak = Services.RhshfAppraisalFacts.PeakTurnover(await _statements.GetByProfileIdAsync(profile.Id, ct));
+        var fees = Services.RhshfAppraisalFacts.UpfrontFees(
+            terms.Value.Charges, Services.RhshfFinancedChargeMatcher.FinancedBy(profile), profile.TotalEopValue);
+
         var result = profile.SaveFinancialAppraisal(
-            request.UserId, request.OwnProductionCost, request.HarvestAndLogisticsCost,
-            terms.Value.TenorMonths, terms.Value.AnnualRatePercent, request.AssumptionBasisNote,
+            request.UserId,
+            new RhshfAppraisalAssumptions(
+                request.FieldOpCostPerHectare, request.ManagementOverheads, request.AggregationLossPercent,
+                terms.Value.TenorMonths, terms.Value.AnnualRatePercent,
+                peak?.Amount, peak?.Year, fees, request.AssumptionBasisNote),
             thresholds, recommendation, request.SummaryNotes, request.OverrideJustification);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);

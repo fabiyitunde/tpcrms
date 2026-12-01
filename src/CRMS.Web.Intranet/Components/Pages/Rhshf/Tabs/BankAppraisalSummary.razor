@@ -1,0 +1,155 @@
+@using CRMS.Domain.Aggregates.Rhshf
+
+@* The bank-model appraisal at a glance, in the order of BOA's calculator: summary cards, how revenue
+   is spent, the acceptance criteria, the suggested outcome and the repayment. Used live in the
+   appraisal modal and for a saved report on the tab, so the two always look the same. *@
+
+<div style="display: flex; flex-direction: column; gap: 1rem;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem;">
+        @Card("Gross sales revenue", V.GrossRevenue, "Marketable output × price", null)
+        @Card("Direct project costs", V.DirectCost, "Financed inputs + farmer field costs", null)
+        @Card("Net project profit", V.NetProfit, "After interest and charges", V.NetProfit > 0)
+        @Card("Total loan repayment", V.AmountDue, $"Principal + {V.InterestRatePercent:0.##}% a year for {V.TenorMonths} months", null)
+        <div class="card" style="margin: 0; padding: 0.75rem 1rem;">
+            <div style="font-size: 0.75rem; color: var(--gray-500); font-weight: 600;">Equity / debt</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: @(EquityGate?.Pass == true ? "var(--success-700)" : "var(--danger-600)");">
+                @V.EquityPercent.ToString("N0")% / @V.DebtPercent.ToString("N0")%
+            </div>
+            <div style="font-size: 0.72rem; color: var(--gray-500);">
+                Ratio @V.EquityToDebt.ToString("N2"):1 &middot; equity @V.Currency @Short(V.BorrowerEquity)
+            </div>
+        </div>
+        @Card("Upfront fees", V.UpfrontFees, "Core banking product charges", null)
+        <div class="card" style="margin: 0; padding: 0.75rem 1rem;">
+            <div style="font-size: 0.75rem; color: var(--gray-500); font-weight: 600;">Sales / repayment cover</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: @(V.RevenueCoverage >= 2m ? "var(--success-700)" : V.RevenueCoverage >= 1.2m ? "var(--warning-700)" : "var(--danger-600)");">
+                @V.RevenueCoverage.ToString("N1")×
+            </div>
+            <div style="font-size: 0.72rem; color: var(--gray-500);">Gross sales ÷ total repayment</div>
+        </div>
+        @* The bank's cash-flow check: information only, not one of the criteria. *@
+        <div class="card" style="margin: 0; padding: 0.75rem 1rem;">
+            <div style="font-size: 0.75rem; color: var(--gray-500); font-weight: 600;">Cash after repayment</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: @(V.CoversNextCycle ? "var(--success-700)" : "var(--warning-700)");">
+                @V.Currency @Short(V.CashAfterRepayment)
+            </div>
+            <div style="font-size: 0.72rem; color: var(--gray-500);">
+                @(V.CoversNextCycle ? "Covers" : "Does not cover") next season's field costs and overheads (@V.Currency @Short(V.BorrowerEquity)). For information.
+            </div>
+        </div>
+    </div>
+
+    @* How revenue is spent *@
+    <div class="card" style="margin: 0; padding: 1rem;">
+        <div style="font-size: 0.75rem; color: var(--gray-500); font-weight: 600; margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.04em;">
+            Revenue allocation
+        </div>
+        @Bar("Gross revenue", V.GrossRevenue, "var(--primary-600)")
+        @Bar("Direct costs", V.DirectCost, "#ef4444")
+        @Bar("Total repayment", V.AmountDue, "#f59e0b")
+        @Bar("Net retained profit", V.NetProfit, "#10b981")
+    </div>
+
+    @* Acceptance criteria *@
+    <div>
+        <div style="font-size: 0.75rem; color: var(--gray-500); font-weight: 600; margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.04em;">
+            Risk acceptance criteria (@V.Gates.Count(g => g.Pass) of @V.Gates.Count met)
+        </div>
+        @foreach (var g in V.Gates)
+        {
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.55rem 0.8rem; border: 1px solid var(--gray-200); border-radius: 6px; margin-bottom: 0.4rem; background: white;">
+                <div>
+                    <div style="font-size: 0.85rem; font-weight: 600;">@g.Name</div>
+                    <div style="font-size: 0.75rem; color: var(--gray-500);">@g.Benchmark</div>
+                </div>
+                <div style="text-align: right;">
+                    <span class="badge @(g.Pass ? "badge-success" : "badge-danger")">@(g.Pass ? "Pass" : "Fail")</span>
+                    <div style="font-size: 0.75rem; color: var(--gray-600); margin-top: 2px;">@g.Actual</div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @* Suggested outcome *@
+    <div style="border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem; line-height: 1.5; border: 1px solid; @VerdictStyle">
+        <strong>Suggested outcome: @RhshfAppraisalNarrative.Headline(V.Verdict)</strong><br />
+        @V.Narrative
+    </div>
+
+    @* Repayment *@
+    <div class="table-container" style="margin: 0;">
+        <table class="table" style="font-size: 0.8rem;">
+            <thead>
+                <tr><th>Due</th><th style="text-align: right;">Principal</th><th style="text-align: right;">Interest</th><th style="text-align: right;">Total payment</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Month @V.TenorMonths, single payment</td>
+                    <td style="text-align: right;">@V.Currency @V.Principal.ToString("N2")</td>
+                    <td style="text-align: right;">@V.Currency @V.Interest.ToString("N2")</td>
+                    <td style="text-align: right; font-weight: 700;">@V.Currency @V.AmountDue.ToString("N2")</td>
+                </tr>
+            </tbody>
+        </table>
+        <div style="font-size: 0.72rem; color: var(--gray-500); padding: 0.4rem 0.2rem;">
+            The core banking product is repaid in one payment at the end of the tenor, so there is no grace
+            period or instalment schedule. Interest is an estimate: core banking charges it daily from the
+            actual disbursement date.
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RhshfBankAppraisalView V { get; set; } = null!;
+
+    private RhshfAppraisalGate? EquityGate => V.Gates.FirstOrDefault();
+
+    private string VerdictStyle => V.Verdict switch
+    {
+        RhshfAppraisalVerdict.Recommended => "background: #f0fdf4; color: #166534; border-color: #bbf7d0;",
+        RhshfAppraisalVerdict.Conditional => "background: #fffbeb; color: #92400e; border-color: #fde68a;",
+        _ => "background: #fef2f2; color: #991b1b; border-color: #fecaca;",
+    };
+
+    private decimal BarMax => new[] { V.GrossRevenue, V.DirectCost, V.AmountDue, Math.Max(0m, V.NetProfit), 1m }.Max();
+
+    private RenderFragment Card(string label, decimal value, string sub, bool? good) => __builder =>
+    {
+        <div class="card" style="margin: 0; padding: 0.75rem 1rem;" title="@V.Currency @value.ToString("N2")">
+            <div style="font-size: 0.75rem; color: var(--gray-500); font-weight: 600;">@label</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: @(good switch { true => "var(--success-700)", false => "var(--danger-600)", _ => "var(--gray-900)" });">
+                @V.Currency @Short(value)
+            </div>
+            <div style="font-size: 0.72rem; color: var(--gray-500);">@sub</div>
+        </div>
+    };
+
+    private RenderFragment Bar(string label, decimal value, string colour) => __builder =>
+    {
+        var pct = Math.Clamp(Math.Max(0m, value) / BarMax * 100m, 0m, 100m);
+        <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.45rem; font-size: 0.8rem;">
+            <div style="min-width: 130px; color: var(--gray-600); font-weight: 600;">@label</div>
+            <div style="flex: 1; height: 10px; border-radius: 5px; background: var(--gray-100); overflow: hidden;">
+                <div style="height: 100%; width: @pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%; background: @colour; border-radius: 5px;"></div>
+            </div>
+            <div style="min-width: 150px; text-align: right; font-weight: 600; color: @(value < 0 ? "var(--danger-600)" : "var(--gray-900)");">
+                @V.Currency @value.ToString("N2")
+            </div>
+        </div>
+    };
+
+    /// <summary>Millions and billions written out, as the bank's calculator does, so ₦1.83B is not
+    /// misread as ₦183M.</summary>
+    private static string Short(decimal n)
+    {
+        var abs = Math.Abs(n);
+        var sign = n < 0 ? "-" : "";
+        return abs switch
+        {
+            >= 1_000_000_000m => $"{sign}{abs / 1_000_000_000m:N2}B",
+            >= 1_000_000m => $"{sign}{abs / 1_000_000m:N2}M",
+            >= 1_000m => $"{sign}{abs / 1_000m:N0}K",
+            _ => $"{sign}{abs:N0}",
+        };
+    }
+}

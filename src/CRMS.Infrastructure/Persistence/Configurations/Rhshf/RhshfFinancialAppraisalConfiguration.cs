@@ -70,12 +70,36 @@ public class RhshfFinancialAppraisalReportConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.YieldHeadroomPercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.PriceHeadroomPercent).HasColumnType("decimal(10,4)");
 
+        // Bank model (version 2). Nullable: version 1 reports have none of these.
+        builder.Property(x => x.ModelVersion).HasDefaultValue(RhshfFinancialAppraisalReport.CrmsModel);
+        builder.Property(x => x.FieldOpCostPerHectare).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.ManagementOverheads).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.AggregationLossPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.BankChargesPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.PeakTurnover).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.UpfrontFees).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.GrossOutputKg).HasColumnType("decimal(18,3)");
+        builder.Property(x => x.NetMarketableKg).HasColumnType("decimal(18,3)");
+        builder.Property(x => x.FieldCosts).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.DirectProjectCost).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.BankCharges).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.RevenueCoverage).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.Bcr).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.LoanToTurnoverPercent).HasColumnType("decimal(12,4)");
+        builder.Property(x => x.BorrowerEquity).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.EquityPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.SuggestedVerdict).HasConversion<string>().HasMaxLength(20);
+
         // Threshold snapshot
         builder.Property(x => x.ThresholdMinDscr).HasColumnType("decimal(10,4)");
         builder.Property(x => x.ThresholdMinGrossMarginPercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.ThresholdHurdleRatePercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.ThresholdMinYieldHeadroomPercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.ThresholdMinPriceHeadroomPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.ThresholdMinBorrowerEquityPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.ThresholdMaxLoanToPeakTurnoverPercent).HasColumnType("decimal(12,4)");
+        builder.Property(x => x.ThresholdObligorLimit).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.ThresholdMinBcr).HasColumnType("decimal(10,4)");
 
         builder.Property(x => x.RepaymentCapacityRating).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.CreditOfficerRecommendation).IsRequired().HasConversion<string>().HasMaxLength(10);
@@ -88,6 +112,8 @@ public class RhshfFinancialAppraisalReportConfiguration : IEntityTypeConfigurati
         // Computed aggregates over the gate flags — not columns.
         builder.Ignore(x => x.AllGatesPass);
         builder.Ignore(x => x.GatesPassed);
+        builder.Ignore(x => x.GateCount);
+        builder.Ignore(x => x.IsBankModel);
 
         // One report per cycle (not one per case — cases round-trip to the FAC and re-appraise).
         builder.HasIndex(x => new { x.RhshfCreditProfileId, x.CycleNumber }).IsUnique();
@@ -106,6 +132,11 @@ public class RhshfAppraisalThresholdsConfiguration : IEntityTypeConfiguration<Rh
         builder.Property(x => x.HurdleRatePercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.MinYieldHeadroomPercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.MinPriceHeadroomPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.MinBorrowerEquityPercent).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.MaxLoanToPeakTurnoverPercent).HasColumnType("decimal(12,4)");
+        builder.Property(x => x.ObligorLimit).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.MinBcr).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.BankChargesPercent).HasColumnType("decimal(10,4)");
 
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.ModifiedBy).HasMaxLength(100);

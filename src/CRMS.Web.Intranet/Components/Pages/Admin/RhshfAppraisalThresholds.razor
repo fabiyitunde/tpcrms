@@ -1,0 +1,166 @@
+@page "/admin/rhshf-appraisal-thresholds"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin")]
+@using CRMS.Application.Rhshf.Commands
+@inject ApplicationService AppService
+@inject AuthService AuthService
+
+<PageTitle>RH-SHF Appraisal Thresholds - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">RH-SHF Appraisal Thresholds</h1>
+        <p class="page-subtitle">The acceptance criteria the RH-SHF credit appraisal checks every case against</p>
+    </div>
+</div>
+
+<div class="alert alert-info" style="margin-bottom: 1rem;">
+    <span class="material-symbols-outlined" style="font-size: 18px; vertical-align: -4px;">info</span>
+    A change applies to the next appraisal saved. Each saved appraisal keeps the figures it was checked
+    against, so changing a threshold never alters an existing report. Every change is written to the
+    audit trail with your name.
+</div>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger">@loadError</div>
+}
+else if (current is null)
+{
+    <div style="display: flex; justify-content: center; padding: 2rem;"><span class="spinner"></span></div>
+}
+else
+{
+    <div class="card" style="margin-bottom: 1rem;">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Acceptance criteria</h3>
+                <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">From BOA's RH-SHF credit appraisal calculator</div>
+            </div>
+        </div>
+        <div class="card-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+            @Field("Minimum borrower equity (% of project cost)", "Field costs and overheads, as a share of loan + those costs.", () => minEquity, v => minEquity = v, "0.5")
+            @Field("Maximum loan to peak turnover (%)", "The loan against the FAC's best audited year of revenue (last three years).", () => maxLtt, v => maxLtt = v, "5")
+            @Field("Single obligor limit (NGN)", "The most one FAC may borrow.", () => obligor, v => obligor = v, "1000000")
+            @Field("Minimum benefit-cost ratio", "Sales ÷ project costs.", () => minBcr, v => minBcr = v, "0.01")
+            @Field("DSCR must be above", "Cash available at harvest ÷ total repayment. A case at exactly this figure does not pass.", () => minDscr, v => minDscr = v, "0.01")
+        </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 1rem;">
+        <div class="card-header"><h3 class="card-title">Model assumptions</h3></div>
+        <div class="card-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+            @Field("Discount rate for NPV (%)", "Applied over the loan's tenor.", () => hurdle, v => hurdle = v, "0.5")
+            @Field("Bank charges on sales (% of revenue)", "Deducted from sales proceeds.", () => bankCharges, v => bankCharges = v, "0.1")
+        </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 1rem;">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Supporting figures</h3>
+                <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                    Shown on the appraisal for context. They no longer decide pass or fail.
+                </div>
+            </div>
+        </div>
+        <div class="card-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+            @Field("Net margin on sales (%)", null, () => minMargin, v => minMargin = v, "0.5")
+            @Field("Yield headroom (%)", null, () => minYield, v => minYield = v, "0.5")
+            @Field("Price headroom (%)", null, () => minPrice, v => minPrice = v, "0.5")
+        </div>
+    </div>
+
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+        <span style="font-size: 0.8rem; color: var(--gray-500);">
+            @(current.ModifiedAt is { } at
+                ? $"Last changed {(at + TimeSpan.FromHours(1)):dd MMM yyyy HH:mm} by {current.ModifiedBy}"
+                : "Never changed: the defaults from the bank's calculator.")
+        </span>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+            @if (message is not null)
+            {
+                <span style="font-size: 0.85rem; color: @(messageOk ? "#047857" : "#b91c1c");">@message</span>
+            }
+            <button class="btn btn-ghost" disabled="@saving" @onclick="Reset">Undo</button>
+            <button class="btn btn-primary" disabled="@saving" @onclick="Save">Save</button>
+        </div>
+    </div>
+}
+
+@code {
+    private RhshfAppraisalThresholdsAdminDto? current;
+    private string? loadError;
+    private string? message;
+    private bool messageOk;
+    private bool saving;
+
+    private decimal minEquity, maxLtt, obligor, minBcr, minDscr, hurdle, bankCharges, minMargin, minYield, minPrice;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        current = await AppService.GetRhshfAppraisalThresholdsAsync();
+        if (current is null) { loadError = "The appraisal thresholds could not be loaded."; return; }
+        Reset();
+    }
+
+    private void Reset()
+    {
+        if (current is null) return;
+        var v = current.Values;
+        minEquity = v.MinBorrowerEquityPercent;
+        maxLtt = v.MaxLoanToPeakTurnoverPercent;
+        obligor = v.ObligorLimit;
+        minBcr = v.MinBcr;
+        minDscr = v.MinDscr;
+        hurdle = v.HurdleRatePercent;
+        bankCharges = v.BankChargesPercent;
+        minMargin = v.MinGrossMarginPercent;
+        minYield = v.MinYieldHeadroomPercent;
+        minPrice = v.MinPriceHeadroomPercent;
+        message = null;
+    }
+
+    private async Task Save()
+    {
+        var user = AuthService.CurrentUser;
+        if (user is null) { message = "Your session has ended. Sign in again."; messageOk = false; return; }
+
+        saving = true;
+        try
+        {
+            var result = await AppService.UpdateRhshfAppraisalThresholdsAsync(new UpdateRhshfAppraisalThresholdsCommand(
+                minDscr, hurdle, minEquity, maxLtt, obligor, minBcr, bankCharges, minMargin, minYield, minPrice,
+                user.Id, user.FullName));
+            if (result.Success)
+            {
+                await Load();
+                message = "Saved.";
+                messageOk = true;
+            }
+            else
+            {
+                message = result.Error ?? "Could not save.";
+                messageOk = false;
+            }
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private RenderFragment Field(string label, string? hint, Func<decimal> get, Action<decimal> set, string step) => __builder =>
+    {
+        <div class="form-group" style="margin: 0;">
+            <label class="form-label">@label</label>
+            <input type="number" class="form-control" step="@step" value="@get()"
+                   @onchange="e => { if (decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d)) set(d); }" />
+            @if (hint is not null)
+            {
+                <small class="form-hint">@hint</small>
+            }
+        </div>
+    };
+}

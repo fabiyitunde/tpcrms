@@ -1,71 +1,123 @@
 @using CRMS.Application.Rhshf.Queries
+@using CRMS.Application.Rhshf.Services
+@using CRMS.Domain.Aggregates.Rhshf
 @using CRMS.Domain.Enums
+@using CRMS.Web.Intranet.Components.Pages.Rhshf.Tabs
+
+@* BOA's credit appraisal calculator, on the case. The officer types three assumptions; everything
+   else comes from the case, the farm plan, the FAC's statements and the core banking product. The
+   figures update as the officer types and come from the same domain method the save runs, so what
+   is shown here is what gets saved. *@
 
 <div class="modal-backdrop show" @onclick="() => OnClose.InvokeAsync()">
-    <div class="modal" style="max-width: 620px; max-height: 88vh; display: flex; flex-direction: column;" @onclick:stopPropagation>
+    <div class="modal" style="max-width: 1040px; width: 96vw; max-height: 92vh; display: flex; flex-direction: column;" @onclick:stopPropagation>
         <div class="modal-header">
             <h3 class="modal-title">
                 <span class="material-symbols-outlined" style="vertical-align: middle; margin-right: 6px;">calculate</span>
-                Financial Appraisal
+                Credit Appraisal Calculator
             </h3>
             <button class="modal-close" @onclick="() => OnClose.InvokeAsync()"><span class="material-symbols-outlined">close</span></button>
         </div>
 
-        <div class="modal-body" style="overflow-y: auto; flex: 1;">
-            <p class="text-muted" style="font-size: 0.85rem;">
-                Expected revenue comes from the farm plan
-                (<strong>@Data.Currency @Data.FarmPlans.Sum(p => p.ExpectedRevenue).ToString("N2")</strong>) and the
-                financed input cost is the case's own EOP value
-                (<strong>@Data.Currency @Data.TotalEopValue.ToString("N2")</strong>). Enter the remaining assumptions
-                below — every ratio is computed server-side.
-            </p>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                <div class="form-group">
-                    <label class="form-label">Own Production Cost (@Data.Currency) *</label>
-                    <input type="number" class="form-control" min="0" step="0.01" @bind="ownProductionCost" />
-                    <small class="form-hint">Land prep, planting, weeding — funded by the FAC.</small>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Harvest &amp; Logistics (@Data.Currency) *</label>
-                    <input type="number" class="form-control" min="0" step="0.01" @bind="harvestAndLogisticsCost" />
-                </div>
+        <div class="modal-body" style="overflow-y: auto; flex: 1; background: var(--gray-50);">
+            @Section("Applicant")
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
+                @Fact("FAC", Blank(Data.CompanyName))
+                @Fact("CAC registration", Blank(Data.RcNumber))
+                @Fact("Project location", Blank(string.Join(" / ", new[] { Data.State, Data.Lga }.Where(s => !string.IsNullOrWhiteSpace(s)))))
+                @Fact("Value chain", Blank(string.Join(", ", Data.FarmPlans.Select(p => p.Crop).Distinct())))
             </div>
 
-            @* Tenor and rate are the loan's terms, set on the core banking product. They are shown, not
-               entered, so the appraisal, the offer letter and the booked loan cannot disagree. *@
-            @if (ProductTerms is { } terms)
+            @Section("Facility and turnover")
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
+                @Fact("Loan facility (EOP value)", $"{Data.Currency} {Data.TotalEopValue:N2}")
+                @Fact("Peak annual turnover", Data.PeakTurnover is { } pt ? $"{Data.Currency} {pt:N2} ({Data.PeakTurnoverYear})" : "No audited statements captured")
+                @if (ProductTerms is { } terms)
+                {
+                    @Fact("Tenor and repayment", $"{terms.TenorMonths} months, single payment")
+                    @Fact("Interest rate", $"{terms.AnnualRatePercent:0.##}% a year")
+                }
+            </div>
+            @if (ProductTerms is { } t2)
             {
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                    <div class="form-group">
-                        <label class="form-label">Tenor</label>
-                        <div class="form-control" style="background: var(--gray-50);">@terms.TenorMonths month@(terms.TenorMonths == 1 ? "" : "s")</div>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Interest Rate</label>
-                        <div class="form-control" style="background: var(--gray-50);">@terms.AnnualRatePercent.ToString("0.##")% a year</div>
-                    </div>
-                </div>
-                <small class="form-hint" style="display: block; margin: -0.5rem 0 1rem;">
-                    From the core banking product "@terms.ProductName". Change them there, not here.
+                <small class="form-hint" style="display: block; margin-top: 0.4rem;">
+                    Tenor, rate and fees are from the core banking product "@t2.ProductName". Peak turnover is the
+                    highest year's revenue in the FAC's last three audited years.
                 </small>
             }
             else
             {
-                <div class="alert alert-danger">
+                <div class="alert alert-danger" style="margin-top: 0.75rem;">
                     The tenor and interest rate could not be read from core banking, so the appraisal cannot be
-                    saved yet. @ProductTermsError
+                    worked out or saved yet. @ProductTermsError
                 </div>
             }
 
+            @Section("Production economics")
+            <div class="table-container" style="margin: 0 0 0.75rem;">
+                <table class="table" style="font-size: 0.8rem; background: white;">
+                    <thead>
+                        <tr>
+                            <th>Crop</th>
+                            <th style="text-align: right;">Hectares</th>
+                            <th style="text-align: right;">Yield (t/ha)</th>
+                            <th style="text-align: right;">Off-take price (/t)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in Data.FarmPlans)
+                        {
+                            <tr>
+                                <td>@p.Crop</td>
+                                <td style="text-align: right;">@p.Hectares.ToString("N1")</td>
+                                <td style="text-align: right;">@((p.ExpectedYieldKgPerHectare / 1000m).ToString("N2"))</td>
+                                <td style="text-align: right;">@Data.Currency @((p.ExpectedPricePerKg * 1000m).ToString("N0"))</td>
+                            </tr>
+                        }
+                        <tr style="font-weight: 600;">
+                            <td>Total</td>
+                            <td style="text-align: right;">@Data.FarmPlans.Sum(p => p.Hectares).ToString("N1") ha</td>
+                            <td colspan="2" style="text-align: right; color: var(--gray-500); font-weight: 400;">
+                                @(Data.FarmerCount is { } fc ? $"{fc:N0} farmers" : "")
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.75rem;">
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label">Farmer field op. costs (@Data.Currency per hectare) *</label>
+                    <input type="number" class="form-control" min="0" step="1000" @bind="fieldOpCostPerHectare" @bind:event="oninput" />
+                    <small class="form-hint">Land preparation, planting, weeding: what the farmers fund themselves.</small>
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label">Management and overheads (@Data.Currency) *</label>
+                    <input type="number" class="form-control" min="0" step="100000" @bind="managementOverheads" @bind:event="oninput" />
+                    <small class="form-hint">The FAC's own running costs for the season.</small>
+                </div>
+                <div class="form-group" style="margin: 0;">
+                    <label class="form-label">Aggregation loss allowance (%)</label>
+                    <input type="number" class="form-control" min="0" max="99" step="0.1" @bind="aggregationLossPercent" @bind:event="oninput" />
+                    <small class="form-hint">Output lost between harvest and sale. Typically up to 10%, depending on the crop and how it is processed.</small>
+                </div>
+            </div>
+
+            @if (View is { } view)
+            {
+                @Section("Financial appraisal summary")
+                <BankAppraisalSummary V="view" />
+            }
+
+            @Section("Officer's conclusion")
             <div class="form-group">
-                <label class="form-label">Basis for Yield / Price Assumptions</label>
+                <label class="form-label">Basis for the yield, price and cost assumptions</label>
                 <textarea class="form-control" rows="2" @bind="assumptionBasisNote"
                           placeholder="Off-take agreement, prior season actuals, extension service advice…"></textarea>
             </div>
 
             <div class="form-group">
-                <label class="form-label">Risk Commentary for Committee</label>
+                <label class="form-label">Risk commentary for committee</label>
                 <textarea class="form-control" rows="3" @bind="summaryNotes"></textarea>
             </div>
 
@@ -74,24 +126,26 @@
                 <div style="display: flex; gap: 0.5rem;">
                     <button type="button" class="btn @(recommendation == "Pass" ? "btn-success" : "btn-outline-success")"
                             style="flex: 1;" @onclick='() => recommendation = "Pass"'>
-                        Pass — recommend for risk review
+                        Pass: recommend for risk review
                     </button>
                     <button type="button" class="btn @(recommendation == "Fail" ? "btn-danger" : "btn-outline-danger")"
                             style="flex: 1;" @onclick='() => recommendation = "Fail"'>
-                        Fail — decline at appraisal
+                        Fail: decline at appraisal
                     </button>
                 </div>
             </div>
 
-            <div class="form-group">
-                <label class="form-label">Override Justification</label>
-                <textarea class="form-control" rows="2" @bind="overrideJustification"
-                          placeholder="Required only if recommending Pass while one or more viability gates fail."></textarea>
-                <small class="form-hint">
-                    A Pass with failing gates is permitted but must be justified in writing — the system will
-                    reject it otherwise.
-                </small>
-            </div>
+            @if (recommendation == "Pass" && View is { } v2 && v2.Gates.Any(g => !g.Pass))
+            {
+                <div class="form-group">
+                    <label class="form-label">Override justification *</label>
+                    <textarea class="form-control" rows="2" @bind="overrideJustification"
+                              placeholder="Why this case should pass although it misses the criteria above."></textarea>
+                    <small class="form-hint">
+                        Passing a case that misses an acceptance criterion is allowed, but it must be justified in writing.
+                    </small>
+                </div>
+            }
 
             @if (!string.IsNullOrEmpty(ErrorMessage) || !string.IsNullOrEmpty(clientError))
             {
@@ -112,17 +166,18 @@
 @code {
     [Parameter, EditorRequired] public RhshfFinancialAppraisalDto Data { get; set; } = null!;
     [Parameter] public EventCallback OnClose { get; set; }
-    [Parameter] public EventCallback<(decimal OwnProductionCost, decimal HarvestAndLogisticsCost,
+    [Parameter] public EventCallback<(decimal FieldOpCostPerHectare, decimal ManagementOverheads, decimal AggregationLossPercent,
         string? AssumptionBasisNote, string Recommendation,
         string? SummaryNotes, string? OverrideJustification)> OnConfirm { get; set; }
     [Parameter] public bool IsSubmitting { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
-    /// <summary>The core banking product's tenor and rate. Null when they could not be read.</summary>
-    [Parameter] public CRMS.Application.Rhshf.Services.RhshfProductTerms? ProductTerms { get; set; }
+    /// <summary>The core banking product's tenor, rate and charges. Null when they could not be read.</summary>
+    [Parameter] public RhshfProductTerms? ProductTerms { get; set; }
     [Parameter] public string? ProductTermsError { get; set; }
 
-    private decimal ownProductionCost;
-    private decimal harvestAndLogisticsCost;
+    private decimal fieldOpCostPerHectare;
+    private decimal managementOverheads;
+    private decimal aggregationLossPercent;
     private string? assumptionBasisNote;
     private string? summaryNotes;
     private string? overrideJustification;
@@ -133,11 +188,16 @@
     protected override void OnParametersSet()
     {
         // Pre-fill from the existing appraisal when revising, so the officer edits rather than retypes.
+        // A report from before the bank's model has none of its three inputs; those start at zero.
         if (initialised) return;
         if (Data.Report is { } r)
         {
-            ownProductionCost = r.OwnProductionCost;
-            harvestAndLogisticsCost = r.HarvestAndLogisticsCost;
+            if (r.Bank is { } b)
+            {
+                fieldOpCostPerHectare = b.FieldOpCostPerHectare;
+                managementOverheads = b.ManagementOverheads;
+                aggregationLossPercent = b.AggregationLossPercent;
+            }
             assumptionBasisNote = r.AssumptionBasisNote;
             summaryNotes = r.SummaryNotes;
             overrideJustification = r.OverrideJustification;
@@ -146,17 +206,55 @@
         initialised = true;
     }
 
+    /// <summary>The appraisal as it stands with what has been typed so far. Null until the product's
+    /// terms are known or while an input is out of range.</summary>
+    private RhshfBankAppraisalView? View
+    {
+        get
+        {
+            if (ProductTerms is not { } terms || Data.FarmPlans.Count == 0) return null;
+            if (fieldOpCostPerHectare < 0 || managementOverheads < 0 || aggregationLossPercent is < 0 or >= 100) return null;
+
+            var limits = Data.Thresholds.ToLimits();
+            var fees = RhshfAppraisalFacts.UpfrontFees(terms.Charges, Data.FinancedCharges, Data.TotalEopValue);
+            var result = RhshfViabilityCalculator.ComputeBankModel(
+                new RhshfBankModelInputs(
+                    Data.FarmPlans.Select(p => new RhshfCropLine(p.Hectares, p.ExpectedYieldKgPerHectare, p.ExpectedPricePerKg)).ToList(),
+                    Data.TotalEopValue, fieldOpCostPerHectare, managementOverheads, aggregationLossPercent,
+                    terms.AnnualRatePercent, terms.TenorMonths, Data.PeakTurnover, fees),
+                limits);
+            return RhshfBankAppraisalView.FromLive(result, limits, Data.CompanyName, Data.Currency,
+                terms.TenorMonths, terms.AnnualRatePercent);
+        }
+    }
+
     private async Task Submit()
     {
         clientError = null;
 
-        if (ownProductionCost < 0 || harvestAndLogisticsCost < 0) { clientError = "Costs cannot be negative."; return; }
+        if (fieldOpCostPerHectare < 0 || managementOverheads < 0) { clientError = "Costs cannot be negative."; return; }
+        if (aggregationLossPercent is < 0 or >= 100) { clientError = "The loss allowance must be from 0% up to, but not including, 100%."; return; }
 
         await OnConfirm.InvokeAsync((
-            ownProductionCost, harvestAndLogisticsCost,
+            fieldOpCostPerHectare, managementOverheads, aggregationLossPercent,
             string.IsNullOrWhiteSpace(assumptionBasisNote) ? null : assumptionBasisNote,
             recommendation,
             string.IsNullOrWhiteSpace(summaryNotes) ? null : summaryNotes,
             string.IsNullOrWhiteSpace(overrideJustification) ? null : overrideJustification));
     }
+
+    private static string Blank(string? s) => string.IsNullOrWhiteSpace(s) ? "—" : s;
+
+    private static RenderFragment Section(string title) => __builder =>
+    {
+        <div style="font-size: 0.72rem; font-weight: 700; color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.08em; margin: 1.25rem 0 0.6rem;">@title</div>
+    };
+
+    private static RenderFragment Fact(string label, string value) => __builder =>
+    {
+        <div style="background: white; border: 1px solid var(--gray-200); border-radius: 8px; padding: 0.6rem 0.8rem;">
+            <div style="font-size: 0.72rem; color: var(--gray-500); font-weight: 600;">@label</div>
+            <div style="font-size: 0.9rem; font-weight: 600; color: var(--gray-900);">@value</div>
+        </div>
+    };
 }

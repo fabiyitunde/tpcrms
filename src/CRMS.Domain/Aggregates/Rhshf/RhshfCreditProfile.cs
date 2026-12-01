@@ -2050,8 +2050,7 @@ public class RhshfCreditProfile : AggregateRoot
     /// facility actually being approved.
     /// </summary>
     public Result SaveFinancialAppraisal(
-        Guid preparedByUserId, decimal ownProductionCost, decimal harvestAndLogisticsCost,
-        int cycleMonths, decimal interestRatePercent, string? assumptionBasisNote,
+        Guid preparedByUserId, RhshfAppraisalAssumptions assumptions,
         RhshfAppraisalThresholds thresholds, RhshfCreditRecommendation recommendation,
         string? summaryNotes, string? overrideJustification)
     {
@@ -2064,15 +2063,14 @@ public class RhshfCreditProfile : AggregateRoot
         if (existing is not null)
         {
             var updateResult = existing.Update(
-                preparedByUserId, ownProductionCost, harvestAndLogisticsCost, cycleMonths, interestRatePercent,
-                assumptionBasisNote, plans, TotalEopValue, thresholds, recommendation, summaryNotes, overrideJustification);
+                preparedByUserId, assumptions, plans, TotalEopValue, thresholds,
+                recommendation, summaryNotes, overrideJustification);
             if (updateResult.IsFailure) return updateResult;
         }
         else
         {
             var createResult = RhshfFinancialAppraisalReport.Create(
-                Id, CurrentCycleNumber, preparedByUserId, ownProductionCost, harvestAndLogisticsCost,
-                cycleMonths, interestRatePercent, assumptionBasisNote, plans, TotalEopValue,
+                Id, CurrentCycleNumber, preparedByUserId, assumptions, plans, TotalEopValue,
                 thresholds, recommendation, summaryNotes, overrideJustification);
             if (createResult.IsFailure) return Result.Failure(createResult.Error);
 

@@ -140,7 +140,7 @@ else
                 {
                     <div class="field-chip">
                         <div class="field-chip-label">Viability Gates</div>
-                        <div class="field-chip-value">@Report.GatesPassed of 5 passed</div>
+                        <div class="field-chip-value">@Report.GatesPassed of @Report.GateCount passed</div>
                     </div>
                 }
             </div>
@@ -148,11 +148,10 @@ else
             @if (Report is not null)
             {
                 <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.75rem;">
-                    @GateChip("DSCR", Report.Dscr.ToString("N2"), Report.DscrPass)
-                    @GateChip("Gross Margin", $"{Report.GrossMarginPercent:N1}%", Report.GrossMarginPass)
-                    @GateChip("IRR", Report.Irr is null ? "n/a" : $"{Report.Irr.Value:N1}%", Report.IrrPass)
-                    @GateChip("Yield Headroom", Report.YieldHeadroomPercent is null ? "n/a" : $"{Report.YieldHeadroomPercent.Value:N1}%", Report.YieldHeadroomPass)
-                    @GateChip("Price Headroom", Report.PriceHeadroomPercent is null ? "n/a" : $"{Report.PriceHeadroomPercent.Value:N1}%", Report.PriceHeadroomPass)
+                    @foreach (var g in Report.Gates)
+                    {
+                        @GateChip(g.Name, g.Actual, g.Pass)
+                    }
                 </div>
 
                 @if (!string.IsNullOrWhiteSpace(Report.OverrideJustification))

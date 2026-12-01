@@ -501,9 +501,21 @@ public static class RhshfWorkflowSeeder
 
     private static async Task SeedAppraisalThresholdsAsync(CRMSDbContext context, ILogger logger)
     {
-        if (await context.RhshfAppraisalThresholds.AnyAsync())
+        var existing = await context.RhshfAppraisalThresholds.ToListAsync();
+        if (existing.Count > 0)
         {
-            logger.LogInformation("RH-SHF appraisal thresholds already seeded, skipping.");
+            // Rows seeded before the bank's calculator was adopted (2026-11-30) lack its limits. Fill
+            // only what is empty, so an administrator's figure is never overwritten by a deploy.
+            var backfilled = existing.Count(t => t.BackfillBankModelDefaults());
+            if (backfilled > 0)
+            {
+                await context.SaveChangesAsync();
+                logger.LogInformation("Back-filled the bank appraisal limits on {Count} RH-SHF threshold row(s).", backfilled);
+            }
+            else
+            {
+                logger.LogInformation("RH-SHF appraisal thresholds already seeded, skipping.");
+            }
             return;
         }
 
@@ -513,9 +525,9 @@ public static class RhshfWorkflowSeeder
         // Admin > RH-SHF Appraisal Thresholds. They exist as data precisely so they are not
         // hard-coded in a view file the way NAMP's are.
         var result = RhshfAppraisalThresholds.Create(
-            minDscr: 1.25m,                  // 25% cushion over the amount due at harvest
-            minGrossMarginPercent: 15m,      // enterprise must clear 15% margin on revenue
-            hurdleRatePercent: 15m,          // IRR bar and NPV discount rate
+            minDscr: RhshfAppraisalThresholds.DefaultMinDscr, // the bank: DSCR above 1.0
+            minGrossMarginPercent: 15m,      // supporting figures from here down; no longer pass marks
+            hurdleRatePercent: 15m,          // NPV discount rate (the bank's 15%)
             minYieldHeadroomPercent: 20m,    // expected yield must sit 20% above break-even
             minPriceHeadroomPercent: 15m);   // expected farm-gate price 15% above break-even
 

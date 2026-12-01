@@ -41,9 +41,19 @@ public class CreditAppraisalPdfGenerator : ICreditAppraisalPdfGenerator
     public byte[] Rhshf(RhshfAppraisalDocument d, string printedBy, DateTime printedAt) =>
         Render(d.Case, printedBy, printedAt, col =>
         {
-            Title(col, "Financial appraisal (crop economics)");
-            RhshfLoanPackPdfGenerator.ComposeFinancialAppraisal(col, d.Appraisal,
-                string.IsNullOrWhiteSpace(d.Appraisal.Currency) ? "NGN" : d.Appraisal.Currency);
+            var ccy = string.IsNullOrWhiteSpace(d.Appraisal.Currency) ? "NGN" : d.Appraisal.Currency;
+            if (d.Appraisal.Report?.Bank is null)
+            {
+                Title(col, "Financial appraisal (crop economics)");
+                RhshfLoanPackPdfGenerator.ComposeFinancialAppraisal(col, d.Appraisal, ccy);
+                return;
+            }
+
+            // The bank's calculator ends in a credit memorandum to the committee; this is that memo.
+            Title(col, "Credit appraisal memorandum (RH-SHF)");
+            RhshfLoanPackPdfGenerator.ComposeBankMemoHead(col, d.Appraisal, ccy);
+            RhshfLoanPackPdfGenerator.ComposeFinancialAppraisal(col, d.Appraisal, ccy);
+            RhshfLoanPackPdfGenerator.ComposeMemoSignatures(col);
         });
 
     // ── The shared frame ─────────────────────────────────────────────────────────────────────────

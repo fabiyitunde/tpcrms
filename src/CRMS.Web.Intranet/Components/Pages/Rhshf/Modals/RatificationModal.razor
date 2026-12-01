@@ -40,18 +40,17 @@
 
             @if (Report is not null)
             {
-                @* The credit case in five numbers, with the officer's own read on it. *@
+                @* The credit case in the appraisal's own acceptance criteria, with the officer's read on it. *@
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: 1rem;">
-                    @MetricTile("DSCR", Report.Dscr.ToString("0.00"), Report.DscrPass)
-                    @MetricTile("Gross margin", $"{Report.GrossMarginPercent:0.#}%", Report.GrossMarginPass)
-                    @MetricTile("IRR", $"{Report.Irr:0.#}%", Report.IrrPass)
-                    @MetricTile("Yield headroom", $"{Report.YieldHeadroomPercent:0.#}%", Report.YieldHeadroomPass)
-                    @MetricTile("Price headroom", $"{Report.PriceHeadroomPercent:0.#}%", Report.PriceHeadroomPass)
+                    @foreach (var g in Report.Gates)
+                    {
+                        @MetricTile(g.Name, g.Actual, g.Pass)
+                    }
                 </div>
                 <div style="display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.85rem; margin-bottom: 1rem;">
                     <div style="color: var(--gray-600);">Appraisal gates</div>
                     <div>
-                        <span class="badge @(Report.AllGatesPass ? "badge-success" : "badge-warning")">@Report.GatesPassed of 5 passed</span>
+                        <span class="badge @(Report.AllGatesPass ? "badge-success" : "badge-warning")">@Report.GatesPassed of @Report.GateCount passed</span>
                     </div>
                     <div style="color: var(--gray-600);">Repayment capacity</div><div>@Report.RepaymentCapacityRating</div>
                     <div style="color: var(--gray-600);">Credit officer</div>

@@ -8946,7 +8946,7 @@ public partial class ApplicationService
     }
 
     public async Task<ApiResponse> SaveRhshfFinancialAppraisalAsync(
-        string reference, Guid userId, decimal ownProductionCost, decimal harvestAndLogisticsCost,
+        string reference, Guid userId, decimal fieldOpCostPerHectare, decimal managementOverheads, decimal aggregationLossPercent,
         string? assumptionBasisNote, string recommendation, string? summaryNotes, string? overrideJustification)
     {
         try
@@ -8954,7 +8954,7 @@ public partial class ApplicationService
             var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.SaveRhshfFinancialAppraisalHandler>();
             var result = await handler.Handle(
                 new CRMS.Application.Rhshf.Commands.SaveRhshfFinancialAppraisalCommand(
-                    reference, userId, ownProductionCost, harvestAndLogisticsCost,
+                    reference, userId, fieldOpCostPerHectare, managementOverheads, aggregationLossPercent,
                     assumptionBasisNote, recommendation, summaryNotes, overrideJustification),
                 CancellationToken.None);
             return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to save the appraisal");

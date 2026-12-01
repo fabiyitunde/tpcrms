@@ -266,8 +266,11 @@ public class GenerateRhshfAdvisoryHandlerTests
         profile.AddFarmPlan(RhshfFarmPlan.Create(
             profile.Id, profile.CurrentCycleNumber, "Maize", 10m, 500m, 100m, Guid.NewGuid()).Value);
         profile.SaveFinancialAppraisal(
-            preparedByUserId: Guid.NewGuid(), ownProductionCost: 300_000m, harvestAndLogisticsCost: 200_000m,
-            cycleMonths: 6, interestRatePercent: 12m, assumptionBasisNote: null,
+            preparedByUserId: Guid.NewGuid(),
+            assumptions: new RhshfAppraisalAssumptions(
+                FieldOpCostPerHectare: 30_000m, ManagementOverheads: 200_000m, AggregationLossPercent: 0m,
+                TenorMonths: 6, InterestRatePercent: 12m, PeakTurnover: null, PeakTurnoverYear: null,
+                UpfrontFees: 0m, AssumptionBasisNote: null),
             thresholds: RhshfAppraisalTestExtensions.DefaultThresholds(),
             recommendation: RhshfCreditRecommendation.Pass, summaryNotes: null,
             overrideJustification: "NIRSAL CRG covers 75% of exposure.");

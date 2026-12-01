@@ -1099,13 +1099,13 @@ else
     }
 
     private async Task SubmitFinancialAppraisal(
-        (decimal OwnProductionCost, decimal HarvestAndLogisticsCost,
+        (decimal FieldOpCostPerHectare, decimal ManagementOverheads, decimal AggregationLossPercent,
          string? AssumptionBasisNote, string Recommendation, string? SummaryNotes, string? OverrideJustification) input)
     {
         isSubmitting = true;
         modalError = null;
         var result = await AppService.SaveRhshfFinancialAppraisalAsync(
-            Reference, CurrentUserId, input.OwnProductionCost, input.HarvestAndLogisticsCost,
+            Reference, CurrentUserId, input.FieldOpCostPerHectare, input.ManagementOverheads, input.AggregationLossPercent,
             input.AssumptionBasisNote,
             input.Recommendation, input.SummaryNotes, input.OverrideJustification);
         isSubmitting = false;

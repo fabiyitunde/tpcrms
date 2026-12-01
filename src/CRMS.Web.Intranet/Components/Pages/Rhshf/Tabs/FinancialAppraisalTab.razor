@@ -30,20 +30,20 @@ else
                     <span class="material-symbols-outlined" style="color: var(--primary-600); font-size: 24px;">info</span>
                     <div style="flex: 1;">
                         <div style="font-weight: 600; color: var(--primary-800); margin-bottom: var(--space-2);">
-                            Crop-Economics Viability Appraisal
+                            Credit Appraisal (BOA calculator)
                             @if (r is not null)
                             {
                                 <span class="badge @(r.AllGatesPass ? "badge-success" : "badge-warning")" style="margin-left: var(--space-2);">
-                                    @r.GatesPassed / 5 gates passed
+                                    @r.GatesPassed / @r.GateCount criteria met
                                 </span>
                             }
                         </div>
                         <div style="font-size: var(--text-sm); color: var(--primary-700);">
-                            For dry-season input financing, repayment capacity is assessed from the farm's crop
-                            economics — expected revenue against input cost and financing — not from financial
-                            statements or bank cashflow. Enter the farm plan and assumptions; every metric below
-                            (DSCR, gross margin, IRR, break-even headroom) is computed server-side and checked
-                            against the configured viability thresholds.
+                            The bank's RH-SHF credit appraisal: the farm plan's sales against the financed inputs,
+                            the farmers' own costs and the loan's repayment, checked against six acceptance criteria
+                            (borrower equity, loan to peak turnover, single obligor limit, NPV, benefit-cost ratio
+                            and DSCR). Loan terms and fees come from the core banking product; every figure is worked
+                            out on the server from the farm plan and the officer's three cost assumptions.
                         </div>
                     </div>
                 </div>
@@ -137,7 +137,7 @@ else
                     <div>
                         <h3 class="card-title">@(r is null ? "Run Financial Appraisal" : "Revise Financial Appraisal")</h3>
                         <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
-                            All metrics are computed server-side from the farm plan and these assumptions
+                            Opens the calculator: the figures update as you type and are worked out again on save
                         </div>
                     </div>
                     <button class="btn btn-primary btn-sm" disabled="@(Data.FarmPlans.Count == 0)" @onclick="() => OnOpenAppraisal.InvokeAsync()">
@@ -160,8 +160,94 @@ else
                 </div>
             </div>
         }
+        else if (RhshfBankAppraisalView.FromSaved(r, Data.CompanyName, Data.Currency) is { } bank && r.Bank is { } b)
+        {
+            @* ── Bank model (saved from 2026-11-30) ───────────────────────── *@
+            <div class="card" style="border-color: @(r.AllGatesPass ? "var(--success-500)" : "var(--warning-500)");">
+                <div class="card-header" style="background: @(r.AllGatesPass ? "var(--success-50)" : "var(--warning-50)");">
+                    <div>
+                        <h3 class="card-title">Financial Appraisal Summary</h3>
+                        <div style="font-size: 0.75rem; color: var(--gray-600); margin-top: 2px;">
+                            @r.PreparedByName &middot; @r.SavedAt.ToLocalTime().ToString("MMM dd, yyyy HH:mm")
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                        <span class="badge @(r.AllGatesPass ? "badge-success" : "badge-warning")">@r.GatesPassed / @r.GateCount criteria met</span>
+                        <span class="badge @RecommendationBadge(r.CreditOfficerRecommendation)">Officer: @r.CreditOfficerRecommendation</span>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <BankAppraisalSummary V="bank" />
+
+                    @if (!r.AllGatesPass && !string.IsNullOrEmpty(r.OverrideJustification))
+                    {
+                        <div class="alert alert-warning" style="margin-top: 1rem;">
+                            <strong>Override:</strong> @r.OverrideJustification
+                        </div>
+                    }
+                </div>
+                <div class="card-footer">
+                    <span style="font-size: 0.875rem;">
+                        Repayment capacity:
+                        <strong class="@CapacityColour(r.RepaymentCapacityRating)">@r.RepaymentCapacityRating</strong>
+                    </span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h3 class="card-title">Production Economics and Supporting Figures</h3>
+                        <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                            The officer's assumptions, and figures shown for context that are not acceptance criteria
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
+                        @FieldChip("Farmer field op. costs", $"{Data.Currency} {b.FieldOpCostPerHectare:N2} /ha ({Data.Currency} {b.FieldCosts:N2} in all)")
+                        @FieldChip("Management and overheads", $"{Data.Currency} {b.ManagementOverheads:N2}")
+                        @FieldChip("Aggregation loss allowance", $"{b.AggregationLossPercent:0.##}%")
+                        @FieldChip("Marketable output", $"{b.NetMarketableKg / 1000m:N1} t from {r.TotalHectares:N1} ha")
+                        @FieldChip("Bank charges on sales", $"{Data.Currency} {b.BankCharges:N2} ({b.BankChargesPercent:0.##}%)")
+                        @FieldChip("Peak annual turnover", b.PeakTurnover is { } pt ? $"{Data.Currency} {pt:N2} ({b.PeakTurnoverYear})" : "No audited statements captured")
+                        @FieldChip($"NPV at {b.HurdleRatePercent:0.##}%", $"{Data.Currency} {r.NetPresentValue:N2}")
+                        @FieldChip("Benefit-cost ratio", b.Bcr.ToString("N2"))
+                        @FieldChip("DSCR", $"{r.Dscr:N2}×")
+                        @FieldChip("IRR (annualised)", r.Irr.HasValue ? $"{r.Irr.Value * 100:N1}%" : "n/a")
+                        @FieldChip("Net margin on sales", $"{r.GrossMarginPercent:N1}%")
+                        @FieldChip("Break-even yield", r.BreakEvenYieldKgPerHectare.HasValue ? $"{r.BreakEvenYieldKgPerHectare.Value / 1000m:N2} t/ha ({r.YieldHeadroomPercent:N1}% headroom)" : null)
+                        @FieldChip("Break-even price", r.BreakEvenPricePerKg.HasValue ? $"{Data.Currency} {r.BreakEvenPricePerKg.Value * 1000m:N0} /t ({r.PriceHeadroomPercent:N1}% headroom)" : null)
+                    </div>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(r.AssumptionBasisNote) || !string.IsNullOrEmpty(r.SummaryNotes))
+            {
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">Officer Notes</h3></div>
+                    <div class="card-body" style="display: flex; flex-direction: column; gap: 1rem;">
+                        @if (!string.IsNullOrEmpty(r.AssumptionBasisNote))
+                        {
+                            <div>
+                                <div class="field-chip-label">Basis for the yield, price and cost assumptions</div>
+                                <div style="font-size: 0.875rem; color: var(--gray-700); margin-top: 0.25rem;">@r.AssumptionBasisNote</div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrEmpty(r.SummaryNotes))
+                        {
+                            <div style="@(!string.IsNullOrEmpty(r.AssumptionBasisNote) ? "border-top: 1px solid var(--gray-100); padding-top: 1rem;" : "")">
+                                <div class="field-chip-label">Risk Commentary for Committee</div>
+                                <div style="font-size: 0.875rem; color: var(--gray-700); margin-top: 0.25rem;">@r.SummaryNotes</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        }
         else
         {
+            @* ── Version 1 report (the CRMS's own model, before 2026-11-30) ── *@
             @* ── Verdict ───────────────────────────────────────────────── *@
             <div class="card" style="border-color: @(r.AllGatesPass ? "var(--success-500)" : "var(--warning-500)");">
                 <div class="card-header" style="background: @(r.AllGatesPass ? "var(--success-50)" : "var(--warning-50)");">
@@ -172,7 +258,7 @@ else
                         </div>
                     </div>
                     <div style="display: flex; gap: 0.5rem; align-items: center;">
-                        <span class="badge @(r.AllGatesPass ? "badge-success" : "badge-warning")">@r.GatesPassed / 5 gates passed</span>
+                        <span class="badge @(r.AllGatesPass ? "badge-success" : "badge-warning")">@r.GatesPassed / @r.GateCount gates passed</span>
                         <span class="badge @RecommendationBadge(r.CreditOfficerRecommendation)">@r.CreditOfficerRecommendation</span>
                     </div>
                 </div>

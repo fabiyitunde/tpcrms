@@ -10,24 +10,49 @@ namespace CRMS.Domain.Aggregates.Rhshf;
 /// "locked to the NAMP loan product", which it is not. Credit policy parameters belong in data the
 /// bank can change, not in a view file.
 ///
-/// Single active row; edits create a new version so a historical appraisal can always be read back
-/// against the thresholds that were in force when it was taken.
+/// Single active row, edited in place from Admin > RH-SHF Appraisal Thresholds. Each appraisal
+/// snapshots the values it was measured against, so an older report still reads back against the
+/// policy of its own time.
 /// </summary>
 public class RhshfAppraisalThresholds : AggregateRoot
 {
+    // Defaults from BOA's credit appraisal calculator (2026-11-30), as the bank confirmed them on
+    // 2026-11-30 (DSCR above 1.0, bank charges 0.3% for all cases). Used by the
+    // seeder for a new environment and to back-fill an existing row, never to overwrite a value.
+    public const decimal DefaultMinDscr = 1.0m;
+    public const decimal DefaultMinBorrowerEquityPercent = 20m;
+    public const decimal DefaultMaxLoanToPeakTurnoverPercent = 200m;
+    public const decimal DefaultObligorLimit = 10_000_000_000m;
+    public const decimal DefaultMinBcr = 1.0m;
+    public const decimal DefaultBankChargesPercent = 0.3m;
+
     /// <summary>Minimum debt service coverage ratio. Cash available at harvest ÷ amount due.</summary>
     public decimal MinDscr { get; private set; }
 
-    /// <summary>Minimum enterprise gross margin, as a percentage of gross revenue.</summary>
-    public decimal MinGrossMarginPercent { get; private set; }
-
-    /// <summary>Discount/hurdle rate for NPV, and the bar the IRR must clear.</summary>
+    /// <summary>Discount rate for NPV. Also the bar the IRR is shown against.</summary>
     public decimal HurdleRatePercent { get; private set; }
 
-    /// <summary>Minimum buffer between expected and break-even yield — the agronomic risk margin.</summary>
-    public decimal MinYieldHeadroomPercent { get; private set; }
+    /// <summary>Borrower equity (field costs and overheads) as a minimum share of total project cost.</summary>
+    public decimal MinBorrowerEquityPercent { get; private set; }
 
-    /// <summary>Minimum buffer between expected and break-even farm-gate price — the market risk margin.</summary>
+    /// <summary>The loan as a maximum percentage of the FAC's highest annual turnover.</summary>
+    public decimal MaxLoanToPeakTurnoverPercent { get; private set; }
+
+    /// <summary>Single obligor exposure cap, in naira.</summary>
+    public decimal ObligorLimit { get; private set; }
+
+    /// <summary>Minimum benefit-cost ratio.</summary>
+    public decimal MinBcr { get; private set; }
+
+    /// <summary>Bank charges on sales proceeds, as a percentage of gross revenue. An assumption of
+    /// the model rather than a pass mark, but policy all the same.</summary>
+    public decimal BankChargesPercent { get; private set; }
+
+    // ── Supporting figures, shown on the appraisal but no longer pass marks ──
+    // The bank's calculator replaced these as acceptance criteria. Kept because older appraisals
+    // were measured against them and the screen still shows how far each sits from them.
+    public decimal MinGrossMarginPercent { get; private set; }
+    public decimal MinYieldHeadroomPercent { get; private set; }
     public decimal MinPriceHeadroomPercent { get; private set; }
 
     public bool IsActive { get; private set; }
@@ -36,40 +61,77 @@ public class RhshfAppraisalThresholds : AggregateRoot
 
     public static Result<RhshfAppraisalThresholds> Create(
         decimal minDscr, decimal minGrossMarginPercent, decimal hurdleRatePercent,
-        decimal minYieldHeadroomPercent, decimal minPriceHeadroomPercent)
+        decimal minYieldHeadroomPercent, decimal minPriceHeadroomPercent,
+        decimal minBorrowerEquityPercent = DefaultMinBorrowerEquityPercent,
+        decimal maxLoanToPeakTurnoverPercent = DefaultMaxLoanToPeakTurnoverPercent,
+        decimal obligorLimit = DefaultObligorLimit,
+        decimal minBcr = DefaultMinBcr,
+        decimal bankChargesPercent = DefaultBankChargesPercent)
     {
-        if (minDscr <= 0)
-            return Result.Failure<RhshfAppraisalThresholds>("Minimum DSCR must be greater than zero.");
-        if (hurdleRatePercent < 0)
-            return Result.Failure<RhshfAppraisalThresholds>("Hurdle rate cannot be negative.");
+        var thresholds = new RhshfAppraisalThresholds { IsActive = true };
+        var result = thresholds.Update(
+            minDscr, hurdleRatePercent, minBorrowerEquityPercent, maxLoanToPeakTurnoverPercent,
+            obligorLimit, minBcr, bankChargesPercent,
+            minGrossMarginPercent, minYieldHeadroomPercent, minPriceHeadroomPercent);
 
-        return Result.Success(new RhshfAppraisalThresholds
-        {
-            MinDscr = minDscr,
-            MinGrossMarginPercent = minGrossMarginPercent,
-            HurdleRatePercent = hurdleRatePercent,
-            MinYieldHeadroomPercent = minYieldHeadroomPercent,
-            MinPriceHeadroomPercent = minPriceHeadroomPercent,
-            IsActive = true,
-        });
+        return result.IsFailure
+            ? Result.Failure<RhshfAppraisalThresholds>(result.Error)
+            : Result.Success(thresholds);
     }
 
     public Result Update(
-        decimal minDscr, decimal minGrossMarginPercent, decimal hurdleRatePercent,
-        decimal minYieldHeadroomPercent, decimal minPriceHeadroomPercent)
+        decimal minDscr, decimal hurdleRatePercent, decimal minBorrowerEquityPercent,
+        decimal maxLoanToPeakTurnoverPercent, decimal obligorLimit, decimal minBcr, decimal bankChargesPercent,
+        decimal minGrossMarginPercent, decimal minYieldHeadroomPercent, decimal minPriceHeadroomPercent)
     {
         if (minDscr <= 0)
             return Result.Failure("Minimum DSCR must be greater than zero.");
         if (hurdleRatePercent < 0)
-            return Result.Failure("Hurdle rate cannot be negative.");
+            return Result.Failure("The discount rate cannot be negative.");
+        if (minBorrowerEquityPercent is < 0 or >= 100)
+            return Result.Failure("Minimum borrower equity must be from 0% up to, but not including, 100%.");
+        if (maxLoanToPeakTurnoverPercent <= 0)
+            return Result.Failure("The loan-to-turnover cap must be greater than zero.");
+        if (obligorLimit <= 0)
+            return Result.Failure("The single obligor limit must be greater than zero.");
+        if (minBcr < 0)
+            return Result.Failure("Minimum BCR cannot be negative.");
+        if (bankChargesPercent is < 0 or >= 100)
+            return Result.Failure("Bank charges must be from 0% up to, but not including, 100% of revenue.");
 
         MinDscr = minDscr;
-        MinGrossMarginPercent = minGrossMarginPercent;
         HurdleRatePercent = hurdleRatePercent;
+        MinBorrowerEquityPercent = minBorrowerEquityPercent;
+        MaxLoanToPeakTurnoverPercent = maxLoanToPeakTurnoverPercent;
+        ObligorLimit = obligorLimit;
+        MinBcr = minBcr;
+        BankChargesPercent = bankChargesPercent;
+        MinGrossMarginPercent = minGrossMarginPercent;
         MinYieldHeadroomPercent = minYieldHeadroomPercent;
         MinPriceHeadroomPercent = minPriceHeadroomPercent;
         return Result.Success();
     }
+
+    /// <summary>
+    /// Fills the bank-model limits a row seeded before 2026-11-30 does not have, and moves the
+    /// minimum DSCR from the original placeholder to the bank's figure — but only while it is still
+    /// that placeholder on a row nobody has edited. Returns whether anything changed.
+    /// </summary>
+    public bool BackfillBankModelDefaults()
+    {
+        var changed = false;
+        if (MinBorrowerEquityPercent == 0) { MinBorrowerEquityPercent = DefaultMinBorrowerEquityPercent; changed = true; }
+        if (MaxLoanToPeakTurnoverPercent == 0) { MaxLoanToPeakTurnoverPercent = DefaultMaxLoanToPeakTurnoverPercent; changed = true; }
+        if (ObligorLimit == 0) { ObligorLimit = DefaultObligorLimit; changed = true; }
+        if (MinBcr == 0) { MinBcr = DefaultMinBcr; changed = true; }
+        if (BankChargesPercent == 0) { BankChargesPercent = DefaultBankChargesPercent; changed = true; }
+        if (MinDscr is 1.25m or 1.20m && ModifiedAt is null) { MinDscr = DefaultMinDscr; changed = true; }
+        return changed;
+    }
+
+    public RhshfBankModelLimits ToBankModelLimits() => new(
+        MinBorrowerEquityPercent, MaxLoanToPeakTurnoverPercent, ObligorLimit, MinBcr, MinDscr,
+        HurdleRatePercent, BankChargesPercent);
 
     public void Deactivate() => IsActive = false;
 }

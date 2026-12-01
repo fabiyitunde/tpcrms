@@ -914,6 +914,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Commands.UpdateRhshfFarmPlanHandler>();
         services.AddScoped<Application.Rhshf.Commands.RemoveRhshfFarmPlanHandler>();
         services.AddScoped<Application.Rhshf.Commands.SaveRhshfFinancialAppraisalHandler>();
+        services.AddScoped<Application.Rhshf.Commands.GetRhshfAppraisalThresholdsHandler>();
+        services.AddScoped<Application.Rhshf.Commands.UpdateRhshfAppraisalThresholdsHandler>();
         services.AddScoped<Application.Rhshf.Queries.GetRhshfFinancialAppraisalHandler>();
         // FAC profiling capture (Phase D)
         services.AddScoped<IRhshfDocumentRequirementRepository, Persistence.Repositories.Rhshf.RhshfDocumentRequirementRepository>();

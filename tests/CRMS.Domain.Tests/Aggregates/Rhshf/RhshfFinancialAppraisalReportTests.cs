@@ -40,53 +40,62 @@ public class RhshfFinancialAppraisalReportTests
 
     private static Result Save(
         RhshfCreditProfile profile, RhshfCreditRecommendation recommendation = RhshfCreditRecommendation.Pass,
-        string? overrideJustification = null, decimal ownCost = 300_000m, decimal harvestCost = 200_000m)
+        string? overrideJustification = null, decimal fieldCostPerHa = 30_000m, decimal overheads = 200_000m,
+        decimal? peakTurnover = TotalEopValue, RhshfAppraisalThresholds? thresholds = null)
         => profile.SaveFinancialAppraisal(
-            preparedByUserId: Guid.NewGuid(), ownProductionCost: ownCost, harvestAndLogisticsCost: harvestCost,
-            cycleMonths: 6, interestRatePercent: 12m, assumptionBasisNote: "Off-take agreement with XYZ Foods",
-            thresholds: RhshfAppraisalTestExtensions.DefaultThresholds(),
+            preparedByUserId: Guid.NewGuid(),
+            assumptions: new RhshfAppraisalAssumptions(
+                FieldOpCostPerHectare: fieldCostPerHa, ManagementOverheads: overheads, AggregationLossPercent: 0m,
+                TenorMonths: 6, InterestRatePercent: 12m, PeakTurnover: peakTurnover, PeakTurnoverYear: 2025,
+                UpfrontFees: 100_000m, AssumptionBasisNote: "Off-take agreement with XYZ Foods"),
+            thresholds: thresholds ?? RhshfAppraisalTestExtensions.DefaultThresholds(),
             recommendation: recommendation, summaryNotes: null, overrideJustification: overrideJustification);
 
     [Fact]
-    public void Save_ViablePlan_ComputesMetricsAndPassesAllGates()
+    public void Save_ViablePlan_ComputesTheBankModelAndMeetsEveryCriterion()
     {
         var profile = ProfileAtAppraisal();
         AddPlan(profile, hectares: 50m, yieldPerHa: 3_000m, pricePerKg: 100m); // revenue 15,000,000
 
         var result = Save(profile);
 
-        Assert.True(result.IsSuccess);
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error : null);
         var report = profile.GetCurrentCycleFinancialAppraisal()!;
+        Assert.Equal(RhshfFinancialAppraisalReport.BankModel, report.ModelVersion);
         Assert.Equal(15_000_000m, report.GrossRevenue);
         Assert.Equal(TotalEopValue, report.FinancedInputCost);
         Assert.True(report.AllGatesPass);
-        Assert.Equal(5, report.GatesPassed);
+        Assert.Equal(6, report.GateCount);
+        Assert.Equal(6, report.GatesPassed);
+        Assert.Equal(RhshfAppraisalVerdict.Recommended, report.SuggestedVerdict);
         Assert.Equal(RhshfRepaymentCapacityRating.Strong, report.RepaymentCapacityRating);
     }
 
     [Fact]
     public void Save_ComputedFiguresAreDerived_NotAcceptedFromCaller()
     {
-        // The whole point of moving the calculator into the domain: the officer supplies
-        // assumptions, the system supplies the arithmetic.
+        // The whole point of the calculator living in the domain: the officer supplies assumptions,
+        // the system supplies the arithmetic — the same method the appraisal screen calls.
         var profile = ProfileAtAppraisal();
         AddPlan(profile, 50m, 3_000m, 100m);
 
         Save(profile);
         var report = profile.GetCurrentCycleFinancialAppraisal()!;
 
-        var expected = RhshfViabilityCalculator.Compute(
-            grossRevenue: 15_000_000m, financedInputCost: TotalEopValue,
-            ownProductionCost: 300_000m, harvestAndLogisticsCost: 200_000m,
-            interestRatePercent: 12m, cycleMonths: 6);
+        var expected = RhshfViabilityCalculator.ComputeBankModel(
+            new RhshfBankModelInputs([new RhshfCropLine(50m, 3_000m, 100m)], TotalEopValue,
+                30_000m, 200_000m, 0m, 12m, 6, TotalEopValue, 100_000m),
+            RhshfAppraisalTestExtensions.DefaultThresholds().ToBankModelLimits());
 
         Assert.Equal(expected.Dscr, report.Dscr);
-        Assert.Equal(expected.GrossMargin, report.GrossMargin);
-        Assert.Equal(expected.AmountDueAtHarvest, report.AmountDueAtHarvest);
+        Assert.Equal(expected.NetProfit, report.GrossMargin);
+        Assert.Equal(expected.AmountDue, report.AmountDueAtHarvest);
+        Assert.Equal(expected.Bcr, report.Bcr);
+        Assert.Equal(expected.EquityPercent, report.EquityPercent);
     }
 
     [Fact]
-    public void Save_PassRecommendationWithFailingGates_IsRejectedWithoutJustification()
+    public void Save_PassRecommendationWithFailingCriteria_IsRejectedWithoutJustification()
     {
         // NAMP accepts Pass with every metric failing. Here it is refused.
         var profile = ProfileAtAppraisal();
@@ -100,11 +109,10 @@ public class RhshfFinancialAppraisalReportTests
     }
 
     [Fact]
-    public void Save_PassWithFailingGates_NamesEachFailedGateAndTheFigureItMissedBy()
+    public void Save_PassWithFailingCriteria_NamesEachOneAndTheFigureItMissedBy()
     {
-        // The officer is being asked to justify an override in writing. Telling them only that "one
-        // or more gates failed" leaves them to work out which of five, and by how much, from the
-        // screen they have just filled in.
+        // The officer is being asked to justify an override in writing, so the refusal names which
+        // criteria failed and by how much.
         var profile = ProfileAtAppraisal();
         AddPlan(profile, hectares: 10m, yieldPerHa: 500m, pricePerKg: 100m);
 
@@ -112,68 +120,25 @@ public class RhshfFinancialAppraisalReportTests
 
         Assert.True(result.IsFailure);
         Assert.Contains("DSCR is", result.Error);
+        Assert.Contains("borrower equity is", result.Error);
         Assert.Contains("against a minimum of", result.Error);
-        Assert.Contains("gross margin is", result.Error);
-        // Named, not counted — "4 of 5 failed" would be no more use than the old message.
         Assert.DoesNotContain("One or more", result.Error);
     }
 
     [Fact]
-    public void DescribeFailedGates_ReportsIrrAsAPercentage_NotAsItsStoredFraction()
+    public void Save_WithoutFinancialStatements_FailsTheTurnoverCap_AndSaysWhy()
     {
-        // Irr is stored as a fraction (0.18 for 18%). The advisory narrative used to print it raw,
-        // telling credit officers an 18% IRR was "0.2%".
-        var thresholds = RhshfAppraisalThresholds.Create(
-            minDscr: 1.25m, minGrossMarginPercent: 25m, hurdleRatePercent: 15m,
-            minYieldHeadroomPercent: 15m, minPriceHeadroomPercent: 15m).Value;
+        var profile = ProfileAtAppraisal();
+        AddPlan(profile, 50m, 3_000m, 100m);
 
-        var failed = RhshfFinancialAppraisalReport.DescribeFailedGates(
-            thresholds,
-            dscr: thresholds.MinDscr,                           // passes
-            grossMarginPercent: thresholds.MinGrossMarginPercent, // passes
-            irrFraction: 0.02m,                                  // 2%, under any sane hurdle
-            yieldHeadroomPercent: thresholds.MinYieldHeadroomPercent,
-            priceHeadroomPercent: thresholds.MinPriceHeadroomPercent);
+        var result = Save(profile, RhshfCreditRecommendation.Pass, peakTurnover: null);
 
-        var irr = Assert.Single(failed);
-        Assert.Contains("IRR is 2.0%", irr);
-        Assert.DoesNotContain("IRR is 0.0%", irr);
+        Assert.True(result.IsFailure);
+        Assert.Contains("no audited financial statements captured", result.Error);
     }
 
     [Fact]
-    public void DescribeFailedGates_ExplainsAnIncomputableIrr_RatherThanPrintingNothing()
-    {
-        var thresholds = RhshfAppraisalThresholds.Create(
-            minDscr: 1.25m, minGrossMarginPercent: 25m, hurdleRatePercent: 15m,
-            minYieldHeadroomPercent: 15m, minPriceHeadroomPercent: 15m).Value;
-
-        var failed = RhshfFinancialAppraisalReport.DescribeFailedGates(
-            thresholds, thresholds.MinDscr, thresholds.MinGrossMarginPercent,
-            irrFraction: null,
-            yieldHeadroomPercent: thresholds.MinYieldHeadroomPercent,
-            priceHeadroomPercent: thresholds.MinPriceHeadroomPercent);
-
-        Assert.Contains("cannot be computed", Assert.Single(failed));
-    }
-
-    [Fact]
-    public void DescribeFailedGates_IsEmptyWhenEveryGatePasses()
-    {
-        var thresholds = RhshfAppraisalThresholds.Create(
-            minDscr: 1.25m, minGrossMarginPercent: 25m, hurdleRatePercent: 15m,
-            minYieldHeadroomPercent: 15m, minPriceHeadroomPercent: 15m).Value;
-
-        var failed = RhshfFinancialAppraisalReport.DescribeFailedGates(
-            thresholds, thresholds.MinDscr, thresholds.MinGrossMarginPercent,
-            irrFraction: thresholds.HurdleRatePercent / 100m,
-            yieldHeadroomPercent: thresholds.MinYieldHeadroomPercent,
-            priceHeadroomPercent: thresholds.MinPriceHeadroomPercent);
-
-        Assert.Empty(failed);
-    }
-
-    [Fact]
-    public void Save_PassWithFailingGates_IsAllowedWhenJustified_AndTheJustificationIsRetained()
+    public void Save_PassWithFailingCriteria_IsAllowedWhenJustified_AndTheJustificationIsRetained()
     {
         var profile = ProfileAtAppraisal();
         AddPlan(profile, 10m, 500m, 100m);
@@ -184,11 +149,12 @@ public class RhshfFinancialAppraisalReportTests
         Assert.True(result.IsSuccess);
         var report = profile.GetCurrentCycleFinancialAppraisal()!;
         Assert.False(report.AllGatesPass);
+        Assert.Equal(RhshfAppraisalVerdict.NotRecommended, report.SuggestedVerdict);
         Assert.Contains("NIRSAL", report.OverrideJustification);
     }
 
     [Fact]
-    public void Save_FailRecommendationWithFailingGates_NeedsNoJustification()
+    public void Save_FailRecommendationWithFailingCriteria_NeedsNoJustification()
     {
         var profile = ProfileAtAppraisal();
         AddPlan(profile, 10m, 500m, 100m);
@@ -200,7 +166,7 @@ public class RhshfFinancialAppraisalReportTests
     }
 
     [Fact]
-    public void Save_JustificationIsClearedWhenAllGatesPass()
+    public void Save_JustificationIsClearedWhenEveryCriterionIsMet()
     {
         // A stale override note left on a now-passing appraisal would misrepresent the decision.
         var profile = ProfileAtAppraisal();
@@ -222,6 +188,21 @@ public class RhshfFinancialAppraisalReportTests
         Assert.Contains("farm plan", result.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(100)]
+    public void Save_LossAllowanceOutOfRange_IsRejected(decimal lossPercent)
+    {
+        var profile = ProfileAtAppraisal();
+        AddPlan(profile, 50m, 3_000m, 100m);
+
+        var result = profile.SaveFinancialAppraisal(Guid.NewGuid(),
+            new RhshfAppraisalAssumptions(30_000m, 200_000m, lossPercent, 6, 12m, TotalEopValue, 2025, 0m, null),
+            RhshfAppraisalTestExtensions.DefaultThresholds(), RhshfCreditRecommendation.Fail, null, null);
+
+        Assert.True(result.IsFailure);
+    }
+
     [Fact]
     public void Save_Twice_UpdatesInPlace_RatherThanStackingReportsForTheCycle()
     {
@@ -229,14 +210,14 @@ public class RhshfFinancialAppraisalReportTests
         AddPlan(profile, 50m, 3_000m, 100m);
         Save(profile);
 
-        Save(profile, ownCost: 900_000m);
+        Save(profile, overheads: 900_000m);
 
         Assert.Single(profile.FinancialAppraisals);
-        Assert.Equal(900_000m, profile.GetCurrentCycleFinancialAppraisal()!.OwnProductionCost);
+        Assert.Equal(900_000m, profile.GetCurrentCycleFinancialAppraisal()!.ManagementOverheads);
     }
 
     [Fact]
-    public void Save_SnapshotsThresholdsInForceAtTheTime()
+    public void Save_SnapshotsTheLimitsInForceAtTheTime()
     {
         var profile = ProfileAtAppraisal();
         AddPlan(profile, 50m, 3_000m, 100m);
@@ -246,6 +227,31 @@ public class RhshfFinancialAppraisalReportTests
         var report = profile.GetCurrentCycleFinancialAppraisal()!;
         Assert.Equal(1.25m, report.ThresholdMinDscr);
         Assert.Equal(15m, report.ThresholdHurdleRatePercent);
+        Assert.Equal(20m, report.ThresholdMinBorrowerEquityPercent);
+        Assert.Equal(200m, report.ThresholdMaxLoanToPeakTurnoverPercent);
+        Assert.Equal(10_000_000_000m, report.ThresholdObligorLimit);
+        Assert.Equal(0.3m, report.BankChargesPercent);
+        Assert.Equal(TotalEopValue, report.PeakTurnover);
+        Assert.Equal(2025, report.PeakTurnoverYear);
+    }
+
+    [Fact]
+    public void SavedReport_IsReadBackAgainstItsOwnLimits_NotTodays()
+    {
+        // Tightening the policy later must not turn a report that met it into one that did not.
+        var profile = ProfileAtAppraisal();
+        AddPlan(profile, 50m, 3_000m, 100m);
+        var policy = RhshfAppraisalTestExtensions.DefaultThresholds();
+        Save(profile, thresholds: policy);
+        var report = profile.GetCurrentCycleFinancialAppraisal()!;
+
+        policy.Update(
+            minDscr: 9m, hurdleRatePercent: 15m, minBorrowerEquityPercent: 90m, maxLoanToPeakTurnoverPercent: 1m,
+            obligorLimit: 1m, minBcr: 9m, bankChargesPercent: 1m,
+            minGrossMarginPercent: 15m, minYieldHeadroomPercent: 10m, minPriceHeadroomPercent: 10m);
+
+        Assert.True(report.AllGatesPass);
+        Assert.Contains(report.Gates(), g => g.Benchmark.Contains("20"));
     }
 
     [Fact]
@@ -263,6 +269,7 @@ public class RhshfFinancialAppraisalReportTests
         Assert.Equal(2_000m, report.BlendedYieldKgPerHectare);          // 200,000kg / 100ha
         Assert.Equal(150m, report.BlendedPricePerKg);                   // 30,000,000 / 200,000kg
     }
+
 
     [Fact]
     public void AddFarmPlan_DuplicateCropInSameCycle_IsRejected()

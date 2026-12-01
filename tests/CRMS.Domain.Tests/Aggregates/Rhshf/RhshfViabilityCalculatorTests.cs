@@ -85,111 +85,167 @@ public class RhshfIrrTests
     }
 }
 
+/// <summary>
+/// The bank's credit appraisal model. The anchor is the sample case built into BOA's own calculator
+/// (docs/rhshf resources/RHSHF boa_credit_appraisal_financial_evaluation_calculator.html), worked by
+/// hand on the core banking product's terms: a 9-month single bullet at 9% a year.
+/// </summary>
 public class RhshfViabilityCalculatorTests
 {
-    // A deliberately hand-workable scenario:
-    //   revenue 10,000,000 | financed inputs 5,000,000 | own costs 1,000,000 + 500,000
-    //   rate 12% over 6 months → interest = 5,000,000 × 0.12 × 0.5 = 300,000
-    private static RhshfViabilityResult Baseline() => RhshfViabilityCalculator.Compute(
-        grossRevenue: 10_000_000m,
-        financedInputCost: 5_000_000m,
-        ownProductionCost: 1_000_000m,
-        harvestAndLogisticsCost: 500_000m,
-        interestRatePercent: 12m,
-        cycleMonths: 6);
+    private static readonly RhshfBankModelLimits BankLimits = new(
+        MinBorrowerEquityPercent: 20m, MaxLoanToPeakTurnoverPercent: 200m, ObligorLimit: 10_000_000_000m,
+        MinBcr: 1.0m, MinDscr: 1.20m, HurdleRatePercent: 15m, BankChargesPercent: 1m);
+
+    // The template's defaults: 6,000 ha at 3 t/ha, ₦500,000/t, 0.5% loss, ₦927,000/ha field costs,
+    // ₦111.4M overheads, a ₦1,831.8M loan and ₦2.5B peak turnover.
+    private static RhshfBankModelInputs TemplateSample(
+        decimal loan = 1_831_800_000m, decimal fieldPerHa = 927_000m, decimal overheads = 111_400_000m,
+        decimal? turnover = 2_500_000_000m, decimal pricePerKg = 500m) =>
+        new([new RhshfCropLine(6_000m, 3_000m, pricePerKg)], loan, fieldPerHa, overheads,
+            AggregationLossPercent: 0.5m, InterestRatePercent: 9m, TenorMonths: 9, PeakTurnover: turnover, UpfrontFees: 36_636_000m);
 
     [Fact]
-    public void Compute_InterestIsSimpleOverTheCycle_NotAnnualised()
+    public void TemplateSample_OutputAndRevenue_MatchTheBanksCalculator()
     {
-        var r = Baseline();
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
 
-        Assert.Equal(300_000m, r.InterestCharge);
-        Assert.Equal(5_300_000m, r.AmountDueAtHarvest);
+        Assert.Equal(18_000_000m, r.GrossOutputKg);
+        Assert.Equal(17_910_000m, r.NetMarketableKg);          // 0.5% aggregation loss
+        Assert.Equal(8_955_000_000m, r.GrossRevenue);          // the calculator's ₦8.96B
+        Assert.Equal(5_562_000_000m, r.FieldCosts);
+        Assert.Equal(7_393_800_000m, r.DirectCost);            // loan + field costs, as the template has it
+        Assert.Equal(89_550_000m, r.BankCharges);              // 1% of sales
     }
 
     [Fact]
-    public void Compute_DebtServiceCashExcludesFinancedInputs()
+    public void TemplateSample_OnTheProductsTerms_IsRecommended()
     {
-        var r = Baseline();
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
 
-        // 10,000,000 − (1,000,000 + 500,000) = 8,500,000. The financed inputs are the loan, not a
-        // competing outflow, so they must not be deducted here.
-        Assert.Equal(8_500_000m, r.CashAvailableForDebtService);
-        Assert.Equal(8_500_000m / 5_300_000m, r.Dscr, precision: 4);
+        Assert.Equal(123_646_500m, r.Interest);                // 1,831.8M × 9% × 9/12
+        Assert.Equal(1_955_446_500m, r.AmountDue);
+        Assert.Equal(1_236_603_500m, r.NetProfit);
+        Assert.Equal(1.6324m, r.Dscr);
+        Assert.Equal(1.1932m, r.Bcr);
+        Assert.Equal(75.59m, r.EquityPercent);
+        Assert.Equal(73.27m, r.LoanToTurnoverPercent);
+        Assert.True(r.Npv > 0);
+        Assert.True(r.AllGatesPass);
+        Assert.Equal(RhshfAppraisalVerdict.Recommended, r.Verdict);
     }
 
     [Fact]
-    public void Compute_TotalCostIncludesInputsOwnCostsAndInterest()
+    public void Dscr_CountsThePrincipalOnce()
     {
-        var r = Baseline();
+        // The template deducts the loan as a project cost and then divides by a repayment that
+        // includes it again, scoring its own sample 0.71 and declining it. Cash for debt service is
+        // sales less the costs the borrower funded itself; the financed inputs are the loan.
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
 
-        Assert.Equal(6_800_000m, r.TotalCost);      // 5,000,000 + 1,500,000 + 300,000
-        Assert.Equal(3_200_000m, r.GrossMargin);    // 10,000,000 − 6,800,000
-        Assert.Equal(32m, r.GrossMarginPercent);
+        Assert.Equal(r.GrossRevenue - r.FieldCosts - r.Overheads - r.BankCharges, r.CashForDebtService);
+        var templateDscr = (r.GrossRevenue - r.DirectCost - r.Overheads - r.BankCharges) / r.AmountDue;
+        Assert.True(templateDscr < 1m);
+        Assert.True(r.Dscr > BankLimits.MinDscr);
     }
 
     [Fact]
-    public void Compute_NetReturnToFarmer_IsRevenueLessAllOutflows()
+    public void BorrowerEquity_IsFieldCostsAndOverheads_AgainstTheLoanPlusThoseCosts()
     {
-        var r = Baseline();
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
 
-        // 10,000,000 − 500,000 harvest − 5,300,000 repayment − 1,000,000 own production
-        Assert.Equal(3_200_000m, r.NetReturnToFarmer);
+        Assert.Equal(5_673_400_000m, r.BorrowerEquity);
+        Assert.Equal(7_505_200_000m, r.ProjectCost);
+        Assert.Equal(100m, r.EquityPercent + r.DebtPercent);
     }
 
     [Fact]
-    public void Compute_UnviablePlan_ProducesDscrBelowOne()
+    public void EquityBelowTheMinimum_FailsThatCriterion()
     {
-        var r = RhshfViabilityCalculator.Compute(
-            grossRevenue: 4_000_000m, financedInputCost: 5_000_000m,
-            ownProductionCost: 500_000m, harvestAndLogisticsCost: 200_000m,
-            interestRatePercent: 12m, cycleMonths: 6);
+        // Field costs of ₦50,000/ha and ₦10M overheads against a ₦1.83B loan: about 14% equity.
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(fieldPerHa: 50_000m, overheads: 10_000_000m), BankLimits);
 
-        Assert.True(r.Dscr < 1m);
-        Assert.True(r.GrossMargin < 0);
+        Assert.True(r.EquityPercent < 20m);
+        Assert.False(r.EquityPass);
+        Assert.Equal(RhshfAppraisalVerdict.NotRecommended, r.Verdict);
     }
 
     [Fact]
-    public void Compute_ZeroRevenue_DoesNotThrow_AndReportsZeroDscr()
+    public void LoanOverTheTurnoverCap_AloneMakesItConditional_WithTheFacilityTheCapAllows()
     {
-        var r = RhshfViabilityCalculator.Compute(0m, 5_000_000m, 0m, 0m, 12m, 6);
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(turnover: 800_000_000m), BankLimits);
 
-        Assert.Equal(0m, r.GrossRevenue);
-        Assert.True(r.Dscr <= 0m);
+        Assert.False(r.TurnoverCapPass);
+        Assert.True(r.EquityPass && r.ObligorPass && r.NpvPass && r.BcrPass && r.DscrPass);
+        Assert.Equal(RhshfAppraisalVerdict.Conditional, r.Verdict);
+        Assert.Equal(1_600_000_000m, r.MaxFacilityAtTurnoverCap(BankLimits));
     }
 
     [Fact]
-    public void BreakEvenYield_IsTheYieldWhereDscrEqualsOne()
+    public void NoTurnoverOnFile_FailsTheCap_AndIsNotConditional()
     {
-        var r = Baseline();
-        // 10 ha, price 200/kg. Expected yield in the baseline is 10,000,000/(10×200) = 5,000 kg/ha.
-        var breakEven = RhshfViabilityCalculator.BreakEvenYieldPerHectare(
-            totalHectares: 10m, expectedPricePerKg: 200m,
-            ownCashCosts: r.OwnCashCosts, amountDueAtHarvest: r.AmountDueAtHarvest);
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(turnover: null), BankLimits);
 
-        Assert.NotNull(breakEven);
-        // Required revenue = 5,300,000 + 1,500,000 = 6,800,000 → /(10×200) = 3,400 kg/ha
-        Assert.Equal(3_400m, breakEven!.Value, precision: 2);
-
-        // Feeding that yield back in must produce DSCR of exactly 1.0.
-        var atBreakEven = RhshfViabilityCalculator.Compute(
-            grossRevenue: 10m * breakEven.Value * 200m,
-            financedInputCost: 5_000_000m, ownProductionCost: 1_000_000m,
-            harvestAndLogisticsCost: 500_000m, interestRatePercent: 12m, cycleMonths: 6);
-        Assert.Equal(1.0m, atBreakEven.Dscr, precision: 4);
+        Assert.Null(r.LoanToTurnoverPercent);
+        Assert.False(r.TurnoverCapPass);
+        Assert.Equal(RhshfAppraisalVerdict.NotRecommended, r.Verdict);
+        Assert.Contains(r.Gates(BankLimits, "NGN"), g => !g.Pass && g.Failure.Contains("no audited financial statements"));
     }
 
     [Fact]
-    public void BreakEvenPrice_IsThePriceWhereDscrEqualsOne()
+    public void LoanOverTheObligorLimit_FailsThatCriterion()
     {
-        var r = Baseline();
-        var breakEven = RhshfViabilityCalculator.BreakEvenPricePerKg(
-            totalHectares: 10m, expectedYieldPerHectare: 5_000m,
-            ownCashCosts: r.OwnCashCosts, amountDueAtHarvest: r.AmountDueAtHarvest);
+        var r = RhshfViabilityCalculator.ComputeBankModel(
+            TemplateSample(loan: 10_000_000_001m, turnover: 10_000_000_000m, pricePerKg: 5_000m), BankLimits);
 
-        Assert.NotNull(breakEven);
-        // 6,800,000 / (10 × 5,000) = 136/kg
-        Assert.Equal(136m, breakEven!.Value, precision: 2);
+        Assert.False(r.ObligorPass);
+    }
+
+    [Fact]
+    public void NpvAndBcr_AlwaysAgree()
+    {
+        // Both compare the same sales with the same costs, so they pass or fail together. Kept
+        // because the bank's criteria list both, not because they add information.
+        foreach (var price in new[] { 100m, 300m, 420m, 500m, 900m })
+        {
+            var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(pricePerKg: price), BankLimits);
+            Assert.Equal(r.NpvPass, r.BcrPass);
+        }
+    }
+
+    [Fact]
+    public void Npv_IsDiscountedAtTheHurdleRateOverTheTenor()
+    {
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
+
+        var expectedFactor = (decimal)(1 / Math.Pow(1.15, 0.75));
+        Assert.Equal(Math.Round(expectedFactor, 6), r.DiscountFactor);
+        Assert.Equal(Math.Round(expectedFactor * (r.GrossRevenue - r.DirectCost - r.Overheads), 0), Math.Round(r.Npv, 0));
+    }
+
+    [Fact]
+    public void Revenue_IsPricedPerCrop_NotOnAnAveragePrice()
+    {
+        var inputs = new RhshfBankModelInputs(
+            [new RhshfCropLine(10m, 1_000m, 100m), new RhshfCropLine(10m, 3_000m, 50m)],
+            1_000_000m, 0m, 0m, AggregationLossPercent: 10m, InterestRatePercent: 9m, TenorMonths: 9,
+            PeakTurnover: 1_000_000m, UpfrontFees: 0m);
+
+        var r = RhshfViabilityCalculator.ComputeBankModel(inputs, BankLimits);
+
+        // (10 × 1,000 × 0.9 × 100) + (10 × 3,000 × 0.9 × 50)
+        Assert.Equal(900_000m + 1_350_000m, r.GrossRevenue);
+    }
+
+    [Fact]
+    public void BreakEvenYield_IsTheYieldWhereDscrIsOne()
+    {
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
+        var atBreakEven = RhshfViabilityCalculator.ComputeBankModel(
+            TemplateSample() with { Crops = [new RhshfCropLine(6_000m, r.BreakEvenYieldKgPerHectare!.Value, 500m)] },
+            BankLimits);
+
+        Assert.Equal(1m, atBreakEven.Dscr, precision: 3);
+        Assert.True(r.YieldHeadroomPercent > 0);
     }
 
     [Fact]
@@ -200,19 +256,37 @@ public class RhshfViabilityCalculatorTests
     }
 
     [Fact]
-    public void YieldAndPriceHeadroom_AreIndependentSensitivities()
+    public void Gates_AreTheBanksSix_InItsOrder()
     {
-        // Doubling hectares changes the break-even yield but the price sensitivity moves too —
-        // what matters is that they are computed from different inputs and can disagree in sign.
-        var r = Baseline();
+        var gates = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits).Gates(BankLimits, "NGN");
 
-        var yieldHeadroom = RhshfViabilityCalculator.HeadroomPercent(
-            5_000m, RhshfViabilityCalculator.BreakEvenYieldPerHectare(10m, 200m, r.OwnCashCosts, r.AmountDueAtHarvest));
-        // A collapsed farm-gate price with the same yield: yield buffer intact, price buffer gone.
-        var priceHeadroomAtLowPrice = RhshfViabilityCalculator.HeadroomPercent(
-            120m, RhshfViabilityCalculator.BreakEvenPricePerKg(10m, 5_000m, r.OwnCashCosts, r.AmountDueAtHarvest));
+        Assert.Equal(
+            ["Equity / debt financing", "Loan to peak turnover", "Single obligor limit", "Net present value",
+             "Benefit-cost ratio", "Debt service coverage"],
+            gates.Select(g => g.Name).ToArray());
+    }
 
-        Assert.True(yieldHeadroom!.Value > 0);
-        Assert.True(priceHeadroomAtLowPrice!.Value < 0);
+    [Fact]
+    public void Dscr_MustBeAboveTheMinimum_NotEqualToIt()
+    {
+        // The bank: "any figure above 1.0". At exactly the minimum the borrower only breaks even.
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
+
+        var atIt = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits with { MinDscr = r.Dscr });
+
+        Assert.False(atIt.DscrPass);
+        Assert.Contains(atIt.Gates(BankLimits with { MinDscr = r.Dscr }, "NGN"), g => g.Failure.Contains("must be above"));
+    }
+
+    [Fact]
+    public void NextCycleCheck_IsInformationOnly()
+    {
+        // On the template's sample about 1.24B is left after repayment, against 5.67B of field costs
+        // and overheads for next season: the check is not met, yet the case is still recommended.
+        var r = RhshfViabilityCalculator.ComputeBankModel(TemplateSample(), BankLimits);
+
+        Assert.Equal(1_236_603_500m, r.CashAfterRepayment);
+        Assert.False(r.CoversNextCycle);
+        Assert.Equal(RhshfAppraisalVerdict.Recommended, r.Verdict);
     }
 }

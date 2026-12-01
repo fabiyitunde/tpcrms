@@ -17,30 +17,56 @@ namespace CRMS.Domain.Aggregates.Rhshf;
 /// 2. Computed figures are derived here from the captured inputs, never accepted from the caller.
 ///    NAMP's handler stores whatever the browser posts, so a tampered or stale client can persist
 ///    metrics that don't follow from the inputs beside them.
+///
+/// Two models have been used. <see cref="ModelVersion"/> 1 was the CRMS's own crop-economics
+/// framework (five gates: DSCR, gross margin, IRR, yield and price headroom). Version 2, from
+/// 2026-11-30, is BOA's credit appraisal calculator (RhshfViabilityCalculator.ComputeBankModel)
+/// with its six acceptance criteria. Every save now produces version 2; version 1 reports are read
+/// back as they were saved and never recomputed.
 /// </summary>
 public class RhshfFinancialAppraisalReport : Entity
 {
+    public const int CrmsModel = 1;
+    public const int BankModel = 2;
+
     public Guid RhshfCreditProfileId { get; private set; }
     public int CycleNumber { get; private set; }
     public Guid PreparedByUserId { get; private set; }
     public DateTime SavedAt { get; private set; }
+    public int ModelVersion { get; private set; } = CrmsModel;
 
     // ── Officer-captured assumptions ──────────────────────────────────────
+    /// <summary>Version 1 only. Version 2 captures field costs per hectare instead.</summary>
     public decimal OwnProductionCost { get; private set; }
+    /// <summary>Version 1 only. Version 2 captures management overheads instead.</summary>
     public decimal HarvestAndLogisticsCost { get; private set; }
     public int CycleMonths { get; private set; }
     public decimal InterestRatePercent { get; private set; }
     /// <summary>Basis for the yield/price assumptions — off-take agreement, prior season, extension advice.</summary>
     public string? AssumptionBasisNote { get; private set; }
 
+    // Version 2 inputs
+    public decimal? FieldOpCostPerHectare { get; private set; }
+    public decimal? ManagementOverheads { get; private set; }
+    public decimal? AggregationLossPercent { get; private set; }
+    public decimal? BankChargesPercent { get; private set; }
+    /// <summary>The FAC's highest annual revenue on its captured financial statements, when the
+    /// appraisal was saved. Null when none had been captured.</summary>
+    public decimal? PeakTurnover { get; private set; }
+    public int? PeakTurnoverYear { get; private set; }
+    /// <summary>The core banking product's upfront charges on this loan amount, for information.</summary>
+    public decimal? UpfrontFees { get; private set; }
+
     // ── Computed (server-side, from the captured inputs + farm plans) ─────
     public decimal GrossRevenue { get; private set; }
     public decimal FinancedInputCost { get; private set; }
+    /// <summary>Costs the borrower funds itself. Version 2: field costs + overheads + bank charges.</summary>
     public decimal OwnCashCosts { get; private set; }
     public decimal InterestCharge { get; private set; }
     public decimal TotalCost { get; private set; }
     public decimal AmountDueAtHarvest { get; private set; }
     public decimal CashAvailableForDebtService { get; private set; }
+    /// <summary>Version 2: net project profit.</summary>
     public decimal GrossMargin { get; private set; }
     public decimal GrossMarginPercent { get; private set; }
     public decimal Dscr { get; private set; }
@@ -56,6 +82,19 @@ public class RhshfFinancialAppraisalReport : Entity
     public decimal? YieldHeadroomPercent { get; private set; }
     public decimal? PriceHeadroomPercent { get; private set; }
 
+    // Version 2 figures
+    public decimal? GrossOutputKg { get; private set; }
+    public decimal? NetMarketableKg { get; private set; }
+    public decimal? FieldCosts { get; private set; }
+    public decimal? DirectProjectCost { get; private set; }
+    public decimal? BankCharges { get; private set; }
+    public decimal? RevenueCoverage { get; private set; }
+    public decimal? Bcr { get; private set; }
+    public decimal? LoanToTurnoverPercent { get; private set; }
+    public decimal? BorrowerEquity { get; private set; }
+    public decimal? EquityPercent { get; private set; }
+    public RhshfAppraisalVerdict? SuggestedVerdict { get; private set; }
+
     // ── Thresholds in force when this appraisal was taken ─────────────────
     // Snapshotted so a historical report can be read back against the policy of its own time.
     public decimal ThresholdMinDscr { get; private set; }
@@ -63,93 +102,69 @@ public class RhshfFinancialAppraisalReport : Entity
     public decimal ThresholdHurdleRatePercent { get; private set; }
     public decimal ThresholdMinYieldHeadroomPercent { get; private set; }
     public decimal ThresholdMinPriceHeadroomPercent { get; private set; }
+    public decimal? ThresholdMinBorrowerEquityPercent { get; private set; }
+    public decimal? ThresholdMaxLoanToPeakTurnoverPercent { get; private set; }
+    public decimal? ThresholdObligorLimit { get; private set; }
+    public decimal? ThresholdMinBcr { get; private set; }
 
     // ── Gate outcomes ─────────────────────────────────────────────────────
     public bool DscrPass { get; private set; }
+    // Version 1 gates; version 2 still records them, as supporting figures.
     public bool GrossMarginPass { get; private set; }
     public bool IrrPass { get; private set; }
     public bool YieldHeadroomPass { get; private set; }
     public bool PriceHeadroomPass { get; private set; }
-    public bool AllGatesPass => DscrPass && GrossMarginPass && IrrPass && YieldHeadroomPass && PriceHeadroomPass;
-    public int GatesPassed => (DscrPass ? 1 : 0) + (GrossMarginPass ? 1 : 0) + (IrrPass ? 1 : 0)
-        + (YieldHeadroomPass ? 1 : 0) + (PriceHeadroomPass ? 1 : 0);
+    // Version 2 gates
+    public bool? EquityPass { get; private set; }
+    public bool? TurnoverCapPass { get; private set; }
+    public bool? ObligorPass { get; private set; }
+    public bool? NpvPass { get; private set; }
+    public bool? BcrPass { get; private set; }
 
-    /// <summary>
-    /// Each failed gate, named with the figure it reached and the figure it needed. Empty when every
-    /// gate passed.
-    /// <para>
-    /// One implementation for both places this is said — the refusal when an officer tries to save a
-    /// Pass without a justification, and the AI advisory's narrative — so the officer cannot be told
-    /// two different stories about the same five numbers.
-    /// </para>
-    /// <para>
-    /// <paramref name="irrFraction"/> is a fraction, not a percentage: RhshfViabilityCalculator
-    /// returns 0.18 for 18%, and that is what is stored on <see cref="Irr"/>. It is scaled here for
-    /// display, which the advisory narrative previously failed to do — it reported a genuine 18% IRR
-    /// to credit officers as "0.2%".
-    /// </para>
-    /// </summary>
-    public static IReadOnlyList<string> DescribeFailedGates(
-        RhshfAppraisalThresholds thresholds,
-        decimal dscr,
-        decimal grossMarginPercent,
-        decimal? irrFraction,
-        decimal? yieldHeadroomPercent,
-        decimal? priceHeadroomPercent)
-    {
-        var failed = new List<string>();
+    public bool IsBankModel => ModelVersion >= BankModel;
 
-        if (dscr < thresholds.MinDscr)
-            failed.Add($"DSCR is {dscr:N2} against a minimum of {thresholds.MinDscr:N2}");
+    /// <summary>The acceptance criteria this report was measured against, in order, each with the
+    /// figure reached and the bar it had to clear.</summary>
+    public IReadOnlyList<RhshfAppraisalGate> Gates(string currency = "NGN") => IsBankModel
+        ? RhshfAppraisalGate.BankGates(
+            EquityPercent ?? 0m, 100m - (EquityPercent ?? 0m), LoanToTurnoverPercent, FinancedInputCost,
+            NetPresentValue, Bcr ?? 0m, Dscr,
+            EquityPass == true, TurnoverCapPass == true, ObligorPass == true, NpvPass == true, BcrPass == true, DscrPass,
+            ThresholdMinBorrowerEquityPercent ?? 0m, ThresholdMaxLoanToPeakTurnoverPercent ?? 0m,
+            ThresholdObligorLimit ?? 0m, ThresholdMinBcr ?? 0m, ThresholdMinDscr, ThresholdHurdleRatePercent, currency)
+        : CrmsModelGates();
 
-        if (grossMarginPercent < thresholds.MinGrossMarginPercent)
-            failed.Add($"gross margin is {grossMarginPercent:N1}% against a minimum of {thresholds.MinGrossMarginPercent:N1}%");
+    public bool AllGatesPass => Gates().All(g => g.Pass);
+    public int GatesPassed => Gates().Count(g => g.Pass);
+    public int GateCount => Gates().Count;
 
-        // A null IRR means the cash-flow series never changes sign, so there is no rate to compare —
-        // it fails rather than being quietly treated as a pass, and the officer is told why.
-        if (irrFraction is null)
-            failed.Add("IRR cannot be computed from the projected cash flows (the series never turns positive)");
-        else if (irrFraction.Value * 100m < thresholds.HurdleRatePercent)
-            failed.Add($"IRR is {irrFraction.Value * 100m:N1}% against a hurdle of {thresholds.HurdleRatePercent:N1}%");
+    /// <summary>Each failed gate, named with the figure it reached and the figure it needed, measured
+    /// against the thresholds snapshotted on this report. Empty when every gate passed.</summary>
+    public IReadOnlyList<string> FailedGateDescriptions() =>
+        Gates().Where(g => !g.Pass).Select(g => g.Failure).ToList();
 
-        if (yieldHeadroomPercent is null)
-            failed.Add("yield headroom cannot be computed (no break-even yield from the farm plan)");
-        else if (yieldHeadroomPercent.Value < thresholds.MinYieldHeadroomPercent)
-            failed.Add($"yield headroom is {yieldHeadroomPercent.Value:N1}% against a minimum of {thresholds.MinYieldHeadroomPercent:N1}%");
-
-        if (priceHeadroomPercent is null)
-            failed.Add("price headroom cannot be computed (no break-even price from the farm plan)");
-        else if (priceHeadroomPercent.Value < thresholds.MinPriceHeadroomPercent)
-            failed.Add($"price headroom is {priceHeadroomPercent.Value:N1}% against a minimum of {thresholds.MinPriceHeadroomPercent:N1}%");
-
-        return failed;
-    }
-
-    /// <summary>The same descriptions for an already-saved report, measured against the thresholds
-    /// snapshotted on it rather than today's policy.</summary>
-    public IReadOnlyList<string> FailedGateDescriptions()
-    {
-        var failed = new List<string>();
-
-        if (!DscrPass)
-            failed.Add($"DSCR is {Dscr:N2} against a minimum of {ThresholdMinDscr:N2}");
-        if (!GrossMarginPass)
-            failed.Add($"gross margin is {GrossMarginPercent:N1}% against a minimum of {ThresholdMinGrossMarginPercent:N1}%");
-        if (!IrrPass)
-            failed.Add(Irr is null
+    private IReadOnlyList<RhshfAppraisalGate> CrmsModelGates() =>
+    [
+        new("DSCR", $"{Dscr:N2}", $"At least {ThresholdMinDscr:N2}", DscrPass,
+            $"DSCR is {Dscr:N2} against a minimum of {ThresholdMinDscr:N2}"),
+        new("Gross margin", $"{GrossMarginPercent:N1}%", $"At least {ThresholdMinGrossMarginPercent:N1}%", GrossMarginPass,
+            $"gross margin is {GrossMarginPercent:N1}% against a minimum of {ThresholdMinGrossMarginPercent:N1}%"),
+        // IRR is stored as a fraction (0.18 for 18%) and scaled here for display.
+        new("IRR", Irr is null ? "n/a" : $"{Irr.Value * 100m:N1}%", $"At least {ThresholdHurdleRatePercent:N1}%", IrrPass,
+            Irr is null
                 ? "IRR cannot be computed from the projected cash flows (the series never turns positive)"
-                : $"IRR is {Irr.Value * 100m:N1}% against a hurdle of {ThresholdHurdleRatePercent:N1}%");
-        if (!YieldHeadroomPass)
-            failed.Add(YieldHeadroomPercent is null
+                : $"IRR is {Irr.Value * 100m:N1}% against a hurdle of {ThresholdHurdleRatePercent:N1}%"),
+        new("Yield headroom", YieldHeadroomPercent is null ? "n/a" : $"{YieldHeadroomPercent.Value:N1}%",
+            $"At least {ThresholdMinYieldHeadroomPercent:N1}%", YieldHeadroomPass,
+            YieldHeadroomPercent is null
                 ? "yield headroom cannot be computed (no break-even yield from the farm plan)"
-                : $"yield headroom is {YieldHeadroomPercent.Value:N1}% against a minimum of {ThresholdMinYieldHeadroomPercent:N1}%");
-        if (!PriceHeadroomPass)
-            failed.Add(PriceHeadroomPercent is null
+                : $"yield headroom is {YieldHeadroomPercent.Value:N1}% against a minimum of {ThresholdMinYieldHeadroomPercent:N1}%"),
+        new("Price headroom", PriceHeadroomPercent is null ? "n/a" : $"{PriceHeadroomPercent.Value:N1}%",
+            $"At least {ThresholdMinPriceHeadroomPercent:N1}%", PriceHeadroomPass,
+            PriceHeadroomPercent is null
                 ? "price headroom cannot be computed (no break-even price from the farm plan)"
-                : $"price headroom is {PriceHeadroomPercent.Value:N1}% against a minimum of {ThresholdMinPriceHeadroomPercent:N1}%");
-
-        return failed;
-    }
+                : $"price headroom is {PriceHeadroomPercent.Value:N1}% against a minimum of {ThresholdMinPriceHeadroomPercent:N1}%"),
+    ];
 
     // ── Officer conclusion ────────────────────────────────────────────────
     public RhshfRepaymentCapacityRating RepaymentCapacityRating { get; private set; }
@@ -163,9 +178,7 @@ public class RhshfFinancialAppraisalReport : Entity
 
     public static Result<RhshfFinancialAppraisalReport> Create(
         Guid rhshfCreditProfileId, int cycleNumber, Guid preparedByUserId,
-        decimal ownProductionCost, decimal harvestAndLogisticsCost, int cycleMonths, decimal interestRatePercent,
-        string? assumptionBasisNote,
-        IReadOnlyList<RhshfFarmPlan> farmPlans, decimal financedInputCost,
+        RhshfAppraisalAssumptions assumptions, IReadOnlyList<RhshfFarmPlan> farmPlans, decimal financedInputCost,
         RhshfAppraisalThresholds thresholds,
         RhshfCreditRecommendation recommendation, string? summaryNotes, string? overrideJustification)
     {
@@ -177,8 +190,7 @@ public class RhshfFinancialAppraisalReport : Entity
         };
 
         var result = report.Populate(
-            preparedByUserId, ownProductionCost, harvestAndLogisticsCost, cycleMonths, interestRatePercent,
-            assumptionBasisNote, farmPlans, financedInputCost, thresholds,
+            preparedByUserId, assumptions, farmPlans, financedInputCost, thresholds,
             recommendation, summaryNotes, overrideJustification);
 
         return result.IsFailure
@@ -186,22 +198,18 @@ public class RhshfFinancialAppraisalReport : Entity
             : Result.Success(report);
     }
 
+    /// <summary>Re-saves the cycle's appraisal. A version 1 report becomes version 2.</summary>
     public Result Update(
-        Guid preparedByUserId,
-        decimal ownProductionCost, decimal harvestAndLogisticsCost, int cycleMonths, decimal interestRatePercent,
-        string? assumptionBasisNote,
+        Guid preparedByUserId, RhshfAppraisalAssumptions assumptions,
         IReadOnlyList<RhshfFarmPlan> farmPlans, decimal financedInputCost,
         RhshfAppraisalThresholds thresholds,
         RhshfCreditRecommendation recommendation, string? summaryNotes, string? overrideJustification)
         => Populate(
-            preparedByUserId, ownProductionCost, harvestAndLogisticsCost, cycleMonths, interestRatePercent,
-            assumptionBasisNote, farmPlans, financedInputCost, thresholds,
+            preparedByUserId, assumptions, farmPlans, financedInputCost, thresholds,
             recommendation, summaryNotes, overrideJustification);
 
     private Result Populate(
-        Guid preparedByUserId,
-        decimal ownProductionCost, decimal harvestAndLogisticsCost, int cycleMonths, decimal interestRatePercent,
-        string? assumptionBasisNote,
+        Guid preparedByUserId, RhshfAppraisalAssumptions a,
         IReadOnlyList<RhshfFarmPlan> farmPlans, decimal financedInputCost,
         RhshfAppraisalThresholds thresholds,
         RhshfCreditRecommendation recommendation, string? summaryNotes, string? overrideJustification)
@@ -210,115 +218,113 @@ public class RhshfFinancialAppraisalReport : Entity
             return Result.Failure("The preparing officer is required.");
         if (farmPlans.Count == 0)
             return Result.Failure("At least one farm plan (crop, hectares, yield, price) is required before appraising.");
-        if (cycleMonths <= 0)
-            return Result.Failure("The production cycle length in months must be greater than zero.");
-        if (ownProductionCost < 0 || harvestAndLogisticsCost < 0)
+        if (a.TenorMonths <= 0)
+            return Result.Failure("The loan tenor in months must be greater than zero.");
+        if (a.FieldOpCostPerHectare < 0 || a.ManagementOverheads < 0)
             return Result.Failure("Costs cannot be negative.");
-        if (interestRatePercent < 0)
+        if (a.AggregationLossPercent is < 0 or >= 100)
+            return Result.Failure("The aggregation loss allowance must be from 0% up to, but not including, 100%.");
+        if (a.InterestRatePercent < 0)
             return Result.Failure("Interest rate cannot be negative.");
 
-        var grossRevenue = farmPlans.Sum(p => p.ExpectedRevenue);
-        var totalHectares = farmPlans.Sum(p => p.Hectares);
-        var totalOutputKg = farmPlans.Sum(p => p.ExpectedOutputKg);
-
-        var viability = RhshfViabilityCalculator.Compute(
-            grossRevenue, financedInputCost, ownProductionCost, harvestAndLogisticsCost,
-            interestRatePercent, cycleMonths);
-
-        // Blended figures are what the break-even sensitivities are measured against when a case
-        // carries multiple crops.
-        var blendedYield = totalHectares == 0 ? 0m : totalOutputKg / totalHectares;
-        var blendedPrice = totalOutputKg == 0 ? 0m : grossRevenue / totalOutputKg;
-
-        var breakEvenYield = RhshfViabilityCalculator.BreakEvenYieldPerHectare(
-            totalHectares, blendedPrice, viability.OwnCashCosts, viability.AmountDueAtHarvest);
-        var breakEvenPrice = RhshfViabilityCalculator.BreakEvenPricePerKg(
-            totalHectares, blendedYield, viability.OwnCashCosts, viability.AmountDueAtHarvest);
-
-        var yieldHeadroom = RhshfViabilityCalculator.HeadroomPercent(blendedYield, breakEvenYield);
-        var priceHeadroom = RhshfViabilityCalculator.HeadroomPercent(blendedPrice, breakEvenPrice);
-
-        var npvAtHurdle = RhshfViabilityCalculator.Npv(
-            [-ownProductionCost, grossRevenue - harvestAndLogisticsCost - viability.AmountDueAtHarvest],
-            cycleMonths / 12m, thresholds.HurdleRatePercent);
-
-        // ── Gates ─────────────────────────────────────────────────────────
-        var dscrPass = viability.Dscr >= thresholds.MinDscr;
-        var marginPass = viability.GrossMarginPercent >= thresholds.MinGrossMarginPercent;
-        // A null IRR (no sign change in the series) cannot clear the hurdle — it fails rather than
-        // being quietly treated as a pass.
-        var irrPass = viability.Irr.HasValue && viability.Irr.Value * 100m >= thresholds.HurdleRatePercent;
-        var yieldPass = yieldHeadroom.HasValue && yieldHeadroom.Value >= thresholds.MinYieldHeadroomPercent;
-        var pricePass = priceHeadroom.HasValue && priceHeadroom.Value >= thresholds.MinPriceHeadroomPercent;
-
-        var allPass = dscrPass && marginPass && irrPass && yieldPass && pricePass;
+        var limits = thresholds.ToBankModelLimits();
+        var r = RhshfViabilityCalculator.ComputeBankModel(
+            new RhshfBankModelInputs(
+                farmPlans.Select(p => new RhshfCropLine(p.Hectares, p.ExpectedYieldKgPerHectare, p.ExpectedPricePerKg)).ToList(),
+                financedInputCost, a.FieldOpCostPerHectare, a.ManagementOverheads, a.AggregationLossPercent,
+                a.InterestRatePercent, a.TenorMonths, a.PeakTurnover, a.UpfrontFees),
+            limits);
 
         // Thresholds are enforced, not decorative. NAMP lets an officer record Pass with every metric
-        // failing; here an override is permitted but must carry a written justification.
-        if (recommendation == RhshfCreditRecommendation.Pass && !allPass
+        // failing; here an override is permitted but must carry a written justification naming the
+        // figures it overrides.
+        if (recommendation == RhshfCreditRecommendation.Pass && !r.AllGatesPass
             && string.IsNullOrWhiteSpace(overrideJustification))
         {
-            // Name the gates and the margin by which each missed. "One or more viability gates
-            // failed" left the officer to work out which of five it was, and by how much, from a
-            // screen they had just filled in — and the override justification they are being asked
-            // to write is precisely a statement about those specific numbers.
-            var failed = DescribeFailedGates(
-                thresholds, viability.Dscr, viability.GrossMarginPercent, viability.Irr,
-                yieldHeadroom, priceHeadroom);
-
+            var failed = r.Gates(limits, "NGN").Where(g => !g.Pass).Select(g => g.Failure).ToList();
             return Result.Failure(
                 $"A Pass recommendation requires a written override justification, because "
-                + $"{(failed.Count == 1 ? "this viability gate failed" : $"these {failed.Count} viability gates failed")}: "
+                + $"{(failed.Count == 1 ? "this acceptance criterion failed" : $"these {failed.Count} acceptance criteria failed")}: "
                 + string.Join("; ", failed) + ".");
         }
 
+        ModelVersion = BankModel;
         PreparedByUserId = preparedByUserId;
         SavedAt = DateTime.UtcNow;
 
-        OwnProductionCost = ownProductionCost;
-        HarvestAndLogisticsCost = harvestAndLogisticsCost;
-        CycleMonths = cycleMonths;
-        InterestRatePercent = interestRatePercent;
-        AssumptionBasisNote = assumptionBasisNote;
+        OwnProductionCost = 0m;
+        HarvestAndLogisticsCost = 0m;
+        CycleMonths = a.TenorMonths;
+        InterestRatePercent = a.InterestRatePercent;
+        AssumptionBasisNote = a.AssumptionBasisNote;
+        FieldOpCostPerHectare = a.FieldOpCostPerHectare;
+        ManagementOverheads = a.ManagementOverheads;
+        AggregationLossPercent = a.AggregationLossPercent;
+        BankChargesPercent = limits.BankChargesPercent;
+        PeakTurnover = a.PeakTurnover;
+        PeakTurnoverYear = a.PeakTurnover.HasValue ? a.PeakTurnoverYear : null;
+        UpfrontFees = r.UpfrontFees;
 
-        GrossRevenue = viability.GrossRevenue;
-        FinancedInputCost = viability.FinancedInputCost;
-        OwnCashCosts = viability.OwnCashCosts;
-        InterestCharge = viability.InterestCharge;
-        TotalCost = viability.TotalCost;
-        AmountDueAtHarvest = viability.AmountDueAtHarvest;
-        CashAvailableForDebtService = viability.CashAvailableForDebtService;
-        GrossMargin = viability.GrossMargin;
-        GrossMarginPercent = viability.GrossMarginPercent;
-        Dscr = viability.Dscr;
-        NetReturnToFarmer = viability.NetReturnToFarmer;
-        Irr = viability.Irr;
-        NetPresentValue = Math.Round(npvAtHurdle, 2, MidpointRounding.AwayFromZero);
+        GrossRevenue = r.GrossRevenue;
+        FinancedInputCost = r.FinancedCost;
+        OwnCashCosts = r.FieldCosts + r.Overheads + r.BankCharges;
+        InterestCharge = r.Interest;
+        TotalCost = r.DirectCost + r.Overheads + r.Interest + r.BankCharges;
+        AmountDueAtHarvest = r.AmountDue;
+        CashAvailableForDebtService = r.CashForDebtService;
+        GrossMargin = r.NetProfit;
+        GrossMarginPercent = r.GrossMarginPercent;
+        Dscr = r.Dscr;
+        NetReturnToFarmer = r.NetReturnToFarmer;
+        Irr = r.Irr;
+        NetPresentValue = r.Npv;
 
-        TotalHectares = totalHectares;
-        BlendedYieldKgPerHectare = Math.Round(blendedYield, 2, MidpointRounding.AwayFromZero);
-        BlendedPricePerKg = Math.Round(blendedPrice, 2, MidpointRounding.AwayFromZero);
-        BreakEvenYieldKgPerHectare = breakEvenYield.HasValue ? Math.Round(breakEvenYield.Value, 2, MidpointRounding.AwayFromZero) : null;
-        BreakEvenPricePerKg = breakEvenPrice.HasValue ? Math.Round(breakEvenPrice.Value, 2, MidpointRounding.AwayFromZero) : null;
-        YieldHeadroomPercent = yieldHeadroom.HasValue ? Math.Round(yieldHeadroom.Value, 2, MidpointRounding.AwayFromZero) : null;
-        PriceHeadroomPercent = priceHeadroom.HasValue ? Math.Round(priceHeadroom.Value, 2, MidpointRounding.AwayFromZero) : null;
+        TotalHectares = r.TotalHectares;
+        BlendedYieldKgPerHectare = r.BlendedYieldKgPerHectare;
+        BlendedPricePerKg = r.BlendedPricePerKg;
+        BreakEvenYieldKgPerHectare = r.BreakEvenYieldKgPerHectare;
+        BreakEvenPricePerKg = r.BreakEvenPricePerKg;
+        YieldHeadroomPercent = r.YieldHeadroomPercent;
+        PriceHeadroomPercent = r.PriceHeadroomPercent;
+
+        GrossOutputKg = r.GrossOutputKg;
+        NetMarketableKg = r.NetMarketableKg;
+        FieldCosts = r.FieldCosts;
+        DirectProjectCost = r.DirectCost;
+        BankCharges = r.BankCharges;
+        RevenueCoverage = r.RevenueCoverage;
+        Bcr = r.Bcr;
+        LoanToTurnoverPercent = r.LoanToTurnoverPercent;
+        BorrowerEquity = r.BorrowerEquity;
+        EquityPercent = r.EquityPercent;
+        SuggestedVerdict = r.Verdict;
 
         ThresholdMinDscr = thresholds.MinDscr;
         ThresholdMinGrossMarginPercent = thresholds.MinGrossMarginPercent;
         ThresholdHurdleRatePercent = thresholds.HurdleRatePercent;
         ThresholdMinYieldHeadroomPercent = thresholds.MinYieldHeadroomPercent;
         ThresholdMinPriceHeadroomPercent = thresholds.MinPriceHeadroomPercent;
+        ThresholdMinBorrowerEquityPercent = thresholds.MinBorrowerEquityPercent;
+        ThresholdMaxLoanToPeakTurnoverPercent = thresholds.MaxLoanToPeakTurnoverPercent;
+        ThresholdObligorLimit = thresholds.ObligorLimit;
+        ThresholdMinBcr = thresholds.MinBcr;
 
-        DscrPass = dscrPass;
-        GrossMarginPass = marginPass;
-        IrrPass = irrPass;
-        YieldHeadroomPass = yieldPass;
-        PriceHeadroomPass = pricePass;
+        DscrPass = r.DscrPass;
+        EquityPass = r.EquityPass;
+        TurnoverCapPass = r.TurnoverCapPass;
+        ObligorPass = r.ObligorPass;
+        NpvPass = r.NpvPass;
+        BcrPass = r.BcrPass;
+        // Supporting figures against the old pass marks, recorded but no longer deciding.
+        GrossMarginPass = r.GrossMarginPercent >= thresholds.MinGrossMarginPercent;
+        IrrPass = r.Irr.HasValue && r.Irr.Value * 100m >= thresholds.HurdleRatePercent;
+        YieldHeadroomPass = r.YieldHeadroomPercent is { } yh && yh >= thresholds.MinYieldHeadroomPercent;
+        PriceHeadroomPass = r.PriceHeadroomPercent is { } ph && ph >= thresholds.MinPriceHeadroomPercent;
 
-        RepaymentCapacityRating = RateCapacity(viability.Dscr, thresholds.MinDscr);
+        RepaymentCapacityRating = RateCapacity(r.Dscr, thresholds.MinDscr);
         CreditOfficerRecommendation = recommendation;
         SummaryNotes = summaryNotes;
-        OverrideJustification = allPass ? null : overrideJustification;
+        OverrideJustification = r.AllGatesPass ? null : overrideJustification;
 
         return Result.Success();
     }
@@ -333,3 +339,17 @@ public class RhshfFinancialAppraisalReport : Entity
         _ => RhshfRepaymentCapacityRating.Insufficient,
     };
 }
+
+/// <summary>Everything an appraisal is computed from besides the farm plans and the loan amount: the
+/// officer's three assumptions, the product's terms, and what the FAC's statements and the product's
+/// charges say.</summary>
+public record RhshfAppraisalAssumptions(
+    decimal FieldOpCostPerHectare,
+    decimal ManagementOverheads,
+    decimal AggregationLossPercent,
+    int TenorMonths,
+    decimal InterestRatePercent,
+    decimal? PeakTurnover,
+    int? PeakTurnoverYear,
+    decimal UpfrontFees,
+    string? AssumptionBasisNote);

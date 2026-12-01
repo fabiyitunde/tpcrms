@@ -126,4 +126,54 @@ public class CreditAppraisalPdfTests
 
         AssertPdf(Generator.Rhshf(doc, "Musa Bello", PrintedAt), "rhshf-sparse");
     }
+
+    // ── RH-SHF on the bank's calculator (saved from 2026-11-30) ──────────────────────────────────
+
+    private static RhshfFinancialAppraisalDto RhshfBankAppraisal(bool noTurnover = false)
+    {
+        var v1 = RhshfAppraisal();
+        var gates = CRMS.Domain.Aggregates.Rhshf.RhshfAppraisalGate.BankGates(
+            equityPercent: 31.2m, debtPercent: 68.8m, loanToTurnoverPercent: noTurnover ? null : 72m, financedCost: 180_000_000m,
+            npv: 160_000_000m, bcr: 1.72m, dscr: 2.1m,
+            equityPass: true, turnoverPass: !noTurnover, obligorPass: true, npvPass: true, bcrPass: true, dscrPass: true,
+            minEquityPercent: 20m, maxLoanToTurnoverPercent: 200m, obligorLimit: 10_000_000_000m,
+            minBcr: 1m, minDscr: 1.2m, hurdleRatePercent: 15m, currency: "NGN");
+        var report = v1.Report! with
+        {
+            ModelVersion = 2,
+            Gates = gates,
+            Bank = new RhshfBankAppraisalDto(
+                FieldOpCostPerHectare: 350_000m, ManagementOverheads: 18_600_000m, AggregationLossPercent: 0.5m,
+                BankChargesPercent: 1m, PeakTurnover: noTurnover ? null : 250_000_000m, PeakTurnoverYear: noTurnover ? null : 2025,
+                UpfrontFees: 3_600_000m, GrossOutputKg: 768_000m, NetMarketableKg: 764_160m, FieldCosts: 63_000_000m,
+                DirectProjectCost: 243_000_000m, BankCharges: 4_467_600m, NetProfit: 164_492_400m, RevenueCoverage: 2.36m,
+                Bcr: 1.72m, LoanToTurnoverPercent: noTurnover ? null : 72m, BorrowerEquity: 81_600_000m, EquityPercent: 31.2m,
+                CashAfterRepayment: 152_000_000m,
+                Verdict: noTurnover ? CRMS.Domain.Aggregates.Rhshf.RhshfAppraisalVerdict.NotRecommended
+                                    : CRMS.Domain.Aggregates.Rhshf.RhshfAppraisalVerdict.Recommended,
+                MinBorrowerEquityPercent: 20m, MaxLoanToPeakTurnoverPercent: 200m, ObligorLimit: 10_000_000_000m,
+                MinBcr: 1m, HurdleRatePercent: 15m),
+        };
+        return v1 with
+        {
+            Report = report,
+            CompanyName = "Iveren Agro Ltd", RcNumber = "RC1234567", State = "Benue", Lga = "Makurdi", FarmerCount = 180,
+        };
+    }
+
+    [Fact]
+    public void Rhshf_bank_model_prints_as_the_committee_memo()
+    {
+        var doc = new RhshfAppraisalDocument(Case("RH-SHF Dry-Season Inputs", "RHSHF-2026-142548"), RhshfBankAppraisal());
+
+        AssertPdf(Generator.Rhshf(doc, "Musa Bello", PrintedAt), "rhshf-bank-model");
+    }
+
+    [Fact]
+    public void Rhshf_bank_model_with_no_turnover_on_file()
+    {
+        var doc = new RhshfAppraisalDocument(Case("RH-SHF Dry-Season Inputs", "RHSHF-2026-142549"), RhshfBankAppraisal(noTurnover: true));
+
+        AssertPdf(Generator.Rhshf(doc, "Musa Bello", PrintedAt), "rhshf-bank-model-no-turnover");
+    }
 }

@@ -7408,6 +7408,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<decimal>("BankChargesPercent")
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -7421,6 +7424,15 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<decimal>("MaxLoanToPeakTurnoverPercent")
+                        .HasColumnType("decimal(12,4)");
+
+                    b.Property<decimal>("MinBcr")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal>("MinBorrowerEquityPercent")
+                        .HasColumnType("decimal(10,4)");
 
                     b.Property<decimal>("MinDscr")
                         .HasColumnType("decimal(10,4)");
@@ -7440,6 +7452,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<string>("ModifiedBy")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
+
+                    b.Property<decimal>("ObligorLimit")
+                        .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
 
@@ -8551,17 +8566,35 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<decimal?>("AggregationLossPercent")
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<decimal>("AmountDueAtHarvest")
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("AssumptionBasisNote")
                         .HasColumnType("longtext");
 
+                    b.Property<decimal?>("BankCharges")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("BankChargesPercent")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal?>("Bcr")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<bool?>("BcrPass")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<decimal>("BlendedPricePerKg")
                         .HasColumnType("decimal(18,4)");
 
                     b.Property<decimal>("BlendedYieldKgPerHectare")
                         .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal?>("BorrowerEquity")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal?>("BreakEvenPricePerKg")
                         .HasColumnType("decimal(18,4)");
@@ -8591,11 +8624,26 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<int>("CycleNumber")
                         .HasColumnType("int");
 
+                    b.Property<decimal?>("DirectProjectCost")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("Dscr")
                         .HasColumnType("decimal(10,4)");
 
                     b.Property<bool>("DscrPass")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<bool?>("EquityPass")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<decimal?>("EquityPercent")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal?>("FieldCosts")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("FieldOpCostPerHectare")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("FinancedInputCost")
                         .HasColumnType("decimal(18,2)");
@@ -8608,6 +8656,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("GrossMarginPercent")
                         .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal?>("GrossOutputKg")
+                        .HasColumnType("decimal(18,3)");
 
                     b.Property<decimal>("GrossRevenue")
                         .HasColumnType("decimal(18,2)");
@@ -8627,6 +8678,17 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IrrPass")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<decimal?>("LoanToTurnoverPercent")
+                        .HasColumnType("decimal(12,4)");
+
+                    b.Property<decimal?>("ManagementOverheads")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ModelVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime(6)");
 
@@ -8634,11 +8696,20 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<decimal?>("NetMarketableKg")
+                        .HasColumnType("decimal(18,3)");
+
                     b.Property<decimal>("NetPresentValue")
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("NetReturnToFarmer")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool?>("NpvPass")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool?>("ObligorPass")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<string>("OverrideJustification")
                         .HasColumnType("longtext");
@@ -8648,6 +8719,12 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("OwnProductionCost")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("PeakTurnover")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("PeakTurnoverYear")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("PreparedByUserId")
                         .HasColumnType("char(36)");
@@ -8663,16 +8740,32 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<decimal?>("RevenueCoverage")
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<Guid>("RhshfCreditProfileId")
                         .HasColumnType("char(36)");
 
                     b.Property<DateTime>("SavedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("SuggestedVerdict")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<string>("SummaryNotes")
                         .HasColumnType("longtext");
 
                     b.Property<decimal>("ThresholdHurdleRatePercent")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal?>("ThresholdMaxLoanToPeakTurnoverPercent")
+                        .HasColumnType("decimal(12,4)");
+
+                    b.Property<decimal?>("ThresholdMinBcr")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal?>("ThresholdMinBorrowerEquityPercent")
                         .HasColumnType("decimal(10,4)");
 
                     b.Property<decimal>("ThresholdMinDscr")
@@ -8687,11 +8780,20 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("ThresholdMinYieldHeadroomPercent")
                         .HasColumnType("decimal(10,4)");
 
+                    b.Property<decimal?>("ThresholdObligorLimit")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("TotalCost")
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("TotalHectares")
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<bool?>("TurnoverCapPass")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<decimal?>("UpfrontFees")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<bool>("YieldHeadroomPass")
                         .HasColumnType("tinyint(1)");

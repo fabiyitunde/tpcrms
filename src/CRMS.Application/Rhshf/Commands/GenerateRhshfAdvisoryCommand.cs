@@ -359,8 +359,8 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
                 LeverageAssessment: "N/A — single-cycle input financing, no balance sheet",
                 ProfitabilityAssessment: appraisal.RepaymentCapacityRating.ToString(),
                 OverallAssessment: appraisal.AllGatesPass
-                    ? "All five viability gates passed."
-                    : $"{appraisal.GatesPassed} of 5 viability gates passed. Failing: {FailedGates(appraisal)}.",
+                    ? $"All {appraisal.GateCount} viability gates passed."
+                    : $"{appraisal.GatesPassed} of {appraisal.GateCount} viability gates passed. Failing: {FailedGates(appraisal)}.",
                 IsUnverified: false),
         ];
     }
@@ -423,7 +423,7 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
                 $"Viability appraisal over a {appraisal.CycleMonths}-month cycle at {appraisal.InterestRatePercent:N1}% interest: " +
                 $"gross revenue {profile.Currency} {appraisal.GrossRevenue:N0}, amount due at harvest {profile.Currency} {appraisal.AmountDueAtHarvest:N0}, " +
                 $"DSCR {appraisal.Dscr:N2}, gross margin {appraisal.GrossMarginPercent:N1}%, " +
-                $"IRR {(appraisal.Irr is null ? "not computable" : $"{appraisal.Irr:N1}%")}, " +
+                $"IRR {(appraisal.Irr is null ? "not computable" : $"{appraisal.Irr.Value * 100m:N1}%")}, " +
                 $"NPV {profile.Currency} {appraisal.NetPresentValue:N0}, " +
                 $"net return to the farmer {profile.Currency} {appraisal.NetReturnToFarmer:N0}.");
 
@@ -437,8 +437,22 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
                     $"(to {profile.Currency} {appraisal.BreakEvenPricePerKg:N2}/kg) before the facility stops covering itself.");
             }
 
+            if (appraisal.IsBankModel)
+            {
+                // The bank's own acceptance figures, so the model weighs the case on the criteria the
+                // committee will.
+                lines.Add(
+                    $"Bank appraisal model: net project profit {profile.Currency} {appraisal.GrossMargin:N0}, " +
+                    $"benefit-cost ratio {appraisal.Bcr:N2}, sales covering the repayment {appraisal.RevenueCoverage:N1} times, " +
+                    $"borrower equity {appraisal.EquityPercent:N1}% of project cost, " +
+                    (appraisal.LoanToTurnoverPercent is { } ltt
+                        ? $"loan {ltt:N0}% of peak annual turnover. "
+                        : "no turnover on file to measure the loan against. ") +
+                    $"Suggested outcome: {appraisal.SuggestedVerdict}.");
+            }
+
             lines.Add(appraisal.AllGatesPass
-                ? "All five viability gates passed."
+                ? $"All {appraisal.GateCount} viability gates passed."
                 : $"Viability gates failed: {FailedGates(appraisal)}.");
 
             lines.Add($"Credit Officer recommendation: {appraisal.CreditOfficerRecommendation}.");

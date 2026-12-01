@@ -209,7 +209,9 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
 
     private static void ComposeAppraisal(ColumnDescriptor col, RhshfLoanPackData data, string ccy)
     {
-        Section(col, "Financial Appraisal (Crop Economics)");
+        Section(col, data.FinancialAppraisal?.Report?.Bank is not null
+            ? "Financial Appraisal (BOA Credit Appraisal Calculator)"
+            : "Financial Appraisal (Crop Economics)");
         ComposeFinancialAppraisal(col, data.FinancialAppraisal, ccy);
     }
 
@@ -223,6 +225,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
     {
         if (fa is null || fa.Report is null) { Empty(col, "No financial appraisal has been saved for this cycle."); return; }
         var r = fa.Report;
+        if (r.Bank is { } bank) { ComposeBankAppraisal(col, fa, r, bank, ccy); return; }
         var t = fa.Thresholds;
 
         if (fa.FarmPlans.Count > 0)
@@ -243,7 +246,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
         }
 
         col.Item().Element(c => KeyValues(c,
-            ("Interest rate", $"{r.InterestRatePercent:0.##}% for the cycle"),
+            ("Interest rate", $"{r.InterestRatePercent:0.##}% a year"),
             ("Crop cycle", $"{r.CycleMonths} month(s)"),
             ("Gross revenue", $"{ccy} {r.GrossRevenue:N2}"),
             ("Financed input cost", $"{ccy} {r.FinancedInputCost:N2}"),
@@ -262,6 +265,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(2.2f); c.RelativeColumn(1.6f); c.RelativeColumn(1.6f); c.RelativeColumn(1); });
             Th(table, "Test", true); Th(table, "Result"); Th(table, "Must meet"); Th(table, "Outcome");
+            // Version 1 report: its own five tests. The marks are today's thresholds, as before.
             TestRow(table, "Debt service cover (DSCR)", r.Dscr.ToString("0.##"), $"≥ {t.MinDscr:0.##}", r.DscrPass);
             TestRow(table, "Gross margin", $"{r.GrossMarginPercent:0.##}%", $"≥ {t.MinGrossMarginPercent:0.##}%", r.GrossMarginPass);
             TestRow(table, "Internal rate of return", r.Irr is { } i ? $"{i * 100:0.##}%" : "—", $"≥ {t.HurdleRatePercent:0.##}%", r.IrrPass);
@@ -296,6 +300,169 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
         if (!string.IsNullOrWhiteSpace(r.OverrideJustification))
             Para(col, "Override justification", r.OverrideJustification);
         col.Item().PaddingTop(3).Text($"Prepared by {r.PreparedByName} on {r.SavedAt.ToLocalTime():dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
+    }
+
+    /// <summary>
+    /// A bank-model appraisal in the shape of BOA's credit appraisal calculator: obligor and facility,
+    /// economics of production, profitability and viability, the acceptance criteria with their
+    /// determination, the repayment, then the officer's conclusion.
+    /// </summary>
+    private static void ComposeBankAppraisal(
+        ColumnDescriptor col, RhshfFinancialAppraisalDto fa, RhshfAppraisalReportDto r, RhshfBankAppraisalDto b, string ccy)
+    {
+        var crops = string.Join(", ", fa.FarmPlans.Select(p => p.Crop).Distinct());
+        var location = JoinNonBlank(" / ", fa.State, fa.Lga);
+
+        col.Item().Text("Credit obligor and facility").SemiBold().FontSize(9);
+        col.Item().Element(c => KeyValues(c,
+            ("Applicant", JoinNonBlank("", fa.CompanyName)),
+            ("CAC registration", JoinNonBlank("", fa.RcNumber)),
+            ("Project location", location),
+            ("Value chain", JoinNonBlank("", crops)),
+            ("Loan facility", $"{ccy} {r.FinancedInputCost:N2}"),
+            ("Tenor and repayment", $"{r.CycleMonths} months, single bullet repayment"),
+            ("Pricing", $"{r.InterestRatePercent:0.##}% a year"),
+            ("Peak annual turnover", b.PeakTurnover is { } pt ? $"{ccy} {pt:N2} ({b.PeakTurnoverYear})" : "No audited statements captured"),
+            ("Upfront fees (core banking product)", $"{ccy} {b.UpfrontFees:N2}"),
+            ("Farmers", fa.FarmerCount is { } fc ? fc.ToString("N0") : "—")));
+
+        col.Item().PaddingTop(6).Text("Economics of production").SemiBold().FontSize(9);
+        if (fa.FarmPlans.Count > 0)
+        {
+            var keep = 1m - b.AggregationLossPercent / 100m;
+            col.Item().PaddingBottom(4).Table(table =>
+            {
+                table.ColumnsDefinition(c => { c.RelativeColumn(3); c.RelativeColumn(1.5f); c.RelativeColumn(1.6f); c.RelativeColumn(2); c.RelativeColumn(2.2f); });
+                Th(table, "Crop", true); Th(table, "Hectares"); Th(table, "Yield (t/ha)"); Th(table, "Off-take (/t)"); Th(table, "Sales after loss");
+                foreach (var p in fa.FarmPlans)
+                {
+                    Td(table, p.Crop, true);
+                    Td(table, p.Hectares.ToString("N1"));
+                    Td(table, (p.ExpectedYieldKgPerHectare / 1000m).ToString("N2"));
+                    Td(table, $"{ccy} {p.ExpectedPricePerKg * 1000m:N0}");
+                    Td(table, $"{ccy} {p.ExpectedRevenue * keep:N2}");
+                }
+            });
+        }
+        col.Item().Element(c => KeyValues(c,
+            ("Planted area", $"{r.TotalHectares:N1} ha"),
+            ("Aggregation loss allowance", $"{b.AggregationLossPercent:0.##}%"),
+            ("Marketable output", $"{b.NetMarketableKg / 1000m:N1} t"),
+            ("Gross sales revenue", $"{ccy} {r.GrossRevenue:N2}"),
+            ("Farmer field costs", $"{ccy} {b.FieldOpCostPerHectare:N2} /ha, {ccy} {b.FieldCosts:N2} in all"),
+            ("Management and overheads", $"{ccy} {b.ManagementOverheads:N2}"),
+            ("Bank charges on sales", $"{ccy} {b.BankCharges:N2} ({b.BankChargesPercent:0.##}%)"),
+            ("Direct project cost", $"{ccy} {b.DirectProjectCost:N2}")));
+
+        col.Item().PaddingTop(6).Text("Profitability and viability").SemiBold().FontSize(9);
+        col.Item().Element(c => KeyValues(c,
+            ("Net project profit", $"{ccy} {b.NetProfit:N2}"),
+            ("Interest", $"{ccy} {r.InterestCharge:N2}"),
+            ("Total repayment", $"{ccy} {r.AmountDueAtHarvest:N2}"),
+            ("Debt service coverage", $"{r.Dscr:N2}×"),
+            ($"NPV at {b.HurdleRatePercent:0.##}%", $"{ccy} {r.NetPresentValue:N2}"),
+            ("Benefit-cost ratio", b.Bcr.ToString("N2")),
+            ("Sales / repayment cover", $"{b.RevenueCoverage:N2}×"),
+            ("Equity / debt", $"{b.EquityPercent:N1}% / {b.DebtPercent:N1}%"),
+            ("Borrower equity", $"{ccy} {b.BorrowerEquity:N2}"),
+            ("Cash after repayment", $"{ccy} {b.CashAfterRepayment:N2} ({(b.CoversNextCycle ? "covers" : "does not cover")} next season's field costs and overheads; for information)"),
+            ("Repayment capacity", r.RepaymentCapacityRating.ToString())));
+
+        col.Item().PaddingTop(6).Text("Risk acceptance criteria").SemiBold().FontSize(9);
+        col.Item().Table(table =>
+        {
+            table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2.4f); c.RelativeColumn(2.2f); c.RelativeColumn(1.2f); });
+            Th(table, "Criterion", true); Th(table, "Benchmark", true); Th(table, "Applicant", true); Th(table, "Determination");
+            foreach (var g in r.Gates)
+            {
+                Td(table, g.Name, true);
+                Td(table, g.Benchmark, true);
+                Td(table, g.Actual, true);
+                table.Cell().BorderBottom(0.5f).BorderColor(Color.FromHex(BoaBrand.MediumGray)).Padding(5).AlignCenter()
+                    .Text(g.Pass ? "COMPLIANT" : "BREACH").SemiBold().FontSize(8)
+                    .FontColor(Color.FromHex(g.Pass ? BoaBrand.Accent : "#b91c1c"));
+            }
+        });
+
+        var narrative = r.VerdictNarrative(fa.CompanyName, ccy);
+        col.Item().PaddingTop(6).Background(Color.FromHex(b.Verdict switch
+        {
+            Domain.Aggregates.Rhshf.RhshfAppraisalVerdict.Recommended => "#f0fdf4",
+            Domain.Aggregates.Rhshf.RhshfAppraisalVerdict.Conditional => "#fffbeb",
+            _ => "#fef2f2",
+        })).Padding(6).Column(c =>
+        {
+            c.Item().Text($"Suggested outcome: {Domain.Aggregates.Rhshf.RhshfAppraisalNarrative.Headline(b.Verdict)}").SemiBold().FontSize(9);
+            if (narrative is not null) c.Item().PaddingTop(2).Text(narrative).FontSize(8);
+        });
+
+        col.Item().PaddingTop(6).Text("Repayment").SemiBold().FontSize(9);
+        col.Item().Table(table =>
+        {
+            table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); });
+            Th(table, "Due", true); Th(table, "Principal"); Th(table, $"Interest ({r.InterestRatePercent:0.##}% a year)"); Th(table, "Total payment");
+            Td(table, $"Month {r.CycleMonths}, single payment", true);
+            Td(table, $"{ccy} {r.FinancedInputCost:N2}");
+            Td(table, $"{ccy} {r.InterestCharge:N2}");
+            Td(table, $"{ccy} {r.AmountDueAtHarvest:N2}");
+        });
+
+        col.Item().PaddingTop(6).Text("Supporting figures (not acceptance criteria)").SemiBold().FontSize(9);
+        col.Item().Element(c => KeyValues(c,
+            // IRR is stored as a fraction (0.18 is 18%).
+            ("IRR", r.Irr is { } irr ? $"{irr * 100:0.##}%" : "—"),
+            ("Net margin on sales", $"{r.GrossMarginPercent:0.##}%"),
+            ("Break-even yield", r.BreakEvenYieldKgPerHectare is { } by ? $"{by / 1000m:N2} t/ha ({r.YieldHeadroomPercent:0.#}% headroom)" : "—"),
+            ("Break-even price", r.BreakEvenPricePerKg is { } bp ? $"{ccy} {bp * 1000m:N0} /t ({r.PriceHeadroomPercent:0.#}% headroom)" : "—")));
+
+        col.Item().PaddingTop(6).Text($"Credit Officer recommendation: {r.CreditOfficerRecommendation}").SemiBold();
+        if (!string.IsNullOrWhiteSpace(r.SummaryNotes))
+            Para(col, "Risk commentary", r.SummaryNotes);
+        if (!string.IsNullOrWhiteSpace(r.AssumptionBasisNote))
+            Para(col, "Basis of the cost assumptions", r.AssumptionBasisNote);
+        if (!string.IsNullOrWhiteSpace(r.OverrideJustification))
+            Para(col, "Override justification", r.OverrideJustification);
+        col.Item().PaddingTop(3).Text($"Prepared by {r.PreparedByName} on {r.SavedAt.ToLocalTime():dd MMM yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
+    }
+
+    /// <summary>The memorandum heading BOA's calculator prints above a bank-model appraisal: who it is
+    /// for, the facility, and the subject line.</summary>
+    internal static void ComposeBankMemoHead(ColumnDescriptor col, RhshfFinancialAppraisalDto fa, string ccy)
+    {
+        if (fa.Report is not { Bank: not null } r) return;
+        var crops = string.Join(", ", fa.FarmPlans.Select(p => p.Crop).Distinct());
+        var place = JoinNonBlank(" / ", fa.State, fa.Lga);
+
+        col.Item().Element(c => KeyValues(c,
+            ("To", "Management Credit Committee (MCC)"),
+            ("From", "Products & Segment Department"),
+            ("Applicant", JoinNonBlank(" ", fa.CompanyName, string.IsNullOrWhiteSpace(fa.RcNumber) ? null : $"({fa.RcNumber})")),
+            ("Facility", $"{ccy} {r.FinancedInputCost:N2}"),
+            ("Tenor", $"{r.CycleMonths} months, single bullet repayment"),
+            ("Pricing", $"{r.InterestRatePercent:0.##}% a year")));
+        col.Item().Background(Color.FromHex("#fefce8")).Border(0.5f).BorderColor(Color.FromHex("#fef08a")).Padding(6)
+            .Text($"SUBJECT: MANAGEMENT CREDIT PAPER ON INPUT FINANCING LOAN OF {ccy} {r.FinancedInputCost:N2} IN RESPECT OF "
+                + $"{(string.IsNullOrWhiteSpace(crops) ? "CROP" : crops.ToUpperInvariant())} PRODUCERS UNDER {fa.CompanyName.ToUpperInvariant()}"
+                + (place == "—" ? "" : $" IN {place.ToUpperInvariant()}"))
+            .SemiBold().FontSize(8.5f).FontColor(Color.FromHex("#854d0e"));
+    }
+
+    /// <summary>The two sign-off lines at the foot of the memorandum.</summary>
+    internal static void ComposeMemoSignatures(ColumnDescriptor col)
+    {
+        col.Item().PaddingTop(28).Row(row =>
+        {
+            row.RelativeItem().Column(c =>
+            {
+                c.Item().Width(170).LineHorizontal(0.75f);
+                c.Item().PaddingTop(2).Text("Credit Analyst").FontSize(8);
+            });
+            row.RelativeItem().AlignRight().Column(c =>
+            {
+                c.Item().Width(170).LineHorizontal(0.75f);
+                c.Item().PaddingTop(2).Text("Head, Products & Segment Department").FontSize(8);
+            });
+        });
     }
 
     private static void TestRow(TableDescriptor table, string test, string result, string mark, bool pass)

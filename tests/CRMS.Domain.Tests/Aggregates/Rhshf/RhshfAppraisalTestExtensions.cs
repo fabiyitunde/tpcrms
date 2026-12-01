@@ -22,6 +22,24 @@ internal static class RhshfAppraisalTestExtensions
     internal static decimal ViablePricePerKg(RhshfCreditProfile profile) =>
         profile.TotalEopValue * 3m / (SeedHectares * SeedYieldPerHectare);
 
+    /// <summary>Costs that clear every acceptance criterion against the seeded plan: the farmers'
+    /// field costs and overheads come to 30% of the EOP value, so borrower equity is about 23% of
+    /// project cost, and the FAC's turnover equals the loan.</summary>
+    internal static RhshfAppraisalAssumptions ViableAssumptions(RhshfCreditProfile profile)
+    {
+        var hectares = profile.GetCurrentCycleFarmPlans().Sum(p => p.Hectares);
+        return new RhshfAppraisalAssumptions(
+            FieldOpCostPerHectare: hectares > 0 ? profile.TotalEopValue * 0.25m / hectares : 0m,
+            ManagementOverheads: profile.TotalEopValue * 0.05m,
+            AggregationLossPercent: 0.5m,
+            TenorMonths: 6,
+            InterestRatePercent: 12m,
+            PeakTurnover: profile.TotalEopValue,
+            PeakTurnoverYear: 2025,
+            UpfrontFees: 0m,
+            AssumptionBasisNote: "Test fixture");
+    }
+
     internal static RhshfAppraisalThresholds DefaultThresholds() =>
         RhshfAppraisalThresholds.Create(
             minDscr: 1.25m, minGrossMarginPercent: 15m, hurdleRatePercent: 15m,
@@ -43,11 +61,7 @@ internal static class RhshfAppraisalTestExtensions
 
         profile.SaveFinancialAppraisal(
             preparedByUserId: creditOfficerId,
-            ownProductionCost: profile.TotalEopValue * 0.1m,
-            harvestAndLogisticsCost: profile.TotalEopValue * 0.05m,
-            cycleMonths: 6,
-            interestRatePercent: 12m,
-            assumptionBasisNote: "Test fixture",
+            assumptions: ViableAssumptions(profile),
             thresholds: DefaultThresholds(),
             recommendation: RhshfCreditRecommendation.Pass,
             summaryNotes: null,
