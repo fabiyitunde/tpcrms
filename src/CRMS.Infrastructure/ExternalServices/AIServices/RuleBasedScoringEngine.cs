@@ -44,7 +44,7 @@ public class RuleBasedScoringEngine
         var cashflowScore = CalculateCashflowScore(request.CashflowAnalysis, redFlags, config);
         riskScores.Add(cashflowScore);
 
-        var dscrScore = CalculateDSCRScore(request.FinancialStatements, request.RequestedAmount, redFlags, config);
+        var dscrScore = CalculateDSCRScore(request.FinancialStatements, request.RequestedAmount, redFlags, config, request.MinDscrCovenant);
         riskScores.Add(dscrScore);
 
         if (request.CollateralSummary != null)
@@ -71,7 +71,7 @@ public class RuleBasedScoringEngine
             config);
 
         // Generate conditions based on risk level
-        GenerateConditions(overallScore, redFlags, conditions, covenants);
+        GenerateConditions(overallScore, redFlags, conditions, covenants, request.MinDscrCovenant ?? 1.25m);
 
         return new ScoringResult(
             riskScores,
@@ -423,7 +423,7 @@ public class RuleBasedScoringEngine
         );
     }
 
-    private RiskScoreOutput CalculateDSCRScore(List<FinancialDataInput> statements, decimal requestedAmount, List<string> redFlags, ScoringConfiguration config)
+    private RiskScoreOutput CalculateDSCRScore(List<FinancialDataInput> statements, decimal requestedAmount, List<string> redFlags, ScoringConfiguration config, decimal? productMinDscr = null)
     {
         var cfg = config.DSCR;
         var weight = config.Weights.DebtServiceCapacity;
@@ -464,7 +464,9 @@ public class RuleBasedScoringEngine
         {
             score = cfg.MinimumDSCRScore;
             scoreRedFlags.Add($"Marginal debt service coverage (DSCR: {dscr:N2})");
-            redFlags.Add($"DSCR of {dscr:N2} is below recommended minimum of 1.25x");
+            // A product with its own floor (RH-SHF: above 1.0) is not flagged for missing the corporate 1.25x.
+            if (productMinDscr is null || dscr <= productMinDscr)
+                redFlags.Add($"DSCR of {dscr:N2} is below recommended minimum of {productMinDscr ?? 1.25m:0.00}x");
         }
         else
         {
@@ -623,7 +625,7 @@ public class RuleBasedScoringEngine
         return (recAmount, recTenor, recRate, maxExposure);
     }
 
-    private static void GenerateConditions(decimal score, List<string> redFlags, List<string> conditions, List<string> covenants)
+    private static void GenerateConditions(decimal score, List<string> redFlags, List<string> conditions, List<string> covenants, decimal minDscr)
     {
         if (score < 70)
         {
@@ -635,7 +637,7 @@ public class RuleBasedScoringEngine
         {
             conditions.Add("Monthly bank statement submission for first 12 months");
             conditions.Add("Personal guarantee from principal shareholders required");
-            covenants.Add("Maintain DSCR above 1.25x");
+            covenants.Add($"Maintain DSCR above {minDscr:0.00}x");
         }
 
         if (redFlags.Any(f => f.Contains("collateral", StringComparison.OrdinalIgnoreCase)))

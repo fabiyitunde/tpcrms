@@ -178,7 +178,9 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
             Guarantors: BuildGuarantorInputs(guarantors),
             ExistingExposure: completedReports.Sum(r => r.TotalOutstandingBalance),
             ExistingFacilitiesCount: completedReports.Sum(r => r.ActiveLoans),
-            AdditionalContext: BuildApplicationContext(profile, appraisal, farmPlans, threeYearTurnover));
+            AdditionalContext: BuildApplicationContext(profile, appraisal, farmPlans, threeYearTurnover),
+            // Propose the DSCR the appraisal was checked against, not the corporate 1.25x.
+            MinDscrCovenant: appraisal?.ThresholdMinDscr);
     }
 
     /// <summary>

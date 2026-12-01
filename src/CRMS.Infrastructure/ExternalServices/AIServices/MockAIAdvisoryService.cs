@@ -107,7 +107,7 @@ public class MockAIAdvisoryService : IAIAdvisoryService
             config);
 
         // Generate conditions based on risk level
-        GenerateConditions(overallScore, redFlags, conditions, covenants);
+        GenerateConditions(overallScore, redFlags, conditions, covenants, request.MinDscrCovenant ?? 1.25m);
 
         // Generate analysis text
         var (summary, strengths, weaknesses, mitigating, keyRisks) = GenerateAnalysisText(
@@ -674,7 +674,7 @@ public class MockAIAdvisoryService : IAIAdvisoryService
         return (recAmount, recTenor, recRate, maxExposure);
     }
 
-    private static void GenerateConditions(decimal score, List<string> redFlags, List<string> conditions, List<string> covenants)
+    private static void GenerateConditions(decimal score, List<string> redFlags, List<string> conditions, List<string> covenants, decimal minDscr)
     {
         if (score < 70)
         {
@@ -686,7 +686,7 @@ public class MockAIAdvisoryService : IAIAdvisoryService
         {
             conditions.Add("Monthly bank statement submission for first 12 months");
             conditions.Add("Personal guarantee from principal shareholders required");
-            covenants.Add("Maintain DSCR above 1.25x");
+            covenants.Add($"Maintain DSCR above {minDscr:0.00}x");
         }
 
         if (redFlags.Any(f => f.Contains("collateral", StringComparison.OrdinalIgnoreCase)))

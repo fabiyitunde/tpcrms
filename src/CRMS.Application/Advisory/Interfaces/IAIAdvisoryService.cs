@@ -147,7 +147,11 @@ public record AIAdvisoryRequest(
 
     // Optional free-text context injected verbatim into the LLM prompt
     // (e.g. NAMP technical appraisal summary, product-specific notes)
-    string? AdditionalContext = null
+    string? AdditionalContext = null,
+
+    // The product's own DSCR floor for the covenant the advisory proposes. Null keeps the corporate
+    // 1.25x; RH-SHF passes the limit its appraisal was checked against (the bank: above 1.0).
+    decimal? MinDscrCovenant = null
 );
 
 public record BureauDataInput(
