@@ -276,21 +276,19 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             .SemiBold().FontColor(Color.FromHex(r.AllGatesPass ? BoaBrand.Accent : "#b45309"));
 
         // Season cashflow and break-even, as on the tab.
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Season cashflow").SemiBold().FontSize(9);
-        col.Item().Element(c => KeyValues(c,
+        Section(col, "Season cashflow", sec => sec.Item().Element(c => KeyValues(c,
             ("Gross revenue", $"{ccy} {r.GrossRevenue:N2}"),
             ("Own production cost", $"{ccy} {r.OwnProductionCost:N2}"),
             ("Harvest & logistics", $"{ccy} {r.HarvestAndLogisticsCost:N2}"),
             ("Own cash costs", $"{ccy} {r.OwnCashCosts:N2}"),
             ("Total cost", $"{ccy} {r.TotalCost:N2}"),
-            ("Cash available for debt service", $"{ccy} {r.CashAvailableForDebtService:N2}")));
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Break-even sensitivities").SemiBold().FontSize(9);
-        col.Item().Element(c => KeyValues(c,
+            ("Cash available for debt service", $"{ccy} {r.CashAvailableForDebtService:N2}"))));
+        Section(col, "Break-even sensitivities", sec => sec.Item().Element(c => KeyValues(c,
             ("Hectares", $"{r.TotalHectares:N1} ha"),
             ("Blended yield", $"{r.BlendedYieldKgPerHectare:N0} kg/ha"),
             ("Break-even yield", r.BreakEvenYieldKgPerHectare is { } by ? $"{by:N0} kg/ha" : "—"),
             ("Blended price", $"{ccy} {r.BlendedPricePerKg:N2} /kg"),
-            ("Break-even price", r.BreakEvenPricePerKg is { } bp ? $"{ccy} {bp:N2} /kg" : "—")));
+            ("Break-even price", r.BreakEvenPricePerKg is { } bp ? $"{ccy} {bp:N2} /kg" : "—"))));
 
         col.Item().PaddingTop(6).Text($"Credit Officer recommendation: {r.CreditOfficerRecommendation}").SemiBold();
         if (!string.IsNullOrWhiteSpace(r.SummaryNotes))
@@ -326,36 +324,37 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Upfront fees (core banking product)", $"{ccy} {b.UpfrontFees:N2}"),
             ("Farmers", fa.FarmerCount is { } fc ? fc.ToString("N0") : "—")));
 
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Economics of production").SemiBold().FontSize(9);
-        if (fa.FarmPlans.Count > 0)
+        Section(col, "Economics of production", sec =>
         {
-            var keep = 1m - b.AggregationLossPercent / 100m;
-            col.Item().PaddingBottom(4).Table(table =>
+            if (fa.FarmPlans.Count > 0)
             {
-                table.ColumnsDefinition(c => { c.RelativeColumn(3); c.RelativeColumn(1.5f); c.RelativeColumn(1.6f); c.RelativeColumn(2); c.RelativeColumn(2.2f); });
-                Th(table, "Crop", true); Th(table, "Hectares"); Th(table, "Yield (t/ha)"); Th(table, "Off-take (/t)"); Th(table, "Sales after loss");
-                foreach (var p in fa.FarmPlans)
+                var keep = 1m - b.AggregationLossPercent / 100m;
+                sec.Item().PaddingBottom(4).Table(table =>
                 {
-                    Td(table, p.Crop, true);
-                    Td(table, p.Hectares.ToString("N1"));
-                    Td(table, (p.ExpectedYieldKgPerHectare / 1000m).ToString("N2"));
-                    Td(table, $"{ccy} {p.ExpectedPricePerKg * 1000m:N0}");
-                    Td(table, $"{ccy} {p.ExpectedRevenue * keep:N2}");
-                }
-            });
-        }
-        col.Item().Element(c => KeyValues(c,
-            ("Planted area", $"{r.TotalHectares:N1} ha"),
-            ("Aggregation loss allowance", $"{b.AggregationLossPercent:0.##}%"),
-            ("Marketable output", $"{b.NetMarketableKg / 1000m:N1} t"),
-            ("Gross sales revenue", $"{ccy} {r.GrossRevenue:N2}"),
-            ("Farmer field costs", $"{ccy} {b.FieldOpCostPerHectare:N2} /ha, {ccy} {b.FieldCosts:N2} in all"),
-            ("Management and overheads", $"{ccy} {b.ManagementOverheads:N2}"),
-            ("Bank charges on sales", $"{ccy} {b.BankCharges:N2} ({b.BankChargesPercent:0.##}%)"),
-            ("Direct project cost", $"{ccy} {b.DirectProjectCost:N2}")));
+                    table.ColumnsDefinition(c => { c.RelativeColumn(3); c.RelativeColumn(1.5f); c.RelativeColumn(1.6f); c.RelativeColumn(2); c.RelativeColumn(2.2f); });
+                    Th(table, "Crop", true); Th(table, "Hectares"); Th(table, "Yield (t/ha)"); Th(table, "Off-take (/t)"); Th(table, "Sales after loss");
+                    foreach (var p in fa.FarmPlans)
+                    {
+                        Td(table, p.Crop, true);
+                        Td(table, p.Hectares.ToString("N1"));
+                        Td(table, (p.ExpectedYieldKgPerHectare / 1000m).ToString("N2"));
+                        Td(table, $"{ccy} {p.ExpectedPricePerKg * 1000m:N0}");
+                        Td(table, $"{ccy} {p.ExpectedRevenue * keep:N2}");
+                    }
+                });
+            }
+            sec.Item().Element(c => KeyValues(c,
+                ("Planted area", $"{r.TotalHectares:N1} ha"),
+                ("Aggregation loss allowance", $"{b.AggregationLossPercent:0.##}%"),
+                ("Marketable output", $"{b.NetMarketableKg / 1000m:N1} t"),
+                ("Gross sales revenue", $"{ccy} {r.GrossRevenue:N2}"),
+                ("Farmer field costs", $"{ccy} {b.FieldOpCostPerHectare:N2} /ha, {ccy} {b.FieldCosts:N2} in all"),
+                ("Management and overheads", $"{ccy} {b.ManagementOverheads:N2}"),
+                ("Bank charges on sales", $"{ccy} {b.BankCharges:N2} ({b.BankChargesPercent:0.##}%)"),
+                ("Direct project cost", $"{ccy} {b.DirectProjectCost:N2}")));
+        });
 
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Profitability and viability").SemiBold().FontSize(9);
-        col.Item().Element(c => KeyValues(c,
+        Section(col, "Profitability and viability", sec => sec.Item().Element(c => KeyValues(c,
             ("Net project profit", $"{ccy} {b.NetProfit:N2}"),
             ("Interest", $"{ccy} {r.InterestCharge:N2}"),
             ("Total repayment", $"{ccy} {r.AmountDueAtHarvest:N2}"),
@@ -366,10 +365,9 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Equity / debt", $"{b.EquityPercent:N1}% / {b.DebtPercent:N1}%"),
             ("Borrower equity", $"{ccy} {b.BorrowerEquity:N2}"),
             ("Cash after repayment", $"{ccy} {b.CashAfterRepayment:N2} ({(b.CoversNextCycle ? "covers" : "does not cover")} next season's field costs and overheads; for information)"),
-            ("Repayment capacity", r.RepaymentCapacityRating.ToString())));
+            ("Repayment capacity", r.RepaymentCapacityRating.ToString()))));
 
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Risk acceptance criteria").SemiBold().FontSize(9);
-        col.Item().Table(table =>
+        Section(col, "Risk acceptance criteria", sec => sec.Item().Table(table =>
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2.4f); c.RelativeColumn(2.2f); c.RelativeColumn(1.2f); });
             Th(table, "Criterion", true); Th(table, "Benchmark", true); Th(table, "Applicant", true); Th(table, "Determination");
@@ -382,7 +380,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                     .Text(g.Pass ? "COMPLIANT" : "BREACH").SemiBold().FontSize(8)
                     .FontColor(Color.FromHex(g.Pass ? BoaBrand.Accent : "#b91c1c"));
             }
-        });
+        }));
 
         var narrative = r.VerdictNarrative(fa.CompanyName, ccy);
         col.Item().PaddingTop(6).Background(Color.FromHex(b.Verdict switch
@@ -396,8 +394,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             if (narrative is not null) c.Item().PaddingTop(2).Text(narrative).FontSize(8);
         });
 
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Repayment").SemiBold().FontSize(9);
-        col.Item().Table(table =>
+        Section(col, "Repayment", sec => sec.Item().Table(table =>
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); });
             Th(table, "Due", true); Th(table, "Principal"); Th(table, $"Interest ({r.InterestRatePercent:0.##}% a year)"); Th(table, "Total payment");
@@ -405,15 +402,14 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Td(table, $"{ccy} {r.FinancedInputCost:N2}");
             Td(table, $"{ccy} {r.InterestCharge:N2}");
             Td(table, $"{ccy} {r.AmountDueAtHarvest:N2}");
-        });
+        }));
 
-        col.Item().EnsureSpace(80).PaddingTop(6).Text("Supporting figures (not acceptance criteria)").SemiBold().FontSize(9);
-        col.Item().Element(c => KeyValues(c,
+        Section(col, "Supporting figures (not acceptance criteria)", sec => sec.Item().Element(c => KeyValues(c,
             // IRR is stored as a fraction (0.18 is 18%).
             ("IRR", r.Irr is { } irr ? $"{irr * 100:0.##}%" : "—"),
             ("Net margin on sales", $"{r.GrossMarginPercent:0.##}%"),
             ("Break-even yield", r.BreakEvenYieldKgPerHectare is { } by ? $"{by / 1000m:N2} t/ha ({r.YieldHeadroomPercent:0.#}% headroom)" : "—"),
-            ("Break-even price", r.BreakEvenPricePerKg is { } bp ? $"{ccy} {bp * 1000m:N0} /t ({r.PriceHeadroomPercent:0.#}% headroom)" : "—")));
+            ("Break-even price", r.BreakEvenPricePerKg is { } bp ? $"{ccy} {bp * 1000m:N0} /t ({r.PriceHeadroomPercent:0.#}% headroom)" : "—"))));
 
         col.Item().PaddingTop(6).Text($"Credit Officer recommendation: {r.CreditOfficerRecommendation}").SemiBold();
         if (!string.IsNullOrWhiteSpace(r.SummaryNotes))
@@ -655,6 +651,16 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
         {
             c.Item().Text(title).Bold().FontSize(11).FontColor(Color.FromHex(BoaBrand.Primary));
             c.Item().PaddingTop(2).LineHorizontal(0.75f).LineColor(Color.FromHex(BoaBrand.Subtle));
+        });
+
+    /// <summary>A sub-heading and its content as one block, so the heading never ends a page on its
+    /// own: the block moves to the next page when there is no room for the heading and some content.</summary>
+    private static void Section(ColumnDescriptor col, string title, Action<ColumnDescriptor> body) =>
+        col.Item().EnsureSpace(100).Column(sec =>
+        {
+            sec.Spacing(8);
+            sec.Item().PaddingTop(6).Text(title).SemiBold().FontSize(9);
+            body(sec);
         });
 
     // The server runs on UTC; the bank reads West Africa Time, which has no daylight saving.
