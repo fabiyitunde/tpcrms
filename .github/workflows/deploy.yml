@@ -75,6 +75,10 @@ jobs:
           # appsettings default, eu-west-1, refused every send as "identity not verified".
           EMAIL_SES_ACCESS_KEY: ${{ secrets.EMAIL_SES_ACCESS_KEY }}
           EMAIL_SES_SECRET_KEY: ${{ secrets.EMAIL_SES_SECRET_KEY }}
+          # Real SmartComply on TEST (CAC lookups and credit bureau). appsettings.json ships
+          # SmartComply:UseMock=true, so every CAC check on TEST returned sample data. Every real call
+          # is billed. Without the key TEST stays on the mock: UseMock=false with no key fails every call.
+          SMARTCOMPLY_API_KEY: ${{ secrets.SMARTCOMPLY_API_KEY }}
         run: |
           # One shared connection string for BOTH apps (CRMS.API + CRMS.Web.Intranet).
           cat > crms.env << EOF
@@ -91,6 +95,12 @@ jobs:
             echo "Email__SecretKey=$EMAIL_SES_SECRET_KEY" >> crms.env
           else
             echo "::warning::EMAIL_SES_ACCESS_KEY/EMAIL_SES_SECRET_KEY not set — SES will use the EC2 instance role; emails show as not delivered if it lacks ses:SendEmail."
+          fi
+          if [ -n "$SMARTCOMPLY_API_KEY" ]; then
+            echo "SmartComply__UseMock=false" >> crms.env
+            echo "SmartComply__ApiKey=$SMARTCOMPLY_API_KEY" >> crms.env
+          else
+            echo "::warning::SMARTCOMPLY_API_KEY is not set — CAC and credit bureau checks on TEST return sample data."
           fi
           # Only when set: an empty override would sign with an empty key, which is no better than the
           # placeholder and harder to spot.
