@@ -558,7 +558,7 @@ Deployment settings (`CustomerCheck` section):
 | Key | Default | Meaning |
 |---|---|---|
 | `BureauOrder` | `FirstCentral, CRC, CreditRegistry` | Fallback order. |
-| `BureauTimeoutMs` | 25000 | Per bureau call. |
+| `BureauTimeoutMs` | 60000 | Per bureau call (SmartComply consolidated calls take 30 to 45 seconds). |
 | `CoreBankingTimeoutMs` | 20000 | Per core banking call. |
 | `BankSectionTimeoutMs` | 120000 | Cap on the bank sections as a whole. |
 | `JobTimeoutMs` | 300000 | Cap on one whole check. |

@@ -89,7 +89,10 @@ public class CustomerCheckSettings
     /// <summary>Bureaus in fallback order. A bureau that errors is skipped; one that answers "no
     /// record" ends the search.</summary>
     public List<string> BureauOrder { get; set; } = [Bureaus.FirstCentral, Bureaus.Crc, Bureaus.CreditRegistry];
-    public int BureauTimeoutMs { get; set; } = 25_000;
+    /// <summary>Per bureau call, and the budget for the identity and fraud calls. SmartComply's
+    /// consolidated credit calls took 28 to 42 seconds on 2026-12-02, so 25 seconds timed them
+    /// out before they could answer; 60 matches the SmartComply client's own HTTP timeout.</summary>
+    public int BureauTimeoutMs { get; set; } = 60_000;
     /// <summary>Per core banking call: the customer search, the account list, each loan detail,
     /// each statement.</summary>
     public int CoreBankingTimeoutMs { get; set; } = 20_000;
