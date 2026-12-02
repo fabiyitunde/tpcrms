@@ -476,174 +476,6 @@ public class BusinessCreditScoreData
 
 #region Loan Fraud Check DTOs
 
-public class IndividualLoanFraudRequest
-{
-    [JsonPropertyName("first_name")]
-    public string FirstName { get; set; } = string.Empty;
-    
-    [JsonPropertyName("last_name")]
-    public string LastName { get; set; } = string.Empty;
-    
-    [JsonPropertyName("other_name")]
-    public string? OtherName { get; set; }
-    
-    [JsonPropertyName("date_of_birth")]
-    public string DateOfBirth { get; set; } = string.Empty;
-    
-    [JsonPropertyName("gender")]
-    public string Gender { get; set; } = string.Empty;
-    
-    [JsonPropertyName("country")]
-    public string Country { get; set; } = "Nigeria";
-    
-    [JsonPropertyName("city")]
-    public string? City { get; set; }
-    
-    [JsonPropertyName("current_address")]
-    public string? CurrentAddress { get; set; }
-    
-    [JsonPropertyName("duration_of_stay")]
-    public string? DurationOfStay { get; set; }
-    
-    [JsonPropertyName("identification_type")]
-    public string? IdentificationType { get; set; }
-    
-    [JsonPropertyName("identification_number")]
-    public string? IdentificationNumber { get; set; }
-    
-    [JsonPropertyName("bvn")]
-    public string Bvn { get; set; } = string.Empty;
-    
-    [JsonPropertyName("phone_number")]
-    public string? PhoneNumber { get; set; }
-    
-    [JsonPropertyName("email_address")]
-    public string? EmailAddress { get; set; }
-    
-    [JsonPropertyName("employment_type")]
-    public string? EmploymentType { get; set; }
-    
-    [JsonPropertyName("job_role")]
-    public string? JobRole { get; set; }
-    
-    [JsonPropertyName("employer_name")]
-    public string? EmployerName { get; set; }
-    
-    [JsonPropertyName("employer_address")]
-    public string? EmployerAddress { get; set; }
-    
-    [JsonPropertyName("annual_income")]
-    public decimal AnnualIncome { get; set; }
-    
-    [JsonPropertyName("employment_duration")]
-    public string? EmploymentDuration { get; set; }
-    
-    [JsonPropertyName("bank_name")]
-    public string? BankName { get; set; }
-    
-    [JsonPropertyName("account_number")]
-    public string? AccountNumber { get; set; }
-    
-    [JsonPropertyName("account_name")]
-    public string? AccountName { get; set; }
-    
-    [JsonPropertyName("loan_amount_requested")]
-    public decimal LoanAmountRequested { get; set; }
-    
-    [JsonPropertyName("purpose_of_loan")]
-    public string? PurposeOfLoan { get; set; }
-    
-    [JsonPropertyName("loan_repayment_duration_type")]
-    public string LoanRepaymentDurationType { get; set; } = "months";
-    
-    [JsonPropertyName("loan_repayment_duration_value")]
-    public int LoanRepaymentDurationValue { get; set; }
-    
-    [JsonPropertyName("collateral_required")]
-    public bool CollateralRequired { get; set; }
-    
-    [JsonPropertyName("collateral")]
-    public string? Collateral { get; set; }
-    
-    [JsonPropertyName("collateral_value")]
-    public decimal? CollateralValue { get; set; }
-    
-    [JsonPropertyName("is_individual")]
-    public bool IsIndividual { get; set; } = true;
-    
-    [JsonPropertyName("run_aml_check")]
-    public bool RunAmlCheck { get; set; }
-}
-
-public class BusinessLoanFraudRequest
-{
-    [JsonPropertyName("business_name")]
-    public string BusinessName { get; set; } = string.Empty;
-    
-    [JsonPropertyName("business_address")]
-    public string? BusinessAddress { get; set; }
-    
-    [JsonPropertyName("rc_number")]
-    public string RcNumber { get; set; } = string.Empty;
-    
-    [JsonPropertyName("city")]
-    public string? City { get; set; }
-    
-    [JsonPropertyName("country")]
-    public string Country { get; set; } = "Nigeria";
-    
-    [JsonPropertyName("phone_number")]
-    public string? PhoneNumber { get; set; }
-    
-    [JsonPropertyName("email_address")]
-    public string? EmailAddress { get; set; }
-    
-    [JsonPropertyName("identification_type")]
-    public string? IdentificationType { get; set; }
-    
-    [JsonPropertyName("identification_number")]
-    public string? IdentificationNumber { get; set; }
-    
-    [JsonPropertyName("annual_revenue")]
-    public decimal AnnualRevenue { get; set; }
-    
-    [JsonPropertyName("bank_name")]
-    public string? BankName { get; set; }
-    
-    [JsonPropertyName("account_number")]
-    public string? AccountNumber { get; set; }
-    
-    [JsonPropertyName("account_name")]
-    public string? AccountName { get; set; }
-    
-    [JsonPropertyName("loan_amount_requested")]
-    public decimal LoanAmountRequested { get; set; }
-    
-    [JsonPropertyName("purpose_of_loan")]
-    public string? PurposeOfLoan { get; set; }
-    
-    [JsonPropertyName("loan_repayment_duration_type")]
-    public string LoanRepaymentDurationType { get; set; } = "months";
-    
-    [JsonPropertyName("loan_repayment_duration_value")]
-    public int LoanRepaymentDurationValue { get; set; }
-    
-    [JsonPropertyName("collateral_required")]
-    public bool CollateralRequired { get; set; }
-    
-    [JsonPropertyName("collateral")]
-    public string? Collateral { get; set; }
-    
-    [JsonPropertyName("collateral_value")]
-    public decimal? CollateralValue { get; set; }
-    
-    [JsonPropertyName("is_business")]
-    public bool IsBusiness { get; set; } = true;
-    
-    [JsonPropertyName("run_aml_check")]
-    public bool RunAmlCheck { get; set; }
-}
-
 public class LoanFraudCheckData
 {
     [JsonPropertyName("id")]
@@ -873,6 +705,18 @@ public class BvnVerificationRequest
     public string Bvn { get; set; } = string.Empty;
 }
 
+/// <summary>BVN advanced: the docs list date_of_birth (yyyy-MM-dd) beside the BVN, required in
+/// their field table and optional in their schema. Left out of the body when not known.</summary>
+public class BvnAdvancedVerificationRequest
+{
+    [JsonPropertyName("bvn")]
+    public string Bvn { get; set; } = string.Empty;
+
+    [JsonPropertyName("date_of_birth")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DateOfBirth { get; set; }
+}
+
 public class BvnVerificationData
 {
     [JsonPropertyName("lastName")]
@@ -993,10 +837,18 @@ public class TinVerificationData
     public string? Email { get; set; }
 }
 
+/// <summary>Basic CAC lookup. The docs require all three fields (registration_number as digits
+/// only, company_name, company_type RC|BN|IT); until 2026-12-02 the CRMS sent a lone rc_number.</summary>
 public class CacVerificationRequest
 {
-    [JsonPropertyName("rc_number")]
-    public string RcNumber { get; set; } = string.Empty;
+    [JsonPropertyName("registration_number")]
+    public string RegistrationNumber { get; set; } = string.Empty;
+
+    [JsonPropertyName("company_name")]
+    public string CompanyName { get; set; } = string.Empty;
+
+    [JsonPropertyName("company_type")]
+    public string CompanyType { get; set; } = "RC";
 }
 
 public class CacAdvancedVerificationRequest
@@ -1348,9 +1200,11 @@ public class CacResidentialAddress
     public string? StreetNumber { get; set; }
 }
 
+/// <summary>The NIN endpoint takes the number as identification_number; "nin" is only the name
+/// SmartComply uses for it in the response.</summary>
 public class NinVerificationRequest
 {
-    [JsonPropertyName("nin")]
+    [JsonPropertyName("identification_number")]
     public string Nin { get; set; } = string.Empty;
 }
 

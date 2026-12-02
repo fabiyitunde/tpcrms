@@ -58,10 +58,14 @@ public interface ISmartComplyProvider
     #region KYC/Identity Verification
     
     Task<Result<SmartComplyBvnResult>> VerifyBvnAsync(string bvn, CancellationToken ct = default);
-    Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, CancellationToken ct = default);
+    /// <summary>BVN advanced. SmartComply's docs list date_of_birth (yyyy-MM-dd) beside the BVN;
+    /// send it when known, it is left out when null.</summary>
+    Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, string? dateOfBirth = null, CancellationToken ct = default);
     Task<Result<SmartComplyNinResult>> VerifyNinAsync(string nin, CancellationToken ct = default);
     Task<Result<SmartComplyTinResult>> VerifyTinAsync(string tin, CancellationToken ct = default);
-    Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, CancellationToken ct = default);
+    /// <summary>Basic CAC lookup. SmartComply requires the registration number (digits only), the
+    /// company name and the registry type (RC, BN or IT) together, the same as the advanced call.</summary>
+    Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default);
     Task<Result<SmartComplyCacResult>> VerifyCacAdvancedAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default);
     Task<Result<string>> GetCacAdvancedRawJsonAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default);
     

@@ -167,7 +167,7 @@ public class CustomerCheckServiceTests
     public async Task Sections_not_requested_or_not_allowed_are_marked_and_never_run()
     {
         var consumer = Consumer([CustomerCheckSections.Identity]);
-        _smartComply.Setup(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<CancellationToken>()))
+        _smartComply.Setup(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(BvnData()));
 
         var outcome = await Service().CheckAsync(consumer, Query([CustomerCheckSections.Identity, CustomerCheckSections.CreditBureau]));
@@ -183,14 +183,14 @@ public class CustomerCheckServiceTests
         // Only sections that actually ran are listed; a section the consumer may not ask for did not.
         Assert.Equal([CustomerCheckSections.Identity], r.SectionsRun);
         Assert.Equal("5678", r.Subject.BvnLast4);
-        _smartComply.Verify(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<CancellationToken>()), Times.Once);
+        _smartComply.Verify(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         _smartComply.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task One_section_failing_does_not_blank_the_others()
     {
-        _smartComply.Setup(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<CancellationToken>()))
+        _smartComply.Setup(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("identity provider exploded"));
         _smartComply.Setup(s => s.GetFirstCentralFullAsync(Bvn, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(Report()));
@@ -232,13 +232,13 @@ public class CustomerCheckServiceTests
         Assert.Equal("1985-03-14", sent.DateOfBirth);
         Assert.Equal(_settings.FraudDefaultLoanAmount, sent.LoanAmountRequested);
         Assert.Equal(_settings.FraudDefaultTenorMonths, sent.LoanRepaymentDurationValue);
-        _smartComply.Verify(s => s.VerifyBvnAdvancedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _smartComply.Verify(s => s.VerifyBvnAdvancedAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task Fraud_check_without_a_date_of_birth_is_unavailable_not_guessed()
     {
-        _smartComply.Setup(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<CancellationToken>()))
+        _smartComply.Setup(s => s.VerifyBvnAdvancedAsync(Bvn, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Failure<SmartComplyBvnAdvancedResult>("nope"));
 
         var outcome = await Service().CheckAsync(Consumer(), Query([CustomerCheckSections.FraudCheck]));

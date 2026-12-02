@@ -453,36 +453,9 @@ public partial class SmartComplyProvider : ISmartComplyProvider
         {
             _logger.LogInformation("Checking individual loan fraud for {Name}", $"{request.FirstName} {request.LastName}");
 
-            var payload = new IndividualLoanFraudRequest
-            {
-                FirstName = request.FirstName,
-                LastName = request.LastName,
-                OtherName = request.OtherName,
-                DateOfBirth = request.DateOfBirth,
-                Gender = request.Gender,
-                Country = request.Country,
-                City = request.City,
-                CurrentAddress = request.CurrentAddress,
-                Bvn = request.Bvn,
-                PhoneNumber = request.PhoneNumber,
-                EmailAddress = request.EmailAddress,
-                EmploymentType = request.EmploymentType,
-                JobRole = request.JobRole,
-                EmployerName = request.EmployerName,
-                AnnualIncome = request.AnnualIncome,
-                BankName = request.BankName,
-                AccountNumber = request.AccountNumber,
-                LoanAmountRequested = request.LoanAmountRequested,
-                PurposeOfLoan = request.PurposeOfLoan,
-                LoanRepaymentDurationType = request.LoanRepaymentDurationType,
-                LoanRepaymentDurationValue = request.LoanRepaymentDurationValue,
-                CollateralRequired = request.CollateralRequired,
-                CollateralValue = request.CollateralValue,
-                IsIndividual = true,
-                RunAmlCheck = request.RunAmlCheck
-            };
-
-            var response = await _httpClient.PostAsJsonAsync(SmartComplyEndpoints.LoanFraud.FraudCheck, payload, ct);
+            // multipart/form-data with the documented field names (identifier + identifier_type, not bvn).
+            using var form = SmartComplyFraudForm.Individual(request);
+            var response = await _httpClient.PostAsync(SmartComplyEndpoints.LoanFraud.FraudCheck, form, ct);
             
             if (!response.IsSuccessStatusCode)
             {
@@ -520,29 +493,8 @@ public partial class SmartComplyProvider : ISmartComplyProvider
         {
             _logger.LogInformation("Checking business loan fraud for {Name}", request.BusinessName);
 
-            var payload = new BusinessLoanFraudRequest
-            {
-                BusinessName = request.BusinessName,
-                BusinessAddress = request.BusinessAddress,
-                RcNumber = request.RcNumber,
-                City = request.City,
-                Country = request.Country,
-                PhoneNumber = request.PhoneNumber,
-                EmailAddress = request.EmailAddress,
-                AnnualRevenue = request.AnnualRevenue,
-                BankName = request.BankName,
-                AccountNumber = request.AccountNumber,
-                LoanAmountRequested = request.LoanAmountRequested,
-                PurposeOfLoan = request.PurposeOfLoan,
-                LoanRepaymentDurationType = request.LoanRepaymentDurationType,
-                LoanRepaymentDurationValue = request.LoanRepaymentDurationValue,
-                CollateralRequired = request.CollateralRequired,
-                CollateralValue = request.CollateralValue,
-                IsBusiness = true,
-                RunAmlCheck = request.RunAmlCheck
-            };
-
-            var response = await _httpClient.PostAsJsonAsync(SmartComplyEndpoints.LoanFraud.FraudCheck, payload, ct);
+            using var form = SmartComplyFraudForm.Business(request);
+            var response = await _httpClient.PostAsync(SmartComplyEndpoints.LoanFraud.FraudCheck, form, ct);
             
             if (!response.IsSuccessStatusCode)
             {
@@ -618,13 +570,13 @@ public partial class SmartComplyProvider : ISmartComplyProvider
         }
     }
 
-    public async Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, CancellationToken ct = default)
+    public async Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, string? dateOfBirth = null, CancellationToken ct = default)
     {
         try
         {
             _logger.LogInformation("Verifying BVN Advanced {BvnMasked}", MaskBvn(bvn));
 
-            var request = new BvnVerificationRequest { Bvn = bvn };
+            var request = new BvnAdvancedVerificationRequest { Bvn = bvn, DateOfBirth = string.IsNullOrWhiteSpace(dateOfBirth) ? null : dateOfBirth.Trim() };
             var response = await _httpClient.PostAsJsonAsync(SmartComplyEndpoints.KycNigeria.BVNAdvanced, request, ct);
             
             if (!response.IsSuccessStatusCode)
@@ -740,13 +692,18 @@ public partial class SmartComplyProvider : ISmartComplyProvider
         }
     }
 
-    public async Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, CancellationToken ct = default)
+    public async Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default)
     {
         try
         {
             _logger.LogInformation("Verifying CAC (basic) for RC {RcNumber}", rcNumber);
 
-            var request = new CacVerificationRequest { RcNumber = NormalizeRegistrationNumber(rcNumber) };
+            var request = new CacVerificationRequest
+            {
+                RegistrationNumber = NormalizeRegistrationNumber(rcNumber),
+                CompanyName = companyName?.Trim() ?? "",
+                CompanyType = string.IsNullOrWhiteSpace(companyType) ? "RC" : companyType.Trim().ToUpperInvariant(),
+            };
             var response = await _httpClient.PostAsJsonAsync(SmartComplyEndpoints.KycNigeria.CAC, request, ct);
 
             if (!response.IsSuccessStatusCode)

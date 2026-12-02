@@ -149,14 +149,14 @@ public sealed class BilledSmartComplyProvider : ISmartComplyProvider
     // Identity
     public Task<Result<SmartComplyBvnResult>> VerifyBvnAsync(string bvn, CancellationToken ct = default) =>
         Bill(BillingItems.Bvn, BillingHints.Last4(bvn), () => _inner.VerifyBvnAsync(bvn, ct));
-    public Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, CancellationToken ct = default) =>
-        Bill(BillingItems.BvnAdvanced, BillingHints.Last4(bvn), () => _inner.VerifyBvnAdvancedAsync(bvn, ct));
+    public Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, string? dateOfBirth = null, CancellationToken ct = default) =>
+        Bill(BillingItems.BvnAdvanced, BillingHints.Last4(bvn), () => _inner.VerifyBvnAdvancedAsync(bvn, dateOfBirth, ct));
     public Task<Result<SmartComplyNinResult>> VerifyNinAsync(string nin, CancellationToken ct = default) =>
         Bill(BillingItems.Nin, BillingHints.Last4(nin), () => _inner.VerifyNinAsync(nin, ct));
     public Task<Result<SmartComplyTinResult>> VerifyTinAsync(string tin, CancellationToken ct = default) =>
         Bill(BillingItems.Tin, BillingHints.Last4(tin), () => _inner.VerifyTinAsync(tin, ct));
-    public Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, CancellationToken ct = default) =>
-        Bill(BillingItems.Cac, BillingHints.Rc(rcNumber), () => _inner.VerifyCacAsync(rcNumber, ct));
+    public Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default) =>
+        Bill(BillingItems.Cac, BillingHints.Rc(rcNumber), () => _inner.VerifyCacAsync(rcNumber, companyName, companyType, ct));
     public Task<Result<SmartComplyCacResult>> VerifyCacAdvancedAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default) =>
         Bill(BillingItems.CacAdvanced, BillingHints.Rc(rcNumber), () => _inner.VerifyCacAdvancedAsync(rcNumber, companyName, companyType, ct));
     public Task<Result<string>> GetCacAdvancedRawJsonAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default) =>

@@ -175,7 +175,8 @@ public class CustomerCheckService : ICustomerCheckService
         using var budget = Budget(_settings.BureauTimeoutMs, ct);
         try
         {
-            var advanced = await _smartComply.VerifyBvnAdvancedAsync(query.Bvn, budget.Token);
+            // The partner request carries no date of birth, so the BVN goes alone.
+            var advanced = await _smartComply.VerifyBvnAdvancedAsync(query.Bvn, null, budget.Token);
             state.IdentityCalls++;
             if (advanced.IsSuccess)
             {
@@ -486,7 +487,7 @@ public class CustomerCheckService : ICustomerCheckService
             // ran before; when nothing did, verify the BVN now (billed) rather than refuse.
             if (state.BvnData is null && state.BvnBasic is null && state.Report is null)
             {
-                var advanced = await _smartComply.VerifyBvnAdvancedAsync(query.Bvn, budget.Token);
+                var advanced = await _smartComply.VerifyBvnAdvancedAsync(query.Bvn, null, budget.Token);
                 state.IdentityCalls++;
                 if (advanced.IsSuccess) state.BvnData = advanced.Value;
             }

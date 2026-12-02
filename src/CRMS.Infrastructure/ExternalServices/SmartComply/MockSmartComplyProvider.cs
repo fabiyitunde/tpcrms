@@ -483,7 +483,7 @@ public partial class MockSmartComplyProvider : ISmartComplyProvider
         )));
     }
 
-    public Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, CancellationToken ct = default)
+    public Task<Result<SmartComplyBvnAdvancedResult>> VerifyBvnAdvancedAsync(string bvn, string? dateOfBirth = null, CancellationToken ct = default)
     {
         _logger.LogInformation("[MOCK] Verifying BVN Advanced ****{BvnSuffix}", bvn.Length >= 4 ? bvn[^4..] : bvn);
 
@@ -548,7 +548,7 @@ public partial class MockSmartComplyProvider : ISmartComplyProvider
         )));
     }
 
-    public Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, CancellationToken ct = default)
+    public Task<Result<SmartComplyCacResult>> VerifyCacAsync(string rcNumber, string companyName, string companyType = "RC", CancellationToken ct = default)
     {
         return GetMockCacResultAsync(rcNumber);
     }

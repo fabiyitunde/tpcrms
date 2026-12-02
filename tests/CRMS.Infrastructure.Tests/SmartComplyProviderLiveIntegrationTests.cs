@@ -531,7 +531,7 @@ public class SmartComplyProviderLiveIntegrationTests : IAsyncLifetime
     {
         SkipIfNoRcNumber();
 
-        var result = await _provider!.VerifyCacAsync(_testRcNumber);
+        var result = await _provider!.VerifyCacAsync(_testRcNumber, "FREEWAVE CONSULT LTD");
 
         _output.WriteLine($"Result: IsSuccess={result.IsSuccess}, Error={result.Error}");
         if (result.IsSuccess)
