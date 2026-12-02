@@ -21,6 +21,17 @@ public static class SmartComplyEndpoints
         public const string CreditPremium = "/api/onboarding/individual/premium/";
     }
     
+    // Consolidated credit reports (SmartComply's "v2" credit API, live-tested 2026-11-30): one call
+    // asks every bureau and answers with a section per bureau. These are replacing the per-bureau
+    // endpoints above, which SmartComply keeps until they deliberately switch them off. No trailing
+    // slash: the documented paths have none and the live API accepts them as written here.
+    public static class CreditV2
+    {
+        public const string IndividualSummary = "/api/v2/credit/individual/summary";
+        public const string IndividualFull = "/api/v2/credit/individual/full";
+        public const string Business = "/api/v2/credit/business";
+    }
+
     // Business Credit Report Endpoints
     public static class Business
     {

@@ -31,7 +31,23 @@ public interface ISmartComplyProvider
     Task<Result<string>> GetBusinessCreditRawJsonAsync(string bureau, string rcNumber, CancellationToken ct = default);
 
     #endregion
-    
+
+    #region Consolidated Credit Reports (one call, every bureau)
+
+    /// <summary>
+    /// SmartComply's consolidated credit API: one call asks CRC, First Central and Credit Registry and
+    /// answers with a section per bureau, so no client-side bureau chain is needed. The summary
+    /// product stops at totals and loan lists; the full product adds the bureau's score and the
+    /// histories. Never throws for a failed call: the pull says what happened and whether
+    /// SmartComply charged for it.
+    /// </summary>
+    Task<SmartComplyCreditPull> GetConsolidatedIndividualSummaryAsync(string bvn, CancellationToken ct = default);
+    Task<SmartComplyCreditPull> GetConsolidatedIndividualFullAsync(string bvn, CancellationToken ct = default);
+    /// <summary>A company by registration number (RC, BN or IT prefix; a bare number is sent as RC). CRC and First Central only.</summary>
+    Task<SmartComplyCreditPull> GetConsolidatedBusinessReportAsync(string rcNumber, CancellationToken ct = default);
+
+    #endregion
+
     #region Loan Fraud Check
     
     Task<Result<SmartComplyLoanFraudResult>> CheckIndividualLoanFraudAsync(SmartComplyIndividualLoanRequest request, CancellationToken ct = default);

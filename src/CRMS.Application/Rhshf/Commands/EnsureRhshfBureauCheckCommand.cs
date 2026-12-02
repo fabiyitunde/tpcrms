@@ -1,8 +1,8 @@
-using System.Text.Json;
 using CRMS.Application.Billing;
 using CRMS.Domain.Aggregates.Billing;
 using CRMS.Application.Common;
 using CRMS.Application.CreditBureau;
+using CRMS.Domain.Aggregates.CreditBureau;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 
@@ -10,25 +10,27 @@ namespace CRMS.Application.Rhshf.Commands;
 
 /// <summary>
 /// Runs the automated business credit-bureau pull at the CreditBureauCheck stage (§4 stage 2).
-/// Idempotent: a no-op if the check already ran for this case. Uses ISmartComplyProvider directly —
-/// it's a generic, stateless external client (no coupling to any loan aggregate), unlike
-/// ProcessLoanCreditChecksCommand which is hard-wired to Corporate's LoanApplication/Guarantor/
-/// Collateral repositories and workflow service. RH-SHF does not reuse BureauReport/
-/// IBureauReportRepository either — that generic-looking aggregate is tuned for staff review
-/// screens shared with Corporate/NAMP; RH-SHF keeps its own bureau result self-contained instead.
+/// Idempotent: a no-op if the check already ran for this case. The pull goes through the shared
+/// <see cref="BureauCheckRunner"/> and is kept as a <see cref="BureauReport"/> on the profile, the
+/// same record the officer-run checks create, so a later batch run finds it and does not pull (and
+/// pay) again. The profile's own flat bureau fields are kept in step because the queue and the
+/// advisory read them.
 /// </summary>
 public record EnsureRhshfBureauCheckCommand(string Reference) : IRequest<ApplicationResult>;
 
 public class EnsureRhshfBureauCheckHandler : IRequestHandler<EnsureRhshfBureauCheckCommand, ApplicationResult>
 {
     private readonly IRhshfCreditProfileRepository _repo;
-    private readonly ISmartComplyProvider _smartComply;
+    private readonly IBureauReportRepository _bureauRepo;
+    private readonly BureauCheckRunner _bureauChecks;
     private readonly IUnitOfWork _uow;
 
-    public EnsureRhshfBureauCheckHandler(IRhshfCreditProfileRepository repo, ISmartComplyProvider smartComply, IUnitOfWork uow)
+    public EnsureRhshfBureauCheckHandler(IRhshfCreditProfileRepository repo, IBureauReportRepository bureauRepo,
+        BureauCheckRunner bureauChecks, IUnitOfWork uow)
     {
         _repo = repo;
-        _smartComply = smartComply;
+        _bureauRepo = bureauRepo;
+        _bureauChecks = bureauChecks;
         _uow = uow;
     }
 
@@ -42,36 +44,43 @@ public class EnsureRhshfBureauCheckHandler : IRequestHandler<EnsureRhshfBureauCh
         if (profile.BureauCheckOutcome != RhshfBureauOutcome.NotRun)
             return ApplicationResult.Success(); // already run — idempotent no-op
 
-        var reportResult = (await BureauFallback.GetBusinessReportAsync(_smartComply, profile.RcNumber, ct)).Result;
+        // Requested by the system (no staff user): the FAC's submission triggers this stage.
+        var reportResult = BureauReport.Create(
+            CreditBureauProvider.SmartComply, SubjectType.Business, profile.CompanyName, null, Guid.Empty,
+            loanApplicationId: null, nampApplicationId: null, taxId: profile.RcNumber,
+            partyId: null, partyType: "RhshfCompany", rhshfCreditProfileId: profile.Id);
         if (reportResult.IsFailure)
         {
-            // "Not found" means both bureaus answered and hold nothing — not a failed pull.
-            if (reportResult.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
-                profile.RecordBureauCheckNoRecord();
-            else
-                profile.RecordBureauCheckFailure();
+            profile.RecordBureauCheckFailure();
             await _uow.SaveChangesAsync(ct);
             return ApplicationResult.Success(); // failure is recorded, not surfaced as a blocking error
         }
 
-        var summary = reportResult.Value.Summary;
+        var report = reportResult.Value;
+        report.MarkProcessing();
+        var outcome = await _bureauChecks.RunBusinessAsync(report, profile.RcNumber, ct);
+        await _bureauRepo.AddAsync(report, ct);
+
+        if (!outcome.Succeeded)
+        {
+            // "Not found" means every bureau answered and holds nothing — not a failed pull.
+            if (outcome.NotFound)
+                profile.RecordBureauCheckNoRecord();
+            else
+                profile.RecordBureauCheckFailure();
+            await _uow.SaveChangesAsync(ct);
+            return ApplicationResult.Success();
+        }
+
         // Same "has credit issues" rule already used elsewhere in this codebase (ProcessLoanCreditChecksCommand).
-        var outcome = summary.TotalNoOfDelinquentFacilities > 0 ? RhshfBureauOutcome.Flagged : RhshfBureauOutcome.Cleared;
-
-        // The parsed report, not the provider's literal wire response (no raw-JSON field on
-        // SmartComplyBusinessCreditReport, and a second round-trip just for a debug panel isn't
-        // worth it) — this was previously hardcoded to null, so the Bureau tab's Raw Report card
-        // never rendered anything at all.
-        var rawJson = JsonSerializer.Serialize(reportResult.Value, new JsonSerializerOptions { WriteIndented = true });
-
         profile.RecordBureauCheck(
-            outcome: outcome,
-            totalLoans: summary.TotalNoOfLoans,
-            activeLoans: summary.TotalNoOfActiveLoans,
-            delinquentFacilities: summary.TotalNoOfDelinquentFacilities,
-            totalOutstanding: summary.TotalOutstanding,
-            totalOverdue: summary.TotalOverdue,
-            rawJson: rawJson);
+            outcome: report.DelinquentFacilities > 0 ? RhshfBureauOutcome.Flagged : RhshfBureauOutcome.Cleared,
+            totalLoans: report.TotalAccounts,
+            activeLoans: report.ActiveLoans,
+            delinquentFacilities: report.DelinquentFacilities,
+            totalOutstanding: report.TotalOutstandingBalance,
+            totalOverdue: report.TotalOverdue,
+            rawJson: report.RawResponseJson ?? "{}");
 
         await _uow.SaveChangesAsync(ct);
         return ApplicationResult.Success();

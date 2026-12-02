@@ -240,6 +240,7 @@
                         break;
                 }
             </div>
+            <BureauSections Call="@r.Call" />
             @if (!string.IsNullOrEmpty(r.ErrorMessage))
             {
                 <div style="padding: 0 1rem 0.75rem;"><BureauMessage Message="@r.ErrorMessage" Status="@r.Status" /></div>

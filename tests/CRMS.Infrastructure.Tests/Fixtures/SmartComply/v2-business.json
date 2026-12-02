@@ -1,0 +1,656 @@
+{
+  "status": "success",
+  "message": "Credit report retrieved successfully",
+  "data": {
+    "report_id": "3b2a818e-a4f8-4903-b961-23c4df4eb444",
+    "product": "business",
+    "schema_version": 1,
+    "report_status": "partial",
+    "has_credit_history": true,
+    "retrieved_at": "2026-11-30T17:51:51.392005Z",
+    "searched_at": null,
+    "warnings": [
+      "CRC did not return data for this report."
+    ],
+    "subject": {
+      "registration_number": "RC123456",
+      "name": "TEST COMPANY LTD",
+      "registration_date": "2015-07-24",
+      "business_type": null,
+      "industry": null,
+      "tax_id": null,
+      "website": null,
+      "phone": "08000000000",
+      "email": "test@example.com",
+      "address": "1 TEST STREET LAGOS"
+    },
+    "bureaus": [
+      {
+        "bureau": "CRC",
+        "status": "unavailable",
+        "detail": null,
+        "retrieved_at": null,
+        "has_credit_history": null,
+        "last_reported": null,
+        "totals": null,
+        "enquiry_counts": null,
+        "loans": [],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "directors": [],
+        "profile_indicators": [],
+        "highest_delinquency_rating": null,
+        "address_history": []
+      },
+      {
+        "bureau": "FIRST_CENTRAL",
+        "status": "ok",
+        "detail": "full",
+        "retrieved_at": "2026-11-30T17:51:51.392005Z",
+        "has_credit_history": true,
+        "last_reported": null,
+        "totals": {
+          "loans": 3,
+          "institutions": null,
+          "active_loans": null,
+          "closed_loans": null,
+          "performing_loans": 3,
+          "delinquent_facilities": 0,
+          "overdue_accounts": 0,
+          "borrowed": null,
+          "outstanding": {
+            "amount": "2512842.00",
+            "currency": "NGN"
+          },
+          "overdue": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "highest_loan": null,
+          "monthly_instalment": {
+            "amount": "193.00",
+            "currency": "NGN"
+          },
+          "max_days_overdue": null,
+          "judgements": 0,
+          "judgement_amount": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "last_judgement_date": null,
+          "dishonoured_cheques": 0,
+          "dishonoured_amount": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "last_dishonoured_date": null,
+          "rating": "0"
+        },
+        "enquiry_counts": null,
+        "loans": [
+          {
+            "lender": "Sterling Bank Plc",
+            "lender_address": null,
+            "account_number": "00000001",
+            "type": "COMMERCIAL OVERDRAFT",
+            "amount": {
+              "amount": "192.89",
+              "currency": "NGN"
+            },
+            "outstanding": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "overdue": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "instalment": {
+              "amount": "192.89",
+              "currency": "NGN"
+            },
+            "written_off": null,
+            "status": "open",
+            "performance_status": "Performing",
+            "days_overdue": null,
+            "disbursed_date": null,
+            "maturity_date": "2018-11-30",
+            "last_payment_date": null,
+            "last_updated": null,
+            "reported_date": "2021-03-29",
+            "duration": "694",
+            "repayment_frequency": "WEEKLY",
+            "collateral": null,
+            "collateral_value": null,
+            "guarantor": null,
+            "purpose": null,
+            "reason": null,
+            "ranking": null,
+            "payment_history": [
+              {
+                "position": 1,
+                "month": "2026-11",
+                "code": "#"
+              },
+              {
+                "position": 2,
+                "month": "2026-10",
+                "code": "#"
+              },
+              {
+                "position": 3,
+                "month": "2026-09",
+                "code": "#"
+              },
+              {
+                "position": 4,
+                "month": "2026-08",
+                "code": "#"
+              },
+              {
+                "position": 5,
+                "month": "2026-07",
+                "code": "#"
+              },
+              {
+                "position": 6,
+                "month": "2026-06",
+                "code": "#"
+              },
+              {
+                "position": 7,
+                "month": "2026-05",
+                "code": "#"
+              },
+              {
+                "position": 8,
+                "month": "2026-04",
+                "code": "#"
+              },
+              {
+                "position": 9,
+                "month": "2026-03",
+                "code": "#"
+              },
+              {
+                "position": 10,
+                "month": "2026-02",
+                "code": "#"
+              },
+              {
+                "position": 11,
+                "month": "2026-01",
+                "code": "#"
+              },
+              {
+                "position": 12,
+                "month": "2025-12",
+                "code": "#"
+              },
+              {
+                "position": 13,
+                "month": "2025-11",
+                "code": "#"
+              },
+              {
+                "position": 14,
+                "month": "2025-10",
+                "code": "#"
+              },
+              {
+                "position": 15,
+                "month": "2025-09",
+                "code": "#"
+              },
+              {
+                "position": 16,
+                "month": "2025-08",
+                "code": "#"
+              },
+              {
+                "position": 17,
+                "month": "2025-07",
+                "code": "#"
+              },
+              {
+                "position": 18,
+                "month": "2025-06",
+                "code": "#"
+              },
+              {
+                "position": 19,
+                "month": "2025-05",
+                "code": "#"
+              },
+              {
+                "position": 20,
+                "month": "2025-04",
+                "code": "#"
+              },
+              {
+                "position": 21,
+                "month": "2025-03",
+                "code": "#"
+              },
+              {
+                "position": 22,
+                "month": "2025-02",
+                "code": "#"
+              },
+              {
+                "position": 23,
+                "month": "2025-01",
+                "code": "#"
+              },
+              {
+                "position": 24,
+                "month": "2024-12",
+                "code": "#"
+              }
+            ],
+            "payment_profile": null
+          },
+          {
+            "lender": "NIRSAL Microfinance Bank Limited",
+            "lender_address": null,
+            "account_number": "00000001",
+            "type": null,
+            "amount": {
+              "amount": "2500000.00",
+              "currency": "NGN"
+            },
+            "outstanding": {
+              "amount": "2512841.54",
+              "currency": "NGN"
+            },
+            "overdue": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "instalment": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "written_off": null,
+            "status": "open",
+            "performance_status": "PERFORMING",
+            "days_overdue": null,
+            "disbursed_date": null,
+            "maturity_date": null,
+            "last_payment_date": null,
+            "last_updated": null,
+            "reported_date": "2021-01-18",
+            "duration": "0",
+            "repayment_frequency": "BULLET",
+            "collateral": null,
+            "collateral_value": null,
+            "guarantor": null,
+            "purpose": null,
+            "reason": null,
+            "ranking": null,
+            "payment_history": [
+              {
+                "position": 1,
+                "month": "2026-11",
+                "code": "#"
+              },
+              {
+                "position": 2,
+                "month": "2026-10",
+                "code": "#"
+              },
+              {
+                "position": 3,
+                "month": "2026-09",
+                "code": "#"
+              },
+              {
+                "position": 4,
+                "month": "2026-08",
+                "code": "#"
+              },
+              {
+                "position": 5,
+                "month": "2026-07",
+                "code": "#"
+              },
+              {
+                "position": 6,
+                "month": "2026-06",
+                "code": "#"
+              },
+              {
+                "position": 7,
+                "month": "2026-05",
+                "code": "#"
+              },
+              {
+                "position": 8,
+                "month": "2026-04",
+                "code": "#"
+              },
+              {
+                "position": 9,
+                "month": "2026-03",
+                "code": "#"
+              },
+              {
+                "position": 10,
+                "month": "2026-02",
+                "code": "#"
+              },
+              {
+                "position": 11,
+                "month": "2026-01",
+                "code": "#"
+              },
+              {
+                "position": 12,
+                "month": "2025-12",
+                "code": "#"
+              },
+              {
+                "position": 13,
+                "month": "2025-11",
+                "code": "#"
+              },
+              {
+                "position": 14,
+                "month": "2025-10",
+                "code": "#"
+              },
+              {
+                "position": 15,
+                "month": "2025-09",
+                "code": "#"
+              },
+              {
+                "position": 16,
+                "month": "2025-08",
+                "code": "#"
+              },
+              {
+                "position": 17,
+                "month": "2025-07",
+                "code": "#"
+              },
+              {
+                "position": 18,
+                "month": "2025-06",
+                "code": "#"
+              },
+              {
+                "position": 19,
+                "month": "2025-05",
+                "code": "#"
+              },
+              {
+                "position": 20,
+                "month": "2025-04",
+                "code": "#"
+              },
+              {
+                "position": 21,
+                "month": "2025-03",
+                "code": "#"
+              },
+              {
+                "position": 22,
+                "month": "2025-02",
+                "code": "#"
+              },
+              {
+                "position": 23,
+                "month": "2025-01",
+                "code": "#"
+              },
+              {
+                "position": 24,
+                "month": "2024-12",
+                "code": "#"
+              }
+            ],
+            "payment_profile": null
+          },
+          {
+            "lender": "United Bank for Africa Lagos",
+            "lender_address": null,
+            "account_number": "00000001",
+            "type": "COMMERCIAL OVERDRAFT",
+            "amount": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "outstanding": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "overdue": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "instalment": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "written_off": null,
+            "status": "open",
+            "performance_status": "Performing",
+            "days_overdue": null,
+            "disbursed_date": "2000-01-01",
+            "maturity_date": "2000-01-01",
+            "last_payment_date": null,
+            "last_updated": null,
+            "reported_date": "2026-01-28",
+            "duration": "0",
+            "repayment_frequency": null,
+            "collateral": null,
+            "collateral_value": null,
+            "guarantor": null,
+            "purpose": null,
+            "reason": null,
+            "ranking": null,
+            "payment_history": [
+              {
+                "position": 1,
+                "month": "2026-11",
+                "code": "#"
+              },
+              {
+                "position": 2,
+                "month": "2026-10",
+                "code": "#"
+              },
+              {
+                "position": 3,
+                "month": "2026-09",
+                "code": "#"
+              },
+              {
+                "position": 4,
+                "month": "2026-08",
+                "code": "#"
+              },
+              {
+                "position": 5,
+                "month": "2026-07",
+                "code": "#"
+              },
+              {
+                "position": 6,
+                "month": "2026-06",
+                "code": "#"
+              },
+              {
+                "position": 7,
+                "month": "2026-05",
+                "code": "#"
+              },
+              {
+                "position": 8,
+                "month": "2026-04",
+                "code": "#"
+              },
+              {
+                "position": 9,
+                "month": "2026-03",
+                "code": "#"
+              },
+              {
+                "position": 10,
+                "month": "2026-02",
+                "code": "#"
+              },
+              {
+                "position": 11,
+                "month": "2026-01",
+                "code": "#"
+              },
+              {
+                "position": 12,
+                "month": "2025-12",
+                "code": "#"
+              },
+              {
+                "position": 13,
+                "month": "2025-11",
+                "code": "0"
+              },
+              {
+                "position": 14,
+                "month": "2025-10",
+                "code": "#"
+              },
+              {
+                "position": 15,
+                "month": "2025-09",
+                "code": "#"
+              },
+              {
+                "position": 16,
+                "month": "2025-08",
+                "code": "#"
+              },
+              {
+                "position": 17,
+                "month": "2025-07",
+                "code": "#"
+              },
+              {
+                "position": 18,
+                "month": "2025-06",
+                "code": "#"
+              },
+              {
+                "position": 19,
+                "month": "2025-05",
+                "code": "#"
+              },
+              {
+                "position": 20,
+                "month": "2025-04",
+                "code": "#"
+              },
+              {
+                "position": 21,
+                "month": "2025-03",
+                "code": "#"
+              },
+              {
+                "position": 22,
+                "month": "2025-02",
+                "code": "#"
+              },
+              {
+                "position": 23,
+                "month": "2025-01",
+                "code": "#"
+              },
+              {
+                "position": 24,
+                "month": "2024-12",
+                "code": "#"
+              }
+            ],
+            "payment_profile": null
+          },
+          {
+            "lender": "NIRSAL Microfinance Bank Limited",
+            "lender_address": null,
+            "account_number": "00000001",
+            "type": null,
+            "amount": {
+              "amount": "2500000.00",
+              "currency": "NGN"
+            },
+            "outstanding": {
+              "amount": "2512841.54",
+              "currency": "NGN"
+            },
+            "overdue": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "instalment": {
+              "amount": "0.00",
+              "currency": "NGN"
+            },
+            "written_off": null,
+            "status": "open",
+            "performance_status": "PERFORMING",
+            "days_overdue": null,
+            "disbursed_date": "2020-05-27",
+            "maturity_date": null,
+            "last_payment_date": null,
+            "last_updated": null,
+            "reported_date": "2021-01-18",
+            "duration": null,
+            "repayment_frequency": null,
+            "collateral": null,
+            "collateral_value": null,
+            "guarantor": null,
+            "purpose": null,
+            "reason": null,
+            "ranking": null,
+            "payment_history": [],
+            "payment_profile": null
+          }
+        ],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "directors": [],
+        "profile_indicators": [],
+        "highest_delinquency_rating": "0",
+        "address_history": [
+          {
+            "address": "1 TEST STREET LAGOS",
+            "type": "L",
+            "updated_date": "2018-12-07"
+          },
+          {
+            "address": "1 TEST STREET LAGOS",
+            "type": "L",
+            "updated_date": "2020-11-23"
+          },
+          {
+            "address": "1 TEST STREET LAGOS",
+            "type": "L",
+            "updated_date": "2021-01-18"
+          },
+          {
+            "address": "1 TEST STREET LAGOS",
+            "type": "L",
+            "updated_date": "2025-12-27"
+          },
+          {
+            "address": "1 TEST STREET LAGOS",
+            "type": "P",
+            "updated_date": "2025-12-27"
+          }
+        ]
+      }
+    ]
+  }
+}

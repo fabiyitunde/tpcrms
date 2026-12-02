@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CRMS.Infrastructure.ExternalServices.SmartComply;
 
-public class MockSmartComplyProvider : ISmartComplyProvider
+public partial class MockSmartComplyProvider : ISmartComplyProvider
 {
     private readonly ILogger<MockSmartComplyProvider> _logger;
 

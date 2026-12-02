@@ -64,7 +64,8 @@ public class GetBureauReportByIdHandler : IRequestHandler<GetBureauReportByIdQue
         )).ToList(),
         r.ScoreFactors.Select(f => new BureauScoreFactorDto(
             f.Id, f.FactorCode, f.FactorDescription, f.Impact, f.Rank
-        )).ToList()
+        )).ToList(),
+        BureauCallDto.From(r)
     );
 }
 
@@ -112,7 +113,8 @@ public class GetBureauReportsByLoanApplicationHandler : IRequestHandler<GetBurea
             r.PartyType,
             r.RequestedAt,
             r.CompletedAt,
-            r.ErrorMessage
+            r.ErrorMessage,
+            BureauCallDto.From(r)
         )).ToList();
 
         return ApplicationResult<List<BureauReportSummaryDto>>.Success(dtos);

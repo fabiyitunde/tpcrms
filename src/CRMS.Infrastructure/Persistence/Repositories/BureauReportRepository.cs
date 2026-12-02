@@ -24,12 +24,15 @@ public class BureauReportRepository : IBureauReportRepository
         return await _context.BureauReports
             .Include(x => x.Accounts)
             .Include(x => x.ScoreFactors)
+            .Include(x => x.Sections)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(x => x.Id == id, ct);
     }
 
     public async Task<IReadOnlyList<BureauReport>> GetByLoanApplicationIdAsync(Guid loanApplicationId, CancellationToken ct = default)
     {
         return await _context.BureauReports
+            .Include(x => x.Sections)
             .Where(x => x.LoanApplicationId == loanApplicationId)
             .OrderByDescending(x => x.RequestedAt)
             .ToListAsync(ct);
@@ -40,6 +43,8 @@ public class BureauReportRepository : IBureauReportRepository
         return await _context.BureauReports
             .Include(x => x.Accounts)
             .Include(x => x.ScoreFactors)
+            .Include(x => x.Sections)
+            .AsSplitQuery()
             .Where(x => x.LoanApplicationId == loanApplicationId)
             .OrderByDescending(x => x.RequestedAt)
             .ToListAsync(ct);
@@ -68,11 +73,13 @@ public class BureauReportRepository : IBureauReportRepository
 
     public async Task<IReadOnlyList<BureauReport>> GetByNampApplicationIdAsync(Guid nampApplicationId, CancellationToken ct = default)
         => await _context.BureauReports
+            .Include(r => r.Sections)
             .Where(r => r.NampApplicationId == nampApplicationId)
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<BureauReport>> GetByRhshfCreditProfileIdAsync(Guid rhshfCreditProfileId, CancellationToken ct = default)
         => await _context.BureauReports
+            .Include(r => r.Sections)
             .Where(r => r.RhshfCreditProfileId == rhshfCreditProfileId)
             .ToListAsync(ct);
 
@@ -80,6 +87,8 @@ public class BureauReportRepository : IBureauReportRepository
         => await _context.BureauReports
             .Include(r => r.Accounts)
             .Include(r => r.ScoreFactors)
+            .Include(r => r.Sections)
+            .AsSplitQuery()
             .Where(r => r.NampApplicationId == nampApplicationId)
             .ToListAsync(ct);
 

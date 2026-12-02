@@ -36,6 +36,7 @@ public class CustomerCheckService : ICustomerCheckService
     private readonly string _hashKey;
     private readonly ILogger<CustomerCheckService> _logger;
     private readonly IBillingLedger? _billing;
+    private readonly Application.CreditBureau.ICreditBureauOptions? _bureauOptions;
 
     public CustomerCheckService(
         ISmartComplyProvider smartComply,
@@ -48,9 +49,11 @@ public class CustomerCheckService : ICustomerCheckService
         IOptions<CustomerCheckSettings> settings,
         IOptions<RhshfSettings> rhshf,
         ILogger<CustomerCheckService> logger,
-        IBillingLedger? billing = null)
+        IBillingLedger? billing = null,
+        Application.CreditBureau.ICreditBureauOptions? bureauOptions = null)
     {
         _billing = billing;
+        _bureauOptions = bureauOptions;
         _smartComply = smartComply;
         _coreBanking = coreBanking;
         _fineract = fineract;
@@ -212,6 +215,9 @@ public class CustomerCheckService : ICustomerCheckService
         var skipped = new List<string>();
         var bvnHash = HashIdentifier(query.Bvn);
 
+        if (_bureauOptions?.ConsolidatedCredit == true)
+            return await ConsolidatedBureauAsync(requester, query, state, now, order!, bvnHash, ct);
+
         foreach (var bureau in order)
         {
             // Reuse first: a stored report inside the requester's window costs nothing.
@@ -282,6 +288,112 @@ public class CustomerCheckService : ICustomerCheckService
             SectionStatuses.Unavailable,
             $"No bureau answered ({string.Join(", ", skipped.Select(Bureaus.Label))}).",
             skipped.Select(Bureaus.Label).ToList());
+    }
+
+    /// <summary>
+    /// One consolidated SmartComply call asks every bureau at once and is billed once. The bureau
+    /// presented is the first in the requester's order that answered with a file (and, when a score
+    /// was asked for, gave one); every bureau that answered is stored for reuse, so a later check for
+    /// the same person inside the reuse window costs nothing whichever bureau it prefers. A stored
+    /// report is still looked for first, in the same order.
+    /// </summary>
+    private async Task<CreditBureauSection> ConsolidatedBureauAsync(
+        CustomerCheckRequester requester, CustomerCheckQuery query, RunState state, DateTime now,
+        IReadOnlyList<string> order, string bvnHash, CancellationToken ct)
+    {
+        if (requester.ReuseBureauReports)
+        {
+            foreach (var bureau in order)
+            {
+                var stored = await TryFindStoredAsync(bvnHash, bureau, now.AddDays(-requester.ReuseMaxAgeDays), ct);
+                if (stored is null || TryDeserialize<SmartComplyIndividualCreditReport>(stored.ReportJson) is not { } storedReport)
+                    continue;
+                var storedScore = stored.ScoreJson is null ? null : TryDeserialize<SmartComplyCreditScore>(stored.ScoreJson);
+                state.Report = storedReport;
+                state.BureauUsed = bureau;
+                state.BureauReused = true;
+                return CustomerCheckRules.MapBureau(storedReport, bureau, true, stored.FetchedAt, query.IncludeScore ? storedScore : null, []);
+            }
+        }
+
+        SmartComplyCreditPull pull;
+        using (var budget = Budget(_settings.BureauTimeoutMs, ct))
+        {
+            try
+            {
+                pull = await _smartComply.GetConsolidatedIndividualFullAsync(query.Bvn, budget.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return CreditBureauSection.Empty(SectionStatuses.Unavailable, "The bureaus did not answer in time.", order.Select(Bureaus.Label).ToList());
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Customer credit check: consolidated bureau call failed.");
+                return CreditBureauSection.Empty(SectionStatuses.Unavailable, "The bureaus could not be reached.", order.Select(Bureaus.Label).ToList());
+            }
+        }
+
+        if (pull.Billed) state.BureauCalls++;
+        if (pull.Report is not { } report)
+        {
+            if (pull.NotFound)
+            {
+                state.BureauUsed = order[0];
+                return new CreditBureauSection(
+                    SectionStatuses.NoRecord, "No credit bureau holds a record for this BVN.",
+                    Bureaus.Label(order[0]), [], false, null, null, null, [], []);
+            }
+            _logger.LogWarning("Customer credit check: consolidated bureau call failed: {Error}", Safe(pull.ErrorMessage));
+            return CreditBureauSection.Empty(SectionStatuses.Unavailable, Safe(pull.ErrorMessage), order.Select(Bureaus.Label).ToList());
+        }
+
+        // Every bureau with a file is kept for reuse, under its own name.
+        if (requester.StoreBureauReports)
+        {
+            foreach (var section in report.Answered)
+            {
+                var name = Application.CreditBureau.ConsolidatedReportAdapter.PartnerBureauName(section.Bureau);
+                if (name is null) continue;
+                await TryStoreAsync(bvnHash, name,
+                    Application.CreditBureau.ConsolidatedReportAdapter.ToIndividual(report, section),
+                    Application.CreditBureau.ConsolidatedReportAdapter.ToScore(section), requester.FetchedById, ct);
+            }
+        }
+
+        var answered = order
+            .Select(b => report.Answered.FirstOrDefault(s => Application.CreditBureau.ConsolidatedReportAdapter.PartnerBureauName(s.Bureau) == b))
+            .Where(s => s is not null)
+            .Select(s => s!)
+            .ToList();
+        var headline = (query.IncludeScore ? answered.FirstOrDefault(s => s.Score is { Value: > 0 }) : null) ?? answered.FirstOrDefault();
+        var notAnswered = report.Sections
+            .Where(s => s.Status != SmartComplyBureauStatus.Ok)
+            .Select(s => Application.CreditBureau.ConsolidatedReportAdapter.PartnerBureauName(s.Bureau))
+            .Where(n => n is not null)
+            .Select(n => n!)
+            .ToList();
+
+        if (headline is null)
+        {
+            if (report.AllNoRecord)
+            {
+                state.BureauUsed = order[0];
+                return new CreditBureauSection(
+                    SectionStatuses.NoRecord, "No credit bureau holds a record for this BVN.",
+                    Bureaus.Label(order[0]), notAnswered.Where(n => n != order[0]).Select(Bureaus.Label).ToList(), false, null, null, null, [], []);
+            }
+            var reason = report.Warnings.Count > 0 ? string.Join(" ", report.Warnings) : "No bureau answered with a file.";
+            _logger.LogWarning("Customer credit check: consolidated call delivered no file: {Reason}", reason);
+            return CreditBureauSection.Empty(SectionStatuses.Unavailable, reason, report.UnavailableBureaus.ToList());
+        }
+
+        var bureauName = Application.CreditBureau.ConsolidatedReportAdapter.PartnerBureauName(headline.Bureau)!;
+        var legacy = Application.CreditBureau.ConsolidatedReportAdapter.ToIndividual(report, headline);
+        state.Report = legacy;
+        state.BureauUsed = bureauName;
+        return CustomerCheckRules.MapBureau(legacy, bureauName, false, report.SearchedAt ?? now,
+            query.IncludeScore ? Application.CreditBureau.ConsolidatedReportAdapter.ToScore(headline) : null, notAnswered);
     }
 
     private Task<Result<SmartComplyIndividualCreditReport>> FetchReportAsync(string bureau, string bvn, CancellationToken ct) => bureau switch

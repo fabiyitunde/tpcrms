@@ -33,7 +33,9 @@ public record BureauReportDto(
     Guid? PartyId,
     string? PartyType,
     List<BureauAccountDto> Accounts,
-    List<BureauScoreFactorDto> ScoreFactors
+    List<BureauScoreFactorDto> ScoreFactors,
+    /// <summary>The consolidated SmartComply call behind the report; null for older per-bureau reports.</summary>
+    BureauCallDto? Call = null
 );
 
 public record BureauReportSummaryDto(
@@ -61,7 +63,9 @@ public record BureauReportSummaryDto(
     string? PartyType,
     DateTime RequestedAt,
     DateTime? CompletedAt,
-    string? ErrorMessage
+    string? ErrorMessage,
+    /// <summary>The consolidated SmartComply call behind the report; null for older per-bureau reports.</summary>
+    BureauCallDto? Call = null
 );
 
 public record BureauAccountDto(

@@ -211,7 +211,7 @@
             <div class="card-header">
                 <h3 class="card-title" style="margin: 0;">Business Credit Reports (SmartComply)</h3>
                 <div style="font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-1);">
-                    Downloads the raw JSON from SmartComply's business credit endpoints. All three take the same RC number — use to compare bureau coverage or debug missing data.
+                    Downloads the raw JSON from SmartComply's business credit endpoints. All take the same RC number — use to compare bureau coverage or debug missing data. "All bureaus" is the consolidated call the loan checks make when the ConsolidatedCredit setting is on.
                 </div>
             </div>
             <div class="card-body" style="display: flex; flex-direction: column; gap: var(--space-4);">
@@ -224,6 +224,21 @@
                     <div class="alert alert-danger" style="padding: var(--space-2) var(--space-3); font-size: var(--text-sm);">@bizError</div>
                 }
                 <div style="display: flex; gap: var(--space-3); flex-wrap: wrap;">
+                    <div style="display: flex; flex-direction: column; gap: var(--space-1);">
+                        <div style="font-size: var(--text-xs); color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;">All bureaus (one call)</div>
+                        <button class="btn btn-primary" @onclick='() => DownloadBizCredit("consolidated")' disabled="@bizBusy_consolidated">
+                            @if (bizBusy_consolidated)
+                            {
+                                <span class="spinner-sm" style="width:14px;height:14px;border-width:2px;display:inline-block;vertical-align:middle;margin-right:6px;"></span>
+                                <span>Fetching…</span>
+                            }
+                            else
+                            {
+                                <span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;margin-right:4px;">download</span>
+                                <span>Download all bureaus</span>
+                            }
+                        </button>
+                    </div>
                     <div style="display: flex; flex-direction: column; gap: var(--space-1);">
                         <div style="font-size: var(--text-xs); color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;">CRC Bureau</div>
                         <button class="btn btn-primary" @onclick='() => DownloadBizCredit("crc")' disabled="@bizBusy_crc">
@@ -280,7 +295,7 @@
             <div class="card-header">
                 <h3 class="card-title" style="margin: 0;">Individual Credit Check (SmartComply)</h3>
                 <div style="font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-1);">
-                    Runs one individual credit pull by BVN and shows what the loan checks would read from it, next to the raw response. Loan checks use CRC first and fall back to First Central.
+                    Runs one individual credit pull by BVN and shows what the loan checks would read from it, next to the raw response. With the ConsolidatedCredit setting on, the loan checks make the "All bureaus" call, which asks CRC, First Central and Credit Registry together and is billed once; the per-bureau options are the older endpoints.
                 </div>
             </div>
             <div class="card-body" style="display: flex; flex-direction: column; gap: var(--space-4);">
@@ -299,12 +314,17 @@
                             <option value="first_central">First Central</option>
                             <option value="credit_registry">Credit Registry</option>
                             <option value="premium">Premium</option>
+                            <option value="consolidated">All bureaus (one call)</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin: 0;">
                         <label class="form-label">Pull</label>
                         <select class="form-control" @bind="indKind" style="width: 150px;">
                             <option value="report">Full report</option>
+                            @if (indBureau == "consolidated")
+                            {
+                                <option value="summary">Summary report</option>
+                            }
                             @if (IndBureauHasScore)
                             {
                                 <option value="score">Credit score</option>
@@ -520,6 +540,7 @@
     private bool bizBusy_crc;
     private bool bizBusy_first_central;
     private bool bizBusy_premium;
+    private bool bizBusy_consolidated;
     private string? bizError;
 
     private string cbsAccountNumber = "";
@@ -538,7 +559,8 @@
 
     private void OnIndBureauChanged()
     {
-        if (!IndBureauHasScore) indKind = "report";
+        if (!IndBureauHasScore && indKind == "score") indKind = "report";
+        if (indBureau != "consolidated" && indKind == "summary") indKind = "report";
     }
 
     private static string IndBureauLabel(string bureau) => bureau switch
@@ -546,6 +568,7 @@
         "FirstCentral" => "First Central",
         "CreditRegistry" => "Credit Registry",
         "CreditPremium" => "Premium",
+        "Consolidated" => "all bureaus (one call)",
         _ => bureau
     };
 
@@ -687,6 +710,7 @@
             case "crc": bizBusy_crc = true; break;
             case "first_central": bizBusy_first_central = true; break;
             case "premium": bizBusy_premium = true; break;
+            case "consolidated": bizBusy_consolidated = true; break;
         }
         try
         {
@@ -710,6 +734,7 @@
                 case "crc": bizBusy_crc = false; break;
                 case "first_central": bizBusy_first_central = false; break;
                 case "premium": bizBusy_premium = false; break;
+                case "consolidated": bizBusy_consolidated = false; break;
             }
         }
     }

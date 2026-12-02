@@ -28,10 +28,10 @@ public class SmartComplyAccessCheckTests
         }
     }
 
-    private static (SmartComplyProvider Provider, StubHandler Handler) Build()
+    private static (SmartComplyProvider Provider, StubHandler Handler) Build(bool consolidated = true)
     {
         var handler = new StubHandler();
-        var settings = Options.Create(new SmartComplySettings { BaseUrl = "https://smartcomply.test", ApiKey = "wSxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzzz", UseMock = false });
+        var settings = Options.Create(new SmartComplySettings { BaseUrl = "https://smartcomply.test", ApiKey = "wSxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzzz", UseMock = false, ConsolidatedCredit = consolidated });
         return (new SmartComplyProvider(new HttpClient(handler), settings, NullLogger<SmartComplyProvider>.Instance), handler);
     }
 
@@ -39,7 +39,7 @@ public class SmartComplyAccessCheckTests
     public async Task An_accepted_key_is_told_apart_by_the_validation_answer_and_no_subject_is_sent()
     {
         var (provider, handler) = Build();
-        handler.Body = """{"status":"failed","data":[],"message":"BVN is required."}""";
+        handler.Body = """{"status":"failed","error_code":"bvn_required","message":"bvn is required.","data":null}""";
 
         var check = await provider.CheckAccessAsync();
 
@@ -48,8 +48,34 @@ public class SmartComplyAccessCheckTests
         Assert.Equal(Environment.MachineName, check.Host);
         Assert.Equal("wSx…zzz (67 chars)", check.KeyHint);
         var request = Assert.Single(handler.Requests);
-        Assert.Equal("/api/onboarding/individual/crc_summary/", request.Path);
+        Assert.Equal("/api/v2/credit/individual/full", request.Path);
         Assert.DoesNotContain("bvn", request.Content, StringComparison.OrdinalIgnoreCase);   // nothing to bill
+    }
+
+    [Fact]
+    public async Task On_the_consolidated_path_a_rejected_key_is_read_from_the_error_code()
+    {
+        var (provider, handler) = Build();
+        handler.Status = HttpStatusCode.Unauthorized;
+        handler.Body = """{"status":"failed","error_code":"invalid_api_key","message":"The API key is not valid.","data":null}""";
+
+        var check = await provider.CheckAccessAsync();
+
+        Assert.False(check.Accepted);
+        Assert.Contains("rejected this host's API key", check.Summary);
+        Assert.Contains("The API key is not valid", check.Summary);
+    }
+
+    [Fact]
+    public async Task With_the_switch_off_the_probe_uses_the_older_endpoint()
+    {
+        var (provider, handler) = Build(consolidated: false);
+        handler.Body = """{"status":"failed","data":[],"message":"BVN is required."}""";
+
+        var check = await provider.CheckAccessAsync();
+
+        Assert.True(check.Accepted);
+        Assert.Equal("/api/onboarding/individual/crc_summary/", Assert.Single(handler.Requests).Path);
     }
 
     [Fact]

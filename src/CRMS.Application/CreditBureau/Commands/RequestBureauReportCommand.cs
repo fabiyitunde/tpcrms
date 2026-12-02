@@ -20,16 +20,16 @@ public record RequestBureauReportCommand(
 public class RequestBureauReportHandler : IRequestHandler<RequestBureauReportCommand, ApplicationResult<BureauReportDto>>
 {
     private readonly IBureauReportRepository _repository;
-    private readonly ISmartComplyProvider _smartComplyProvider;
+    private readonly BureauCheckRunner _bureauChecks;
     private readonly IUnitOfWork _unitOfWork;
 
     public RequestBureauReportHandler(
         IBureauReportRepository repository,
-        ISmartComplyProvider smartComplyProvider,
+        BureauCheckRunner bureauChecks,
         IUnitOfWork unitOfWork)
     {
         _repository = repository;
-        _smartComplyProvider = smartComplyProvider;
+        _bureauChecks = bureauChecks;
         _unitOfWork = unitOfWork;
     }
 
@@ -58,91 +58,17 @@ public class RequestBureauReportHandler : IRequestHandler<RequestBureauReportCom
         await _repository.AddAsync(report, ct);
         await _unitOfWork.SaveChangesAsync(ct);
 
-        var pull = await BureauFallback.GetIndividualReportAsync(_smartComplyProvider, request.BVN, ct);
-        var creditResult = pull.Result;
-        if (creditResult.IsFailure)
-        {
-            report.MarkFailed(creditResult.Error);
-            _repository.Update(report);
-            await _unitOfWork.SaveChangesAsync(ct);
-            return ApplicationResult<BureauReportDto>.Failure(creditResult.Error);
-        }
-
-        var creditData = creditResult.Value;
-        var summary = creditData.Summary;
-        report.RecordProvider(pull.Bureau);
-
-        report.CompleteWithData(
-            registryId: creditData.Id ?? request.BVN,
-            creditScore: null,
-            scoreGrade: null,
-            reportDate: creditData.SearchedDate ?? DateTime.UtcNow,
-            rawResponseJson: null,
-            pdfReportBase64: null,
-            totalAccounts: summary.TotalNoOfLoans,
-            activeLoans: summary.TotalNoOfActiveLoans,
-            performingAccounts: summary.TotalNoOfPerformingLoans,
-            delinquentFacilities: summary.TotalNoOfDelinquentFacilities,
-            closedAccounts: summary.TotalNoOfClosedLoans,
-            totalOutstandingBalance: summary.TotalOutstanding,
-            totalOverdue: summary.TotalOverdue,
-            totalCreditLimit: summary.TotalBorrowed,
-            maxDelinquencyDays: summary.MaxNoOfDays,
-            hasLegalActions: false
-        );
-
-        foreach (var loan in creditData.LoanPerformance)
-        {
-            var status = loan.PerformanceStatus?.ToLowerInvariant() switch
-            {
-                "performing" => AccountStatus.Performing,
-                "non-performing" or "nonperforming" or "delinquent" => AccountStatus.NonPerforming,
-                "closed" => AccountStatus.Closed,
-                "written off" or "writtenoff" => AccountStatus.WrittenOff,
-                _ => AccountStatus.Unknown
-            };
-
-            var account = BureauAccount.Create(
-                report.Id,
-                loan.AccountNumber ?? "N/A",
-                loan.LoanProvider,
-                loan.Type,
-                status,
-                ParseDelinquencyLevel(0),
-                loan.LoanAmount,
-                loan.OutstandingBalance,
-                null,
-                loan.DateAccountOpened,
-                null,
-                loan.LastUpdatedAt,
-                null,
-                loan.PaymentProfile,
-                LegalStatus.None,
-                null,
-                "NGN",
-                loan.LastUpdatedAt ?? DateTime.UtcNow
-            );
-            report.AddAccount(account);
-        }
-
+        // Consolidated SmartComply call or the older chain, by the ConsolidatedCredit switch; the
+        // report comes back Completed, NotFound or Failed with its account rows.
+        var outcome = await _bureauChecks.RunIndividualAsync(report, request.BVN, ct);
         _repository.Update(report);
         await _unitOfWork.SaveChangesAsync(ct);
 
+        if (!outcome.Succeeded)
+            return ApplicationResult<BureauReportDto>.Failure(outcome.Error ?? "The bureau check failed.");
+
         return ApplicationResult<BureauReportDto>.Success(MapToDto(report));
     }
-
-    private static DelinquencyLevel ParseDelinquencyLevel(int days) => days switch
-    {
-        0 => DelinquencyLevel.Current,
-        <= 30 => DelinquencyLevel.Days1To30,
-        <= 60 => DelinquencyLevel.Days31To60,
-        <= 90 => DelinquencyLevel.Days61To90,
-        <= 120 => DelinquencyLevel.Days91To120,
-        <= 150 => DelinquencyLevel.Days121To150,
-        <= 180 => DelinquencyLevel.Days151To180,
-        <= 360 => DelinquencyLevel.Days181To360,
-        _ => DelinquencyLevel.Over360Days
-    };
 
     private static BureauReportDto MapToDto(BureauReport r) => new(
         r.Id,
@@ -181,6 +107,7 @@ public class RequestBureauReportHandler : IRequestHandler<RequestBureauReportCom
         )).ToList(),
         r.ScoreFactors.Select(f => new BureauScoreFactorDto(
             f.Id, f.FactorCode, f.FactorDescription, f.Impact, f.Rank
-        )).ToList()
+        )).ToList(),
+        BureauCallDto.From(r)
     );
 }

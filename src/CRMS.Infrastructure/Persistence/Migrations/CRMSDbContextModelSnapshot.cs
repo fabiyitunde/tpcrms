@@ -1920,7 +1920,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("Bureau")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
                     b.Property<Guid>("BureauReportId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("BureauReportSectionId")
                         .HasColumnType("char(36)");
 
                     b.Property<DateTime>("CreatedAt")
@@ -1947,6 +1954,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("DateOpened")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("DaysOverdue")
+                        .HasColumnType("int");
 
                     b.Property<string>("DelinquencyLevel")
                         .IsRequired()
@@ -1994,6 +2004,8 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BureauReportId");
 
+                    b.HasIndex("BureauReportSectionId");
+
                     b.ToTable("BureauAccounts", (string)null);
                 });
 
@@ -2009,6 +2021,13 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<string>("BVN")
                         .HasMaxLength(11)
                         .HasColumnType("varchar(11)");
+
+                    b.Property<DateTime?>("BureauSearchedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CalledFromHost")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<int>("ClosedAccounts")
                         .HasColumnType("int");
@@ -2029,6 +2048,13 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<int>("DelinquentFacilities")
                         .HasColumnType("int");
 
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)");
+
                     b.Property<string>("ErrorMessage")
                         .HasMaxLength(4000)
                         .HasColumnType("varchar(4000)");
@@ -2043,8 +2069,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<int?>("FraudRiskScore")
                         .HasColumnType("int");
 
+                    b.Property<bool?>("HasCreditHistory")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<bool>("HasLegalActions")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<int?>("HttpStatus")
+                        .HasColumnType("int");
 
                     b.Property<Guid?>("LoanApplicationId")
                         .HasColumnType("char(36)");
@@ -2074,6 +2106,10 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<int>("PerformingAccounts")
                         .HasColumnType("int");
 
+                    b.Property<string>("Product")
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -2089,6 +2125,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ReportDate")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("ReportStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<string>("RequestReference")
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)");
@@ -2099,12 +2143,19 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RequestedByUserId")
                         .HasColumnType("char(36)");
 
+                    b.Property<DateTime?>("RetrievedAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<Guid?>("RhshfCreditProfileId")
                         .HasColumnType("char(36)");
 
                     b.Property<string>("ScoreGrade")
-                        .HasMaxLength(10)
-                        .HasColumnType("varchar(10)");
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("SmartComplyReportId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -2140,6 +2191,10 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("Warnings")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BVN");
@@ -2156,9 +2211,181 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RhshfCreditProfileId");
 
+                    b.HasIndex("SmartComplyReportId");
+
                     b.HasIndex("Status");
 
                     b.ToTable("BureauReports", (string)null);
+                });
+
+            modelBuilder.Entity("CRMS.Domain.Aggregates.CreditBureau.BureauReportSection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("ActiveLoans")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("Borrowed")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Bureau")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("BureauName")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<Guid>("BureauReportId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int?>("ClosedLoans")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<int?>("DelinquentFacilities")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int>("DirectorCount")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("DishonouredAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("DishonouredCheques")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EnquiriesLast12Months")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EnquiriesLast36Months")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EnquiriesLast3Months")
+                        .HasColumnType("int");
+
+                    b.Property<bool?>("HasCreditHistory")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("HighestDelinquencyRating")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<decimal?>("HighestLoan")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("Institutions")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("JudgementAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("Judgements")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastDishonouredDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("LastJudgementDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("LastReported")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("LoanRows")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MaxDaysOverdue")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("longtext");
+
+                    b.Property<decimal?>("MonthlyInstalment")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("Outstanding")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("Overdue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("OverdueAccounts")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PerformingLoans")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Rating")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("RawJson")
+                        .IsRequired()
+                        .HasColumnType("LONGTEXT");
+
+                    b.Property<DateTime?>("RetrievedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ScoreDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ScoreModel")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("ScoreRating")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("ScoreReasons")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<int?>("ScoreValue")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int?>("TotalLoans")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BureauReportId");
+
+                    b.ToTable("BureauReportSections", (string)null);
                 });
 
             modelBuilder.Entity("CRMS.Domain.Aggregates.CreditBureau.BureauScoreFactor", b =>
@@ -2179,8 +2406,8 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("FactorCode")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("varchar(20)");
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<string>("FactorDescription")
                         .IsRequired()
@@ -11505,6 +11732,15 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CRMS.Domain.Aggregates.CreditBureau.BureauReportSection", b =>
+                {
+                    b.HasOne("CRMS.Domain.Aggregates.CreditBureau.BureauReport", null)
+                        .WithMany("Sections")
+                        .HasForeignKey("BureauReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CRMS.Domain.Aggregates.CreditBureau.BureauScoreFactor", b =>
                 {
                     b.HasOne("CRMS.Domain.Aggregates.CreditBureau.BureauReport", null)
@@ -12618,6 +12854,8 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Navigation("Accounts");
 
                     b.Navigation("ScoreFactors");
+
+                    b.Navigation("Sections");
                 });
 
             modelBuilder.Entity("CRMS.Domain.Aggregates.FinancialStatement.FinancialStatement", b =>

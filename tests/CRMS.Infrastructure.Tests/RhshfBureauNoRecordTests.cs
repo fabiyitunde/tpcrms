@@ -1,8 +1,10 @@
+using CRMS.Application.CreditBureau;
 using CRMS.Application.Rhshf.Commands;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -45,7 +47,9 @@ public class RhshfBureauNoRecordTests
         sc.Setup(s => s.GetFirstCentralBusinessAsync(Rc, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Failure<SmartComplyBusinessCreditReport>(firstCentralError));
 
-        var result = await new EnsureRhshfBureauCheckHandler(repo.Object, sc.Object, Mock.Of<IUnitOfWork>())
+        // The older per-bureau chain: these tests pin how its two answers combine.
+        var runner = new BureauCheckRunner(sc.Object, new FixedBureauOptions(ConsolidatedCredit: false), NullLogger<BureauCheckRunner>.Instance);
+        var result = await new EnsureRhshfBureauCheckHandler(repo.Object, Mock.Of<IBureauReportRepository>(), runner, Mock.Of<IUnitOfWork>())
             .Handle(new EnsureRhshfBureauCheckCommand(profile.Reference));
 
         Assert.True(result.IsSuccess);

@@ -44,8 +44,23 @@ public class BureauReportConfiguration : IEntityTypeConfiguration<BureauReport>
             .HasMaxLength(200)
             .IsRequired();
 
+        // Widened from 10 on 2026-12-02: a bureau's rating ("MEDIUM RISK") and the UNAVAILABLE marker
+        // are longer than 10.
         builder.Property(x => x.ScoreGrade)
-            .HasMaxLength(10);
+            .HasMaxLength(50);
+
+        // The consolidated SmartComply call (one call, every bureau)
+        builder.Property(x => x.Product)
+            .HasConversion<string>()
+            .HasMaxLength(30);
+        builder.Property(x => x.SmartComplyReportId).HasMaxLength(100);
+        builder.HasIndex(x => x.SmartComplyReportId);
+        builder.Property(x => x.ReportStatus).HasMaxLength(20);
+        builder.Property(x => x.Warnings).HasMaxLength(2000);
+        builder.Property(x => x.ErrorCode).HasMaxLength(60);
+        builder.Property(x => x.CalledFromHost).HasMaxLength(100);
+        builder.Property(x => x.RequestId).HasMaxLength(100);
+        builder.Ignore(x => x.BureauEnquiryDate);
 
         builder.Property(x => x.RawResponseJson)
             .HasColumnType("LONGTEXT");
@@ -97,8 +112,43 @@ public class BureauReportConfiguration : IEntityTypeConfiguration<BureauReport>
             .HasForeignKey(x => x.BureauReportId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasMany(x => x.Sections)
+            .WithOne()
+            .HasForeignKey(x => x.BureauReportId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         builder.Ignore(x => x.DomainEvents);
         builder.Ignore(x => x.IsScoreMissing);
+        builder.Ignore(x => x.HasNoBureauScore);
+    }
+}
+
+public class BureauReportSectionConfiguration : IEntityTypeConfiguration<BureauReportSection>
+{
+    public void Configure(EntityTypeBuilder<BureauReportSection> builder)
+    {
+        builder.ToTable("BureauReportSections");
+        builder.HasKey(x => x.Id);
+        builder.HasIndex(x => x.BureauReportId);
+
+        builder.Property(x => x.Bureau).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.BureauName).HasMaxLength(30).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Detail).HasMaxLength(20);
+        builder.Property(x => x.Currency).HasMaxLength(3);
+        builder.Property(x => x.Rating).HasMaxLength(20);
+        builder.Property(x => x.ScoreModel).HasMaxLength(50);
+        builder.Property(x => x.ScoreRating).HasMaxLength(50);
+        builder.Property(x => x.ScoreReasons).HasMaxLength(1000);
+        builder.Property(x => x.HighestDelinquencyRating).HasMaxLength(20);
+        builder.Property(x => x.RawJson).HasColumnType("LONGTEXT").IsRequired();
+
+        foreach (var money in new[] { nameof(BureauReportSection.Borrowed), nameof(BureauReportSection.Outstanding),
+                     nameof(BureauReportSection.Overdue), nameof(BureauReportSection.HighestLoan), nameof(BureauReportSection.MonthlyInstalment),
+                     nameof(BureauReportSection.JudgementAmount), nameof(BureauReportSection.DishonouredAmount) })
+            builder.Property<decimal?>(money).HasPrecision(18, 2);
+
+        builder.Ignore(x => x.Answered);
     }
 }
 
@@ -149,6 +199,12 @@ public class BureauAccountConfiguration : IEntityTypeConfiguration<BureauAccount
 
         builder.Property(x => x.Currency)
             .HasMaxLength(3);
+
+        // Rows from a consolidated SmartComply call remember the bureau section they came from.
+        builder.Property(x => x.Bureau)
+            .HasConversion<string>()
+            .HasMaxLength(30);
+        builder.HasIndex(x => x.BureauReportSectionId);
     }
 }
 
@@ -160,8 +216,10 @@ public class BureauScoreFactorConfiguration : IEntityTypeConfiguration<BureauSco
 
         builder.HasKey(x => x.Id);
 
+        // Widened from 20 on 2026-12-02: SmartComply factor names such as
+        // "length_of_credit_history" are longer.
         builder.Property(x => x.FactorCode)
-            .HasMaxLength(20)
+            .HasMaxLength(50)
             .IsRequired();
 
         builder.Property(x => x.FactorDescription)

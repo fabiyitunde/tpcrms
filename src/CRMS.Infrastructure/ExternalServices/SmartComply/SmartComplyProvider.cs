@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace CRMS.Infrastructure.ExternalServices.SmartComply;
 
-public class SmartComplyProvider : ISmartComplyProvider
+public partial class SmartComplyProvider : ISmartComplyProvider
 {
     private readonly HttpClient _httpClient;
     private readonly SmartComplySettings _settings;
@@ -1197,15 +1197,18 @@ public class SmartComplyProvider : ISmartComplyProvider
         try
         {
             // No BVN: SmartComply validates the key first and the body second, so an accepted key
-            // answers "BVN is required." and nothing is billed. Pinned to crc_summary, where that
-            // behaviour was confirmed.
-            var response = await _httpClient.PostAsJsonAsync(SmartComplyEndpoints.Individual.CRCHistory, new { }, ct);
+            // answers "bvn is required" and nothing is billed. On the consolidated path that is the
+            // documented 400 bvn_required (confirmed live 2026-11-30); on the older path it is
+            // crc_summary's "BVN is required.", where the behaviour was first confirmed.
+            var endpoint = _settings.ConsolidatedCredit ? SmartComplyEndpoints.CreditV2.IndividualFull : SmartComplyEndpoints.Individual.CRCHistory;
+            var response = await _httpClient.PostAsJsonAsync(endpoint, new { }, ct);
             var content = await response.Content.ReadAsStringAsync(ct);
             var message = TryReadMessage(content) ?? content.Trim();
+            var code = TryReadErrorCode(content);
 
-            if (IsKeyRejected(response.StatusCode, content))
+            if (IsKeyRejected(response.StatusCode, content) || code is "invalid_api_key" or "missing_api_key" or "api_key_disabled")
                 return new SmartComplyAccessCheck(false, $"SmartComply rejected this host's API key: {message}", host, _settings.BaseUrl, hint);
-            if (message.Contains("required", StringComparison.OrdinalIgnoreCase))
+            if (code == "bvn_required" || message.Contains("required", StringComparison.OrdinalIgnoreCase))
                 return new SmartComplyAccessCheck(true, "SmartComply accepts this host's API key.", host, _settings.BaseUrl, hint);
             return new SmartComplyAccessCheck(false, $"Unexpected answer from SmartComply (HTTP {(int)response.StatusCode}): {Truncate(message, 300)}", host, _settings.BaseUrl, hint);
         }
@@ -1221,6 +1224,17 @@ public class SmartComplyProvider : ISmartComplyProvider
         {
             using var doc = JsonDocument.Parse(content);
             return doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static string? TryReadErrorCode(string content)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(content);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("error_code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
         }
         catch (JsonException) { return null; }
     }

@@ -1,0 +1,173 @@
+{
+  "status": "success",
+  "message": "Credit report retrieved successfully",
+  "data": {
+    "report_id": "e3f9a781-aae1-49aa-a152-9e88324458d3",
+    "product": "individual_summary",
+    "schema_version": 1,
+    "report_status": "partial",
+    "has_credit_history": true,
+    "retrieved_at": "2026-11-30T17:33:57.919591Z",
+    "searched_at": null,
+    "warnings": [
+      "CRC did not return data for this report.",
+      "CREDIT_REGISTRY did not return data for this report."
+    ],
+    "subject": {
+      "bvn": "22200000001",
+      "name": "TEST PERSON SAMPLE",
+      "gender": "male",
+      "date_of_birth": "1990-01-01",
+      "phone": "08000000000",
+      "email": null,
+      "address": "1 TEST STREET LAGOS"
+    },
+    "bureaus": [
+      {
+        "bureau": "CRC",
+        "status": "unavailable",
+        "detail": null,
+        "retrieved_at": null,
+        "has_credit_history": null,
+        "last_reported": null,
+        "totals": null,
+        "enquiry_counts": null,
+        "loans": [],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "employment_history": [],
+        "account_type_counts": [],
+        "score": null,
+        "guarantors": [],
+        "address_history": [],
+        "phone_history": [],
+        "identification_history": []
+      },
+      {
+        "bureau": "FIRST_CENTRAL",
+        "status": "ok",
+        "detail": "totals",
+        "retrieved_at": "2026-11-30T17:33:57.919591Z",
+        "has_credit_history": true,
+        "last_reported": null,
+        "totals": {
+          "loans": 2,
+          "institutions": null,
+          "active_loans": null,
+          "closed_loans": null,
+          "performing_loans": 2,
+          "delinquent_facilities": 0,
+          "overdue_accounts": 0,
+          "borrowed": null,
+          "outstanding": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "overdue": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "highest_loan": null,
+          "monthly_instalment": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "max_days_overdue": null,
+          "judgements": 0,
+          "judgement_amount": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "last_judgement_date": null,
+          "dishonoured_cheques": 0,
+          "dishonoured_amount": {
+            "amount": "0.00",
+            "currency": "NGN"
+          },
+          "last_dishonoured_date": null,
+          "rating": "0"
+        },
+        "enquiry_counts": null,
+        "loans": [],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "employment_history": [],
+        "account_type_counts": [
+          {
+            "type": "home_loan",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "auto_loan",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "study_loan",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "personal_loan",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "credit_card",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "retail",
+            "good": 2,
+            "bad": 0
+          },
+          {
+            "type": "joint_loan",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "telecom",
+            "good": 0,
+            "bad": 0
+          },
+          {
+            "type": "other",
+            "good": 0,
+            "bad": 0
+          }
+        ],
+        "score": null,
+        "guarantors": [],
+        "address_history": [],
+        "phone_history": [],
+        "identification_history": []
+      },
+      {
+        "bureau": "CREDIT_REGISTRY",
+        "status": "unavailable",
+        "detail": null,
+        "retrieved_at": null,
+        "has_credit_history": null,
+        "last_reported": null,
+        "totals": null,
+        "enquiry_counts": null,
+        "loans": [],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "employment_history": [],
+        "account_type_counts": [],
+        "score": null,
+        "guarantors": [],
+        "address_history": [],
+        "phone_history": [],
+        "identification_history": []
+      }
+    ]
+  }
+}

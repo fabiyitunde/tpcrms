@@ -88,6 +88,7 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
     private readonly ICollateralRepository _collateralRepository;
     private readonly IBureauReportRepository _bureauReportRepository;
     private readonly ISmartComplyProvider _smartComplyProvider;
+    private readonly BureauCheckRunner _bureauChecks;
     private readonly IWorkflowInstanceRepository _workflowInstanceRepository;
     private readonly WorkflowService _workflowService;
     private readonly IUnitOfWork _unitOfWork;
@@ -99,6 +100,7 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
         ICollateralRepository collateralRepository,
         IBureauReportRepository bureauReportRepository,
         ISmartComplyProvider smartComplyProvider,
+        BureauCheckRunner bureauChecks,
         IWorkflowInstanceRepository workflowInstanceRepository,
         WorkflowService workflowService,
         IUnitOfWork unitOfWork,
@@ -109,6 +111,7 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
         _collateralRepository = collateralRepository;
         _bureauReportRepository = bureauReportRepository;
         _smartComplyProvider = smartComplyProvider;
+        _bureauChecks = bureauChecks;
         _workflowInstanceRepository = workflowInstanceRepository;
         _workflowService = workflowService;
         _unitOfWork = unitOfWork;
@@ -588,85 +591,29 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
             var bureauReport = bureauReportResult.Value;
             bureauReport.MarkProcessing();
 
-            // CRC Full credit report via SmartComply, falling back to First Central
-            var pull = await BureauFallback.GetIndividualReportAsync(_smartComplyProvider, bvn, ct);
-            var reportResult = pull.Result;
-            if (reportResult.IsFailure)
+            // One bureau check: SmartComply's consolidated call (every bureau at once) or, with the
+            // switch off, the older CRC-first chain. Either way the report comes back Completed, or
+            // marked not found or failed, with the score and account rows already on it.
+            var outcome = await _bureauChecks.RunIndividualAsync(bureauReport, bvn, ct);
+            if (!outcome.Succeeded)
             {
-                // Mark the report as failed/not found and persist for audit trail
-                var isNotFound = reportResult.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true;
-                var failureReason = isNotFound ? CreditCheckFailureReason.NotFound : CreditCheckFailureReason.Failed;
-                var errorMessage = isNotFound 
-                    ? "Subject not found in credit bureau" 
-                    : $"Credit report retrieval failed: {reportResult.Error}";
-                
-                if (isNotFound)
-                    bureauReport.MarkNotFound(reportResult.Error);
-                else
-                    bureauReport.MarkFailed(errorMessage);
-                
+                var failureReason = outcome.NotFound ? CreditCheckFailureReason.NotFound : CreditCheckFailureReason.Failed;
+                var errorMessage = outcome.NotFound
+                    ? "Subject not found in credit bureau"
+                    : $"Credit report retrieval failed: {outcome.Error}";
+
                 await _bureauReportRepository.AddAsync(bureauReport, ct);
-                
+
                 return new IndividualCreditCheckResultDto(
                     partyId, partyName, partyType, bvn, false, bureauReport.Id, null, null, false, null, null,
                     errorMessage, failureReason
                 );
             }
 
-            var report = reportResult.Value;
-            var summary = report.Summary;
-            bureauReport.RecordProvider(pull.Bureau);
-            var bureauLabel = BureauFallback.Label(pull.Bureau);
-
-            // The bureau's own score, from the bureau that answered. When it cannot be had, the score
-            // is left empty and the reason kept on the report: the CRMS does not estimate one, and the
-            // next run of the checks fetches it again.
-            int? creditScore = null;
-            string scoreGrade;
-            string? scoreUnavailable = null;
-            var scoreResult = await BureauFallback.GetScoreAsync(_smartComplyProvider, pull.Bureau, bvn, ct);
-            if (scoreResult.IsSuccess && scoreResult.Value.Score > 0)
-            {
-                creditScore = scoreResult.Value.Score;
-                scoreGrade = scoreResult.Value.Grade ?? GetScoreGrade(scoreResult.Value.Score);
-            }
-            else
-            {
-                scoreGrade = BureauReport.ScoreUnavailableGrade;
-                scoreUnavailable = scoreResult.IsFailure
-                    ? $"{bureauLabel} score unavailable: {scoreResult.Error}"
-                    : $"{bureauLabel} returned no credit score for this person (score 0).";
-                _logger.LogWarning("No {Bureau} score for BVN {BvnSuffix}: {Reason}",
-                    bureauLabel, bvn.Length >= 4 ? $"****{bvn[^4..]}" : "****", scoreUnavailable);
-            }
-            
-            // Determine if there are credit issues
-            var hasCreditIssues = summary.TotalNoOfDelinquentFacilities > 0 ||
-                                 summary.TotalOverdue > 0 ||
-                                 summary.MaxNoOfDays > 60;
-
-            bureauReport.CompleteWithData(
-                report.Id ?? bvn,
-                creditScore,
-                scoreGrade,
-                report.SearchedDate ?? DateTime.UtcNow,
-                JsonSerializer.Serialize(report),
-                null,
-                summary.TotalNoOfLoans,
-                summary.TotalNoOfActiveLoans,
-                summary.TotalNoOfPerformingLoans,
-                summary.TotalNoOfDelinquentFacilities,
-                summary.TotalNoOfClosedLoans,
-                summary.TotalOutstanding,
-                summary.TotalOverdue,
-                summary.HighestLoanAmount,
-                summary.MaxNoOfDays,
-                false // SmartComply doesn't return legal actions in this endpoint
-            );
-            if (scoreUnavailable is not null)
-                bureauReport.NoteScoreUnavailable(scoreUnavailable);
-
-            AddLoanAccounts(bureauReport, report.LoanPerformance);
+            var report = outcome.Subject;
+            var creditScore = bureauReport.CreditScore;
+            var scoreGrade = bureauReport.ScoreGrade ?? BureauReport.ScoreUnavailableGrade;
+            var hasCreditIssues = outcome.HasCreditIssues;
 
             // Run fraud check before persisting
             int? fraudRiskScore = null;
@@ -746,11 +693,11 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
             if (guarantor != null)
             {
                 var issuesSummary = hasCreditIssues
-                    ? $"Delinquent: {summary.TotalNoOfDelinquentFacilities}, Overdue: {summary.TotalOverdue:N0}, Max Days: {summary.MaxNoOfDays}"
+                    ? $"Delinquent: {bureauReport.DelinquentFacilities}, Overdue: {bureauReport.TotalOverdue:N0}, Max Days: {bureauReport.MaxDelinquencyDays}"
                     : "No significant issues";
 
                 var existingCount = await _guarantorRepository.GetActiveGuaranteeCountByBVNAsync(bvn, ct);
-                var totalExisting = Domain.ValueObjects.Money.Create(summary.TotalOutstanding, "NGN");
+                var totalExisting = Domain.ValueObjects.Money.Create(bureauReport.TotalOutstandingBalance, "NGN");
 
                 guarantor.RecordCreditCheck(
                     bureauReport.Id, creditScore, scoreGrade,
@@ -831,60 +778,24 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
             var bureauReport = bureauReportResult.Value;
             bureauReport.MarkProcessing();
 
-            // CRC Business History via SmartComply, falling back to First Central (only after consent verified)
-            var pull = await BureauFallback.GetBusinessReportAsync(_smartComplyProvider, rcNumber, ct);
-            var reportResult = pull.Result;
-            if (reportResult.IsFailure)
+            var outcome = await _bureauChecks.RunBusinessAsync(bureauReport, rcNumber, ct);
+            if (!outcome.Succeeded)
             {
-                // Mark the report as failed/not found and persist for audit trail
-                var isNotFound = reportResult.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true;
-                var failureReason = isNotFound ? CreditCheckFailureReason.NotFound : CreditCheckFailureReason.Failed;
-                var errorMessage = isNotFound 
-                    ? "Business not found in credit bureau" 
-                    : $"Business credit report retrieval failed: {reportResult.Error}";
-                
-                if (isNotFound)
-                    bureauReport.MarkNotFound(reportResult.Error);
-                else
-                    bureauReport.MarkFailed(errorMessage);
-                
+                var failureReason = outcome.NotFound ? CreditCheckFailureReason.NotFound : CreditCheckFailureReason.Failed;
+                var errorMessage = outcome.NotFound
+                    ? "Business not found in credit bureau"
+                    : $"Business credit report retrieval failed: {outcome.Error}";
+
                 await _bureauReportRepository.AddAsync(bureauReport, ct);
-                
+
                 return new BusinessCreditCheckResultDto(
                     rcNumber, businessName, false, bureauReport.Id, 0, 0, 0, 0, 0, false, null, null,
                     errorMessage, failureReason
                 );
             }
 
-            var report = reportResult.Value;
-            var summary = report.Summary;
-            bureauReport.RecordProvider(pull.Bureau);
-
-            var hasCreditIssues = summary.TotalNoOfDelinquentFacilities > 0 ||
-                                 summary.TotalOverdue > 0 ||
-                                 summary.TotalNoOfOverdueAccounts > 0;
-
-            bureauReport.CompleteWithData(
-                report.Id ?? rcNumber,
-                null, // No credit score for business
-                null,
-                report.SearchedDate ?? DateTime.UtcNow,
-                JsonSerializer.Serialize(report),
-                null,
-                summary.TotalNoOfLoans,
-                summary.TotalNoOfActiveLoans,
-                summary.TotalNoOfPerformingLoans,
-                summary.TotalNoOfDelinquentFacilities,
-                summary.TotalNoOfClosedLoans,
-                summary.TotalOutstanding,
-                summary.TotalOverdue,
-                summary.HighestLoanAmount,
-                summary.MaxNoOfDays,
-                false
-            );
-
-            // Per-account rows, as for individuals (CRC sends them on company reports too)
-            AddLoanAccounts(bureauReport, report.LoanPerformance ?? []);
+            var report = outcome.Subject;
+            var hasCreditIssues = outcome.HasCreditIssues;
 
             // Run business fraud check before persisting
             int? fraudRiskScore = null;
@@ -948,11 +859,11 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
                 businessName,
                 true,
                 bureauReport.Id,
-                summary.TotalNoOfLoans,
-                summary.TotalNoOfActiveLoans,
-                summary.TotalNoOfDelinquentFacilities,
-                summary.TotalOutstanding,
-                summary.TotalOverdue,
+                bureauReport.TotalAccounts,
+                bureauReport.ActiveLoans,
+                bureauReport.DelinquentFacilities,
+                bureauReport.TotalOutstandingBalance,
+                bureauReport.TotalOverdue,
                 hasCreditIssues,
                 fraudRiskScore,
                 fraudRecommendation,
@@ -989,102 +900,9 @@ public class ProcessLoanCreditChecksHandler : IRequestHandler<ProcessLoanCreditC
         }
     }
 
-    /// <summary>Stores each bureau account as a BureauAccount row — what the report modal lists.
-    /// Call before the report is first added, so the rows go in with it.</summary>
-    private static void AddLoanAccounts(BureauReport bureauReport, IEnumerable<SmartComplyLoanPerformance> loans)
-    {
-        foreach (var loan in loans)
-        {
-            var account = BureauAccount.Create(
-                bureauReport.Id,
-                loan.AccountNumber ?? "N/A",
-                loan.LoanProvider ?? "Unknown",
-                loan.Type ?? "Term Loan",
-                ParsePerformanceStatus(loan.PerformanceStatus),
-                // Derive delinquency level from per-account data, not global max
-                DeriveDelinquencyLevelFromLoan(loan),
-                loan.LoanAmount,
-                loan.OutstandingBalance,
-                0, // MinimumPayment not provided
-                loan.DateAccountOpened,
-                null,
-                null,
-                0,
-                loan.PaymentProfile,
-                LegalStatus.None,
-                null,
-                "NGN",
-                loan.LastUpdatedAt ?? DateTime.UtcNow
-            );
-            bureauReport.AddAccount(account);
-        }
-    }
-
     /// <summary>A report left Pending or Processing for more than ten minutes: its run never finished.</summary>
     private static bool IsStuck(BureauReport r) =>
         r.Status is BureauReportStatus.Pending or BureauReportStatus.Processing && r.CreatedAt < DateTime.UtcNow.AddMinutes(-10);
-
-    private static string GetScoreGrade(int score) => score switch
-    {
-        >= 750 => "A+",
-        >= 700 => "A",
-        >= 650 => "B",
-        >= 600 => "C",
-        >= 550 => "D",
-        _ => "E"
-    };
-
-    private static AccountStatus ParsePerformanceStatus(string? status) => status?.ToLowerInvariant() switch
-    {
-        "performing" => AccountStatus.Performing,
-        "non-performing" or "nonperforming" or "delinquent" => AccountStatus.NonPerforming,
-        "written off" or "writtenoff" => AccountStatus.WrittenOff,
-        "closed" or "paid off (closed)" => AccountStatus.Closed,
-        _ => AccountStatus.Unknown
-    };
-
-    /// <summary>
-    /// Derives delinquency level from per-account data (PerformanceStatus, RepaymentBehavior, OverdueAmount).
-    /// This ensures each account gets its own accurate delinquency level, not the global max.
-    /// </summary>
-    private static DelinquencyLevel DeriveDelinquencyLevelFromLoan(SmartComplyLoanPerformance loan)
-    {
-        // If the loan is performing with no overdue, it's current
-        var status = loan.PerformanceStatus?.ToLowerInvariant() ?? "";
-        var behavior = loan.RepaymentBehavior?.ToLowerInvariant() ?? "";
-        
-        if (status == "performing" && loan.OverdueAmount == 0)
-            return DelinquencyLevel.Current;
-        
-        // Parse days from RepaymentBehavior if available (e.g., "Delinquent (over 30 days)")
-        if (behavior.Contains("over 360") || behavior.Contains("365"))
-            return DelinquencyLevel.Over360Days;
-        if (behavior.Contains("over 180") || behavior.Contains("181"))
-            return DelinquencyLevel.Days181To360;
-        if (behavior.Contains("over 150") || behavior.Contains("151"))
-            return DelinquencyLevel.Days151To180;
-        if (behavior.Contains("over 120") || behavior.Contains("121"))
-            return DelinquencyLevel.Days121To150;
-        if (behavior.Contains("over 90") || behavior.Contains("91"))
-            return DelinquencyLevel.Days91To120;
-        if (behavior.Contains("over 60") || behavior.Contains("61"))
-            return DelinquencyLevel.Days61To90;
-        if (behavior.Contains("over 30") || behavior.Contains("31"))
-            return DelinquencyLevel.Days31To60;
-        if (behavior.Contains("delinquent") || loan.OverdueAmount > 0)
-            return DelinquencyLevel.Days1To30;
-        
-        // Closed or paid-off accounts are current
-        if (status.Contains("closed") || status.Contains("paid off"))
-            return DelinquencyLevel.Current;
-        
-        // Default based on performance status
-        return status switch
-        {
-            "non-performing" or "nonperforming" => DelinquencyLevel.Days61To90, // Conservative estimate
-            _ => DelinquencyLevel.Current
-        };
-    }
 
     /// <summary>
     /// Extracts first name from full name. For single-token names, returns the name.

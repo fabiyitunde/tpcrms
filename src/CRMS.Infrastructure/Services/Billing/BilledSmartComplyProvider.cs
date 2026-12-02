@@ -103,6 +103,43 @@ public sealed class BilledSmartComplyProvider : ISmartComplyProvider
         _ => BillingItems.BusinessCrc,
     };
 
+    // Consolidated credit reports. SmartComply charges for every HTTP 200, including a report in
+    // which every bureau says "no record", and for nothing else (confirmed by SmartComply on
+    // 2 December 2026). The usage row follows that rule rather than our own reading of the answer,
+    // so the ledger agrees with SmartComply's invoice; their report_id is kept as the source key
+    // so a row can be matched to a line on their statement.
+    public Task<SmartComplyCreditPull> GetConsolidatedIndividualSummaryAsync(string bvn, CancellationToken ct = default) =>
+        BillPull(BillingItems.ConsolidatedIndividualSummary, BillingHints.Last4(bvn), () => _inner.GetConsolidatedIndividualSummaryAsync(bvn, ct));
+    public Task<SmartComplyCreditPull> GetConsolidatedIndividualFullAsync(string bvn, CancellationToken ct = default) =>
+        BillPull(BillingItems.ConsolidatedIndividualFull, BillingHints.Last4(bvn), () => _inner.GetConsolidatedIndividualFullAsync(bvn, ct));
+    public Task<SmartComplyCreditPull> GetConsolidatedBusinessReportAsync(string rcNumber, CancellationToken ct = default) =>
+        BillPull(BillingItems.ConsolidatedBusiness, BillingHints.Rc(rcNumber), () => _inner.GetConsolidatedBusinessReportAsync(rcNumber, ct));
+
+    private async Task<SmartComplyCreditPull> BillPull(string item, string? hint, Func<Task<SmartComplyCreditPull>> call)
+    {
+        var sw = Stopwatch.StartNew();
+        SmartComplyCreditPull pull;
+        try
+        {
+            pull = await call();
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            await _ledger.RecordAsync(new BillingUsageDraft(item, false, ex.Message, hint, (int)sw.ElapsedMilliseconds));
+            throw;
+        }
+        sw.Stop();
+        var detail = pull.Billed
+            ? pull.Report is { Partial: true } partial ? $"partial: {string.Join(" ", partial.Warnings)}" : null
+            : $"{pull.ErrorCode ?? "error"}: {pull.ErrorMessage}";
+        var sourceKey = string.IsNullOrEmpty(pull.Report?.ReportId) ? null : $"smartcomply:{pull.Report!.ReportId}";
+        await _ledger.RecordAsync(new BillingUsageDraft(item, pull.Billed, detail, hint, (int)sw.ElapsedMilliseconds, SourceKey: sourceKey));
+        if (!pull.Delivered && _walletAlert is not null)
+            await _walletAlert.RaiseIfShortfallAsync(pull.ErrorMessage, item);
+        return pull;
+    }
+
     // Loan fraud
     public Task<Result<SmartComplyLoanFraudResult>> CheckIndividualLoanFraudAsync(SmartComplyIndividualLoanRequest request, CancellationToken ct = default) =>
         Bill(BillingItems.FraudIndividual, BillingHints.Last4(request.Bvn), () => _inner.CheckIndividualLoanFraudAsync(request, ct));

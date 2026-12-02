@@ -63,6 +63,7 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<BureauReport> BureauReports => Set<BureauReport>();
     public DbSet<BureauAccount> BureauAccounts => Set<BureauAccount>();
     public DbSet<BureauScoreFactor> BureauScoreFactors => Set<BureauScoreFactor>();
+    public DbSet<BureauReportSection> BureauReportSections => Set<BureauReportSection>();
 
     // Collateral
     public DbSet<CL.Collateral> Collaterals => Set<CL.Collateral>();
@@ -235,6 +236,24 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<ApplicationUserRole>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // A bureau report's children are written once and never changed. The NAMP and RH-SHF checks
+        // save the report before the SmartComply call and add the sections, accounts and score
+        // factors afterwards, which is exactly the navigation-discovery case above.
+        foreach (var entry in ChangeTracker.Entries<BureauReportSection>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<BureauAccount>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<BureauScoreFactor>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

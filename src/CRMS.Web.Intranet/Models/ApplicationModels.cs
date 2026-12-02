@@ -247,8 +247,13 @@ public class BureauReportInfo
     public string Rating { get; set; } = string.Empty;
     /// <summary>An old report whose score the CRMS estimated (grade DERIVED), not the bureau's.</summary>
     public bool IsScoreDerived { get; set; }
-    /// <summary>A report received without the bureau's score (grade UNAVAILABLE); the reason is in ErrorMessage.</summary>
+    /// <summary>A report without a bureau score: either the score could not be fetched (grade
+    /// UNAVAILABLE, retried on the next run) or no bureau holds one (grade NO SCORE, final). The reason is in ErrorMessage.</summary>
     public bool IsScoreUnavailable { get; set; }
+    /// <summary>No bureau that answered holds a score for this person: the bureaus' final word, not a failed call.</summary>
+    public bool HasNoBureauScore { get; set; }
+    /// <summary>The consolidated SmartComply call behind the report; null for older per-bureau reports.</summary>
+    public CRMS.Application.CreditBureau.DTOs.BureauCallDto? Call { get; set; }
     public int TotalLoans { get; set; }
     public int ActiveLoans { get; set; }
     public int PerformingLoans { get; set; }

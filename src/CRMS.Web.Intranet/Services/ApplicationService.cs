@@ -90,7 +90,10 @@ public partial class ApplicationService
                 CreditScore = r.CreditScore,
                 Rating = GetScoreGrade(r.CreditScore),
                 IsScoreDerived = r.ScoreGrade == CRMS.Domain.Aggregates.CreditBureau.BureauReport.LegacyDerivedGrade,
-                IsScoreUnavailable = r.ScoreGrade == CRMS.Domain.Aggregates.CreditBureau.BureauReport.ScoreUnavailableGrade,
+                IsScoreUnavailable = r.ScoreGrade is CRMS.Domain.Aggregates.CreditBureau.BureauReport.ScoreUnavailableGrade
+                    or CRMS.Domain.Aggregates.CreditBureau.BureauReport.NoBureauScoreGrade,
+                HasNoBureauScore = r.ScoreGrade == CRMS.Domain.Aggregates.CreditBureau.BureauReport.NoBureauScoreGrade,
+                Call = r.Call,
                 TotalLoans = r.TotalAccounts,
                 ActiveLoans = r.ActiveLoans,
                 PerformingLoans = r.PerformingAccounts,
@@ -600,6 +603,13 @@ public partial class ApplicationService
         {
             using var _billing = CRMS.Application.Billing.BillingContext.Begin(CRMS.Domain.Aggregates.Billing.BillingFlow.Diagnostics, null, null, "Company", AuthUserId());
             var smartComply = _sp.GetRequiredService<CRMS.Domain.Interfaces.ISmartComplyProvider>();
+            if (string.Equals(bureau, "consolidated", StringComparison.OrdinalIgnoreCase))
+            {
+                var pull = await smartComply.GetConsolidatedBusinessReportAsync(rcNumber.Trim());
+                return string.IsNullOrEmpty(pull.RawJson)
+                    ? ApiResponse<byte[]>.Fail(pull.ErrorMessage ?? "Business credit fetch failed")
+                    : ApiResponse<byte[]>.Ok(System.Text.Encoding.UTF8.GetBytes(pull.RawJson));
+            }
             var result = await smartComply.GetBusinessCreditRawJsonAsync(bureau, rcNumber.Trim());
             if (result.IsFailure)
                 return ApiResponse<byte[]>.Fail(result.Error ?? "Business credit fetch failed");
@@ -617,6 +627,26 @@ public partial class ApplicationService
         {
             using var _billing = CRMS.Application.Billing.BillingContext.Begin(CRMS.Domain.Aggregates.Billing.BillingFlow.Diagnostics, null, null, "Individual", AuthUserId());
             var smartComply = _sp.GetRequiredService<CRMS.Domain.Interfaces.ISmartComplyProvider>();
+            if (string.Equals(bureau, "consolidated", StringComparison.OrdinalIgnoreCase))
+            {
+                // One call, every bureau. Shown as the loan checks read it: the headline bureau's
+                // figures in the older shape, with the raw body of the whole call to download.
+                var pull = kind == "summary"
+                    ? await smartComply.GetConsolidatedIndividualSummaryAsync(bvn.Trim())
+                    : await smartComply.GetConsolidatedIndividualFullAsync(bvn.Trim());
+                if (pull.Report is not { } report)
+                    return ApiResponse<CRMS.Domain.Interfaces.SmartComplyIndividualCreditProbe>.Fail(pull.ErrorMessage ?? "Individual credit fetch failed");
+                var headline = CRMS.Application.CreditBureau.ConsolidatedReportAdapter.Headline(report, preferScored: true);
+                var answered = string.Join(", ", report.Answered.Select(s => s.BureauName));
+                return ApiResponse<CRMS.Domain.Interfaces.SmartComplyIndividualCreditProbe>.Ok(new CRMS.Domain.Interfaces.SmartComplyIndividualCreditProbe(
+                    "Consolidated", kind, pull.RawJson ?? "{}",
+                    headline is null ? null : CRMS.Application.CreditBureau.ConsolidatedReportAdapter.ToIndividual(report, headline),
+                    CRMS.Application.CreditBureau.ConsolidatedReportAdapter.ToScore(headline),
+                    headline is null
+                        ? $"No bureau answered with a file ({report.ReportStatus}). {string.Join(" ", report.Warnings)}"
+                        : report.Partial ? $"Partial report: {string.Join(" ", report.Warnings)} Figures shown are {headline.BureauName}'s; bureaus with a file: {answered}." : null,
+                    []));
+            }
             var result = await smartComply.ProbeIndividualCreditAsync(bureau, kind, bvn.Trim());
             if (result.IsFailure)
                 return ApiResponse<CRMS.Domain.Interfaces.SmartComplyIndividualCreditProbe>.Fail(result.Error ?? "Individual credit fetch failed");
@@ -5514,7 +5544,10 @@ public partial class ApplicationService
                 CreditScore = r.CreditScore,
                 Rating = GetScoreGrade(r.CreditScore),
                 IsScoreDerived = r.ScoreGrade == CRMS.Domain.Aggregates.CreditBureau.BureauReport.LegacyDerivedGrade,
-                IsScoreUnavailable = r.ScoreGrade == CRMS.Domain.Aggregates.CreditBureau.BureauReport.ScoreUnavailableGrade,
+                IsScoreUnavailable = r.ScoreGrade is CRMS.Domain.Aggregates.CreditBureau.BureauReport.ScoreUnavailableGrade
+                    or CRMS.Domain.Aggregates.CreditBureau.BureauReport.NoBureauScoreGrade,
+                HasNoBureauScore = r.ScoreGrade == CRMS.Domain.Aggregates.CreditBureau.BureauReport.NoBureauScoreGrade,
+                Call = r.Call,
                 TotalLoans = r.TotalAccounts,
                 ActiveLoans = r.ActiveLoans,
                 PerformingLoans = r.PerformingAccounts,

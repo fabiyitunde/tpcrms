@@ -35,6 +35,7 @@ public class CompanyCheckService : ICompanyCheckService
     private readonly CRMSDbContext _db;
     private readonly CustomerCheckSettings _settings;
     private readonly ILogger<CompanyCheckService> _logger;
+    private readonly ICreditBureauOptions? _bureauOptions;
 
     public CompanyCheckService(
         ISmartComplyProvider smartComply,
@@ -43,8 +44,10 @@ public class CompanyCheckService : ICompanyCheckService
         IAIAdvisoryService advisory,
         CRMSDbContext db,
         IOptions<CustomerCheckSettings> settings,
-        ILogger<CompanyCheckService> logger)
+        ILogger<CompanyCheckService> logger,
+        ICreditBureauOptions? bureauOptions = null)
     {
+        _bureauOptions = bureauOptions;
         _smartComply = smartComply;
         _coreBanking = coreBanking;
         _fineract = fineract;
@@ -160,10 +163,14 @@ public class CompanyCheckService : ICompanyCheckService
 
     private async Task<CreditBureauSection> BureauAsync(CompanyCheckQuery query, RunState state, DateTime now, CancellationToken ct)
     {
-        // CRC, then First Central: the same chain every loan track uses for a company.
+        // CRC, then First Central: the same chain every loan track uses for a company. With the
+        // ConsolidatedCredit switch on, one SmartComply call asks both and is billed once.
         using var budget = Budget(_settings.BureauTimeoutMs * 2, ct);
         try
         {
+            if (_bureauOptions?.ConsolidatedCredit == true)
+                return await ConsolidatedBureauAsync(query, state, now, budget.Token);
+
             var pull = await BureauFallback.GetBusinessReportAsync(_smartComply, query.RcNumber, budget.Token);
             var bureau = pull.Bureau == CreditBureauProvider.FirstCentral ? Bureaus.FirstCentral : Bureaus.Crc;
             var skipped = pull.Bureau == CreditBureauProvider.FirstCentral ? new List<string> { Bureaus.Crc } : [];
@@ -194,6 +201,53 @@ public class CompanyCheckService : ICompanyCheckService
             _logger.LogError(ex, "Company credit check: bureau section failed.");
             return CreditBureauSection.Empty(SectionStatuses.Unavailable, "The bureaus could not be reached.");
         }
+    }
+
+    private async Task<CreditBureauSection> ConsolidatedBureauAsync(CompanyCheckQuery query, RunState state, DateTime now, CancellationToken ct)
+    {
+        var both = new List<string> { Bureaus.Label(Bureaus.Crc), Bureaus.Label(Bureaus.FirstCentral) };
+        if (BureauFallback.InvalidRegistrationNumber(query.RcNumber) is { } invalid)
+            return CreditBureauSection.Empty(SectionStatuses.Unavailable, invalid, both);
+
+        var pull = await _smartComply.GetConsolidatedBusinessReportAsync(query.RcNumber, ct);
+        if (pull.Billed) state.BureauCalls++;
+        if (pull.Report is not { } report)
+        {
+            if (pull.NotFound)
+            {
+                state.BureauUsed = Bureaus.Crc;
+                return new CreditBureauSection(
+                    SectionStatuses.NoRecord, "Neither CRC nor First Central holds a business record for this registration number.",
+                    Bureaus.Label(Bureaus.Crc), [Bureaus.Label(Bureaus.FirstCentral)], false, null, null, null, [], []);
+            }
+            _logger.LogWarning("Company credit check: consolidated business bureau call failed: {Error}", Safe(pull.ErrorMessage));
+            return CreditBureauSection.Empty(SectionStatuses.Unavailable, Safe(pull.ErrorMessage), both);
+        }
+
+        var headline = ConsolidatedReportAdapter.Headline(report);
+        if (headline is null)
+        {
+            if (report.AllNoRecord)
+            {
+                state.BureauUsed = Bureaus.Crc;
+                return new CreditBureauSection(
+                    SectionStatuses.NoRecord, "Neither CRC nor First Central holds a business record for this registration number.",
+                    Bureaus.Label(Bureaus.Crc), [Bureaus.Label(Bureaus.FirstCentral)], false, null, null, null, [], []);
+            }
+            var reason = report.Warnings.Count > 0 ? string.Join(" ", report.Warnings) : "No bureau answered with a file.";
+            return CreditBureauSection.Empty(SectionStatuses.Unavailable, reason, report.UnavailableBureaus.ToList());
+        }
+
+        var bureau = ConsolidatedReportAdapter.PartnerBureauName(headline.Bureau) ?? Bureaus.Crc;
+        var skipped = report.Sections
+            .Where(s => s.Status != SmartComplyBureauStatus.Ok)
+            .Select(s => ConsolidatedReportAdapter.PartnerBureauName(s.Bureau))
+            .Where(n => n is not null)
+            .Select(n => n!)
+            .ToList();
+        state.BureauUsed = bureau;
+        state.Report = ConsolidatedReportAdapter.ToBusiness(report, headline);
+        return CompanyCheckRules.MapBusinessBureau(state.Report, bureau, report.SearchedAt ?? now, skipped);
     }
 
     // ── Fraud ────────────────────────────────────────────────────────────────────────────────────

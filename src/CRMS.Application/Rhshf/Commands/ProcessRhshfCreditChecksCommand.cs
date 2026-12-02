@@ -32,19 +32,19 @@ public class ProcessRhshfCreditChecksHandler
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IBureauReportRepository _bureauRepo;
     private readonly IRhshfGuarantorRepository _guarantorRepo;
-    private readonly ISmartComplyProvider _smartComply;
+    private readonly BureauCheckRunner _bureauChecks;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<ProcessRhshfCreditChecksHandler> _logger;
 
     public ProcessRhshfCreditChecksHandler(
         IRhshfCreditProfileRepository repo, IBureauReportRepository bureauRepo,
         IRhshfGuarantorRepository guarantorRepo,
-        ISmartComplyProvider smartComply, IUnitOfWork uow, ILogger<ProcessRhshfCreditChecksHandler> logger)
+        BureauCheckRunner bureauChecks, IUnitOfWork uow, ILogger<ProcessRhshfCreditChecksHandler> logger)
     {
         _repo = repo;
         _bureauRepo = bureauRepo;
         _guarantorRepo = guarantorRepo;
-        _smartComply = smartComply;
+        _bureauChecks = bureauChecks;
         _uow = uow;
         _logger = logger;
     }
@@ -160,40 +160,25 @@ public class ProcessRhshfCreditChecksHandler
                         await _bureauRepo.AddAsync(bureauReport, ct);
                         await _uow.SaveChangesAsync(ct);
 
-                        var pull = await BureauFallback.GetBusinessReportAsync(_smartComply, rcNumber, ct);
-                        var checkResult = pull.Result;
-                        if (checkResult.IsSuccess)
+                        var outcome = await _bureauChecks.RunBusinessAsync(bureauReport, rcNumber, ct);
+                        if (outcome.Succeeded)
                         {
-                            var report = checkResult.Value;
-                            var summary = report.Summary;
-                            bureauReport.RecordProvider(pull.Bureau);
-                            bureauReport.CompleteWithData(
-                                report.Id ?? rcNumber,
-                                null, null, // business reports carry no individual score/grade
-                                report.SearchedDate ?? DateTime.UtcNow,
-                                JsonSerializer.Serialize(report), null,
-                                summary.TotalNoOfLoans, summary.TotalNoOfActiveLoans, summary.TotalNoOfPerformingLoans,
-                                summary.TotalNoOfDelinquentFacilities, summary.TotalNoOfClosedLoans,
-                                summary.TotalOutstanding, summary.TotalOverdue, summary.HighestLoanAmount,
-                                summary.MaxNoOfDays, false);
-
                             // Keep the profile's flat summary fields in step — the queue and the
                             // advisory still read them, so they must not drift from the report rows.
                             profile.RecordBureauCheck(
-                                outcome: summary.TotalNoOfDelinquentFacilities > 0
+                                outcome: bureauReport.DelinquentFacilities > 0
                                     ? RhshfBureauOutcome.Flagged : RhshfBureauOutcome.Cleared,
-                                totalLoans: summary.TotalNoOfLoans,
-                                activeLoans: summary.TotalNoOfActiveLoans,
-                                delinquentFacilities: summary.TotalNoOfDelinquentFacilities,
-                                totalOutstanding: summary.TotalOutstanding,
-                                totalOverdue: summary.TotalOverdue,
-                                rawJson: JsonSerializer.Serialize(report));
+                                totalLoans: bureauReport.TotalAccounts,
+                                activeLoans: bureauReport.ActiveLoans,
+                                delinquentFacilities: bureauReport.DelinquentFacilities,
+                                totalOutstanding: bureauReport.TotalOutstandingBalance,
+                                totalOverdue: bureauReport.TotalOverdue,
+                                rawJson: bureauReport.RawResponseJson ?? "{}");
                             successful++;
                         }
                         else
                         {
-                            MarkOutcome(bureauReport, checkResult.Error);
-                            if (bureauReport.Status == BureauReportStatus.NotFound)
+                            if (outcome.NotFound)
                                 profile.RecordBureauCheckNoRecord();
                             else
                                 profile.RecordBureauCheckFailure();
@@ -244,47 +229,9 @@ public class ProcessRhshfCreditChecksHandler
             await _bureauRepo.AddAsync(bureauReport, ct);
             await _uow.SaveChangesAsync(ct);
 
-            var pull = await BureauFallback.GetIndividualReportAsync(_smartComply, bvn, ct);
-            var checkResult = pull.Result;
-            if (checkResult.IsSuccess)
-            {
-                var report = checkResult.Value;
-                var summary = report.Summary;
-                bureauReport.RecordProvider(pull.Bureau);
-
-                // Score is best-effort, from the bureau that answered; an unavailable score stays null
-                // rather than invented, with the bureau's reason kept so the card can show it.
-                int? creditScore = null;
-                string scoreGrade = BureauReport.ScoreUnavailableGrade;
-                string? scoreUnavailable = null;
-                var scoreResult = await BureauFallback.GetScoreAsync(_smartComply, pull.Bureau, bvn, ct);
-                if (scoreResult.IsSuccess && scoreResult.Value.Score > 0)
-                {
-                    creditScore = scoreResult.Value.Score;
-                    scoreGrade = scoreResult.Value.Grade ?? GetScoreGrade(scoreResult.Value.Score);
-                }
-                else
-                    scoreUnavailable = scoreResult.IsFailure
-                        ? $"{BureauFallback.Label(pull.Bureau)} score unavailable: {scoreResult.Error}"
-                        : $"{BureauFallback.Label(pull.Bureau)} returned no credit score for this person (score 0).";
-
-                bureauReport.CompleteWithData(
-                    report.Id ?? bvn, creditScore, scoreGrade,
-                    report.SearchedDate ?? DateTime.UtcNow,
-                    JsonSerializer.Serialize(report), null,
-                    summary.TotalNoOfLoans, summary.TotalNoOfActiveLoans, summary.TotalNoOfPerformingLoans,
-                    summary.TotalNoOfDelinquentFacilities, summary.TotalNoOfClosedLoans,
-                    summary.TotalOutstanding, summary.TotalOverdue, summary.HighestLoanAmount,
-                    summary.MaxNoOfDays, false);
-                if (scoreUnavailable is not null)
-                    bureauReport.NoteScoreUnavailable(scoreUnavailable);
-                await _uow.SaveChangesAsync(ct);
-                return CheckOutcome.Success;
-            }
-
-            MarkOutcome(bureauReport, checkResult.Error);
+            var outcome = await _bureauChecks.RunIndividualAsync(bureauReport, bvn, ct);
             await _uow.SaveChangesAsync(ct);
-            return CheckOutcome.Failed;
+            return outcome.Succeeded ? CheckOutcome.Success : CheckOutcome.Failed;
         }
         catch (Exception ex)
         {
@@ -320,27 +267,9 @@ public class ProcessRhshfCreditChecksHandler
             await _bureauRepo.AddAsync(bureauReport, ct);
             await _uow.SaveChangesAsync(ct);
 
-            var pull = await BureauFallback.GetBusinessReportAsync(_smartComply, rc, ct);
-            var checkResult = pull.Result;
-            if (checkResult.IsSuccess)
-            {
-                var report = checkResult.Value;
-                var summary = report.Summary;
-                bureauReport.RecordProvider(pull.Bureau);
-                bureauReport.CompleteWithData(
-                    report.Id ?? rc, null, null, // business reports carry no individual score/grade
-                    report.SearchedDate ?? DateTime.UtcNow,
-                    JsonSerializer.Serialize(report), null,
-                    summary.TotalNoOfLoans, summary.TotalNoOfActiveLoans, summary.TotalNoOfPerformingLoans,
-                    summary.TotalNoOfDelinquentFacilities, summary.TotalNoOfClosedLoans,
-                    summary.TotalOutstanding, summary.TotalOverdue, summary.HighestLoanAmount, summary.MaxNoOfDays, false);
-                await _uow.SaveChangesAsync(ct);
-                return CheckOutcome.Success;
-            }
-
-            MarkOutcome(bureauReport, checkResult.Error);
+            var outcome = await _bureauChecks.RunBusinessAsync(bureauReport, rc, ct);
             await _uow.SaveChangesAsync(ct);
-            return CheckOutcome.Failed;
+            return outcome.Succeeded ? CheckOutcome.Success : CheckOutcome.Failed;
         }
         catch (Exception ex)
         {
@@ -348,16 +277,6 @@ public class ProcessRhshfCreditChecksHandler
             await FailStartedAsync(started, ex, ct);
             return CheckOutcome.Failed;
         }
-    }
-
-    /// <summary>"Not found" means the bureau has no file for this subject — a legitimate, displayable
-    /// outcome, distinct from a call that actually failed.</summary>
-    private static void MarkOutcome(BureauReport report, string? error)
-    {
-        if (error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
-            report.MarkNotFound(error);
-        else
-            report.MarkFailed(error ?? "Unknown error");
     }
 
     /// <summary>Worth running again: failed, not found, awaiting consent, a run that has sat

@@ -230,7 +230,9 @@ public record NampBureauReportDto(
     string? FraudRecommendation,
     string? ErrorMessage,
     DateTime CreatedAt,
-    string? Provider = null
+    string? Provider = null,
+    /// <summary>The consolidated SmartComply call behind the report; null for older per-bureau reports.</summary>
+    CRMS.Application.CreditBureau.DTOs.BureauCallDto? Call = null
 );
 
 public record NampDocumentDto(

@@ -24,7 +24,70 @@ public class BureauAccount : Entity
     public string? Currency { get; private set; }
     public DateTime LastUpdated { get; private set; }
 
+    /// <summary>The bureau section this row came from, on reports made through the consolidated
+    /// SmartComply call. Null on older reports, whose rows came from one bureau only.</summary>
+    public Guid? BureauReportSectionId { get; private set; }
+    public CreditBureauProvider? Bureau { get; private set; }
+    /// <summary>Days overdue as the bureau states it, when it does; the level above is derived from it.</summary>
+    public int? DaysOverdue { get; private set; }
+
     private BureauAccount() { }
+
+    /// <summary>One loan row from a consolidated bureau section, in the loan's own currency.</summary>
+    public static BureauAccount FromLoan(Guid bureauReportId, BureauReportSection section, Domain.Interfaces.SmartComplyBureauLoan loan)
+    {
+        var closed = loan.Status?.Contains("close", StringComparison.OrdinalIgnoreCase) == true
+                     || loan.Status?.Equals("c", StringComparison.OrdinalIgnoreCase) == true;
+        var writtenOff = loan.WrittenOff is { Amount: > 0 }
+                         || loan.PerformanceStatus?.Contains("written", StringComparison.OrdinalIgnoreCase) == true;
+        var nonPerforming = loan.DaysOverdue > 0 || loan.Overdue is { Amount: > 0 }
+                            || loan.PerformanceStatus?.Contains("non", StringComparison.OrdinalIgnoreCase) == true
+                            || loan.PerformanceStatus?.Contains("default", StringComparison.OrdinalIgnoreCase) == true;
+        var profile = loan.PaymentProfile
+                      ?? (loan.PaymentHistory.Count == 0 ? null : string.Concat(loan.PaymentHistory.OrderBy(p => p.Position).Select(p => p.Code is { Length: 1 } c ? c : "?")));
+        return new BureauAccount
+        {
+            BureauReportId = bureauReportId,
+            BureauReportSectionId = section.Id,
+            Bureau = section.Bureau,
+            AccountNumber = Clip(string.IsNullOrWhiteSpace(loan.AccountNumber) ? "UNKNOWN" : loan.AccountNumber, 50),
+            CreditorName = Clip(loan.Lender, 200),
+            AccountType = Clip(loan.Type, 50),
+            Status = writtenOff ? AccountStatus.WrittenOff : closed ? AccountStatus.Closed : nonPerforming ? AccountStatus.NonPerforming
+                : loan.PerformanceStatus is null && loan.Status is null ? AccountStatus.Unknown : AccountStatus.Performing,
+            DelinquencyLevel = LevelFor(loan.DaysOverdue ?? 0),
+            CreditLimit = loan.Amount?.Amount ?? 0,
+            Balance = loan.Outstanding?.Amount ?? 0,
+            MinimumPayment = loan.Instalment?.Amount,
+            DateOpened = Day(loan.DisbursedDate),
+            DateClosed = closed ? Day(loan.MaturityDate) : null,
+            LastPaymentDate = Day(loan.LastPaymentDate),
+            LastPaymentAmount = null,
+            PaymentProfile = Clip(profile, 100),
+            LegalStatus = LegalStatus.None,
+            LegalStatusDate = null,
+            Currency = Clip(loan.Amount?.Currency ?? loan.Outstanding?.Currency ?? "NGN", 3),
+            DaysOverdue = loan.DaysOverdue,
+            LastUpdated = Day(loan.LastUpdated) ?? Day(loan.ReportedDate) ?? DateTime.UtcNow,
+        };
+    }
+
+    private static DelinquencyLevel LevelFor(int days) => days switch
+    {
+        <= 0 => DelinquencyLevel.Current,
+        <= 30 => DelinquencyLevel.Days1To30,
+        <= 60 => DelinquencyLevel.Days31To60,
+        <= 90 => DelinquencyLevel.Days61To90,
+        <= 120 => DelinquencyLevel.Days91To120,
+        <= 150 => DelinquencyLevel.Days121To150,
+        <= 180 => DelinquencyLevel.Days151To180,
+        <= 360 => DelinquencyLevel.Days181To360,
+        _ => DelinquencyLevel.Over360Days
+    };
+
+    private static DateTime? Day(DateOnly? day) => day?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
+    private static string? Clip(string? text, int max) => text is null ? null : text.Length <= max ? text : text[..max];
 
     public static BureauAccount Create(
         Guid bureauReportId,

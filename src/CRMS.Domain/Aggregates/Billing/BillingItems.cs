@@ -33,11 +33,16 @@ public static class BillingItems
     public const string CreditRegistryFull = "bureau:creditregistry-full";
     public const string CreditRegistryAdvanced = "bureau:creditregistry-advanced";
     public const string Premium = "bureau:premium";
+    // Consolidated (one call, every bureau). SmartComply's own prices on 2 December 2026: summary
+    // ₦150, full ₦300 per call; the rate the bank pays is set by the Billing Manager as for any item.
+    public const string ConsolidatedIndividualSummary = "bureau:consolidated-summary";
+    public const string ConsolidatedIndividualFull = "bureau:consolidated-full";
 
     // Business credit bureau
     public const string BusinessCrc = "business:crc";
     public const string BusinessFirstCentral = "business:firstcentral";
     public const string BusinessPremium = "business:premium";
+    public const string ConsolidatedBusiness = "business:consolidated";
 
     // Fraud
     public const string FraudIndividual = "fraud:individual";
@@ -75,10 +80,13 @@ public static class BillingItems
         new(CreditRegistryFull, BillingCategory.CreditBureau, "Credit Registry full report"),
         new(CreditRegistryAdvanced, BillingCategory.CreditBureau, "Credit Registry advanced report"),
         new(Premium, BillingCategory.CreditBureau, "Premium (all bureaus) report"),
+        new(ConsolidatedIndividualSummary, BillingCategory.CreditBureau, "Individual credit report, summary (all bureaus, one call)"),
+        new(ConsolidatedIndividualFull, BillingCategory.CreditBureau, "Individual credit report, full (all bureaus, one call)"),
 
         new(BusinessCrc, BillingCategory.BusinessBureau, "CRC business report"),
         new(BusinessFirstCentral, BillingCategory.BusinessBureau, "First Central business report"),
         new(BusinessPremium, BillingCategory.BusinessBureau, "Premium business report"),
+        new(ConsolidatedBusiness, BillingCategory.BusinessBureau, "Business credit report (all bureaus, one call)"),
 
         new(FraudIndividual, BillingCategory.FraudCheck, "Loan fraud check (individual)"),
         new(FraudBusiness, BillingCategory.FraudCheck, "Loan fraud check (business)"),

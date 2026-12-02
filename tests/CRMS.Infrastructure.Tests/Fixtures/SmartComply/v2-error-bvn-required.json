@@ -1,0 +1,6 @@
+{
+  "status": "failed",
+  "error_code": "bvn_required",
+  "message": "bvn is required.",
+  "data": null
+}

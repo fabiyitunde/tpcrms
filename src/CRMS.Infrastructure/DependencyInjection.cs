@@ -175,9 +175,12 @@ public static class DependencyInjection
         // type and handed out behind the billing wrapper, so every call, real or mock, from either
         // host, leaves a usage row for Billing.
         var smartComplySection = configuration.GetSection(SmartComplySettings.SectionName);
+        // Bound whether or not the mock is in use: the ConsolidatedCredit switch and the stale-report
+        // threshold are read by the handlers and pages on either path.
+        services.Configure<SmartComplySettings>(smartComplySection);
+        services.AddSingleton<Application.CreditBureau.ICreditBureauOptions, SmartComplyCreditBureauOptions>();
         if (smartComplySection.Exists() && !smartComplySection.GetValue<bool>("UseMock"))
         {
-            services.Configure<SmartComplySettings>(smartComplySection);
             services.AddHttpClient<SmartComplyProvider>()
                 .AddHttpMessageHandler<ThirdPartyApiLoggingHandler>()
                 .AddPolicyHandler(GetSmartComplyRetryPolicy())
@@ -461,6 +464,8 @@ public static class DependencyInjection
             Application.Common.ApplicationResult<Application.CreditBureau.Commands.CreditCheckBatchResultDto>>,
             Application.CreditBureau.Commands.ProcessLoanCreditChecksHandler>();
         services.AddScoped<Application.CreditBureau.Commands.ProcessLoanCreditChecksHandler>();
+        // One bureau check for every track: consolidated SmartComply call or the older chain.
+        services.AddScoped<Application.CreditBureau.BureauCheckRunner>();
         
         // Ad-hoc bureau report requests (uses CreditRegistry provider)
         services.AddScoped<Application.Common.IRequestHandler<

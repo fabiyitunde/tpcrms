@@ -64,7 +64,7 @@
                                         }
                                         else if (report.IsScoreUnavailable)
                                         {
-                                            <span class="badge badge-gray" style="font-size: 10px; padding: 2px 6px;" title="The bureau's score could not be fetched; the reason is shown on the card.">No bureau score</span>
+                                            <span class="badge badge-gray" style="font-size: 10px; padding: 2px 6px;" title="@(report.HasNoBureauScore ? "No bureau that answered holds a score for this person." : "The bureau's score could not be fetched; the reason is shown on the card.")">No bureau score</span>
                                         }
                                     </div>
                                 </div>
@@ -121,6 +121,7 @@
                                         <BureauMessage Message="@report.ErrorMessage" Status="@report.Status" />
                                     </div>
                                 }
+                                <BureauSections Call="@report.Call" />
                                 <div class="bureau-card-footer">
                                     @if (report.HasLegalIssues)
                                     {
@@ -200,7 +201,7 @@
                                         }
                                         else if (report.IsScoreUnavailable)
                                         {
-                                            <span class="badge badge-gray" style="font-size: 10px; padding: 2px 6px;" title="The bureau's score could not be fetched; the reason is shown on the card.">No bureau score</span>
+                                            <span class="badge badge-gray" style="font-size: 10px; padding: 2px 6px;" title="@(report.HasNoBureauScore ? "No bureau that answered holds a score for this person." : "The bureau's score could not be fetched; the reason is shown on the card.")">No bureau score</span>
                                         }
                                     </div>
                                 </div>
@@ -241,6 +242,7 @@
                                         <BureauMessage Message="@report.ErrorMessage" Status="@report.Status" />
                                     </div>
                                 }
+                                <BureauSections Call="@report.Call" />
                                 <div class="bureau-card-footer">
                                     @if (report.HasLegalIssues)
                                     {

@@ -29,7 +29,9 @@ public record RhshfBureauReportDto(
     string? ErrorMessage,
     string? RawResponseJson,
     DateTime CreatedAt,
-    string? Provider = null);
+    string? Provider = null,
+    /// <summary>The consolidated SmartComply call behind the report; null for older per-bureau reports.</summary>
+    CRMS.Application.CreditBureau.DTOs.BureauCallDto? Call = null);
 
 public class GetRhshfBureauReportsHandler
     : IRequestHandler<GetRhshfBureauReportsQuery, ApplicationResult<List<RhshfBureauReportDto>>>
@@ -79,7 +81,8 @@ public class GetRhshfBureauReportsHandler
                 // addresses and phone numbers in full.
                 null,
                 r.CreatedAt,
-                r.Provider.ToString()))
+                r.Provider.ToString(),
+                CRMS.Application.CreditBureau.DTOs.BureauCallDto.From(r)))
             .ToList();
 
         return ApplicationResult<List<RhshfBureauReportDto>>.Success(dtos);

@@ -28,20 +28,20 @@ public class ProcessNampCreditChecksHandler
 {
     private readonly INampApplicationRepository _nampRepo;
     private readonly IBureauReportRepository _bureauRepo;
-    private readonly ISmartComplyProvider _smartComply;
+    private readonly BureauCheckRunner _bureauChecks;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<ProcessNampCreditChecksHandler> _logger;
 
     public ProcessNampCreditChecksHandler(
         INampApplicationRepository nampRepo,
         IBureauReportRepository bureauRepo,
-        ISmartComplyProvider smartComply,
+        BureauCheckRunner bureauChecks,
         IUnitOfWork uow,
         ILogger<ProcessNampCreditChecksHandler> logger)
     {
         _nampRepo = nampRepo;
         _bureauRepo = bureauRepo;
-        _smartComply = smartComply;
+        _bureauChecks = bureauChecks;
         _uow = uow;
         _logger = logger;
     }
@@ -163,54 +163,11 @@ public class ProcessNampCreditChecksHandler
                 await _bureauRepo.AddAsync(bureauReport, ct);
                 await _uow.SaveChangesAsync(ct);
 
-                // Run the credit check via SmartComply (CRC Full, falling back to First Central)
-                var pull = await BureauFallback.GetIndividualReportAsync(_smartComply, bvn, ct);
-                var checkResult = pull.Result;
-                if (checkResult.IsSuccess)
+                // One bureau check: the consolidated SmartComply call or, with the switch off, the
+                // older CRC-first chain. The report comes back Completed, NotFound or Failed.
+                var outcome = await _bureauChecks.RunIndividualAsync(bureauReport, bvn, ct);
+                if (outcome.Succeeded)
                 {
-                    var report = checkResult.Value;
-                    var summary = report.Summary;
-                    bureauReport.RecordProvider(pull.Bureau);
-
-                    // The bureau's own score, from the bureau that answered. When it cannot be had,
-                    // the score stays empty and the reason is kept: no stand-in figure is made up.
-                    int? creditScore = null;
-                    string scoreGrade;
-                    string? scoreUnavailable = null;
-                    var scoreResult = await BureauFallback.GetScoreAsync(_smartComply, pull.Bureau, bvn, ct);
-                    if (scoreResult.IsSuccess && scoreResult.Value.Score > 0)
-                    {
-                        creditScore = scoreResult.Value.Score;
-                        scoreGrade = scoreResult.Value.Grade ?? GetScoreGrade(scoreResult.Value.Score);
-                    }
-                    else
-                    {
-                        scoreGrade = BureauReport.ScoreUnavailableGrade;
-                        scoreUnavailable = scoreResult.IsFailure
-                            ? $"{BureauFallback.Label(pull.Bureau)} score unavailable: {scoreResult.Error}"
-                            : $"{BureauFallback.Label(pull.Bureau)} returned no credit score for this person (score 0).";
-                    }
-
-                    bureauReport.CompleteWithData(
-                        report.Id ?? bvn,
-                        creditScore,
-                        scoreGrade,
-                        report.SearchedDate ?? DateTime.UtcNow,
-                        JsonSerializer.Serialize(report),
-                        null,
-                        summary.TotalNoOfLoans,
-                        summary.TotalNoOfActiveLoans,
-                        summary.TotalNoOfPerformingLoans,
-                        summary.TotalNoOfDelinquentFacilities,
-                        summary.TotalNoOfClosedLoans,
-                        summary.TotalOutstanding,
-                        summary.TotalOverdue,
-                        summary.HighestLoanAmount,
-                        summary.MaxNoOfDays,
-                        false);
-                    if (scoreUnavailable is not null)
-                        bureauReport.NoteScoreUnavailable(scoreUnavailable);
-
                     successful++;
                     results.Add(new IndividualCreditCheckResultDto(
                         partyId ?? Guid.Empty, name, roleLabel,
@@ -219,15 +176,10 @@ public class ProcessNampCreditChecksHandler
                 }
                 else
                 {
-                    var isNotFound = checkResult.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true;
-                    if (isNotFound)
-                        bureauReport.MarkNotFound(checkResult.Error);
-                    else
-                        bureauReport.MarkFailed(checkResult.Error ?? "Unknown error");
                     failed++;
                     results.Add(new IndividualCreditCheckResultDto(
                         partyId ?? Guid.Empty, name, roleLabel,
-                        bvn, false, bureauReport.Id, null, null, false, null, null, checkResult.Error));
+                        bvn, false, bureauReport.Id, null, null, false, null, null, outcome.Error));
                 }
 
                 await _uow.SaveChangesAsync(ct);
@@ -293,44 +245,20 @@ public class ProcessNampCreditChecksHandler
                         await _bureauRepo.AddAsync(bureauReport, ct);
                         await _uow.SaveChangesAsync(ct);
 
-                        var pull = await BureauFallback.GetBusinessReportAsync(_smartComply, rcNumber, ct);
-                        var checkResult = pull.Result;
-                        if (checkResult.IsSuccess)
+                        var outcome = await _bureauChecks.RunBusinessAsync(bureauReport, rcNumber, ct);
+                        if (outcome.Succeeded)
                         {
-                            var report = checkResult.Value;
-                            var summary = report.Summary;
-                            bureauReport.RecordProvider(pull.Bureau);
-                            bureauReport.CompleteWithData(
-                                report.Id ?? rcNumber,
-                                null, // No credit score for business
-                                null,
-                                report.SearchedDate ?? DateTime.UtcNow,
-                                JsonSerializer.Serialize(report),
-                                null,
-                                summary.TotalNoOfLoans,
-                                summary.TotalNoOfActiveLoans,
-                                summary.TotalNoOfPerformingLoans,
-                                summary.TotalNoOfDelinquentFacilities,
-                                summary.TotalNoOfClosedLoans,
-                                summary.TotalOutstanding,
-                                summary.TotalOverdue,
-                                summary.HighestLoanAmount,
-                                summary.MaxNoOfDays,
-                                false);
                             successful++;
                             results.Add(new IndividualCreditCheckResultDto(
                                 Guid.Empty, businessName, "Company", rcNumber, true, bureauReport.Id,
-                                null, null, summary.TotalNoOfDelinquentFacilities > 0, null, null, null));
+                                null, null, bureauReport.DelinquentFacilities > 0, null, null, null));
                         }
                         else
                         {
-                            var isNotFound = checkResult.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true;
-                            if (isNotFound) bureauReport.MarkNotFound(checkResult.Error);
-                            else bureauReport.MarkFailed(checkResult.Error ?? "Unknown error");
                             failed++;
                             results.Add(new IndividualCreditCheckResultDto(
                                 Guid.Empty, businessName, "Company", rcNumber, false, bureauReport.Id,
-                                null, null, false, null, null, checkResult.Error));
+                                null, null, false, null, null, outcome.Error));
                         }
                         await _uow.SaveChangesAsync(ct);
                     }
@@ -376,13 +304,4 @@ public class ProcessNampCreditChecksHandler
         _ => "Applicant"
     };
 
-    private static string GetScoreGrade(int score) => score switch
-    {
-        >= 750 => "A+",
-        >= 700 => "A",
-        >= 650 => "B",
-        >= 600 => "C",
-        >= 550 => "D",
-        _ => "E"
-    };
 }

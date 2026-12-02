@@ -189,7 +189,8 @@ public class GetNampApplicationByIdHandler
             r.FraudRecommendation,
             r.ErrorMessage,
             r.CreatedAt,
-            r.Provider.ToString()
+            r.Provider.ToString(),
+            CRMS.Application.CreditBureau.DTOs.BureauCallDto.From(r)
         )).ToList(),
         app.PreDeploymentChecklist.Select(i => new NampPreDeploymentChecklistItemDto(
             i.Id,

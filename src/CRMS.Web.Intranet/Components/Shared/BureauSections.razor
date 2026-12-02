@@ -1,0 +1,144 @@
+@using CRMS.Application.CreditBureau
+@using CRMS.Application.CreditBureau.DTOs
+@inject ICreditBureauOptions BureauOptions
+
+@* What each bureau said on a consolidated SmartComply call, under a report card. One call asks
+   CRC, First Central and Credit Registry together, so a report can rest on one, two or three
+   bureaus; the chips say which answered, which hold no file and which did not answer, and the
+   table gives each answering bureau's own figures next to the headline above. SmartComply serves
+   stored bureau results rather than a fresh enquiry per call, so the bureau enquiry date is shown,
+   with a flag when it is older than the configured number of days. Shows nothing for reports from
+   the older per-bureau endpoints, which have no Call. *@
+
+@if (Call is not null)
+{
+    <div class="bureau-sections">
+        <div class="bureau-sections-row">
+            @foreach (var s in Call.Sections)
+            {
+                <span class="bureau-chip bureau-chip-@s.Status.ToLowerInvariant()" title="@ChipTitle(s)">
+                    <span class="material-symbols-outlined" style="font-size: 13px;">@Icon(s.Status)</span>
+                    @Label(s)<span class="bureau-chip-status"> · @StatusText(s.Status)</span>
+                </span>
+            }
+            <span class="bureau-sections-date">
+                @if (Call.BureauEnquiryDate is { } enquiry)
+                {
+                    <span title="The date the bureau information is from, as the bureau reports it. SmartComply serves stored bureau results, not a fresh enquiry on every call.">
+                        Bureau data as of @enquiry.ToString("dd MMM yyyy")
+                    </span>
+                    @if (IsStale(enquiry))
+                    {
+                        <span class="badge badge-warning bureau-stale" title="Older than @BureauOptions.StaleReportDays days. The figures may not reflect the subject's current position.">
+                            <span class="material-symbols-outlined" style="font-size: 12px;">history</span> Older than @BureauOptions.StaleReportDays days
+                        </span>
+                    }
+                }
+                else
+                {
+                    <span title="SmartComply did not say when the bureaus last looked this subject up. Treat the age of the figures as unknown.">Bureau enquiry date not given</span>
+                }
+            </span>
+        </div>
+
+        @if (Call.Sections.Any(s => s.Status == "Ok"))
+        {
+            <table class="bureau-sections-table">
+                <thead>
+                    <tr>
+                        <th>Bureau</th>
+                        <th>Loans</th>
+                        <th>Delinquent</th>
+                        <th>Outstanding</th>
+                        <th>Overdue</th>
+                        <th>Max days</th>
+                        <th>Score</th>
+                        <th>Last reported</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in Call.Sections.Where(s => s.Status == "Ok"))
+                    {
+                        <tr>
+                            <td>@Label(s)@(string.IsNullOrEmpty(s.Detail) ? "" : $" ({s.Detail})")</td>
+                            <td>@Count(s.TotalLoans, s.LoanRows)</td>
+                            <td class="@(s.DelinquentFacilities > 0 ? "text-danger" : "")">@(s.DelinquentFacilities?.ToString() ?? "—")</td>
+                            <td>@Money(s.Outstanding, s.Currency)</td>
+                            <td class="@(s.Overdue > 0 ? "text-danger" : "")">@Money(s.Overdue, s.Currency)</td>
+                            <td class="@(s.MaxDaysOverdue > 0 ? "text-danger" : "")">@(s.MaxDaysOverdue?.ToString() ?? "—")</td>
+                            <td title="@(s.ScoreModel is null ? null : $"Model: {s.ScoreModel}. Scores from different bureaus are not comparable.")">
+                                @(s.ScoreValue is { } v ? $"{v}{(string.IsNullOrEmpty(s.ScoreRating) ? "" : $" · {s.ScoreRating}")}" : "—")
+                            </td>
+                            <td>@(s.LastReported?.ToString("dd MMM yyyy") ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Call.Warnings))
+        {
+            <div class="bureau-sections-warning">
+                <span class="material-symbols-outlined" style="font-size: 14px;">warning</span> @Call.Warnings
+            </div>
+        }
+    </div>
+}
+
+<style>
+    .bureau-sections { padding: 0 var(--space-4, 1rem) var(--space-3, 0.75rem); display: flex; flex-direction: column; gap: 6px; font-size: var(--text-xs, 0.75rem); }
+    .bureau-sections-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .bureau-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+    .bureau-chip-status { font-weight: 500; }
+    .bureau-chip-ok { background: var(--success-50, #ecfdf5); color: var(--success-700, #047857); border-color: var(--success-200, #a7f3d0); }
+    .bureau-chip-norecord { background: var(--gray-100, #f3f4f6); color: var(--gray-700, #374151); border-color: var(--gray-200, #e5e7eb); }
+    .bureau-chip-unavailable { background: var(--warning-50, #fffbeb); color: var(--warning-700, #b45309); border-color: var(--warning-200, #fde68a); }
+    .bureau-sections-date { margin-left: auto; color: var(--gray-500, #6b7280); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .bureau-stale { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; padding: 2px 6px; }
+    .bureau-sections-table { width: 100%; border-collapse: collapse; }
+    .bureau-sections-table th, .bureau-sections-table td { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--gray-100, #f3f4f6); white-space: nowrap; }
+    .bureau-sections-table th { color: var(--gray-500, #6b7280); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; font-size: 10px; }
+    .bureau-sections-warning { color: var(--warning-700, #b45309); display: inline-flex; align-items: flex-start; gap: 4px; }
+</style>
+
+@code {
+    /// <summary>The consolidated call behind the report; null for a report from the older endpoints.</summary>
+    [Parameter] public BureauCallDto? Call { get; set; }
+
+    private bool IsStale(DateTime enquiry) => enquiry < DateTime.UtcNow.AddDays(-BureauOptions.StaleReportDays);
+
+    private static string Label(BureauSectionDto s) => s.Bureau switch
+    {
+        "CRC" => "CRC",
+        "FirstCentral" => "First Central",
+        "CreditRegistry" => "Credit Registry",
+        _ => s.BureauName
+    };
+
+    private static string StatusText(string status) => status switch
+    {
+        "Ok" => "file found",
+        "NoRecord" => "no file",
+        _ => "did not answer"
+    };
+
+    private static string Icon(string status) => status switch
+    {
+        "Ok" => "check_circle",
+        "NoRecord" => "search_off",
+        _ => "cloud_off"
+    };
+
+    private static string ChipTitle(BureauSectionDto s) => s.Status switch
+    {
+        "Ok" => $"{Label(s)} answered with a file" + (string.IsNullOrEmpty(s.Detail) ? "." : $" at detail \"{s.Detail}\"."),
+        "NoRecord" => $"{Label(s)} answered and holds no file for this subject.",
+        _ => $"{Label(s)} did not answer, so nothing is known from it either way."
+    };
+
+    private static string Count(int? total, int rows) =>
+        total is null ? (rows > 0 ? rows.ToString() : "—") : total == rows || rows == 0 ? total.ToString()! : $"{total} ({rows} rows)";
+
+    private static string Money(decimal? amount, string? currency) =>
+        amount is null ? "—" : $"{amount:N0} {currency ?? "NGN"}";
+}

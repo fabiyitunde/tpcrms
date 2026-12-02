@@ -1,0 +1,6 @@
+{
+  "status": "failed",
+  "error_code": "invalid_api_key",
+  "message": "The API key is not valid.",
+  "data": null
+}
