@@ -12,4 +12,11 @@ public interface ICreditBureauOptions
 
     /// <summary>Bureau information older than this many days is flagged as stale on report cards.</summary>
     int StaleReportDays { get; }
+
+    /// <summary>How many more times a consolidated call is tried after SmartComply answers that the
+    /// bureaus are temporarily unavailable (none of those answers is billed). 0 turns the retry off.</summary>
+    int ConsolidatedRetryAttempts { get; }
+
+    /// <summary>Seconds to wait before each further attempt.</summary>
+    int ConsolidatedRetryDelaySeconds { get; }
 }

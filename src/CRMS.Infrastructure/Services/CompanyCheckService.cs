@@ -209,7 +209,8 @@ public class CompanyCheckService : ICompanyCheckService
         if (BureauFallback.InvalidRegistrationNumber(query.RcNumber) is { } invalid)
             return CreditBureauSection.Empty(SectionStatuses.Unavailable, invalid, both);
 
-        var pull = await _smartComply.GetConsolidatedBusinessReportAsync(query.RcNumber, ct);
+        var pull = (await ConsolidatedPullRetry.RunAsync(
+            token => _smartComply.GetConsolidatedBusinessReportAsync(query.RcNumber, token), _bureauOptions!, _logger, "partner business report", ct)).Final;
         if (pull.Billed) state.BureauCalls++;
         if (pull.Report is not { } report)
         {

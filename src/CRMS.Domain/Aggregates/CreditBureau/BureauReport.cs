@@ -240,6 +240,19 @@ public class BureauReport : AggregateRoot
         ErrorMessage = Cap(reason);
     }
 
+    /// <summary>Records that the pull had to be tried more than once: what the earlier attempts
+    /// answered goes first on the warnings, and a report that still failed says how many times it
+    /// was tried, so a failure after retries is not mistaken for a single bad call.</summary>
+    public void NoteEarlierAttempts(IReadOnlyList<string> earlierErrors)
+    {
+        if (earlierErrors.Count == 0) return;
+        var attempts = earlierErrors.Count + 1;
+        var note = $"Tried {attempts} times; earlier attempt{(earlierErrors.Count == 1 ? "" : "s")} answered: {string.Join("; ", earlierErrors)}";
+        Warnings = Trim(string.IsNullOrWhiteSpace(Warnings) ? note : note + " " + Warnings, 2000);
+        if (Status == BureauReportStatus.Failed)
+            ErrorMessage = Cap($"{ErrorMessage} (tried {attempts} times)");
+    }
+
     public void AddAccount(BureauAccount account)
     {
         _accounts.Add(account);

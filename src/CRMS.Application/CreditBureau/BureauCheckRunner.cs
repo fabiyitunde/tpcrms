@@ -46,9 +46,11 @@ public sealed class BureauCheckRunner
     {
         if (_options.ConsolidatedCredit)
         {
-            var pull = await _smartComply.GetConsolidatedIndividualFullAsync(bvn, ct);
-            report.ApplyConsolidatedPull(pull);
-            return Outcome(report, Subject(pull.Report?.Subject), IndividualIssues(report));
+            var tried = await ConsolidatedPullRetry.RunAsync(
+                token => _smartComply.GetConsolidatedIndividualFullAsync(bvn, token), _options, _logger, "individual full report", ct);
+            report.ApplyConsolidatedPull(tried.Final);
+            report.NoteEarlierAttempts(tried.EarlierErrors);
+            return Outcome(report, Subject(tried.Final.Report?.Subject), IndividualIssues(report));
         }
 
         var legacy = await BureauFallback.GetIndividualReportAsync(_smartComply, bvn, ct);
@@ -106,10 +108,12 @@ public sealed class BureauCheckRunner
                 report.MarkFailed(invalid);
                 return Outcome(report, BureauCheckSubject.Empty, false);
             }
-            var pull = await _smartComply.GetConsolidatedBusinessReportAsync(rcNumber, ct);
-            report.ApplyConsolidatedPull(pull);
+            var tried = await ConsolidatedPullRetry.RunAsync(
+                token => _smartComply.GetConsolidatedBusinessReportAsync(rcNumber, token), _options, _logger, "business report", ct);
+            report.ApplyConsolidatedPull(tried.Final);
+            report.NoteEarlierAttempts(tried.EarlierErrors);
             var overdueAccounts = report.Sections.Where(x => x.Answered).Select(x => x.OverdueAccounts ?? 0).DefaultIfEmpty(0).Max();
-            return Outcome(report, Subject(pull.Report?.Subject), BusinessIssues(report, overdueAccounts));
+            return Outcome(report, Subject(tried.Final.Report?.Subject), BusinessIssues(report, overdueAccounts));
         }
 
         var legacy = await BureauFallback.GetBusinessReportAsync(_smartComply, rcNumber, ct);

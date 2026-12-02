@@ -321,7 +321,8 @@ public class CustomerCheckService : ICustomerCheckService
         {
             try
             {
-                pull = await _smartComply.GetConsolidatedIndividualFullAsync(query.Bvn, budget.Token);
+                pull = (await Application.CreditBureau.ConsolidatedPullRetry.RunAsync(
+                    token => _smartComply.GetConsolidatedIndividualFullAsync(query.Bvn, token), _bureauOptions!, _logger, "partner individual report", budget.Token)).Final;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {

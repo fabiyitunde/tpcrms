@@ -16,4 +16,8 @@ public sealed class SmartComplyCreditBureauOptions : ICreditBureauOptions
     public bool ConsolidatedCredit => _settings.CurrentValue.ConsolidatedCredit;
 
     public int StaleReportDays => Math.Max(1, _settings.CurrentValue.StaleReportDays);
+
+    public int ConsolidatedRetryAttempts => Math.Max(0, _settings.CurrentValue.ConsolidatedRetryAttempts);
+
+    public int ConsolidatedRetryDelaySeconds => Math.Max(0, _settings.CurrentValue.ConsolidatedRetryDelaySeconds);
 }

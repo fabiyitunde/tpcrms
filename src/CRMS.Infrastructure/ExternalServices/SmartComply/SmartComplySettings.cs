@@ -25,4 +25,15 @@ public class SmartComplySettings
     /// knows how old it is. Information only, never a block. Default 30.
     /// </summary>
     public int StaleReportDays { get; set; } = 30;
+
+    /// <summary>
+    /// SmartComply answers 503 bureau_unavailable (not billed) when a bureau link is slow; on
+    /// 2026-12-02 one consolidated call in two did so and the next attempt succeeded. This is how
+    /// many more times a consolidated call is tried before the check is marked failed. 0 turns the
+    /// retry off. Default 1.
+    /// </summary>
+    public int ConsolidatedRetryAttempts { get; set; } = 1;
+
+    /// <summary>Seconds to wait before each further attempt. Default 5.</summary>
+    public int ConsolidatedRetryDelaySeconds { get; set; } = 5;
 }
