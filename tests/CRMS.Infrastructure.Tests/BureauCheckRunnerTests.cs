@@ -31,10 +31,10 @@ public class BureauCheckRunnerTests
     private static BureauCheckRunner Runner(Mock<ISmartComplyProvider> sc, bool consolidated) =>
         new(sc.Object, new FixedBureauOptions(consolidated), NullLogger<BureauCheckRunner>.Instance);
 
-    private static SmartComplyBureauSection Section(CreditBureauProvider bureau, string name, SmartComplyBureauStatus status, int? delinquent = 0, int? overdueAccounts = 0, SmartComplyBureauScore? score = null) =>
-        new(bureau, name, status, status == SmartComplyBureauStatus.Ok ? "full" : null, DateTime.UtcNow, status == SmartComplyBureauStatus.Ok,
-            null, status == SmartComplyBureauStatus.Ok ? new SmartComplyBureauTotals(2, null, 1, 1, 2, delinquent, overdueAccounts, null,
-                new SmartComplyMoney(1000, "NGN"), new SmartComplyMoney(delinquent > 0 ? 500 : 0, "NGN"), null, null, null, 0, null, null, 0, null, null, "0") : null,
+    private static SmartComplyBureauSection Section(CreditBureauProvider bureau, string name, SmartComplyBureauStatus status, int? delinquent = 0, int? overdueAccounts = 0, SmartComplyBureauScore? score = null, int loans = 2) =>
+        new(bureau, name, status, status == SmartComplyBureauStatus.Ok ? "full" : null, DateTime.UtcNow, status == SmartComplyBureauStatus.Ok && loans > 0,
+            null, status == SmartComplyBureauStatus.Ok ? new SmartComplyBureauTotals(loans, null, Math.Min(loans, 1), Math.Min(loans, 1), loans, delinquent, overdueAccounts, null,
+                new SmartComplyMoney(loans == 0 ? 0 : 1000, "NGN"), new SmartComplyMoney(delinquent > 0 ? 500 : 0, "NGN"), null, null, null, 0, null, null, 0, null, null, "0") : null,
             null, [], [], [], [], [], [], score, [], [], [], [], [], [], null, "{}");
 
     private static SmartComplyCreditPull Pull(SmartComplyCreditProduct product, params SmartComplyBureauSection[] sections) =>
@@ -215,6 +215,73 @@ public class BureauCheckRunnerTests
         Assert.Equal(BureauReportStatus.Failed, report.Status);
         Assert.StartsWith("Invalid registration number", report.ErrorMessage);
         sc.VerifyNoOtherCalls();
+    }
+
+    // The business product asks only CRC and First Central. Through late 2026 CRC answered
+    // "unavailable" on every consolidated call, so a company with no file at First Central came back
+    // as one bureau silent and one saying no record. Admin > Diagnostics showed that answer as a
+    // success (it only checks that a body arrived); the loan tracks marked the report Failed and
+    // billed every re-run. The two now agree: it is "not found", with the silent bureau named.
+    [Fact]
+    public async Task A_company_unknown_to_the_bureau_that_answered_is_not_found_and_the_silent_bureau_is_named()
+    {
+        var sc = new Mock<ISmartComplyProvider>(MockBehavior.Strict);
+        sc.Setup(s => s.GetConsolidatedBusinessReportAsync("RC123456", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Pull(SmartComplyCreditProduct.Business,
+                Section(CreditBureauProvider.CRC, "CRC", SmartComplyBureauStatus.Unavailable),
+                Section(CreditBureauProvider.FirstCentral, "FIRST_CENTRAL", SmartComplyBureauStatus.NoRecord)));
+        var report = Business();
+
+        var outcome = await Runner(sc, consolidated: true).RunBusinessAsync(report, "RC123456", CancellationToken.None);
+
+        Assert.True(outcome.NotFound);
+        Assert.False(outcome.Succeeded);
+        Assert.False(outcome.HasCreditIssues);
+        Assert.Equal(BureauReportStatus.NotFound, report.Status);
+        Assert.Equal("Subject not found in credit bureau (First Central); CRC did not answer", report.ErrorMessage);
+        Assert.Equal("CRC did not answer, so the no-record finding rests on First Central alone.", report.Warnings);
+        Assert.Equal(2, report.Sections.Count);                 // both bureaus' answers are kept on the report
+        Assert.Equal(200, report.HttpStatus);                   // and the call was billed, as every 200 is
+        sc.Verify(s => s.GetConsolidatedBusinessReportAsync("RC123456", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_company_with_a_file_but_no_loans_is_a_completed_report_without_issues()
+    {
+        var sc = new Mock<ISmartComplyProvider>(MockBehavior.Strict);
+        sc.Setup(s => s.GetConsolidatedBusinessReportAsync("RC123456", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Pull(SmartComplyCreditProduct.Business,
+                Section(CreditBureauProvider.CRC, "CRC", SmartComplyBureauStatus.Unavailable),
+                Section(CreditBureauProvider.FirstCentral, "FIRST_CENTRAL", SmartComplyBureauStatus.Ok, loans: 0)));
+        var report = Business();
+
+        var outcome = await Runner(sc, consolidated: true).RunBusinessAsync(report, "RC123456", CancellationToken.None);
+
+        Assert.True(outcome.Succeeded);
+        Assert.False(outcome.HasCreditIssues);
+        Assert.Equal(BureauReportStatus.Completed, report.Status);
+        Assert.Equal(CreditBureauProvider.FirstCentral, report.Provider);
+        Assert.Equal(0, report.TotalAccounts);
+        Assert.Empty(report.Accounts);
+    }
+
+    [Fact]
+    public async Task When_no_bureau_answers_inside_a_delivered_report_the_check_fails_and_is_not_a_no_record()
+    {
+        var sc = new Mock<ISmartComplyProvider>(MockBehavior.Strict);
+        sc.Setup(s => s.GetConsolidatedBusinessReportAsync("RC123456", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Pull(SmartComplyCreditProduct.Business,
+                Section(CreditBureauProvider.CRC, "CRC", SmartComplyBureauStatus.Unavailable),
+                Section(CreditBureauProvider.FirstCentral, "FIRST_CENTRAL", SmartComplyBureauStatus.Unavailable)));
+        var report = Business();
+
+        var outcome = await Runner(sc, consolidated: true).RunBusinessAsync(report, "RC123456", CancellationToken.None);
+
+        Assert.False(outcome.Succeeded);
+        Assert.False(outcome.NotFound);
+        Assert.Equal(BureauReportStatus.Failed, report.Status);
+        Assert.Equal("No bureau delivered a file. CRC, First Central did not answer.", report.ErrorMessage);
+        Assert.DoesNotContain("not found", report.ErrorMessage, StringComparison.OrdinalIgnoreCase);
     }
 
     // ── Older chain ───────────────────────────────────────────────────────────────────────────────

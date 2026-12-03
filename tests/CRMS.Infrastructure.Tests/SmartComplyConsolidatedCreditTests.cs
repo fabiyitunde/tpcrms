@@ -223,6 +223,28 @@ public class SmartComplyConsolidatedCreditTests
     }
 
     [Fact]
+    public async Task A_business_report_with_one_bureau_silent_and_the_other_saying_no_record_is_no_record_where_answered()
+    {
+        var (provider, handler) = Build();
+        handler.Body = Fixture("v2-business-no-record.json");
+
+        var pull = await provider.GetConsolidatedBusinessReportAsync("RC123456");
+
+        Assert.True(pull.Billed);
+        Assert.True(pull.Delivered);
+        Assert.False(pull.NotFound);                       // only a 404 is "not found" at the call level
+        var report = pull.Report!;
+        Assert.True(report.Partial);
+        Assert.False(report.HasCreditHistory);
+        Assert.True(report.NoneAnswered);
+        Assert.False(report.AllNoRecord);                  // CRC did not answer, so not every bureau said no
+        Assert.True(report.NoRecordWhereAnswered);         // but every bureau that did answer said no
+        Assert.Equal(["FIRST_CENTRAL"], report.NoRecordBureaus);
+        Assert.Equal(["CRC"], report.UnavailableBureaus);
+        Assert.Equal("RC123456", report.Subject.RegistrationNumber);
+    }
+
+    [Fact]
     public async Task Dates_amounts_and_reasons_in_other_shapes_do_not_sink_the_report()
     {
         var (provider, handler) = Build();

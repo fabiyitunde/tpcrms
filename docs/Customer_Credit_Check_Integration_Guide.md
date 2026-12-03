@@ -557,7 +557,7 @@ Do not treat `UNAVAILABLE` as `NO_RECORD`. "We could not find out" is different 
 | `loans` | One entry per loan: lender, type, amounts, status, dates, tenor. |
 | `recentEnquiries` | Other lenders that recently looked the person up. |
 
-Bureaus are tried in order. If one fails, the next is tried. If one answers that it holds no record, that is taken as the answer and the section is `NO_RECORD`.
+Bureaus are tried in order. If one fails, the next is tried. If one answers that it holds no record, that is taken as the answer and the section is `NO_RECORD`. When the bureaus are asked in one call and some do not answer while every bureau that does answer holds no record, the section is still `NO_RECORD`: `reason` says which bureau did not answer, and that bureau is listed in `bureausSkipped`. Only when no bureau answers at all is the section `UNAVAILABLE`.
 
 ## Fraud check
 

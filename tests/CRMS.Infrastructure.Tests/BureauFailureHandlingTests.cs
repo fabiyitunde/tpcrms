@@ -158,6 +158,8 @@ public class BureauFailureHandlingTests
     [InlineData("SmartComply returned 400: {\"message\":\"Insufficient wallet balance. Please fund your wallet and try again.\"}", "SmartComply wallet balance too low")]
     [InlineData("Invalid registration number \"4385473943\": it has 10 digits", "The RC number cannot be checked")]
     [InlineData("Subject not found in credit bureau. CRC: ...; First Central: no record", "No bureau holds a file")]
+    [InlineData("Subject not found in credit bureau (First Central); CRC did not answer", "No file at the bureaus that answered")]
+    [InlineData("No bureau delivered a file. CRC, First Central did not answer.", "No bureau answered")]
     [InlineData("First Central score unavailable: SmartComply returned 500", "The bureau score could not be fetched")]
     [InlineData("Business credit report retrieval failed: CRC: API request failed: BadRequest - Credit check could not be completed", "The bureau could not complete the check")]
     [InlineData("Something nobody expected", "The bureau check did not complete")]

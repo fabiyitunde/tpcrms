@@ -166,8 +166,11 @@ public class BureauReportConsolidatedTests
         Assert.Equal("rid-1", report.SmartComplyReportId);
     }
 
+    // Every bureau that answered holds no file: that is "not found" for the case, with the bureaus
+    // that did not answer named in the message and kept as a warning. Until 3 December 2026 this was
+    // a failure, which had officers re-run (and pay again for) a call whose answer could not change.
     [Fact]
-    public void No_record_with_a_bureau_missing_is_a_failure_not_a_clean_no_record()
+    public void No_record_at_every_bureau_that_answered_is_not_found_and_names_the_silent_ones()
     {
         var report = NewReport();
         report.ApplyConsolidatedPull(Pull(SmartComplyCreditProduct.IndividualFull, null,
@@ -175,10 +178,25 @@ public class BureauReportConsolidatedTests
             Section(CreditBureauProvider.FirstCentral, SmartComplyBureauStatus.NoRecord),
             Section(CreditBureauProvider.CreditRegistry, SmartComplyBureauStatus.Unavailable)));
 
+        Assert.Equal(BureauReportStatus.NotFound, report.Status);
+        Assert.Equal("Subject not found in credit bureau (First Central); CRC and Credit Registry did not answer", report.ErrorMessage);
+        // SmartComply's own warnings stay first; the case's caveat follows them.
+        Assert.EndsWith("CRC and Credit Registry did not answer, so the no-record finding rests on First Central alone.", report.Warnings);
+        Assert.Equal(3, report.Sections.Count);
+    }
+
+    [Fact]
+    public void No_bureau_answering_at_all_is_a_failure_not_a_clean_no_record()
+    {
+        var report = NewReport();
+        report.ApplyConsolidatedPull(Pull(SmartComplyCreditProduct.IndividualFull, null,
+            Section(CreditBureauProvider.CRC, SmartComplyBureauStatus.Unavailable),
+            Section(CreditBureauProvider.FirstCentral, SmartComplyBureauStatus.Unavailable),
+            Section(CreditBureauProvider.CreditRegistry, SmartComplyBureauStatus.Unavailable)));
+
         Assert.Equal(BureauReportStatus.Failed, report.Status);
         Assert.DoesNotContain("not found", report.ErrorMessage, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("CRC: did not answer", report.ErrorMessage);
-        Assert.Contains("First Central: no record", report.ErrorMessage);
+        Assert.Equal("No bureau delivered a file. CRC, First Central, Credit Registry did not answer.", report.ErrorMessage);
     }
 
     [Fact]

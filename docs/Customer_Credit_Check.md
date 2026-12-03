@@ -429,7 +429,9 @@ The result is the same object whether it arrives in the callback or from `status
 - **Bureau fallback.** Bureaus are tried in the configured order (First Central, CRC, Credit
   Registry by default). A bureau that errors is skipped and named in `bureausSkipped`; the next is
   tried. A bureau that answers "no record" is an answer: the section is `NO_RECORD` and no further
-  bureau is billed.
+  bureau is billed. On the consolidated call, a bureau that does not answer while every bureau that
+  does answer holds no record still gives `NO_RECORD`, with the silent bureau named in `reason` and
+  `bureausSkipped`; `UNAVAILABLE` is kept for no bureau answering at all.
 - **Bureau reuse.** When the consumer's "reuse bureau reports" switch is on, a report for the same
   BVN newer than the consumer's maximum age is returned from the stored copy. `reused` is then
   `true` and `reportDate` is the original date.

@@ -218,6 +218,20 @@ public sealed record SmartComplyConsolidatedCreditReport(
     /// <summary>No bureau produced a file, whether because it holds none or because it did not answer.</summary>
     public bool NoneAnswered => Sections.All(s => s.Status != SmartComplyBureauStatus.Ok);
 
+    /// <summary>
+    /// No bureau produced a file, at least one searched and holds none, and the rest did not answer.
+    /// The case reads this as "no record", with the bureaus that did not answer named in a warning:
+    /// every bureau that was heard said no, SmartComply's own has_credit_history is false, and failing
+    /// the check would only have the case re-run (and pay again for) a call whose answer will not
+    /// change until the silent bureau is back. Weaker than <see cref="AllNoRecord"/>, which needs
+    /// every bureau to have answered.
+    /// </summary>
+    public bool NoRecordWhereAnswered => NoneAnswered && Sections.Any(s => s.Status == SmartComplyBureauStatus.NoRecord);
+
+    /// <summary>The bureaus that searched and hold no file.</summary>
+    public IReadOnlyList<string> NoRecordBureaus =>
+        Sections.Where(s => s.Status == SmartComplyBureauStatus.NoRecord).Select(s => s.BureauName).ToList();
+
     public IReadOnlyList<string> UnavailableBureaus =>
         Sections.Where(s => s.Status == SmartComplyBureauStatus.Unavailable).Select(s => s.BureauName).ToList();
 

@@ -597,27 +597,39 @@ public partial class ApplicationService
         }
     }
 
-    public async Task<ApiResponse<byte[]>> DownloadBusinessCreditRawAsync(string bureau, string rcNumber)
+    /// <summary>
+    /// The raw body of one business credit call, to download. Any body with a status code counts as
+    /// fetched, including a 404 or 503, because the point of the download is to see exactly what
+    /// SmartComply sent. With <paramref name="strict"/> on, the answer is also read the way the loan
+    /// checks read it, and that verdict (Completed, NotFound or Failed) comes back beside the body.
+    /// </summary>
+    public async Task<ApiResponse<CRMS.Application.CreditBureau.BusinessCreditDownload>> DownloadBusinessCreditRawAsync(string bureau, string rcNumber, bool strict = false)
     {
         try
         {
             using var _billing = CRMS.Application.Billing.BillingContext.Begin(CRMS.Domain.Aggregates.Billing.BillingFlow.Diagnostics, null, null, "Company", AuthUserId());
             var smartComply = _sp.GetRequiredService<CRMS.Domain.Interfaces.ISmartComplyProvider>();
+            var rc = rcNumber.Trim();
             if (string.Equals(bureau, "consolidated", StringComparison.OrdinalIgnoreCase))
             {
-                var pull = await smartComply.GetConsolidatedBusinessReportAsync(rcNumber.Trim());
-                return string.IsNullOrEmpty(pull.RawJson)
-                    ? ApiResponse<byte[]>.Fail(pull.ErrorMessage ?? "Business credit fetch failed")
-                    : ApiResponse<byte[]>.Ok(System.Text.Encoding.UTF8.GetBytes(pull.RawJson));
+                var pull = await smartComply.GetConsolidatedBusinessReportAsync(rc);
+                if (string.IsNullOrEmpty(pull.RawJson))
+                    return ApiResponse<CRMS.Application.CreditBureau.BusinessCreditDownload>.Fail(pull.ErrorMessage ?? "Business credit fetch failed");
+                return ApiResponse<CRMS.Application.CreditBureau.BusinessCreditDownload>.Ok(new(
+                    System.Text.Encoding.UTF8.GetBytes(pull.RawJson),
+                    strict ? CRMS.Application.CreditBureau.BusinessCreditVerdict.OfConsolidated(pull, rc) : null));
             }
-            var result = await smartComply.GetBusinessCreditRawJsonAsync(bureau, rcNumber.Trim());
+            var result = await smartComply.GetBusinessCreditRawJsonAsync(bureau, rc);
             if (result.IsFailure)
-                return ApiResponse<byte[]>.Fail(result.Error ?? "Business credit fetch failed");
-            return ApiResponse<byte[]>.Ok(System.Text.Encoding.UTF8.GetBytes(result.Value));
+                return ApiResponse<CRMS.Application.CreditBureau.BusinessCreditDownload>.Fail(result.Error ?? "Business credit fetch failed");
+            var label = bureau switch { "crc" => "CRC", "first_central" => "First Central", "premium" => "Premium", _ => bureau };
+            return ApiResponse<CRMS.Application.CreditBureau.BusinessCreditDownload>.Ok(new(
+                System.Text.Encoding.UTF8.GetBytes(result.Value),
+                strict ? CRMS.Application.CreditBureau.BusinessCreditVerdict.OfLegacyBody(result.Value, label) : null));
         }
         catch (Exception ex)
         {
-            return ApiResponse<byte[]>.Fail(ex.Message);
+            return ApiResponse<CRMS.Application.CreditBureau.BusinessCreditDownload>.Fail(ex.Message);
         }
     }
 

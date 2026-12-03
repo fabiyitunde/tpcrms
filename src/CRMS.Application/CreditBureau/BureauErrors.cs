@@ -27,6 +27,13 @@ public static class BureauErrors
         if (m.Contains("Invalid registration number", StringComparison.OrdinalIgnoreCase))
             return ("The RC number cannot be checked",
                 "Correct the registration number on the case, then run the check again.");
+        if (m.StartsWith("No bureau delivered a file", StringComparison.OrdinalIgnoreCase))
+            return ("No bureau answered",
+                "None of the bureaus answered this call, so nothing is known about this subject yet. Run the check again shortly.");
+        if (m.Contains("did not answer", StringComparison.OrdinalIgnoreCase)
+            && (m.Contains("not found in credit bureau", StringComparison.OrdinalIgnoreCase) || m.Contains("no record", StringComparison.OrdinalIgnoreCase)))
+            return ("No file at the bureaus that answered",
+                "Every bureau that answered has no credit record for this subject. The bureaus named below did not answer, so the finding rests on the others.");
         if (m.Contains("not found in credit bureau", StringComparison.OrdinalIgnoreCase) || m.Contains("no record", StringComparison.OrdinalIgnoreCase))
             return ("No bureau holds a file",
                 "The bureaus answered that they have no credit record for this subject.");

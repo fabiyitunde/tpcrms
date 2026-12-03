@@ -1,0 +1,66 @@
+{
+  "status": "success",
+  "message": "Credit report retrieved successfully",
+  "data": {
+    "report_id": "5c0d2f61-7b1e-4e0a-9a3b-2f6d8c4e1a90",
+    "product": "business",
+    "schema_version": 1,
+    "report_status": "partial",
+    "has_credit_history": false,
+    "retrieved_at": "2026-12-03T09:12:44.102311Z",
+    "searched_at": null,
+    "warnings": [
+      "CRC did not return data for this report."
+    ],
+    "subject": {
+      "registration_number": "RC123456",
+      "name": null,
+      "registration_date": null,
+      "business_type": null,
+      "industry": null,
+      "tax_id": null,
+      "website": null,
+      "phone": null,
+      "email": null,
+      "address": null
+    },
+    "bureaus": [
+      {
+        "bureau": "CRC",
+        "status": "unavailable",
+        "detail": null,
+        "retrieved_at": null,
+        "has_credit_history": null,
+        "last_reported": null,
+        "totals": null,
+        "enquiry_counts": null,
+        "loans": [],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "directors": [],
+        "profile_indicators": [],
+        "highest_delinquency_rating": null,
+        "address_history": []
+      },
+      {
+        "bureau": "FIRST_CENTRAL",
+        "status": "no_record",
+        "detail": null,
+        "retrieved_at": "2026-12-03T09:12:44.102311Z",
+        "has_credit_history": false,
+        "last_reported": null,
+        "totals": null,
+        "enquiry_counts": null,
+        "loans": [],
+        "loan_performance": [],
+        "enquiries": [],
+        "creditors": [],
+        "directors": [],
+        "profile_indicators": [],
+        "highest_delinquency_rating": null,
+        "address_history": []
+      }
+    ]
+  }
+}

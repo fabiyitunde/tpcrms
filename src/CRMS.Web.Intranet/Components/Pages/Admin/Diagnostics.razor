@@ -219,9 +219,36 @@
                     <label class="form-label">RC Number</label>
                     <input class="form-control" @bind="bizRcNumber" placeholder="e.g. 1275857 or RC1275857" style="max-width: 320px;" />
                 </div>
+                <label style="display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); cursor: pointer; max-width: 720px;">
+                    <input type="checkbox" @bind="bizStrict" style="margin-top: 3px;" />
+                    <span>
+                        <strong>Strict:</strong> also read the answer the way the loan checks do and show their verdict (Completed, Not found or Failed) below.
+                        Off, any answer with a body counts as fetched, even a 404 or 503. The JSON downloads either way.
+                    </span>
+                </label>
                 @if (bizError != null)
                 {
                     <div class="alert alert-danger" style="padding: var(--space-2) var(--space-3); font-size: var(--text-sm);">@bizError</div>
+                }
+                @if (bizVerdict is { } verdict)
+                {
+                    var verdictClass = verdict.Status switch
+                    {
+                        CRMS.Domain.Enums.BureauReportStatus.Completed => "alert-success",
+                        CRMS.Domain.Enums.BureauReportStatus.NotFound => "alert-secondary",
+                        _ => "alert-danger"
+                    };
+                    <div class="alert @verdictClass" style="padding: var(--space-2) var(--space-3); font-size: var(--text-sm); margin: 0;">
+                        <div><strong>What the loan checks would record from @bizVerdictSource:</strong> @(verdict.Status == CRMS.Domain.Enums.BureauReportStatus.NotFound ? "Not found" : verdict.Status.ToString())</div>
+                        @if (!string.IsNullOrWhiteSpace(verdict.Message))
+                        {
+                            <div style="margin-top: 4px;">@verdict.Message</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(verdict.Warnings))
+                        {
+                            <div style="margin-top: 4px; font-size: var(--text-xs); color: var(--text-secondary);">@verdict.Warnings</div>
+                        }
+                    </div>
                 }
                 <div style="display: flex; gap: var(--space-3); flex-wrap: wrap;">
                     <div style="display: flex; flex-direction: column; gap: var(--space-1);">
@@ -542,6 +569,9 @@
     private bool bizBusy_premium;
     private bool bizBusy_consolidated;
     private string? bizError;
+    private bool bizStrict;
+    private CRMS.Application.CreditBureau.BureauVerdict? bizVerdict;
+    private string? bizVerdictSource;
 
     private string cbsAccountNumber = "";
     private bool cbsBusy;
@@ -714,14 +744,17 @@
         }
         try
         {
-            var result = await AppService.DownloadBusinessCreditRawAsync(bureau, bizRcNumber.Trim());
+            bizVerdict = null;
+            var result = await AppService.DownloadBusinessCreditRawAsync(bureau, bizRcNumber.Trim(), bizStrict);
             if (!result.Success || result.Data == null)
             {
                 bizError = result.Error ?? "Failed to fetch response.";
                 return;
             }
+            bizVerdict = result.Data.Verdict;
+            bizVerdictSource = bureau switch { "consolidated" => "the all-bureaus call", "crc" => "CRC", "first_central" => "First Central", _ => "Premium" };
             var fileName = $"biz_credit_{bureau}_{bizRcNumber.Trim()}_{DateTime.Now:yyyyMMddHHmmss}.json";
-            await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, "application/json", result.Data);
+            await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, "application/json", result.Data.Json);
         }
         catch (Exception ex)
         {

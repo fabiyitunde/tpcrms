@@ -235,6 +235,18 @@ public class CompanyCheckService : ICompanyCheckService
                     SectionStatuses.NoRecord, "Neither CRC nor First Central holds a business record for this registration number.",
                     Bureaus.Label(Bureaus.Crc), [Bureaus.Label(Bureaus.FirstCentral)], false, null, null, null, [], []);
             }
+            if (report.NoRecordWhereAnswered)
+            {
+                // The same reading the loan tracks give this answer (BureauReport.ApplyConsolidatedPull):
+                // every bureau heard holds no file, and the ones that did not answer are named.
+                var heard = report.Sections.Where(s => s.Status == SmartComplyBureauStatus.NoRecord).Select(s => ConsolidatedReportAdapter.PartnerBureauName(s.Bureau)).Where(n => n is not null).Select(n => n!).ToList();
+                var silent = report.Sections.Where(s => s.Status != SmartComplyBureauStatus.NoRecord).Select(s => ConsolidatedReportAdapter.PartnerBureauName(s.Bureau)).Where(n => n is not null).Select(n => n!).ToList();
+                state.BureauUsed = heard.FirstOrDefault() ?? Bureaus.FirstCentral;
+                return new CreditBureauSection(
+                    SectionStatuses.NoRecord,
+                    $"{string.Join(" and ", heard.Select(Bureaus.Label))} holds no business record for this registration number; {string.Join(" and ", silent.Select(Bureaus.Label))} did not answer.",
+                    Bureaus.Label(state.BureauUsed), silent.Select(Bureaus.Label).ToList(), false, null, null, null, [], []);
+            }
             var reason = report.Warnings.Count > 0 ? string.Join(" ", report.Warnings) : "No bureau answered with a file.";
             return CreditBureauSection.Empty(SectionStatuses.Unavailable, reason, report.UnavailableBureaus.ToList());
         }

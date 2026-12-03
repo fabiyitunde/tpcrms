@@ -322,11 +322,22 @@ public class BureauReport : AggregateRoot
                 MarkNotFound($"Subject not found in credit bureau ({names})");
                 return;
             }
-            // At least one bureau did not answer, so "no record" is not proven. The phrase "not
-            // found" stays out of the message, or callers would file it as a clean no-record outcome.
-            var parts = report.Sections.Select(s => $"{BureauLabel(s.Bureau, s.BureauName)}: " +
-                (s.Status == SmartComplyBureauStatus.NoRecord ? "no record" : "did not answer"));
-            MarkFailed("No bureau delivered a file. " + string.Join("; ", parts) + ".");
+            if (report.NoRecordWhereAnswered)
+            {
+                // Every bureau that was heard holds no file; the rest did not answer. That is "not
+                // found" for the case, and the silent bureaus are named here and in the warnings so
+                // the card still says the finding rests on fewer bureaus than were asked. Failing
+                // the check instead only had officers re-run, and pay again for, the same answer.
+                var noRecord = string.Join(" and ", report.Sections.Where(s => s.Status == SmartComplyBureauStatus.NoRecord).Select(s => BureauLabel(s.Bureau, s.BureauName)));
+                var silent = string.Join(" and ", report.Sections.Where(s => s.Status != SmartComplyBureauStatus.NoRecord).Select(s => BureauLabel(s.Bureau, s.BureauName)));
+                var caveat = $"{silent} did not answer, so the no-record finding rests on {noRecord} alone.";
+                Warnings = Trim(string.IsNullOrWhiteSpace(Warnings) ? caveat : Warnings + " " + caveat, 2000);
+                MarkNotFound($"Subject not found in credit bureau ({noRecord}); {silent} did not answer");
+                return;
+            }
+            // No bureau answered at all, so nothing is known. The phrase "not found" stays out of the
+            // message, or callers would file it as a clean no-record outcome.
+            MarkFailed($"No bureau delivered a file. {names} did not answer.");
             return;
         }
 

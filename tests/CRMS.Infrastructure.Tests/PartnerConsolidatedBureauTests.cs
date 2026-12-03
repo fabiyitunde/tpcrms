@@ -146,8 +146,11 @@ public class PartnerConsolidatedBureauTests
         Assert.Equal(SectionStatuses.NoRecord, unknown.Response.CreditBureau.Status);
     }
 
+    // The same reading the loan tracks give a consolidated answer (BureauReport.ApplyConsolidatedPull):
+    // when every bureau that answered holds no file, that is "no record", and the bureaus that did not
+    // answer are named rather than turning the whole section into "unavailable".
     [Fact]
-    public async Task A_report_in_which_no_bureau_answered_is_unavailable_not_no_record()
+    public async Task A_report_in_which_only_silent_bureaus_are_missing_is_no_record_and_names_them()
     {
         var (service, smartComply, _) = IndividualService();
         smartComply.Setup(s => s.GetConsolidatedIndividualFullAsync(Bvn, It.IsAny<CancellationToken>()))
@@ -159,8 +162,46 @@ public class PartnerConsolidatedBureauTests
 
         var outcome = await service.CheckAsync(consumer, Query());
 
+        var bureau = outcome.Response.CreditBureau;
+        Assert.Equal(SectionStatuses.NoRecord, bureau.Status);
+        Assert.Equal("FIRST_CENTRAL", bureau.Bureau);
+        Assert.Equal(["CRC", "CREDIT_REGISTRY"], bureau.BureausSkipped);
+        Assert.Equal("FIRST_CENTRAL holds no record for this BVN; CRC and CREDIT_REGISTRY did not answer.", bureau.Reason);
+    }
+
+    [Fact]
+    public async Task A_report_in_which_no_bureau_answered_at_all_is_unavailable_not_no_record()
+    {
+        var (service, smartComply, _) = IndividualService();
+        smartComply.Setup(s => s.GetConsolidatedIndividualFullAsync(Bvn, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Pull(SmartComplyCreditProduct.IndividualFull,
+                Section(CreditBureauProvider.CRC, "CRC", SmartComplyBureauStatus.Unavailable),
+                Section(CreditBureauProvider.FirstCentral, "FIRST_CENTRAL", SmartComplyBureauStatus.Unavailable),
+                Section(CreditBureauProvider.CreditRegistry, "CREDIT_REGISTRY", SmartComplyBureauStatus.Unavailable)));
+        var consumer = ApiConsumer.Create("AgriPay", ApiKeys.Hash("k"), "crms_abc", CustomerCheckSections.All, 30, false, 30, null, Guid.NewGuid()).Value;
+
+        var outcome = await service.CheckAsync(consumer, Query());
+
         Assert.Equal(SectionStatuses.Unavailable, outcome.Response.CreditBureau.Status);
-        Assert.Equal(["CRC", "CREDIT_REGISTRY"], outcome.Response.CreditBureau.BureausSkipped);
+        Assert.Equal(["CRC", "FIRST_CENTRAL", "CREDIT_REGISTRY"], outcome.Response.CreditBureau.BureausSkipped);
+    }
+
+    [Fact]
+    public async Task A_company_unknown_to_the_only_bureau_that_answered_is_no_record_with_the_silent_bureau_named()
+    {
+        var (service, smartComply) = CompanyService();
+        smartComply.Setup(s => s.GetConsolidatedBusinessReportAsync("RC123456", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Pull(SmartComplyCreditProduct.Business,
+                Section(CreditBureauProvider.CRC, "CRC", SmartComplyBureauStatus.Unavailable),
+                Section(CreditBureauProvider.FirstCentral, "FIRST_CENTRAL", SmartComplyBureauStatus.NoRecord)));
+
+        var outcome = await service.CheckAsync(CompanyRequester(), CompanyQuery());
+
+        var bureau = outcome.Response.CreditBureau;
+        Assert.Equal(SectionStatuses.NoRecord, bureau.Status);
+        Assert.Equal("FIRST_CENTRAL", bureau.Bureau);
+        Assert.Equal(["CRC"], bureau.BureausSkipped);
+        Assert.Equal("FIRST_CENTRAL holds no business record for this registration number; CRC did not answer.", bureau.Reason);
     }
 
     [Fact]
