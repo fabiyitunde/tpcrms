@@ -399,7 +399,7 @@ public class LoanPackPdfGenerator : ILoanPackGenerator
         var c = data.Customer;
         var p = c.CacProfile;
         col.Item().PaddingTop(10);
-        SubSectionTitle(col, "CAC Registry (SmartComply)");
+        SubSectionTitle(col, "CAC Registry");
 
         var rows = new List<(string Label, string? Value)>
         {

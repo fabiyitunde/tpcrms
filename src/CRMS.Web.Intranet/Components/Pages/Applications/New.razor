@@ -98,7 +98,7 @@
                                 Fetch Directors
                             </button>
                         </div>
-                        <div class="form-hint">Enter the CAC RC number then click "Fetch Directors" to load director list from SmartComply.</div>
+                        <div class="form-hint">Enter the CAC RC number then click "Fetch Directors" to load the company's profile and director list from the CAC registry.</div>
                         @if (!string.IsNullOrEmpty(cacError))
                         {
                             <div class="form-error">@cacError</div>
@@ -124,7 +124,7 @@
                             @if (!cacLookup.Directors.Any())
                             {
                                 <div class="alert alert-warning" style="font-size: var(--text-sm);">
-                                    No director records were returned by SmartComply for this company. You can proceed and enter directors manually, or verify the RC number and try again.
+                                    The CAC registry returned no director records for this company. You can proceed and enter directors manually, or verify the RC number and try again.
                                 </div>
                             }
                             @foreach (var dir in cacLookup.Directors)
@@ -182,7 +182,7 @@
                                 </span>
                                 <span style="font-weight: 600; font-size: var(--text-sm);">
                                     Director Source Comparison:
-                                    SmartComply CAC (@cacCount) vs Core Banking (@cbsCount)
+                                    CAC registry (@cacCount) vs Core Banking (@cbsCount)
                                     @if (hasDiscrepancy)
                                     {
                                         <span class="badge badge-warning" style="margin-left: var(--space-2);">Discrepancy</span>
@@ -202,12 +202,12 @@
                                     @if (hasDiscrepancy)
                                     {
                                         <p style="color: var(--gray-600); margin-bottom: var(--space-2);">
-                                            The SmartComply CAC director list (primary source) differs from core banking records. Review below for reference.
+                                            The CAC registry's director list (primary source) differs from core banking records. Review below for reference.
                                         </p>
                                         @if (onlyInCac.Count > 0)
                                         {
                                             <div style="margin-bottom: var(--space-2);">
-                                                <strong style="color: var(--primary-700);">In SmartComply CAC only:</strong>
+                                                <strong style="color: var(--primary-700);">In the CAC registry only:</strong>
                                                 @foreach (var name in onlyInCac)
                                                 {
                                                     <span class="badge" style="margin: 2px; background: var(--primary-100); color: var(--primary-800);">@name</span>

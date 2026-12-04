@@ -709,13 +709,14 @@ public partial class SmartComplyProvider : ISmartComplyProvider
             if (!response.IsSuccessStatusCode)
             {
                 var errorContent = await response.Content.ReadAsStringAsync(ct);
-                return Result.Failure<SmartComplyCacResult>(FormatApiError(response.StatusCode, errorContent));
+                _logger.LogWarning("CAC (basic) lookup for RC {RcNumber} failed: {Status} {Body}", rcNumber, (int)response.StatusCode, errorContent);
+                return Result.Failure<SmartComplyCacResult>(CacFailureText(response.StatusCode, errorContent, rcNumber));
             }
 
             var result = await response.Content.ReadFromJsonAsync<SmartComplyResponse<CacVerificationData>>(_jsonOptions, ct);
 
             if (result == null || result.Data == null)
-                return Result.Failure<SmartComplyCacResult>(result?.Message ?? "Verification failed");
+                return Result.Failure<SmartComplyCacResult>(CacFailureText(response.StatusCode, result?.Message, rcNumber));
 
             var d = result.Data;
             return Result.Success(new SmartComplyCacResult(
@@ -763,7 +764,7 @@ public partial class SmartComplyProvider : ISmartComplyProvider
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during CAC (basic) verification");
-            return Result.Failure<SmartComplyCacResult>($"Error: {ex.Message}");
+            return Result.Failure<SmartComplyCacResult>(CacUnreachableText(ex));
         }
     }
 
@@ -791,16 +792,20 @@ public partial class SmartComplyProvider : ISmartComplyProvider
             }
 
             if (!response.IsSuccessStatusCode)
-                return Result.Failure<SmartComplyCacResult>(FormatApiError(response.StatusCode, rawJson));
+            {
+                // The full answer goes to the log for us; the case sees plain words with no vendor in them.
+                _logger.LogWarning("CAC (advanced) lookup for RC {RcNumber} failed: {Status} {Body}", rcNumber, (int)response.StatusCode, rawJson);
+                return Result.Failure<SmartComplyCacResult>(CacFailureText(response.StatusCode, rawJson, rcNumber));
+            }
 
             var result = System.Text.Json.JsonSerializer.Deserialize<SmartComplyResponse<CacAdvancedData>>(rawJson, _jsonOptions);
 
             if (result == null || result.Data == null)
-                return Result.Failure<SmartComplyCacResult>(result?.Message ?? "Verification failed");
+                return Result.Failure<SmartComplyCacResult>(CacFailureText(response.StatusCode, rawJson, rcNumber));
 
             // Advanced endpoint returns status:"success" at top level (not a bool Success field)
             if (!string.IsNullOrEmpty(result.Status) && result.Status.ToLower() != "success" && !result.Success)
-                return Result.Failure<SmartComplyCacResult>(result.Message ?? "Verification failed");
+                return Result.Failure<SmartComplyCacResult>(CacFailureText(response.StatusCode, rawJson, rcNumber));
 
             var d = result.Data;
             return Result.Success(MapCacAdvancedToResult(d));
@@ -809,7 +814,7 @@ public partial class SmartComplyProvider : ISmartComplyProvider
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during CAC (advanced) verification");
-            return Result.Failure<SmartComplyCacResult>($"Error: {ex.Message}");
+            return Result.Failure<SmartComplyCacResult>(CacUnreachableText(ex));
         }
     }
 
@@ -1186,6 +1191,57 @@ public partial class SmartComplyProvider : ISmartComplyProvider
     private static bool IsKeyRejected(System.Net.HttpStatusCode statusCode, string? errorContent) =>
         statusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden
         || (errorContent?.Contains(AuthorizationFailedText, StringComparison.OrdinalIgnoreCase) ?? false);
+
+    /// <summary>
+    /// What a case officer reads when a CAC lookup fails: the vendor's own message, word for word,
+    /// with only the JSON wrapper and the vendor's name removed. Their error code, when they send
+    /// one, follows in square brackets. Keeping their exact wording is what makes a failure easy to
+    /// identify and to raise with them; bank staff do not need to know which vendor it is. The raw
+    /// body is logged for us as well.
+    /// </summary>
+    internal static string CacFailureText(System.Net.HttpStatusCode? statusCode, string? body, string rcNumber)
+    {
+        var text = (body ?? "").Trim();
+        string? message = null, code = null;
+        if (text.StartsWith('{'))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(text);
+                if (doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.String)
+                    message = m.GetString();
+                if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && data.TryGetProperty("error_code", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.String)
+                    code = c.GetString();
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        else if (text.Length > 0 && !text.StartsWith('<'))
+            message = text;   // a bare message; an HTML error page is not worth showing
+
+        message = WithoutVendorName(message);
+        if (string.IsNullOrWhiteSpace(message))
+            return statusCode is { } s
+                ? $"CAC lookup failed (HTTP {(int)s} {s})."
+                : "CAC lookup failed.";
+        var suffix = string.IsNullOrWhiteSpace(code) || message.Contains(code, StringComparison.OrdinalIgnoreCase) ? "" : $" [{code.Trim()}]";
+        return message + suffix;
+    }
+
+    /// <summary>The lookup never got an answer: the .NET message, with the vendor's name (which
+    /// appears in its host name) taken out.</summary>
+    internal static string CacUnreachableText(Exception ex) =>
+        "CAC lookup could not be completed: " + (WithoutVendorName(ex.Message) ?? "no response from the registry service.");
+
+    /// <summary>Removes the vendor's name from a sentence and tidies the spaces it leaves behind.</summary>
+    internal static string? WithoutVendorName(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var plain = System.Text.RegularExpressions.Regex.Replace(text, @"\s*\bSmartComply(?:'s)?\b\s*", " ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        plain = System.Text.RegularExpressions.Regex.Replace(plain, @"\s+([,.;:!?])", "$1");
+        plain = System.Text.RegularExpressions.Regex.Replace(plain, @"\s{2,}", " ").Trim();
+        return plain.Length == 0 ? null : plain;
+    }
 
     private static string FormatApiError(System.Net.HttpStatusCode statusCode, string? errorContent)
     {
