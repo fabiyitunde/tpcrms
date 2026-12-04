@@ -206,7 +206,17 @@ public class GenerateLoanPackHandler : IRequestHandler<GenerateLoanPackCommand, 
             loanAppWithParties.AccountNumber,
             "",   // AccountType — not stored on LoanApplication
             null,
-            null);
+            null,
+            CacStatus: loanAppWithParties.CacStatus,
+            CacEntityType: loanAppWithParties.CacEntityType,
+            CacRegistrationDate: loanAppWithParties.CacRegistrationDate,
+            CacNatureOfBusiness: loanAppWithParties.CacNatureOfBusiness,
+            CacShareCapital: loanAppWithParties.CacShareCapital,
+            CacAddress: loanAppWithParties.CacAddress,
+            CacCity: loanAppWithParties.CacCity,
+            CacState: loanAppWithParties.CacState,
+            CacFetchedAt: loanAppWithParties.CacFetchedAt,
+            CacProfile: CRMS.Application.Common.CacProfileJson.Read(loanAppWithParties.CacRawJson));
 
         // ── Application timeline ─────────────────────────────────────────────
         var timeline = new ApplicationTimelineData(

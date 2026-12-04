@@ -105,6 +105,18 @@
             </div>
         </div>
     </div>
+
+    <div style="grid-column: span 2;">
+        <CacCompanyCard CompanyName="@Application.Customer?.CompanyName" RcNumber="@Application.Customer?.RegistrationNumber"
+            Profile="Application.Cac?.Profile" FetchedAt="Application.Cac?.FetchedAt"
+            Status="@Application.Cac?.Status" EntityType="@Application.Cac?.EntityType" RegistrationDate="@Application.Cac?.RegistrationDate"
+            Address="@Application.Cac?.Address" City="@Application.Cac?.City" State="@Application.Cac?.State"
+            CanFetch="@(CanFetchCac && !string.IsNullOrWhiteSpace(Application.Customer?.RegistrationNumber))"
+            IsFetching="IsFetchingCac" Error="@CacError" OnFetch="OnFetchCac"
+            EmptyText="@(string.IsNullOrWhiteSpace(Application.Customer?.RegistrationNumber)
+                ? "No CAC profile on this case, and no RC number to look one up with. Add the RC number first."
+                : "No CAC profile on this case yet. Fetching is a billed SmartComply lookup of the CAC registry.")" />
+    </div>
 </div>
 
 <style>
@@ -158,4 +170,9 @@
 
 @code {
     [Parameter] public required LoanApplicationDetail Application { get; set; }
+    // Computed in Detail.razor (role and status) and passed down, as every child tab's flags are.
+    [Parameter] public bool CanFetchCac { get; set; }
+    [Parameter] public bool IsFetchingCac { get; set; }
+    [Parameter] public string? CacError { get; set; }
+    [Parameter] public EventCallback OnFetchCac { get; set; }
 }

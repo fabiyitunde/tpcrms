@@ -12,7 +12,9 @@ namespace CRMS.Application.Rhshf.Commands;
 
 /// <summary>Pulls the FAC's company profile and director list from SmartComply's CAC lookup.
 /// Mirrors FetchNampCacDetailsCommand — same cost guard (don't re-bill unless explicitly
-/// refreshing) and same prune-CAC-but-keep-manual semantics.</summary>
+/// refreshing) and same prune-CAC-but-keep-manual semantics. Not wired to any page: on RH-SHF the
+/// Directors-tab cross-check (RunRhshfDirectorCrossCheckCommand) is the path that fills the company
+/// profile, from the same billed call it already makes.</summary>
 public record FetchRhshfCacDetailsCommand(string Reference, Guid UserId, bool ForceRefresh = false)
     : IRequest<ApplicationResult>;
 

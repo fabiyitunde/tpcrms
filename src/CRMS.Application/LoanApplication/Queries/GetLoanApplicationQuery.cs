@@ -78,7 +78,10 @@ public class GetLoanApplicationByIdHandler : IRequestHandler<GetLoanApplicationB
         app.CreditAppraisalMemoFileName,
         app.CreditAppraisalSavedAt,
         app.CreditAppraisalSavedByUserId,
-        app.FineractLoanId
+        app.FineractLoanId,
+        app.CacStatus, app.CacEntityType, app.CacRegistrationDate, app.CacNatureOfBusiness, app.CacShareCapital,
+        app.CacCompanyId, app.CacAddress, app.CacCity, app.CacState, app.CacFetchedAt,
+        CacProfileJson.Read(app.CacRawJson)
     );
 }
 
@@ -153,7 +156,10 @@ public class GetLoanApplicationByNumberHandler : IRequestHandler<GetLoanApplicat
         app.CreditAppraisalMemoFileName,
         app.CreditAppraisalSavedAt,
         app.CreditAppraisalSavedByUserId,
-        app.FineractLoanId
+        app.FineractLoanId,
+        app.CacStatus, app.CacEntityType, app.CacRegistrationDate, app.CacNatureOfBusiness, app.CacShareCapital,
+        app.CacCompanyId, app.CacAddress, app.CacCity, app.CacState, app.CacFetchedAt,
+        CacProfileJson.Read(app.CacRawJson)
     );
 }
 

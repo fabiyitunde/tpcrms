@@ -1152,6 +1152,9 @@ else
         directorCrossCheckLoaded = true;
         if (data is null) { crossCheckError = error ?? "Cross-check failed."; return; }
         directorCrossCheck = data;
+        // The same call saved the CAC company profile on the case; re-read it (sequentially, one
+        // DbContext per circuit) so the Overview card shows it without a page reload.
+        directors = await AppService.GetRhshfDirectorsAsync(Reference);
     }
 
     private async Task SubmitAddDirector(

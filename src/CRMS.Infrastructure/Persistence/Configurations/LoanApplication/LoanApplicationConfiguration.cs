@@ -82,6 +82,18 @@ public class LoanApplicationConfiguration : IEntityTypeConfiguration<LA.LoanAppl
             .HasMaxLength(100)
             .IsRequired(false);
 
+        // CAC company profile (same shape as NampApplication)
+        builder.Property(x => x.CacStatus).HasMaxLength(100);
+        builder.Property(x => x.CacEntityType).HasMaxLength(100);
+        builder.Property(x => x.CacRegistrationDate).HasMaxLength(50);
+        builder.Property(x => x.CacNatureOfBusiness).HasMaxLength(500);
+        builder.Property(x => x.CacShareCapital).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.CacCompanyId);
+        builder.Property(x => x.CacAddress).HasMaxLength(500);
+        builder.Property(x => x.CacCity).HasMaxLength(100);
+        builder.Property(x => x.CacState).HasMaxLength(100);
+        builder.Property(x => x.CacRawJson).HasColumnType("longtext");
+
         builder.OwnsOne(x => x.ApprovedAmount, money =>
         {
             money.Property(m => m.Amount)

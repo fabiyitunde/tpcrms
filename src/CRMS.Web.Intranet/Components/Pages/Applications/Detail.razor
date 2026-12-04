@@ -385,7 +385,8 @@ else
     @switch (activeTab)
     {
         case "overview":
-            <OverviewTab Application="application" />
+            <OverviewTab Application="application" CanFetchCac="CanFetchCac" IsFetchingCac="isFetchingCac"
+                CacError="@cacError" OnFetchCac="FetchCac" />
             break;
         case "parties":
             <PartiesTab Directors="application.Directors" Signatories="application.Signatories"
@@ -2390,6 +2391,39 @@ else
 
     // Application is editable only in Draft status
     private bool IsApplicationEditable => application?.Status == AppStatus.Draft;
+
+    // ── CAC company profile (Overview card) ───────────────────────────────────────────────────
+    // The lookup is billed. LoanOfficer or SystemAdmin (the roles NAMP allows) may fetch it on any
+    // live case; the profile is informational, so it is not tied to Draft. Closed cases are excluded
+    // only as a cost guard.
+    private bool isFetchingCac;
+    private string? cacError;
+    private static readonly string[] CacClosedStatuses =
+        ["BranchRejected", AppStatus.CommitteeRejected, AppStatus.RatificationDeclined, AppStatus.Rejected, AppStatus.Cancelled, AppStatus.Closed];
+    private bool CanFetchCac =>
+        application is not null
+        && !CacClosedStatuses.Contains(application.Status)
+        && (AuthService.CurrentUser?.HasAnyRole("LoanOfficer", "SystemAdmin") ?? false);
+
+    private async Task FetchCac()
+    {
+        if (application is null) return;
+        isFetchingCac = true;
+        cacError = null;
+        try
+        {
+            var result = await AppService.FetchCorporateCacDetailsAsync(
+                Id, AuthService.CurrentUser?.Id ?? Guid.Empty, forceRefresh: application.Cac is not null);
+            if (result.Success)
+                await LoadApplication();   // the page holds a snapshot; re-read it so the card shows the new profile
+            else
+                cacError = result.Error ?? "CAC lookup failed";
+        }
+        finally
+        {
+            isFetchingCac = false;
+        }
+    }
 
     private bool CanGenerateAdvisory =>
         application?.Status is AppStatus.CreditAnalysis or AppStatus.CreditReview &&

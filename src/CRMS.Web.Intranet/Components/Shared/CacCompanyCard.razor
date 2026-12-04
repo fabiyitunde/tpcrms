@@ -1,0 +1,325 @@
+@using CRMS.Application.Common
+@using CRMS.Domain.Interfaces
+
+@* What the CAC registry says about a company, in full: every company-level field the answer carries
+   and every person at the registry (directors, shareholders, secretaries, persons with significant
+   control), with the long tail of each person's details behind an expander. Rows with no value are
+   not drawn. Identity numbers are never shown, only whether the registry holds one. The card renders
+   from the stored answer (Profile); the scalar parameters are the fallback for cases stored before the
+   whole answer was kept. Fetching is billed, so the button is the caller's decision (CanFetch). *@
+
+<div class="card cac-card">
+    <div class="card-header cac-head">
+        <div class="cac-head-left">
+            <h3 class="card-title" style="margin: 0;">@Title</h3>
+            @if (StatusText is { } st)
+            {
+                <span class="badge @StatusBadge">@st</span>
+            }
+            @if (Profile is { } p && !string.IsNullOrWhiteSpace(p.CompanyType))
+            {
+                <span class="badge badge-gray">@p.CompanyType</span>
+            }
+        </div>
+        <div class="cac-head-right">
+            @if (FetchedAt is { } at)
+            {
+                <span class="cac-fetched">CAC data fetched @at.ToLocalTime().ToString("dd MMM yyyy HH:mm")</span>
+            }
+            @if (CanFetch && OnFetch.HasDelegate)
+            {
+                <button type="button" class="btn btn-secondary btn-sm" @onclick="OnFetch" disabled="@IsFetching"
+                        title="@(FetchedAt is null ? "Look the company up at the CAC registry (billed)" : "Look the company up again at the CAC registry (billed again)")">
+                    @if (IsFetching)
+                    {
+                        <span class="spinner-sm" style="width:14px;height:14px;border-width:2px;display:inline-block;vertical-align:middle;margin-right:6px;"></span>
+                        <span>Fetching…</span>
+                    }
+                    else
+                    {
+                        <span class="material-symbols-outlined" style="font-size:16px;vertical-align:middle;margin-right:4px;">cloud_download</span>
+                        <span>@(FetchedAt is null ? "Fetch from CAC" : "Refresh from CAC")</span>
+                    }
+                </button>
+            }
+        </div>
+    </div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="alert alert-danger" style="padding: var(--space-2) var(--space-3); font-size: var(--text-sm); margin-bottom: var(--space-3);">@Error</div>
+        }
+
+        @if (FetchedAt is null && Profile is null)
+        {
+            <div class="cac-empty">@(EmptyText ?? "No CAC profile on this case yet.")</div>
+        }
+        else
+        {
+            var rows = CompanyRows();
+            <div class="cac-grid">
+                @foreach (var (label, value, wide) in rows)
+                {
+                    <div class="cac-field @(wide ? "cac-wide" : "")">
+                        <span class="cac-label">@label</span>
+                        <span class="cac-value">@value</span>
+                    </div>
+                }
+            </div>
+
+            @if (People.Count > 0)
+            {
+                <div class="cac-people-head">
+                    <h4>People at the registry</h4>
+                    <span class="cac-count">@PeopleSummary</span>
+                </div>
+                <div class="cac-table-wrap">
+                    <table class="table cac-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 28px;"></th>
+                                <th>Name</th>
+                                <th>Role</th>
+                                <th>Status</th>
+                                <th>Nationality</th>
+                                <th>Occupation</th>
+                                <th>Appointed</th>
+                                <th>Shares</th>
+                                <th>Identity</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < People.Count; i++)
+                            {
+                                var idx = i;
+                                var person = People[i];
+                                var details = PersonDetails(person);
+                                var open = expanded.Contains(idx);
+                                <tr class="cac-row @(open ? "cac-row-open" : "")">
+                                    <td>
+                                        @if (details.Count > 0)
+                                        {
+                                            <button type="button" class="cac-expander" @onclick="() => Toggle(idx)" title="@(open ? "Hide details" : "Show details")">
+                                                <span class="material-symbols-outlined" style="font-size: 18px;">@(open ? "expand_less" : "expand_more")</span>
+                                            </button>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="cac-name">@DisplayName(person)</div>
+                                        <div class="cac-chips">
+                                            @if (person.IsChairman == true) { <span class="badge badge-warning">Chairman</span> }
+                                            @if (person.IsDesignated == true) { <span class="badge badge-info">Designated</span> }
+                                            @if (person.IsCorporate == true) { <span class="badge badge-gray">Corporate</span> }
+                                            @if (!string.IsNullOrWhiteSpace(person.Gender)) { <span class="cac-muted">@Pretty(person.Gender)</span> }
+                                        </div>
+                                        @if (FormerName(person) is { } former)
+                                        {
+                                            <div class="cac-muted">Formerly @former</div>
+                                        }
+                                    </td>
+                                    <td>@(string.IsNullOrWhiteSpace(person.AffiliateType) ? "—" : person.AffiliateType)</td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(person.Status))
+                                        {
+                                            <span class="badge @(person.Status.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase) ? "badge-success" : "badge-gray")">@Pretty(person.Status)</span>
+                                        }
+                                        else { <span>—</span> }
+                                    </td>
+                                    <td>@(person.Nationality ?? "—")</td>
+                                    <td>@(person.Occupation ?? "—")</td>
+                                    <td>@(DateOnlyText(person.DateOfAppointment) ?? "—")</td>
+                                    <td>@(Shares(person) ?? "—")</td>
+                                    <td>@(string.IsNullOrWhiteSpace(person.IdentityNumber) ? "Not provided" : "Provided")</td>
+                                </tr>
+                                @if (open)
+                                {
+                                    <tr class="cac-detail-row">
+                                        <td></td>
+                                        <td colspan="8">
+                                            <div class="cac-grid cac-grid-tight">
+                                                @foreach (var (label, value) in details)
+                                                {
+                                                    <div class="cac-field">
+                                                        <span class="cac-label">@label</span>
+                                                        <span class="cac-value">@value</span>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else if (Profile is not null)
+            {
+                <div class="cac-empty" style="margin-top: var(--space-3);">The registry returned no directors, shareholders or other affiliates for this company.</div>
+            }
+        }
+    </div>
+</div>
+
+<style>
+    .cac-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+    .cac-head-left, .cac-head-right { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+    .cac-fetched { font-size: var(--text-xs); color: var(--text-secondary); }
+    .cac-empty { font-size: var(--text-sm); color: var(--text-secondary); }
+    .cac-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); }
+    .cac-grid-tight { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); padding: var(--space-2) 0; }
+    .cac-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .cac-wide { grid-column: 1 / -1; }
+    .cac-label { font-size: var(--text-xs); color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+    .cac-value { font-size: var(--text-sm); color: var(--text-primary); word-break: break-word; }
+    .cac-people-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); margin-top: var(--space-5); margin-bottom: var(--space-2); }
+    .cac-people-head h4 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+    .cac-count { font-size: var(--text-xs); color: var(--text-secondary); }
+    .cac-table-wrap { overflow-x: auto; }
+    .cac-table { font-size: var(--text-sm); width: 100%; }
+    .cac-table th { white-space: nowrap; }
+    .cac-name { font-weight: 600; }
+    .cac-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; align-items: center; }
+    .cac-muted { font-size: var(--text-xs); color: var(--text-secondary); }
+    .cac-expander { border: none; background: transparent; cursor: pointer; padding: 0; color: var(--text-secondary); display: inline-flex; }
+    .cac-row-open td { border-bottom: none; }
+    .cac-detail-row td { background: var(--gray-50); }
+    @@media (max-width: 900px) { .cac-grid, .cac-grid-tight { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+
+@code {
+    [Parameter] public string Title { get; set; } = "Company Details (CAC)";
+    /// <summary>The whole stored answer. When null, the scalar parameters below are used instead.</summary>
+    [Parameter] public SmartComplyCacResult? Profile { get; set; }
+    [Parameter] public DateTime? FetchedAt { get; set; }
+    [Parameter] public string? CompanyName { get; set; }
+    [Parameter] public string? RcNumber { get; set; }
+    [Parameter] public string? Status { get; set; }
+    [Parameter] public string? EntityType { get; set; }
+    [Parameter] public string? RegistrationDate { get; set; }
+    [Parameter] public string? NatureOfBusiness { get; set; }
+    [Parameter] public decimal? ShareCapital { get; set; }
+    [Parameter] public string? Address { get; set; }
+    [Parameter] public string? City { get; set; }
+    [Parameter] public string? State { get; set; }
+    /// <summary>Shown when nothing has been fetched yet.</summary>
+    [Parameter] public string? EmptyText { get; set; }
+    [Parameter] public bool CanFetch { get; set; }
+    [Parameter] public bool IsFetching { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnFetch { get; set; }
+
+    private readonly HashSet<int> expanded = new();
+
+    private IReadOnlyList<SmartComplyCacDirector> People => CacProfileJson.People(Profile);
+
+    private string? StatusText => Blank(Profile?.Status ?? Status) is { } s ? Pretty(s) : null;
+
+    private string StatusBadge =>
+        (Profile?.Status ?? Status)?.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase) == true ? "badge-success" : "badge-warning";
+
+    private string PeopleSummary
+    {
+        get
+        {
+            var all = People.Count;
+            var directors = Profile?.Directors?.Count ?? 0;
+            return directors > 0 && directors != all
+                ? $"{all} at the registry, {directors} of them directors or shareholders"
+                : $"{all} at the registry";
+        }
+    }
+
+    private void Toggle(int index)
+    {
+        if (!expanded.Remove(index)) expanded.Add(index);
+    }
+
+    private List<(string Label, string Value, bool Wide)> CompanyRows()
+    {
+        var p = Profile;
+        var rows = new List<(string, string?, bool)>
+        {
+            ("Name as registered", p?.CompanyName ?? CompanyName, false),
+            ("RC number", p?.RcNumber ?? RcNumber, false),
+            ("Registration number (raw)", p?.RegistrationNumberRaw is { } raw && !string.Equals(raw, p.RcNumber, StringComparison.OrdinalIgnoreCase) ? raw : null, false),
+            ("CAC company id", p?.CompanyId?.ToString() ?? null, false),
+            ("Entity type", p?.CompanyType ?? EntityType, false),
+            ("Status", p?.Status ?? Status, false),
+            ("Registration date", DateOnlyText(p?.RegistrationDate ?? RegistrationDate), false),
+            ("Email", p?.Email, false),
+            ("City", p?.City ?? City, false),
+            ("LGA", p?.Lga, false),
+            ("State", p?.State ?? State, false),
+            ("Share capital", (p?.ShareCapital ?? ShareCapital) is { } cap ? $"₦{cap:N0}" : null, false),
+            ("Head office address", p?.Address ?? Address, true),
+            ("Branch address", p?.BranchAddress, true),
+            ("Nature of business", p?.NatureOfBusiness ?? NatureOfBusiness, true),
+            ("Registry search score", p?.SearchScore is { } score ? score.ToString("0.##") : null, false),
+        };
+        return rows.Where(r => !string.IsNullOrWhiteSpace(r.Item2)).Select(r => (r.Item1, r.Item2!.Trim(), r.Item3)).ToList();
+    }
+
+    private static List<(string Label, string Value)> PersonDetails(SmartComplyCacDirector d)
+    {
+        var rows = new List<(string, string?)>
+        {
+            ("Date of birth", DateOnlyText(d.DateOfBirth)),
+            ("Email", d.Email),
+            ("Phone", d.PhoneNumber),
+            ("Address", JoinParts(d.StreetNumber, d.Address)),
+            ("City", d.City),
+            ("LGA", d.Lga),
+            ("State", d.State),
+            ("Postcode", d.Postcode),
+            ("Country", d.Country),
+            ("Shares", Shares(d)),
+            ("Corporation", d.CorporationName),
+            ("Corporation RC", d.CorporateRcNumber),
+            ("Former nationality", d.FormerNationality),
+            ("Other directorships", d.OtherDirectorshipDetails),
+            ("Significant control", d.PscInformation),
+            ("Form type", d.FormType),
+            ("Registry record id", d.Id?.ToString()),
+        };
+        return rows.Where(r => !string.IsNullOrWhiteSpace(r.Item2)).Select(r => (r.Item1, r.Item2!.Trim())).ToList();
+    }
+
+    private static string DisplayName(SmartComplyCacDirector d) =>
+        Blank(d.FullName) ?? Blank(d.CorporationName) ?? JoinParts(d.FirstName, d.OtherName, d.Surname) ?? "(name not given)";
+
+    private static string? FormerName(SmartComplyCacDirector d) =>
+        Blank(d.FormerName) ?? JoinParts(d.FormerFirstName, d.FormerSurname);
+
+    private static string? Shares(SmartComplyCacDirector d)
+    {
+        if (d.NumSharesAlloted is null && string.IsNullOrWhiteSpace(d.TypeOfShares)) return null;
+        var number = d.NumSharesAlloted?.ToString("N0");
+        return JoinParts(number, Blank(d.TypeOfShares) is { } t ? Pretty(t) : null);
+    }
+
+    private static string? JoinParts(params string?[] parts)
+    {
+        var kept = parts.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).ToList();
+        return kept.Count == 0 ? null : string.Join(" ", kept);
+    }
+
+    /// <summary>Registry dates arrive as "2015-07-24T00:00:00" or "2015-07-24"; show the date alone.</summary>
+    private static string? DateOnlyText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var v = value.Trim();
+        return DateTime.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var dt)
+            ? dt.ToString("dd MMM yyyy")
+            : v;
+    }
+
+    /// <summary>"MANAGING DIRECTOR" reads better as "Managing Director".</summary>
+    private static string Pretty(string s)
+    {
+        var lower = s.Trim().ToLowerInvariant();
+        return System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(lower);
+    }
+
+    private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}

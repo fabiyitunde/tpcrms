@@ -15,6 +15,9 @@ namespace CRMS.Application.Rhshf.Commands;
 /// only path that hits the billed CAC lookup — it is officer-triggered, never automatic. Matching is
 /// done server-side so raw BVNs never reach the browser. CAC/CBS parties are never merged into the
 /// case director list (that merge caused duplicate rows and duplicate billable bureau checks).
+/// The same paid-for CAC answer is also kept on the profile as its company profile (the Cac* columns
+/// and the raw answer), so the Overview tab and the loan pack can show the registry's picture of the
+/// company without a second charge.
 /// </summary>
 public record RunRhshfDirectorCrossCheckCommand(string Reference, Guid ActorUserId)
     : IRequest<ApplicationResult<RhshfDirectorCrossCheckDto?>>;
@@ -71,6 +74,12 @@ public class RunRhshfDirectorCrossCheckHandler
             {
                 cacOk = true;
                 cacStatus = cac.Value.Status;
+                // Already paid for: keep the company profile on the case too (what NAMP's "Fetch from
+                // CAC" saves). A failed lookup leaves any earlier profile untouched.
+                profile.SetCacCompanyProfile(
+                    cac.Value.Status, cac.Value.CompanyType, cac.Value.RegistrationDate, cac.Value.NatureOfBusiness,
+                    cac.Value.ShareCapital, cac.Value.CompanyId, cac.Value.Address, cac.Value.City, cac.Value.State,
+                    JsonSerializer.Serialize(cac.Value));
                 foreach (var d in cac.Value.Directors)
                 {
                     var name = !string.IsNullOrWhiteSpace(d.FullName)

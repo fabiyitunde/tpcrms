@@ -504,6 +504,7 @@ public static class DependencyInjection
         // Application Layer Command/Query Handlers
         // LoanApplication
         services.AddScoped<Application.LoanApplication.Commands.InitiateCorporateLoanHandler>();
+        services.AddScoped<Application.LoanApplication.Commands.FetchCorporateCacDetailsHandler>();
         services.AddScoped<Application.LoanApplication.Commands.SubmitLoanApplicationHandler>();
         services.AddScoped<Application.LoanApplication.Commands.ApproveBranchHandler>();
         services.AddScoped<Application.LoanApplication.Commands.ApproveCreditAnalysisHandler>();

@@ -48,7 +48,20 @@ public record LoanApplicationDto(
     Guid? CreditAppraisalSavedByUserId = null,
     // Core banking's internal loan id. Set as soon as core banking creates the loan — so a non-null
     // value with DisbursedAt still null means "created, not disbursed": no money moved.
-    long? FineractLoanId = null
+    long? FineractLoanId = null,
+    // CAC company profile, as the registry answered (null until fetched). CacProfile is the whole
+    // answer read back from the stored JSON; the scalars beside it are the columns copied for queries.
+    string? CacStatus = null,
+    string? CacEntityType = null,
+    string? CacRegistrationDate = null,
+    string? CacNatureOfBusiness = null,
+    decimal? CacShareCapital = null,
+    long? CacCompanyId = null,
+    string? CacAddress = null,
+    string? CacCity = null,
+    string? CacState = null,
+    DateTime? CacFetchedAt = null,
+    CRMS.Domain.Interfaces.SmartComplyCacResult? CacProfile = null
 );
 
 public record LoanApplicationSummaryDto(

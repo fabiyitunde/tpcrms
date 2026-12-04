@@ -65,6 +65,9 @@ public class LoanApplicationDetail
 
     public CustomerInfo Customer { get; set; } = new CustomerInfo();
 
+    /// <summary>What the CAC registry says about the company; null until fetched.</summary>
+    public CacCompanyInfo? Cac { get; set; }
+
     public LoanInfo Loan { get; set; } = new LoanInfo();
 
     public List<PartyInfo> Directors { get; set; } = new List<PartyInfo>();
@@ -445,6 +448,41 @@ public class CreateApplicationRequest
     public List<DirectorInput> Directors { get; set; } = new();
     // Signatories from core banking (with user-entered BVNs where missing)
     public List<SignatoryInput> Signatories { get; set; } = new();
+    // The company-level CAC answer from the wizard's lookup, kept on the case free of charge
+    public CacCompanyInput? CacCompany { get; set; }
+}
+
+/// <summary>Company-level CAC answer carried from the wizard onto the new case.</summary>
+public class CacCompanyInput
+{
+    public string? Status { get; set; }
+    public string? EntityType { get; set; }
+    public string? RegistrationDate { get; set; }
+    public string? NatureOfBusiness { get; set; }
+    public decimal? ShareCapital { get; set; }
+    public long? CompanyId { get; set; }
+    public string? Address { get; set; }
+    public string? City { get; set; }
+    public string? State { get; set; }
+    /// <summary>Serialised SmartComplyCacResult, the whole answer.</summary>
+    public string? RawJson { get; set; }
+}
+
+/// <summary>The CAC company profile as shown on a corporate case: the stored columns plus the whole
+/// answer (Profile) for the company card.</summary>
+public class CacCompanyInfo
+{
+    public string? Status { get; set; }
+    public string? EntityType { get; set; }
+    public string? RegistrationDate { get; set; }
+    public string? NatureOfBusiness { get; set; }
+    public decimal? ShareCapital { get; set; }
+    public long? CompanyId { get; set; }
+    public string? Address { get; set; }
+    public string? City { get; set; }
+    public string? State { get; set; }
+    public DateTime? FetchedAt { get; set; }
+    public CRMS.Domain.Interfaces.SmartComplyCacResult? Profile { get; set; }
 }
 
 // Director data from SmartComply CAC Advanced + user-entered BVN
@@ -494,6 +532,11 @@ public class CacLookupResult
     public string? City { get; set; }
     public string? State { get; set; }
     public long? CompanyId { get; set; }
+    public string? NatureOfBusiness { get; set; }
+    public decimal? ShareCapital { get; set; }
+    /// <summary>The whole answer, for the company card and for saving on the case.</summary>
+    public CRMS.Domain.Interfaces.SmartComplyCacResult? Profile { get; set; }
+    public string? RawJson { get; set; }
     public List<CacDirectorEntry> Directors { get; set; } = new();
 }
 

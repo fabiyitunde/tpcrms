@@ -4015,6 +4015,46 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("BranchId")
                         .HasColumnType("char(36)");
 
+                    b.Property<string>("CacAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("CacCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<long?>("CacCompanyId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("CacEntityType")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime?>("CacFetchedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CacNatureOfBusiness")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("CacRawJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("CacRegistrationDate")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<decimal?>("CacShareCapital")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CacState")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("CacStatus")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<string>("CoreBankingLoanId")
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)");

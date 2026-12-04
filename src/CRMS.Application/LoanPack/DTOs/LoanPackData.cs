@@ -94,7 +94,19 @@ public record CustomerProfileData(
     string AccountNumber,
     string AccountType,
     DateTime? AccountOpenDate,
-    decimal? AverageMonthlyBalance
+    decimal? AverageMonthlyBalance,
+    // CAC registry profile, when the case has one. CacProfile is the whole answer (every field and
+    // affiliate the registry sent); the scalars are the stored columns.
+    string? CacStatus = null,
+    string? CacEntityType = null,
+    string? CacRegistrationDate = null,
+    string? CacNatureOfBusiness = null,
+    decimal? CacShareCapital = null,
+    string? CacAddress = null,
+    string? CacCity = null,
+    string? CacState = null,
+    DateTime? CacFetchedAt = null,
+    CRMS.Domain.Interfaces.SmartComplyCacResult? CacProfile = null
 );
 
 /// <summary>

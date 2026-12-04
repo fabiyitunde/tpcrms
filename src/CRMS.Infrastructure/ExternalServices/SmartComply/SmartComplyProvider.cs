@@ -904,12 +904,21 @@ public partial class SmartComplyProvider : ISmartComplyProvider
             .Select(MapCacAdvancedDirector)
             .ToList();
 
+        // Everyone active at the registry, whatever their role, so a case can show the whole picture
+        // (secretaries and persons with significant control included). Same per-person dedupe.
+        var affiliates = active
+            .GroupBy(DirectorPersonKey)
+            .Select(g => g.First())
+            .Select(MapCacAdvancedDirector)
+            .ToList();
+
+        var headOffice = FirstNonBlank(d.CompanyAddress, d.Address, d.ResidenceAddress, d.ResidentialAddress);
         return new SmartComplyCacResult(
             CompanyName: d.CompanyName,
             RcNumber: d.RcNumber,
             CompanyType: !string.IsNullOrWhiteSpace(d.EntityType) ? d.EntityType : d.CompanyTypeRaw,
             RegistrationDate: d.RegistrationDate ?? d.RegistrationDateLegacy,
-            Address: FirstNonBlank(d.CompanyAddress, d.Address, d.ResidenceAddress, d.ResidentialAddress),
+            Address: headOffice,
             City: d.City,
             State: d.State,
             Email: d.EmailAddress,
@@ -917,8 +926,37 @@ public partial class SmartComplyProvider : ISmartComplyProvider
             NatureOfBusiness: null,
             ShareCapital: null,
             CompanyId: d.CompanyId,
-            Directors: directors
+            Directors: directors,
+            Lga: d.Lga,
+            BranchAddress: string.IsNullOrWhiteSpace(d.BranchAddress) || string.Equals(d.BranchAddress?.Trim(), headOffice?.Trim(), StringComparison.OrdinalIgnoreCase) ? null : d.BranchAddress,
+            RegistrationNumberRaw: string.IsNullOrWhiteSpace(d.Number) ? null : d.Number,
+            SearchScore: d.SearchScore,
+            Affiliates: affiliates
         );
+    }
+
+    /// <summary>A nested registry object (PSC information, residential address) flattened to one line
+    /// of "key: value" pairs, or the scalar itself. Null when absent or empty.</summary>
+    private static string? FlattenJson(System.Text.Json.JsonElement? element)
+    {
+        if (element is not { } e || e.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined)
+            return null;
+        if (e.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            var parts = e.EnumerateObject()
+                .Where(p => p.Value.ValueKind is not (System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Object or System.Text.Json.JsonValueKind.Array))
+                .Select(p => $"{p.Name}: {p.Value}")
+                .Where(s => !s.EndsWith(": ", StringComparison.Ordinal))
+                .ToList();
+            return parts.Count == 0 ? null : string.Join("; ", parts);
+        }
+        if (e.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            var items = e.EnumerateArray().Select(x => FlattenJson(x)).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+            return items.Count == 0 ? null : string.Join(" | ", items);
+        }
+        var text = e.ToString();
+        return string.IsNullOrWhiteSpace(text) ? null : text;
     }
 
     // Stable per-person key for deduping the affiliate-row list. The row `id` is per-affiliate, not
@@ -960,8 +998,22 @@ public partial class SmartComplyProvider : ISmartComplyProvider
             TypeOfShares: string.IsNullOrWhiteSpace(dir.TypeOfShares) ? null : dir.TypeOfShares,
             NumSharesAlloted: dir.NumSharesAlloted,
             IdentityNumber: string.IsNullOrWhiteSpace(dir.IdentityNumber) ? null : dir.IdentityNumber,
-            Country: dir.CountryFk?.Name ?? dir.AffiliateCountry?.Name
+            Country: dir.CountryFk?.Name ?? dir.AffiliateCountry?.Name,
+            IsDesignated: dir.IsDesignated,
+            FormerName: Blank(dir.FormerName),
+            FormerSurname: Blank(dir.FormerSurname),
+            FormerFirstName: Blank(dir.FormerFirstName),
+            FormerNationality: Blank(dir.FormerNationality),
+            CorporationName: Blank(dir.CorporationName),
+            CorporateRcNumber: Blank(dir.RcNumber),
+            Postcode: Blank(dir.Postcode),
+            StreetNumber: Blank(dir.StreetNumber),
+            OtherDirectorshipDetails: Blank(dir.OtherDirectorshipDetails),
+            PscInformation: FlattenJson(dir.AffiliatesPscInformation),
+            FormType: Blank(dir.FormType)
         );
+
+        static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 
     #endregion

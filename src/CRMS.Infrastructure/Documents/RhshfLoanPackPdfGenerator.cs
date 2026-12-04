@@ -149,16 +149,14 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
     {
         var d = data.Directors;
         Section(col, "Directors & Shareholders");
-        if (d is null || d.Directors.Count == 0) { Empty(col, "No directors recorded."); return; }
+        var hasCac = d?.CacFetchedAt is not null || !string.IsNullOrWhiteSpace(d?.CacStatus) || !string.IsNullOrWhiteSpace(d?.CacEntityType);
+        if (d is null || (d.Directors.Count == 0 && !hasCac)) { Empty(col, "No directors recorded."); return; }
 
-        if (!string.IsNullOrWhiteSpace(d.CacStatus) || !string.IsNullOrWhiteSpace(d.CacEntityType))
-            col.Item().PaddingBottom(4).Element(c => KeyValues(c,
-                ("CAC status", d.CacStatus ?? "—"),
-                ("Entity type", d.CacEntityType ?? "—"),
-                ("Registered", d.CacRegistrationDate ?? "—"),
-                ("Nature of business", d.CacNatureOfBusiness ?? "—")));
+        if (hasCac)
+            ComposeCacProfile(col, d);
 
-        col.Item().Table(table =>
+        if (d.Directors.Count == 0) return;
+        col.Item().PaddingTop(hasCac ? 6 : 0).Table(table =>
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(3); c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(1.4f); c.RelativeColumn(1.4f); });
             Th(table, "Name", true); Th(table, "Role / occupation", true); Th(table, "Shareholding"); Th(table, "BVN"); Th(table, "Source");
@@ -171,6 +169,108 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                 Td(table, m.SourcedFromCac ? "CAC" : m.DeclaredByFac ? "FAC" : "Staff");
             }
         });
+    }
+
+    /// <summary>What the CAC registry said about the company, in full: every company field the answer
+    /// carried and every person at the registry. Blank fields are left out; identity numbers are never
+    /// printed, only whether the registry holds one.</summary>
+    private static void ComposeCacProfile(ColumnDescriptor col, RhshfDirectorsDto d)
+    {
+        var p = d.CacProfile;
+        var rows = new List<(string Label, string? Value)>
+        {
+            ("CAC status", p?.Status ?? d.CacStatus),
+            ("Entity type", p?.CompanyType ?? d.CacEntityType),
+            ("Name as registered", p?.CompanyName),
+            ("RC number", p?.RcNumber),
+            ("Registered", DateText(p?.RegistrationDate ?? d.CacRegistrationDate)),
+            ("CAC company id", p?.CompanyId?.ToString()),
+            ("Email", p?.Email),
+            ("City", p?.City ?? d.CacCity),
+            ("LGA", p?.Lga),
+            ("State", p?.State ?? d.CacState),
+            ("Share capital", (p?.ShareCapital ?? d.CacShareCapital) is { } cap ? $"NGN {cap:N2}" : null),
+            ("Nature of business", p?.NatureOfBusiness ?? d.CacNatureOfBusiness),
+            ("Head office address", p?.Address ?? d.CacAddress),
+            ("Branch address", p?.BranchAddress),
+            ("CAC data fetched", d.CacFetchedAt?.ToString("dd MMM yyyy HH:mm")),
+        };
+        var kept = rows.Where(r => !string.IsNullOrWhiteSpace(r.Value)).Select(r => (r.Label, r.Value!.Trim())).ToArray();
+        if (kept.Length > 0)
+            col.Item().PaddingBottom(4).Element(c => KeyValues(c, kept));
+
+        List<CRMS.Domain.Interfaces.SmartComplyCacDirector> people = p is null ? [] : (p.Affiliates is { Count: > 0 } all ? all : p.Directors ?? []);
+        if (people.Count == 0) return;
+
+        col.Item().PaddingTop(4).PaddingBottom(2).Text($"People at the CAC registry ({people.Count})").SemiBold().FontSize(9).FontColor(Color.FromHex(BoaBrand.Primary));
+        col.Item().Table(table =>
+        {
+            table.ColumnsDefinition(c => { c.RelativeColumn(3); c.RelativeColumn(2); c.RelativeColumn(1.2f); c.RelativeColumn(1.4f); c.RelativeColumn(1.4f); c.RelativeColumn(1.8f); c.RelativeColumn(1.3f); });
+            Th(table, "Name", true); Th(table, "Role", true); Th(table, "Status", true); Th(table, "Nationality", true); Th(table, "Appointed"); Th(table, "Shares"); Th(table, "Identity");
+            foreach (var a in people)
+            {
+                var name = FirstNonBlank(a.FullName, a.CorporationName, Join(a.FirstName, a.OtherName, a.Surname)) ?? "(name not given)";
+                var flags = string.Join(", ", new[]
+                {
+                    a.IsChairman == true ? "Chairman" : null,
+                    a.IsDesignated == true ? "Designated" : null,
+                    a.IsCorporate == true ? "Corporate" : null,
+                }.Where(s => s is not null));
+                var former = FirstNonBlank(a.FormerName, Join(a.FormerFirstName, a.FormerSurname));
+                Td(table, name + (flags.Length > 0 ? $" ({flags})" : "") + (former is null ? "" : $"\nformerly {former}") + (a.CorporateRcNumber is null ? "" : $"\n{a.CorporateRcNumber}"), true);
+                Td(table, FirstNonBlank(a.AffiliateType, a.Occupation) ?? "—", true);
+                Td(table, a.Status ?? "—", true);
+                Td(table, a.Nationality ?? "—", true);
+                Td(table, DateText(a.DateOfAppointment) ?? "—");
+                Td(table, a.NumSharesAlloted is { } n ? $"{n:N0}{(string.IsNullOrWhiteSpace(a.TypeOfShares) ? "" : $" {a.TypeOfShares}")}" : "—");
+                Td(table, string.IsNullOrWhiteSpace(a.IdentityNumber) ? "Not provided" : "Provided");
+            }
+        });
+
+        // Everything else the registry holds on each person.
+        var details = people
+            .Select(a => (Name: FirstNonBlank(a.FullName, a.CorporationName) ?? "(name not given)", Lines: PersonLines(a)))
+            .Where(x => x.Lines.Count > 0)
+            .ToList();
+        if (details.Count > 0)
+            col.Item().PaddingTop(4).Element(c => KeyValues(c, details.Select(x => (x.Name, string.Join("; ", x.Lines))).ToArray()));
+
+        static List<string> PersonLines(CRMS.Domain.Interfaces.SmartComplyCacDirector a)
+        {
+            var lines = new List<(string Label, string? Value)>
+            {
+                ("Date of birth", DateText(a.DateOfBirth)),
+                ("Occupation", a.Occupation),
+                ("Email", a.Email),
+                ("Phone", a.PhoneNumber),
+                ("Address", Join(Join(a.StreetNumber, a.Address), Join(a.City, a.Lga, a.State, a.Postcode))),
+                ("Country", a.Country),
+                ("Corporation", a.CorporationName),
+                ("Former nationality", a.FormerNationality),
+                ("Other directorships", a.OtherDirectorshipDetails),
+                ("Significant control", a.PscInformation),
+            };
+            return lines.Where(l => !string.IsNullOrWhiteSpace(l.Value)).Select(l => $"{l.Label}: {l.Value!.Trim()}").ToList();
+        }
+    }
+
+    private static string? Join(params string?[] parts)
+    {
+        var kept = parts.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).ToList();
+        return kept.Count == 0 ? null : string.Join(" ", kept);
+    }
+
+    private static string? FirstNonBlank(params string?[] values) =>
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+
+    /// <summary>Registry dates come as "2015-07-24T00:00:00" or "2015-07-24"; print the date alone.</summary>
+    private static string? DateText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return DateTime.TryParse(value.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var dt)
+            ? dt.ToString("dd MMM yyyy")
+            : value.Trim();
     }
 
     private static void ComposeBureau(ColumnDescriptor col, RhshfLoanPackData data, string ccy)

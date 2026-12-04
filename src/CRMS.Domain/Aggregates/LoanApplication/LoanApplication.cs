@@ -49,6 +49,22 @@ public class LoanApplication : AggregateRoot
     public DateTime? IncorporationDate { get; private set; }
     public string? IndustrySector { get; private set; }
 
+    // CAC company profile (SmartComply). Set from the new-application wizard's lookup, which the
+    // officer already paid for, or by "Fetch from CAC" on the case. Mirrors NampApplication.
+    public string? CacStatus { get; private set; }
+    public string? CacEntityType { get; private set; }
+    public string? CacRegistrationDate { get; private set; }
+    public string? CacNatureOfBusiness { get; private set; }
+    public decimal? CacShareCapital { get; private set; }
+    public long? CacCompanyId { get; private set; }
+    public string? CacAddress { get; private set; }
+    public string? CacCity { get; private set; }
+    public string? CacState { get; private set; }
+    public DateTime? CacFetchedAt { get; private set; }
+    /// <summary>The whole CAC answer as received (serialised SmartComplyCacResult), so the case can
+    /// show every field and affiliate the registry sent, not only the columns beside it.</summary>
+    public string? CacRawJson { get; private set; }
+
     // Core Banking Reference
     public string? CoreBankingLoanId { get; private set; }
     public long? FineractLoanId { get; private set; }
@@ -777,6 +793,33 @@ public class LoanApplication : AggregateRoot
     public void SetDisbursementMemoPath(string storagePath)
     {
         DisbursementMemoStoragePath = storagePath;
+    }
+
+    /// <summary>Records what the CAC registry said about the company. Informational, so it is allowed
+    /// at any stage; a later call overwrites the earlier answer.</summary>
+    public void SetCacCompanyProfile(
+        string? status,
+        string? entityType,
+        string? registrationDate,
+        string? natureOfBusiness,
+        decimal? shareCapital,
+        long? companyId,
+        string? address,
+        string? city,
+        string? state,
+        string? rawJson)
+    {
+        CacStatus = status;
+        CacEntityType = entityType;
+        CacRegistrationDate = registrationDate;
+        CacNatureOfBusiness = natureOfBusiness;
+        CacShareCapital = shareCapital;
+        CacCompanyId = companyId;
+        CacAddress = address;
+        CacCity = city;
+        CacState = state;
+        CacRawJson = rawJson;
+        CacFetchedAt = DateTime.UtcNow;
     }
 
     public Result RecordDisbursement(string coreBankingLoanId, Guid userId)

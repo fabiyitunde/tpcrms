@@ -693,6 +693,11 @@ public partial class ApplicationService
                 City = cac.City,
                 State = cac.State,
                 CompanyId = cac.CompanyId,
+                NatureOfBusiness = cac.NatureOfBusiness,
+                ShareCapital = cac.ShareCapital,
+                // The whole answer, kept on the case at creation so the paid-for lookup is not repeated.
+                Profile = cac,
+                RawJson = System.Text.Json.JsonSerializer.Serialize(cac),
                 Directors = cac.Directors.Select(d => new CRMS.Web.Intranet.Models.CacDirectorEntry
                 {
                     Id = d.Id,
@@ -723,6 +728,24 @@ public partial class ApplicationService
         {
             _logger.LogError(ex, "Error fetching CAC directors for RC {RcNumber}", rcNumber);
             return ApiResponse<CRMS.Web.Intranet.Models.CacLookupResult>.Fail("Failed to fetch directors from CAC");
+        }
+    }
+
+    /// <summary>"Fetch from CAC" / "Refresh from CAC" on a corporate case. Billed; the handler
+    /// refuses to charge again for a case that already has a profile unless forceRefresh is set.</summary>
+    public async Task<ApiResponse> FetchCorporateCacDetailsAsync(Guid applicationId, Guid userId, bool forceRefresh = false)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.LoanApplication.Commands.FetchCorporateCacDetailsHandler>();
+            var result = await handler.Handle(
+                new CRMS.Application.LoanApplication.Commands.FetchCorporateCacDetailsCommand(applicationId, userId, forceRefresh), CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "CAC lookup failed");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching CAC details for corporate application {ApplicationId}", applicationId);
+            return ApiResponse.Fail("CAC lookup failed");
         }
     }
 
@@ -1231,6 +1254,22 @@ public partial class ApplicationService
                     RegistrationNumber = app.RegistrationNumber ?? string.Empty,
                     IncorporationDate = app.IncorporationDate
                 },
+                Cac = app.CacFetchedAt.HasValue
+                    ? new CRMS.Web.Intranet.Models.CacCompanyInfo
+                    {
+                        Status = app.CacStatus,
+                        EntityType = app.CacEntityType,
+                        RegistrationDate = app.CacRegistrationDate,
+                        NatureOfBusiness = app.CacNatureOfBusiness,
+                        ShareCapital = app.CacShareCapital,
+                        CompanyId = app.CacCompanyId,
+                        Address = app.CacAddress,
+                        City = app.CacCity,
+                        State = app.CacState,
+                        FetchedAt = app.CacFetchedAt,
+                        Profile = app.CacProfile
+                    }
+                    : null,
                 Loan = new CRMS.Web.Intranet.Models.LoanInfo
                 {
                     ProductId = app.LoanProductId,
@@ -2045,7 +2084,12 @@ public partial class ApplicationService
                 IncorporationDateOverride: request.IncorporationDateOverride,
                 IndustrySector: request.IndustrySector,
                 Directors: directors,
-                Signatories: signatories
+                Signatories: signatories,
+                CacCompany: request.CacCompany is { } cc
+                    ? new CRMS.Application.LoanApplication.Commands.CacCompanyInput(
+                        cc.Status, cc.EntityType, cc.RegistrationDate, cc.NatureOfBusiness, cc.ShareCapital,
+                        cc.CompanyId, cc.Address, cc.City, cc.State, cc.RawJson)
+                    : null
             );
 
             var result = await handler.Handle(command, CancellationToken.None);

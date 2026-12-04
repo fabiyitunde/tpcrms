@@ -633,6 +633,65 @@ public partial class MockSmartComplyProvider : ISmartComplyProvider
                     AffiliateType: "NON-EXECUTIVE DIRECTOR", TypeOfShares: "ORDINARY",
                     NumSharesAlloted: 250000, IdentityNumber: null, Country: "NIGERIA"
                 )
+            ],
+            Lga: "ETI-OSA",
+            BranchAddress: "Plot 7 Industrial Layout, Kano",
+            RegistrationNumberRaw: rcNumber,
+            Affiliates: [
+                new SmartComplyCacDirector(
+                    Id: 10001, Surname: "ADEBAYO", FirstName: "JOHN", OtherName: "OLUMIDE",
+                    FullName: "JOHN OLUMIDE ADEBAYO", Gender: "MALE", DateOfBirth: "1975-03-20",
+                    Nationality: "NIGERIAN", Occupation: "BUSINESSMAN", Email: "john.adebayo@company.com",
+                    PhoneNumber: "+2348012345001", Address: "45 Victoria Island, Lagos",
+                    City: "LAGOS", State: "LAGOS", Lga: "ETI-OSA", Status: "ACTIVE",
+                    IsChairman: true, IsCorporate: false, DateOfAppointment: "2010-01-01",
+                    AffiliateType: "MANAGING DIRECTOR", TypeOfShares: "ORDINARY",
+                    NumSharesAlloted: 400000, IdentityNumber: null, Country: "NIGERIA",
+                    IsDesignated: true, PscInformation: "Nature of control: ownership of shares 40%"
+                ),
+                new SmartComplyCacDirector(
+                    Id: 10002, Surname: "IBRAHIM", FirstName: "AMINA", OtherName: null,
+                    FullName: "AMINA IBRAHIM", Gender: "FEMALE", DateOfBirth: "1980-07-10",
+                    Nationality: "NIGERIAN", Occupation: "ENTREPRENEUR", Email: "amina.ibrahim@company.com",
+                    PhoneNumber: "+2348012345002", Address: "12 Maitama, Abuja",
+                    City: "ABUJA", State: "FCT", Lga: "MAITAMA", Status: "ACTIVE",
+                    IsChairman: false, IsCorporate: false, DateOfAppointment: "2012-05-15",
+                    AffiliateType: "EXECUTIVE DIRECTOR", TypeOfShares: "ORDINARY",
+                    NumSharesAlloted: 350000, IdentityNumber: null, Country: "NIGERIA",
+                    FormerSurname: "YUSUF"
+                ),
+                new SmartComplyCacDirector(
+                    Id: 10003, Surname: "OKONKWO", FirstName: "CHUKWUMA", OtherName: "EMEKA",
+                    FullName: "CHUKWUMA EMEKA OKONKWO", Gender: "MALE", DateOfBirth: "1982-11-05",
+                    Nationality: "NIGERIAN", Occupation: "ENGINEER", Email: "c.okonkwo@company.com",
+                    PhoneNumber: "+2348012345003", Address: "3 GRA, Port Harcourt",
+                    City: "PORT HARCOURT", State: "RIVERS", Lga: "PORT HARCOURT", Status: "ACTIVE",
+                    IsChairman: false, IsCorporate: false, DateOfAppointment: "2015-08-20",
+                    AffiliateType: "NON-EXECUTIVE DIRECTOR", TypeOfShares: "ORDINARY",
+                    NumSharesAlloted: 250000, IdentityNumber: null, Country: "NIGERIA"
+                ),
+                // Not a director or shareholder: shown on the case's CAC card, never imported as a director.
+                new SmartComplyCacDirector(
+                    Id: 10004, Surname: "BELLO", FirstName: "FATIMA", OtherName: null,
+                    FullName: "FATIMA BELLO", Gender: "FEMALE", DateOfBirth: null,
+                    Nationality: "NIGERIAN", Occupation: "COMPANY SECRETARY", Email: null,
+                    PhoneNumber: null, Address: "45 Victoria Island, Lagos",
+                    City: "LAGOS", State: "LAGOS", Lga: "ETI-OSA", Status: "ACTIVE",
+                    IsChairman: false, IsCorporate: false, DateOfAppointment: "2018-02-01",
+                    AffiliateType: "SECRETARY", TypeOfShares: null,
+                    NumSharesAlloted: null, IdentityNumber: null, Country: "NIGERIA"
+                ),
+                new SmartComplyCacDirector(
+                    Id: 10005, Surname: null, FirstName: null, OtherName: null,
+                    FullName: "SAMPLE HOLDINGS LIMITED", Gender: null, DateOfBirth: null,
+                    Nationality: null, Occupation: null, Email: null,
+                    PhoneNumber: null, Address: "1 Broad Street, Lagos",
+                    City: "LAGOS", State: "LAGOS", Lga: "LAGOS ISLAND", Status: "ACTIVE",
+                    IsChairman: false, IsCorporate: true, DateOfAppointment: "2016-09-12",
+                    AffiliateType: "SHAREHOLDER", TypeOfShares: "ORDINARY",
+                    NumSharesAlloted: 100000, IdentityNumber: null, Country: "NIGERIA",
+                    CorporationName: "SAMPLE HOLDINGS LIMITED", CorporateRcNumber: "RC100200"
+                )
             ]
         )));
     }

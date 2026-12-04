@@ -19,7 +19,12 @@ public record RhshfDirectorsDto(
     DateTime? CacFetchedAt,
     List<RhshfDirectorDto> Directors,
     /// <summary>Management staff the FAC declared — no shares, no bureau check.</summary>
-    List<RhshfManagementStaffDto>? ManagementStaff = null);
+    List<RhshfManagementStaffDto>? ManagementStaff = null,
+    /// <summary>The whole CAC answer as stored on the case, for the company card: every field the
+    /// registry sent and every affiliate. Null until a cross-check has run.</summary>
+    SmartComplyCacResult? CacProfile = null,
+    string? CacCity = null,
+    string? CacState = null);
 
 public record RhshfManagementStaffDto(
     Guid Id, string FullName, string Position, string? PhoneNumber, string? Email, bool IsChiefPromoter);
@@ -89,6 +94,9 @@ public class GetRhshfDirectorsHandler : IRequestHandler<GetRhshfDirectorsQuery, 
             profile.ManagementStaff
                 .OrderBy(m => m.FullName)
                 .Select(m => new RhshfManagementStaffDto(m.Id, m.FullName, m.Position, m.PhoneNumber, m.Email, m.IsChiefPromoter))
-                .ToList()));
+                .ToList(),
+            CacProfile: CacProfileJson.Read(profile.CacRawJson),
+            CacCity: profile.CacCity,
+            CacState: profile.CacState));
     }
 }

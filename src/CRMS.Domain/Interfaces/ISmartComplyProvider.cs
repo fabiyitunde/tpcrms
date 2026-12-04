@@ -384,7 +384,19 @@ public record SmartComplyCacResult(
     string? NatureOfBusiness,
     decimal? ShareCapital,
     long? CompanyId,            // from advanced endpoint
-    List<SmartComplyCacDirector> Directors
+    /// <summary>Active directors and shareholders, one row per person. What the loan tracks import
+    /// as directors.</summary>
+    List<SmartComplyCacDirector> Directors,
+    string? Lga = null,
+    /// <summary>The branch address when the registry holds one besides the head office address.</summary>
+    string? BranchAddress = null,
+    /// <summary>The registry's own "number" field, kept as sent in case it differs from RcNumber.</summary>
+    string? RegistrationNumberRaw = null,
+    double? SearchScore = null,
+    /// <summary>Every active affiliate at the registry (directors, shareholders, secretaries, persons
+    /// with significant control, …), one row per person, so a case can show the whole picture.
+    /// Null for answers mapped before this member existed.</summary>
+    List<SmartComplyCacDirector>? Affiliates = null
 );
 
 public record SmartComplyCacDirector(
@@ -418,7 +430,22 @@ public record SmartComplyCacDirector(
     // Identity document
     string? IdentityNumber,
     // Country
-    string? Country             // countryFk.name
+    string? Country,            // countryFk.name
+    // The rest of what the registry says about the person; all optional so older stored answers still read.
+    bool? IsDesignated = null,
+    string? FormerName = null,
+    string? FormerSurname = null,
+    string? FormerFirstName = null,
+    string? FormerNationality = null,
+    /// <summary>For a corporate affiliate: the company that holds the position, and its RC number.</summary>
+    string? CorporationName = null,
+    string? CorporateRcNumber = null,
+    string? Postcode = null,
+    string? StreetNumber = null,
+    string? OtherDirectorshipDetails = null,
+    /// <summary>Person-with-significant-control information, as the registry sent it (flattened text).</summary>
+    string? PscInformation = null,
+    string? FormType = null
 );
 
 #endregion

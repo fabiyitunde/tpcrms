@@ -20,6 +20,21 @@ public record DirectorInput(
     string? DateOfAppointment
 );
 
+/// <summary>The company-level CAC answer the wizard already fetched (and paid for), kept on the new
+/// case so nobody has to fetch it again. RawJson is the serialised SmartComplyCacResult.</summary>
+public record CacCompanyInput(
+    string? Status,
+    string? EntityType,
+    string? RegistrationDate,
+    string? NatureOfBusiness,
+    decimal? ShareCapital,
+    long? CompanyId,
+    string? Address,
+    string? City,
+    string? State,
+    string? RawJson
+);
+
 // Signatory data passed from the UI (sourced from core banking + user-entered BVN where missing)
 public record SignatoryInput(
     string FullName,
@@ -46,7 +61,8 @@ public record InitiateCorporateLoanCommand(
     DateTime? IncorporationDateOverride = null,
     string? IndustrySector = null,
     List<DirectorInput>? Directors = null,      // from SmartComply CAC + user BVN entry
-    List<SignatoryInput>? Signatories = null    // from core banking + user BVN entry
+    List<SignatoryInput>? Signatories = null,   // from core banking + user BVN entry
+    CacCompanyInput? CacCompany = null          // the wizard's CAC answer, kept free of charge
 ) : IRequest<ApplicationResult<LoanApplicationDto>>;
 
 public class InitiateCorporateLoanHandler : IRequestHandler<InitiateCorporateLoanCommand, ApplicationResult<LoanApplicationDto>>
@@ -112,6 +128,12 @@ public class InitiateCorporateLoanHandler : IRequestHandler<InitiateCorporateLoa
             return ApplicationResult<LoanApplicationDto>.Failure(applicationResult.Error);
 
         var application = applicationResult.Value;
+
+        // The wizard's CAC answer was billed when the officer fetched it; keep it on the case so the
+        // Overview card and the loan pack show it without a second charge.
+        if (request.CacCompany is { } cac)
+            application.SetCacCompanyProfile(cac.Status, cac.EntityType, cac.RegistrationDate, cac.NatureOfBusiness,
+                cac.ShareCapital, cac.CompanyId, cac.Address, cac.City, cac.State, cac.RawJson);
 
         // Directors: use UI-provided list (from SmartComply CAC), otherwise fall back to core banking
         if (request.Directors != null && request.Directors.Count > 0)
@@ -287,7 +309,11 @@ public class InitiateCorporateLoanHandler : IRequestHandler<InitiateCorporateLoa
                 p.BVNVerified
             )).ToList(),
             app.IncorporationDate,
-            app.IndustrySector
+            app.IndustrySector,
+            CacStatus: app.CacStatus, CacEntityType: app.CacEntityType, CacRegistrationDate: app.CacRegistrationDate,
+            CacNatureOfBusiness: app.CacNatureOfBusiness, CacShareCapital: app.CacShareCapital, CacCompanyId: app.CacCompanyId,
+            CacAddress: app.CacAddress, CacCity: app.CacCity, CacState: app.CacState, CacFetchedAt: app.CacFetchedAt,
+            CacProfile: CacProfileJson.Read(app.CacRawJson)
         );
     }
 }

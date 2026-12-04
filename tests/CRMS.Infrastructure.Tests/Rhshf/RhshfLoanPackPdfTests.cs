@@ -105,7 +105,24 @@ public class RhshfLoanPackPdfTests
             {
                 new(Guid.NewGuid(), "Ada Director", "Managing Director", true, "Director", 6000, "Ordinary", 60m, true, true, true, null, null),
                 new(Guid.NewGuid(), "Bola Director", "Director", false, "Director", 4000, "Ordinary", 40m, false, false, true, null, null),
-            });
+            },
+            // The whole CAC answer, as the cross-check stores it: the pack prints every company field and every person.
+            CacProfile: new CRMS.Domain.Interfaces.SmartComplyCacResult(
+                "Green Harvest Aggregators Ltd", "RC1234567", "Private Company", "2018-05-01T00:00:00", "Kaduna", "Kaduna", "Kaduna",
+                "info@example.com", "Active", "Agriculture", 10_000_000m, 555,
+                [new CRMS.Domain.Interfaces.SmartComplyCacDirector(1, "Director", "Ada", null, "Ada Director", "FEMALE", "1980-01-01", "NIGERIAN",
+                    "Managing Director", null, null, "1 Farm Road", "Kaduna", "Kaduna", "Kaduna North", "ACTIVE", true, false, "2018-05-01",
+                    "DIRECTOR", "Ordinary", 6000, null, "NIGERIA", IsDesignated: true, FormerSurname: "Maiden")],
+                Lga: "Kaduna North", BranchAddress: "2 Depot Lane, Zaria",
+                Affiliates: [
+                    new CRMS.Domain.Interfaces.SmartComplyCacDirector(1, "Director", "Ada", null, "Ada Director", "FEMALE", "1980-01-01", "NIGERIAN",
+                        "Managing Director", null, null, "1 Farm Road", "Kaduna", "Kaduna", "Kaduna North", "ACTIVE", true, false, "2018-05-01",
+                        "DIRECTOR", "Ordinary", 6000, null, "NIGERIA", IsDesignated: true, FormerSurname: "Maiden"),
+                    new CRMS.Domain.Interfaces.SmartComplyCacDirector(2, "Clerk", "Bisi", null, "Bisi Clerk", "FEMALE", null, "NIGERIAN",
+                        "Company Secretary", null, null, null, null, null, null, "ACTIVE", false, false, "2019-01-01",
+                        "SECRETARY", null, null, null, "NIGERIA"),
+                ]),
+            CacCity: "Kaduna", CacState: "Kaduna");
 
         var bureau = new List<RhshfBureauReportDto>
         {

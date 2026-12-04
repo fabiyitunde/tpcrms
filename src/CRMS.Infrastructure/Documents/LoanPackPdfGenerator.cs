@@ -385,7 +385,137 @@ public class LoanPackPdfGenerator : ILoanPackGenerator
                 LabelValue(table, "Avg Monthly Balance:", data.Customer.AverageMonthlyBalance.HasValue
                     ? $"{data.Currency} {data.Customer.AverageMonthlyBalance:N2}" : "N/A", false);
             });
+
+            if (data.Customer.CacFetchedAt.HasValue)
+                ComposeCacRegistry(col, data);
         });
+    }
+
+    /// <summary>What the CAC registry says about the company: every company-level field the answer
+    /// carried, then every person at the registry. Blank fields are left out rather than printed as
+    /// N/A, and identity numbers are never printed.</summary>
+    private static void ComposeCacRegistry(ColumnDescriptor col, LoanPackData data)
+    {
+        var c = data.Customer;
+        var p = c.CacProfile;
+        col.Item().PaddingTop(10);
+        SubSectionTitle(col, "CAC Registry (SmartComply)");
+
+        var rows = new List<(string Label, string? Value)>
+        {
+            ("Name as registered:", p?.CompanyName ?? c.Name),
+            ("RC Number:", p?.RcNumber ?? c.RegistrationNumber),
+            ("CAC Company Id:", p?.CompanyId?.ToString()),
+            ("Entity Type:", p?.CompanyType ?? c.CacEntityType),
+            ("Status:", p?.Status ?? c.CacStatus),
+            ("Registration Date:", DateText(p?.RegistrationDate ?? c.CacRegistrationDate)),
+            ("Email:", p?.Email),
+            ("Head Office Address:", p?.Address ?? c.CacAddress),
+            ("Branch Address:", p?.BranchAddress),
+            ("City:", p?.City ?? c.CacCity),
+            ("LGA:", p?.Lga),
+            ("State:", p?.State ?? c.CacState),
+            ("Nature of Business:", p?.NatureOfBusiness ?? c.CacNatureOfBusiness),
+            ("Share Capital:", (p?.ShareCapital ?? c.CacShareCapital) is { } cap ? $"NGN {cap:N2}" : null),
+            ("Fetched:", c.CacFetchedAt?.ToString("dd MMM yyyy HH:mm")),
+        };
+        var kept = rows.Where(r => !string.IsNullOrWhiteSpace(r.Value)).ToList();
+        col.Item().PaddingTop(5).Table(table =>
+        {
+            table.ColumnsDefinition(cols => { cols.RelativeColumn(1); cols.RelativeColumn(2); });
+            for (var i = 0; i < kept.Count; i++)
+                LabelValue(table, kept[i].Label, kept[i].Value!.Trim(), i % 2 == 0);
+        });
+
+        List<Domain.Interfaces.SmartComplyCacDirector> people = p is null ? [] : (p.Affiliates is { Count: > 0 } all ? all : p.Directors ?? []);
+        if (people.Count == 0) return;
+
+        col.Item().PaddingTop(10);
+        SubSectionTitle(col, $"People at the Registry ({people.Count})");
+        col.Item().PaddingTop(5).Table(table =>
+        {
+            table.ColumnsDefinition(cols =>
+            {
+                cols.RelativeColumn(2.4f); cols.RelativeColumn(1.6f); cols.RelativeColumn(1); cols.RelativeColumn(1.1f);
+                cols.RelativeColumn(1.1f); cols.RelativeColumn(1.3f); cols.RelativeColumn(1);
+            });
+            TableHeader(table, "Name"); TableHeader(table, "Role"); TableHeader(table, "Status"); TableHeader(table, "Nationality");
+            TableHeader(table, "Appointed"); TableHeader(table, "Shares"); TableHeader(table, "Identity");
+            for (var i = 0; i < people.Count; i++)
+            {
+                var d = people[i];
+                var bg = i % 2 == 0 ? Colors.White : Color.FromHex(PanelGreen);
+                var name = FirstNonBlank(d.FullName, d.CorporationName, Join(d.FirstName, d.OtherName, d.Surname)) ?? "(name not given)";
+                var flags = string.Join(", ", new[]
+                {
+                    d.IsChairman == true ? "Chairman" : null,
+                    d.IsDesignated == true ? "Designated" : null,
+                    d.IsCorporate == true ? "Corporate" : null,
+                }.Where(s => s is not null));
+                var former = FirstNonBlank(d.FormerName, Join(d.FormerFirstName, d.FormerSurname));
+                var nameCell = name
+                    + (flags.Length > 0 ? $" ({flags})" : "")
+                    + (former is null ? "" : $"\nformerly {former}")
+                    + (d.CorporateRcNumber is null ? "" : $"\n{d.CorporateRcNumber}");
+                DataCell(table, nameCell, bg);
+                DataCell(table, FirstNonBlank(d.AffiliateType, d.Occupation) ?? "—", bg);
+                DataCell(table, d.Status ?? "—", bg);
+                DataCell(table, d.Nationality ?? "—", bg);
+                DataCell(table, DateText(d.DateOfAppointment) ?? "—", bg);
+                DataCell(table, d.NumSharesAlloted is { } n ? $"{n:N0}{(string.IsNullOrWhiteSpace(d.TypeOfShares) ? "" : $" {d.TypeOfShares}")}" : "—", bg);
+                DataCell(table, string.IsNullOrWhiteSpace(d.IdentityNumber) ? "Not provided" : "Provided", bg);
+            }
+        });
+
+        // The rest of what the registry holds on each person, where there is anything beyond the table.
+        var details = people
+            .Select(d => (Name: FirstNonBlank(d.FullName, d.CorporationName) ?? "(name not given)", Lines: PersonLines(d)))
+            .Where(x => x.Lines.Count > 0)
+            .ToList();
+        if (details.Count == 0) return;
+        col.Item().PaddingTop(6).Table(table =>
+        {
+            table.ColumnsDefinition(cols => { cols.RelativeColumn(1); cols.RelativeColumn(3); });
+            for (var i = 0; i < details.Count; i++)
+                LabelValue(table, details[i].Name, string.Join("\n", details[i].Lines), i % 2 == 0);
+        });
+
+        static List<string> PersonLines(Domain.Interfaces.SmartComplyCacDirector d)
+        {
+            var lines = new List<(string Label, string? Value)>
+            {
+                ("Date of birth", DateText(d.DateOfBirth)),
+                ("Occupation", d.Occupation),
+                ("Email", d.Email),
+                ("Phone", d.PhoneNumber),
+                ("Address", Join(Join(d.StreetNumber, d.Address), Join(d.City, d.Lga, d.State, d.Postcode))),
+                ("Country", d.Country),
+                ("Corporation", d.CorporationName),
+                ("Former nationality", d.FormerNationality),
+                ("Other directorships", d.OtherDirectorshipDetails),
+                ("Significant control", d.PscInformation),
+            };
+            return lines.Where(l => !string.IsNullOrWhiteSpace(l.Value)).Select(l => $"{l.Label}: {l.Value!.Trim()}").ToList();
+        }
+    }
+
+    private static string? Join(params string?[] parts)
+    {
+        var kept = parts.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).ToList();
+        return kept.Count == 0 ? null : string.Join(" ", kept);
+    }
+
+    private static string? FirstNonBlank(params string?[] values) =>
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+
+    /// <summary>Registry dates come as "2015-07-24T00:00:00" or "2015-07-24"; print the date alone.</summary>
+    private static string? DateText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return DateTime.TryParse(value.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var dt)
+            ? dt.ToString("dd MMM yyyy")
+            : value.Trim();
     }
 
     private static void ComposeDirectorsAndSignatories(IContainer container, LoanPackData data)

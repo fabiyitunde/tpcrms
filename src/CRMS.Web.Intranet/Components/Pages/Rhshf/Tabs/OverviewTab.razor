@@ -137,6 +137,15 @@
         </div>
     </div>
 
+    <div style="grid-column: span 2;">
+        <CacCompanyCard CompanyName="@Workspace.CompanyName" RcNumber="@Workspace.RcNumber"
+            Profile="Directors?.CacProfile" FetchedAt="Directors?.CacFetchedAt"
+            Status="@Directors?.CacStatus" EntityType="@Directors?.CacEntityType" RegistrationDate="@Directors?.CacRegistrationDate"
+            NatureOfBusiness="@Directors?.CacNatureOfBusiness" ShareCapital="Directors?.CacShareCapital"
+            Address="@Directors?.CacAddress" City="@Directors?.CacCity" State="@Directors?.CacState"
+            EmptyText="Not fetched yet. Run the cross-check on the Directors &amp; Signatories tab: it looks the company up at the CAC registry (billed) and keeps the company profile here." />
+    </div>
+
     @* EOP Breakdown moved to its own tab (RH-SHF peculiarity) — see EopTab.razor. The EOP-line
        count still appears in the Application Summary above as an at-a-glance stat. *@
 
