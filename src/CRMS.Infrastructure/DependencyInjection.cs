@@ -890,6 +890,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Queries.GetRhshfPreDeployTemplatesHandler>();
         services.AddScoped<Application.Rhshf.Queries.GetRhshfLoanAccountHandler>();
         services.AddScoped<Application.Rhshf.Commands.MarkRhshfClosedHandler>();
+        services.AddScoped<Application.Rhshf.Commands.WithdrawRhshfTestCaseHandler>();
         // Directors + per-subject bureau (Phase B)
         services.AddScoped<Application.Rhshf.Commands.FetchRhshfCacDetailsHandler>();
         services.AddScoped<IRhshfDirectorCrossCheckRepository, RhshfDirectorCrossCheckRepository>();

@@ -148,6 +148,11 @@ public class RhshfCreditProfile : AggregateRoot
     /// for cases declined before codes existed.</summary>
     public string? DecisionReasonCode { get; private set; }
 
+    /// <summary>Set when an administrator withdrew the case as test data (see
+    /// <see cref="WithdrawAsTestData"/>). Such a case is kept, Cancelled, but left out of the case list
+    /// and of every exposure lookup.</summary>
+    public bool IsTestData { get; private set; }
+
     // ── CreditBureauCheck stage result (§4 stage 2) — informational for Phase 4+'s review, not an
     // automated gate. Singleton per case (not a collection) — v1 runs the check exactly once. ────
     public RhshfBureauOutcome BureauCheckOutcome { get; private set; } = RhshfBureauOutcome.NotRun;
@@ -1158,6 +1163,40 @@ public class RhshfCreditProfile : AggregateRoot
 
         Terminate(RhshfCaseStatus.Cancelled, outcome: null, decidedBy: "FAC", notes: notes,
             action: "Offer rejected by the FAC — case cancelled", actorUserId: null, actorLabel: "FAC");
+        UpdatedAt = DateTime.UtcNow;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// An administrator takes a case that was only ever test data out of circulation (test cases
+    /// submitted to production on 15 Oct 2026). Nothing is deleted: the case becomes Cancelled and is
+    /// flagged, and the history row records where it stood, so it could be put back by hand.
+    /// <para>
+    /// Deliberately not <see cref="Terminate"/>: that raises <see cref="RhshfCaseDecidedEvent"/>, which
+    /// emails the FAC, notifies staff and tells the portal. None of that is right for a test case.
+    /// A booked loan is refused — core banking holds it, and withdrawing the case would not undo that.
+    /// </para>
+    /// </summary>
+    public Result WithdrawAsTestData(Guid adminUserId, string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            return Result.Failure("Say why this case is test data.");
+        if (IsTestData)
+            return Result.Failure("This case has already been withdrawn as test data.");
+        if (IsTerminal)
+            return Result.Failure($"This case is already closed ({Status}).");
+        if (_disbursements.Any(d => d.FineractLoanId is not null))
+            return Result.Failure("A loan has been booked in core banking for this case, so it cannot be withdrawn as test data.");
+
+        var wasAt = InternalStage is { } stage ? $"{Status}, {stage}" : Status.ToString();
+        Status = RhshfCaseStatus.Cancelled;
+        InternalStage = null;
+        DecisionOutcome = null;
+        DecidedAt = DateTime.UtcNow;
+        DecidedBy = "Administrator";
+        DecisionNotes = reason.Trim();
+        IsTestData = true;
+        RecordTransition($"Withdrawn as test data (was {wasAt})", adminUserId, note: reason.Trim());
         UpdatedAt = DateTime.UtcNow;
         return Result.Success();
     }

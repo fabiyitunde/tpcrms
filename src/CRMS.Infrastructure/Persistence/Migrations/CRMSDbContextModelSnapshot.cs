@@ -8257,6 +8257,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<bool>("IsTestData")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<string>("Lga")
                         .IsRequired()
                         .HasMaxLength(100)

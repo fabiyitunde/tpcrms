@@ -561,7 +561,7 @@ public class CompanyCheckService : ICompanyCheckService
                 "EQUIPMENT_FINANCE", a.CompanyName ?? a.ApplicantName, PartyExposureRules.NampStatus(a.Status, a.FineractDisbursedOn), a.LoanAmount, null)));
 
             var rhshf = await _db.RhshfCreditProfiles.AsNoTracking()
-                .Where(p => spellings.Contains(p.RcNumber))
+                .Where(p => !p.IsTestData && spellings.Contains(p.RcNumber))
                 .Select(p => new { p.Reference, p.Status, p.InternalStage, p.CompanyName, p.ApprovedAmount, p.TotalEopValue })
                 .ToListAsync(token);
             found.AddRange(rhshf.Select(p => Facility(RelationshipTypes.Borrower, PartyExposureService.TrackRhshf, p.Reference,
@@ -586,7 +586,7 @@ public class CompanyCheckService : ICompanyCheckService
 
             var rhshfGuarantees = await _db.RhshfGuarantors.AsNoTracking()
                 .Where(g => g.RcNumber != null && spellings.Contains(g.RcNumber))
-                .Join(_db.RhshfCreditProfiles.AsNoTracking(), g => g.RhshfCreditProfileId, p => p.Id,
+                .Join(_db.RhshfCreditProfiles.AsNoTracking().Where(p => !p.IsTestData), g => g.RhshfCreditProfileId, p => p.Id,
                     (g, p) => new { p.Reference, p.Status, p.InternalStage, p.CompanyName, p.ApprovedAmount, p.TotalEopValue, g.GuaranteeAmount })
                 .ToListAsync(token);
             found.AddRange(rhshfGuarantees.Select(g => Facility(RelationshipTypes.Guarantor, PartyExposureService.TrackRhshf, g.Reference,

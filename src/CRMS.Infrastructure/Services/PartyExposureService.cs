@@ -323,7 +323,8 @@ public class PartyExposureService : IPartyExposureService
 
         var ids = found.Select(f => f.CaseId).Distinct().ToList();
         var cases = await _db.RhshfCreditProfiles.AsNoTracking()
-            .Where(p => ids.Contains(p.Id))
+            // Test cases are dropped here, which covers every route above (account, BVN, NIN, RC).
+            .Where(p => ids.Contains(p.Id) && !p.IsTestData)
             .Select(p => new
             {
                 p.Id, p.Reference, p.ProgrammeCode, p.CompanyName, p.BoaAccountNumber, p.Status, p.InternalStage,

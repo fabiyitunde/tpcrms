@@ -8614,6 +8614,21 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<ApiResponse> WithdrawRhshfTestCaseAsync(string reference, Guid userId, string reason)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.WithdrawRhshfTestCaseHandler>();
+            var result = await handler.Handle(new CRMS.Application.Rhshf.Commands.WithdrawRhshfTestCaseCommand(reference, userId, reason), CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to withdraw the case as test data");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error withdrawing RH-SHF case {Reference} as test data", reference);
+            return ApiResponse.Fail("Failed to withdraw the case as test data");
+        }
+    }
+
     // ── RH-SHF AI Advisory ───────────────────────────────────────────────────
 
     public async Task<CRMS.Application.Rhshf.DTOs.RhshfAdvisoryDto?> GetRhshfAdvisoryAsync(string reference)

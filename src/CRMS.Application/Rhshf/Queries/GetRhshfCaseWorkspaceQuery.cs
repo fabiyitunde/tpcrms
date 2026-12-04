@@ -113,7 +113,8 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
                     amendment.AmendedAt, amendment.CycleNumber, amendment.ReplacedCycleNumber,
                     amendment.PreviousTotalEopValue, amendment.NewTotalEopValue,
                     amendment.Changes.Select(c => c.Describe()).ToList())
-                : null);
+                : null,
+            IsTestData: profile.IsTestData);
 
         return ApplicationResult<RhshfCaseWorkspaceDto>.Success(dto);
     }

@@ -100,9 +100,10 @@ public class RhshfCreditProfileRepository : IRhshfCreditProfileRepository
             .ToListAsync(ct);
 
     // No Includes — the admin "all" list only needs root columns, and this can return the whole book.
+    // Cases withdrawn as test data are left out; they still open by reference.
     public async Task<IReadOnlyList<RhshfCreditProfile>> GetAllForListAsync(Guid? branchId, CancellationToken ct = default)
     {
-        var query = _context.RhshfCreditProfiles.AsNoTracking();
+        var query = _context.RhshfCreditProfiles.AsNoTracking().Where(x => !x.IsTestData);
         if (branchId.HasValue)
             query = query.Where(x => x.ResolvedBranchId == branchId.Value);
         return await query.OrderByDescending(x => x.UpdatedAt).ToListAsync(ct);

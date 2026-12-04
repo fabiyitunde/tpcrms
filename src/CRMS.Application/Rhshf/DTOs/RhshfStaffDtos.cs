@@ -74,7 +74,9 @@ public record RhshfCaseWorkspaceDto(
     /// override with a reason. Null or empty when the offer would be complete.</summary>
     List<string>? OfferGapList = null,
     /// <summary>Set when the review under way follows an amendment of the EOPs by the portal (CRMSQA#3).</summary>
-    RhshfAmendmentNoticeDto? Amendment = null)
+    RhshfAmendmentNoticeDto? Amendment = null,
+    /// <summary>An administrator withdrew the case as test data.</summary>
+    bool IsTestData = false)
 {
     public List<string> OfferGaps => OfferGapList ?? [];
 
