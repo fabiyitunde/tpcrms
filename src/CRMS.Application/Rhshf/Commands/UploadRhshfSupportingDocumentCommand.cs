@@ -19,17 +19,25 @@ public record UploadRhshfSupportingDocumentCommand(
 public class UploadRhshfSupportingDocumentHandler : IRequestHandler<UploadRhshfSupportingDocumentCommand, ApplicationResult>
 {
     private const string ContainerName = "rhshf-documents";
-    private const long DefaultMaxSizeBytes = 10 * 1024 * 1024;
-    private const long FarmerRegisterMaxSizeBytes = 20 * 1024 * 1024;
+    private const long DefaultMaxSizeBytes = 20 * 1024 * 1024;
 
-    /// <summary>The largest file a slot takes. The farmers register lists every smallholder with
-    /// biometric evidence, so BOA allows it 20 MB; every other document stays at 10 MB.</summary>
-    public static long MaxSizeBytesFor(RhshfDocumentCategory category) =>
-        category == RhshfDocumentCategory.FarmerRegister ? FarmerRegisterMaxSizeBytes : DefaultMaxSizeBytes;
+    /// <summary>The largest file a slot takes: 20 MB for every document (raised from 10 MB on
+    /// 2026-12-04; scanned audit reports and registers ran past it). Kept per category so one slot can
+    /// be given its own limit again without touching the callers.</summary>
+    public static long MaxSizeBytesFor(RhshfDocumentCategory category) => DefaultMaxSizeBytes;
 
     /// <summary>The limit as the FAC reads it, e.g. "20 MB".</summary>
     public static string MaxSizeText(RhshfDocumentCategory category) =>
         $"{MaxSizeBytesFor(category) / (1024 * 1024)} MB";
+
+    /// <summary>
+    /// The refusal for a file over the limit. The profiling page's script shows the same words before
+    /// the file is sent, so the FAC reads one message whichever check catches it.
+    /// </summary>
+    public static string TooLargeMessage(string fileName, long sizeBytes, long maxBytes) =>
+        $"\"{fileName}\" is {sizeBytes / (1024d * 1024d):0.0} MB, and this document can be up to " +
+        $"{maxBytes / (1024 * 1024)} MB. Save a smaller copy (for example, scan at a lower resolution " +
+        "or compress the PDF) and upload that.";
 
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IRhshfDocumentRequirementRepository _requirementRepo;
@@ -54,9 +62,10 @@ public class UploadRhshfSupportingDocumentHandler : IRequestHandler<UploadRhshfS
     public async Task<ApplicationResult> Handle(UploadRhshfSupportingDocumentCommand request, CancellationToken ct = default)
     {
         if (request.Content.Length == 0)
-            return ApplicationResult.Failure("File is empty.");
+            return ApplicationResult.Failure($"\"{request.FileName}\" is empty. Check the file opens, then upload it again.");
         if (request.Content.Length > MaxSizeBytesFor(request.Category))
-            return ApplicationResult.Failure($"File exceeds the {MaxSizeText(request.Category)} size limit.");
+            return ApplicationResult.Failure(
+                TooLargeMessage(request.FileName, request.Content.Length, MaxSizeBytesFor(request.Category)));
 
         var profile = await _repo.GetByReferenceAsync(request.Reference, ct);
         if (profile is null)

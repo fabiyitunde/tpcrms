@@ -131,6 +131,15 @@ else
                     </div>
                 }
             </div>
+            @if (CanManage && FacSentFinancialsAsDocument && (Analysis?.Years.Count ?? 0) == 0)
+            {
+                <div class="card-body" style="padding-bottom: 0;">
+                    <div class="alert alert-info" style="margin: 0;">
+                        The FAC sent the audited accounts as a document (see the Documents tab). Download the
+                        Template, fill it in from the accounts, and load it with Upload Excel.
+                    </div>
+                </div>
+            }
             @if (!string.IsNullOrEmpty(ImportMessage))
             {
                 <div class="card-body" style="padding-bottom: 0;">
@@ -275,6 +284,8 @@ else
     [Parameter] public bool CanManage { get; set; }
     [Parameter] public string Currency { get; set; } = "NGN";
     [Parameter] public bool HasUploadedFinancials { get; set; }
+    /// <summary>The FAC's latest audited-financials upload is a document (the audit report), not the template.</summary>
+    [Parameter] public bool FacSentFinancialsAsDocument { get; set; }
     [Parameter] public bool IsImporting { get; set; }
     [Parameter] public string? ImportMessage { get; set; }
     [Parameter] public EventCallback OnImportFromUpload { get; set; }

@@ -10,9 +10,18 @@ namespace CRMS.Web.Intranet.Pages.Rhshf;
 /// The FAC-facing profiling form (§4.3 of the integration brief). Token/cookie-session auth is
 /// shared via RhshfPublicPageModel (design doc §6 #5) — this class only handles profiling's own
 /// 5-stage content.
+/// <para>
+/// Request limits are set here rather than left to the server defaults: the largest slot takes
+/// 20 MB (the farmers register), and the form adds a little on top. The proxy in front of the app
+/// must allow the same (.platform/nginx/conf.d/upload-size.conf on Elastic Beanstalk).
+/// </para>
 /// </summary>
+[RequestSizeLimit(MaxRequestBytes)]
+[RequestFormLimits(MultipartBodyLengthLimit = MaxRequestBytes)]
 public class ProfilingModel : RhshfPublicPageModel
 {
+    private const long MaxRequestBytes = 25 * 1024 * 1024;
+
     private readonly GetRhshfProfilingSessionHandler _sessionHandler;
     private readonly EnsureRhshfBureauCheckHandler _bureauHandler;
     private readonly AdvanceRhshfProfilingStageHandler _advanceHandler;

@@ -11,6 +11,11 @@
     <ProjectReference Include="..\CRMS.Infrastructure\CRMS.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Elastic Beanstalk reads .platform from the root of the published bundle (nginx upload limit). -->
+    <None Include=".platform\**" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>

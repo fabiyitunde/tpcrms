@@ -315,7 +315,7 @@ else
         case "financialanalysis":
             <RhshfFinancialAnalysisTab Analysis="financialAnalysis" LoadError="@financialAnalysisLoadError"
                 CanManage="CanManageFinancials" Currency="@workspace.Currency"
-                HasUploadedFinancials="HasUploadedFinancials" ImportMessage="@financialImportMessage" IsImporting="isImportingFinancials"
+                HasUploadedFinancials="HasUploadedFinancials" FacSentFinancialsAsDocument="FacSentFinancialsAsDocument" ImportMessage="@financialImportMessage" IsImporting="isImportingFinancials"
                 OnAddYear="OpenAddFinancialStatement" OnUploadExcel="OpenUploadFinancials" OnImportFromUpload="ImportFinancialsFromUpload"
                 OnEditYear="OpenEditFinancialStatement" OnSubmit="SubmitFinancialStatementForReview"
                 OnVerify="VerifyFinancialStatement" OnReject="RejectFinancialStatement"
@@ -734,10 +734,20 @@ else
     private void OpenEditFinancialStatement(RhshfFinancialStatementDto s) { editingFinancialStatement = s; openModal = "financialstatement"; modalError = null; }
     private void OpenUploadFinancials() { openModal = "uploadfinancials"; modalError = null; }
 
-    // Whether the FAC has attached an audited-financials document on the case — the source the one-click
-    // import parses, so officers don't have to download and re-upload it through the Excel modal.
+    // The FAC's latest audited-financials upload. Older cases hold the Excel template there, which the
+    // one-click import parses; since BOA asked for the audit report itself (2026-12-04) it is a PDF,
+    // and the officer enters the figures instead.
+    private RhshfSupportingDocumentDto? LatestUploadedFinancials =>
+        workspace?.SupportingDocuments
+            .Where(d => d.Category == RhshfDocumentCategory.AuditedFinancials)
+            .OrderByDescending(d => d.UploadedAt)
+            .FirstOrDefault();
+
     private bool HasUploadedFinancials =>
-        workspace?.SupportingDocuments.Any(d => d.Category == RhshfDocumentCategory.AuditedFinancials) ?? false;
+        LatestUploadedFinancials is { } doc && LooksLikeAWorkbook(doc.FileName, doc.ContentType);
+
+    private bool FacSentFinancialsAsDocument =>
+        LatestUploadedFinancials is { } doc && !LooksLikeAWorkbook(doc.FileName, doc.ContentType);
 
     private async Task ImportFinancialsFromUpload()
     {

@@ -759,7 +759,8 @@ else
                                         <form method="post" asp-page-handler="UploadCollateralDocument" enctype="multipart/form-data" class="row g-2 align-items-center">
                                             <input type="hidden" name="reference" value="@Model.Session.Reference" />
                                             <input type="hidden" name="collateralId" value="@c.Id" />
-                                            <div class="col-sm-8 col-md-6"><input type="file" name="file" class="form-control form-control-sm" required /></div>
+                                            <div class="col-sm-8 col-md-6"><input type="file" name="file" class="form-control form-control-sm" required
+                                                   data-max-bytes="@CRMS.Application.Rhshf.Commands.UploadRhshfProfilingCollateralDocumentHandler.MaxSizeBytes" /></div>
                                             <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-success">@(c.Documents.Count > 0 ? "Add another file" : "Attach document")</button></div>
                                         </form>
                                     </div>
@@ -999,7 +1000,10 @@ else
                                         {
                                             <div class="small text-muted">@req.Description</div>
                                         }
-                                        @if (string.Equals(req.Category.ToString(), "AuditedFinancials", StringComparison.OrdinalIgnoreCase))
+                                        @* Only while the slot takes the template: since 2026-12-04 the bank may ask for
+                                           the audit report itself (PDF), and the link would tell the FAC to upload a
+                                           workbook the slot then refuses. *@
+                                        @if (req.Category == RhshfDocumentCategory.AuditedFinancials && req.MustMatchFinancialTemplate)
                                         {
                                             <div class="small mt-1">
                                                 <a href="/api/financial-statements/template" target="_blank" class="text-success">
@@ -1054,7 +1058,8 @@ else
                                             <input type="hidden" name="reference" value="@Model.Session.Reference" />
                                             <input type="hidden" name="category" value="@req.Category" />
                                             <input type="file" name="file" class="form-control form-control-sm" required
-                                                   accept="@RhshfDisplayNames.AcceptAttribute(req.AllowedFormats)" />
+                                                   accept="@RhshfDisplayNames.AcceptAttribute(req.AllowedFormats)"
+                                                   data-max-bytes="@CRMS.Application.Rhshf.Commands.UploadRhshfSupportingDocumentHandler.MaxSizeBytesFor(req.Category)" />
                                             <button type="submit" class="btn btn-sm btn-outline-success text-nowrap">Upload</button>
                                         </form>
                                         @if (req.IsSatisfied && req.Category != RhshfDocumentCategory.Other)
@@ -1141,7 +1146,8 @@ else
                                                     @if (person.DirectorId is { } did) { <input type="hidden" name="directorId" value="@did" /> }
                                                     @if (person.ManagementStaffId is { } mid) { <input type="hidden" name="managementStaffId" value="@mid" /> }
                                                     <input type="file" name="file" class="form-control form-control-sm" required
-                                                           accept="@RhshfDisplayNames.AcceptAttribute(person.AllowedFormats)" />
+                                                           accept="@RhshfDisplayNames.AcceptAttribute(person.AllowedFormats)"
+                                                           data-max-bytes="@CRMS.Application.Rhshf.Commands.UploadRhshfSupportingDocumentHandler.MaxSizeBytesFor(person.Category)" />
                                                     <button type="submit" class="btn btn-sm btn-outline-success text-nowrap">Upload</button>
                                                 </form>
                                                 <div class="small text-muted mt-1 text-end">
@@ -1395,6 +1401,42 @@ else
 </div>
 
 <script>
+    // Size check before the file is sent: a file over the slot's limit is stopped here, with the same
+    // words the server uses (UploadRhshfSupportingDocumentHandler.TooLargeMessage), instead of being
+    // uploaded in full only to be refused.
+    (function () {
+        function tooLarge(input) {
+            var max = parseInt(input.getAttribute('data-max-bytes'), 10);
+            var file = input.files && input.files[0];
+            if (!file || !max || file.size <= max) return null;
+            return '"' + file.name + '" is ' + (file.size / 1048576).toFixed(1) + ' MB, and this document can be up to ' +
+                Math.floor(max / 1048576) + ' MB. Save a smaller copy (for example, scan at a lower resolution ' +
+                'or compress the PDF) and upload that.';
+        }
+
+        function show(input, message) {
+            var form = input.form;
+            var note = form.nextElementSibling && form.nextElementSibling.classList.contains('upload-size-error')
+                ? form.nextElementSibling : null;
+            if (!message) { if (note) note.remove(); return; }
+            if (!note) {
+                note = document.createElement('div');
+                note.className = 'upload-size-error small text-danger mt-1 text-end';
+                form.insertAdjacentElement('afterend', note);
+            }
+            note.textContent = message;
+        }
+
+        document.querySelectorAll('input[type="file"][data-max-bytes]').forEach(function (input) {
+            input.addEventListener('change', function () { show(input, tooLarge(input)); });
+            input.form.addEventListener('submit', function (e) {
+                var message = tooLarge(input);
+                show(input, message);
+                if (message) e.preventDefault();
+            });
+        });
+    })();
+
     (function () {
         var modalEl = document.getElementById('docPreviewModal');
         if (!modalEl) return;

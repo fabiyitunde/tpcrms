@@ -16,7 +16,7 @@ public record UploadSignedOfferCommand(
 public class UploadSignedOfferHandler : IRequestHandler<UploadSignedOfferCommand, ApplicationResult>
 {
     private const string ContainerName = "rhshf-offer-signed";
-    private const long MaxSizeBytes = 10 * 1024 * 1024; // 10 MB, same limit as profiling's supporting documents
+    private const long MaxSizeBytes = 20 * 1024 * 1024; // 20 MB, same limit as profiling's supporting documents
 
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IRhshfOfferRepository _offerRepo;
@@ -35,9 +35,10 @@ public class UploadSignedOfferHandler : IRequestHandler<UploadSignedOfferCommand
     public async Task<ApplicationResult> Handle(UploadSignedOfferCommand request, CancellationToken ct = default)
     {
         if (request.Content.Length == 0)
-            return ApplicationResult.Failure("File is empty.");
+            return ApplicationResult.Failure($"\"{request.FileName}\" is empty. Check the file opens, then upload it again.");
         if (request.Content.Length > MaxSizeBytes)
-            return ApplicationResult.Failure("File exceeds the 10 MB size limit.");
+            return ApplicationResult.Failure(
+                UploadRhshfSupportingDocumentHandler.TooLargeMessage(request.FileName, request.Content.Length, MaxSizeBytes));
 
         var profile = await _repo.GetByReferenceAsync(request.Reference, ct);
         if (profile is null)

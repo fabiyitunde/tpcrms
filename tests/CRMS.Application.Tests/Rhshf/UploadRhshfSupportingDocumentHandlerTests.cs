@@ -5,8 +5,8 @@ using CRMS.Domain.Interfaces;
 
 namespace CRMS.Application.Tests.Rhshf;
 
-/// <summary>BOA allows the farmers register 20 MB, because it lists every smallholder with
-/// biometric evidence. Every other profiling document stays at 10 MB.</summary>
+/// <summary>Every profiling document takes up to 20 MB (raised from 10 MB on 2026-12-04, when scanned
+/// audit reports ran past it).</summary>
 public class UploadRhshfSupportingDocumentHandlerTests
 {
     private const int MB = 1024 * 1024;
@@ -19,35 +19,38 @@ public class UploadRhshfSupportingDocumentHandlerTests
     private static UploadRhshfSupportingDocumentCommand Upload(RhshfDocumentCategory category, int bytes) =>
         new("RHSHF-TEST", category, "file.pdf", "application/pdf", new byte[bytes]);
 
-    [Fact]
-    public async Task A_15_MB_farmers_register_passes_the_size_check()
+    [Theory]
+    [InlineData(RhshfDocumentCategory.AuditedFinancials)]
+    [InlineData(RhshfDocumentCategory.BankStatement)]
+    [InlineData(RhshfDocumentCategory.FarmerRegister)]
+    public async Task A_file_up_to_20_MB_passes_the_size_check(RhshfDocumentCategory category)
     {
-        var result = await Handler().Handle(Upload(RhshfDocumentCategory.FarmerRegister, 15 * MB));
+        var result = await Handler().Handle(Upload(category, 20 * MB));
 
         Assert.Equal("Case not found.", result.Error);
     }
 
     [Fact]
-    public async Task A_farmers_register_over_20_MB_is_refused()
+    public async Task A_file_over_20_MB_is_refused_with_its_name_size_and_the_limit()
     {
-        var result = await Handler().Handle(Upload(RhshfDocumentCategory.FarmerRegister, 20 * MB + 1));
+        var result = await Handler().Handle(Upload(RhshfDocumentCategory.BankStatement, 25 * MB));
 
-        Assert.Equal("File exceeds the 20 MB size limit.", result.Error);
+        Assert.StartsWith("\"file.pdf\" is 25.0 MB, and this document can be up to 20 MB.", result.Error);
     }
 
     [Fact]
-    public async Task Any_other_document_over_10_MB_is_refused()
+    public async Task An_empty_file_is_refused_by_name()
     {
-        var result = await Handler().Handle(Upload(RhshfDocumentCategory.BankStatement, 15 * MB));
+        var result = await Handler().Handle(Upload(RhshfDocumentCategory.BankStatement, 0));
 
-        Assert.Equal("File exceeds the 10 MB size limit.", result.Error);
+        Assert.StartsWith("\"file.pdf\" is empty.", result.Error);
     }
 
     [Theory]
-    [InlineData(RhshfDocumentCategory.FarmerRegister, "20 MB")]
-    [InlineData(RhshfDocumentCategory.OffTakeAgreement, "10 MB")]
-    public void The_form_shows_the_slots_limit(RhshfDocumentCategory category, string expected) =>
-        Assert.Equal(expected, UploadRhshfSupportingDocumentHandler.MaxSizeText(category));
+    [InlineData(RhshfDocumentCategory.FarmerRegister)]
+    [InlineData(RhshfDocumentCategory.OffTakeAgreement)]
+    public void The_form_shows_the_slots_limit(RhshfDocumentCategory category) =>
+        Assert.Equal("20 MB", UploadRhshfSupportingDocumentHandler.MaxSizeText(category));
 
     private class NoProfiles : IRhshfCreditProfileRepository
     {
