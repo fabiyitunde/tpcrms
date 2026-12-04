@@ -60,7 +60,7 @@ public class CoreBankingService : ICoreBankingService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("CBS fulldetailsbynuban failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<FullDetailsByNubanResponse>($"Core banking returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<FullDetailsByNubanResponse>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var result = await response.Content.ReadFromJsonAsync<FullDetailsByNubanResponse>(_jsonOptions, ct);
@@ -234,7 +234,7 @@ public class CoreBankingService : ICoreBankingService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("CBS transactions failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<AccountStatement>($"Core banking transactions returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<AccountStatement>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var transactions = await response.Content.ReadFromJsonAsync<List<CbsTransaction>>(_jsonOptions, ct)
@@ -326,7 +326,7 @@ public class CoreBankingService : ICoreBankingService
             var rawJson = await response.Content.ReadAsStringAsync(ct);
             return response.IsSuccessStatusCode
                 ? Result.Success(rawJson)
-                : Result.Failure<string>($"Core banking returned {(int)response.StatusCode}: {rawJson}");
+                : Result.Failure<string>(CoreBankingErrorText.Describe(response.StatusCode, rawJson));
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)

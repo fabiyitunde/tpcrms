@@ -96,7 +96,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract calculateLoanSchedule error");
-            return Result.Failure<ProposedRepaymentSchedule>($"Fineract error: {ex.Message}");
+            return Result.Failure<ProposedRepaymentSchedule>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -175,12 +175,12 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract calculateLoanSchedule failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<ProposedRepaymentSchedule>($"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<ProposedRepaymentSchedule>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var scheduleResponse = await response.Content.ReadFromJsonAsync<FineractScheduleResponse>(_jsonOptions, ct);
             if (scheduleResponse == null)
-                return Result.Failure<ProposedRepaymentSchedule>("Empty response from Fineract");
+                return Result.Failure<ProposedRepaymentSchedule>("Empty response from core banking");
 
             var installments = (scheduleResponse.Periods ?? [])
                 .Where(p => p.Period.HasValue && p.Period.Value > 0) // Skip disbursement period (period=null or 0)
@@ -212,7 +212,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract calculateLoanSchedule error");
-            return Result.Failure<ProposedRepaymentSchedule>($"Fineract error: {ex.Message}");
+            return Result.Failure<ProposedRepaymentSchedule>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -229,12 +229,12 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract client accounts failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<ClientAccountSummary>($"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<ClientAccountSummary>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var accountsResponse = await response.Content.ReadFromJsonAsync<FineractClientAccountsResponse>(_jsonOptions, ct);
             if (accountsResponse == null)
-                return Result.Failure<ClientAccountSummary>("Empty response from Fineract");
+                return Result.Failure<ClientAccountSummary>("Empty response from core banking");
 
             var loanAccounts = (accountsResponse.LoanAccounts ?? [])
                 .Select(la => new ClientLoanAccountSummary(
@@ -279,7 +279,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract client accounts error for clientId={ClientId}", clientId);
-            return Result.Failure<ClientAccountSummary>($"Fineract error: {ex.Message}");
+            return Result.Failure<ClientAccountSummary>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -296,12 +296,12 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract loan detail failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<FineractLoanDetail>($"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<FineractLoanDetail>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var loanResponse = await response.Content.ReadFromJsonAsync<FineractLoanDetailResponse>(_jsonOptions, ct);
             if (loanResponse == null)
-                return Result.Failure<FineractLoanDetail>("Empty response from Fineract");
+                return Result.Failure<FineractLoanDetail>("Empty response from core banking");
 
             var summary = loanResponse.Summary != null
                 ? new FineractLoanSummary(
@@ -370,7 +370,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract loan detail error for loanId={LoanId}", loanId);
-            return Result.Failure<FineractLoanDetail>($"Fineract error: {ex.Message}");
+            return Result.Failure<FineractLoanDetail>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -441,7 +441,7 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract client detail failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<FineractClientInfo>($"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<FineractClientInfo>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var client = await response.Content.ReadFromJsonAsync<FineractClientDetailResponse>(_jsonOptions, ct);
@@ -464,7 +464,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract client detail error for clientId={ClientId}", clientId);
-            return Result.Failure<FineractClientInfo>($"Fineract error: {ex.Message}");
+            return Result.Failure<FineractClientInfo>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -492,7 +492,7 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract client search failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<IReadOnlyList<FineractClientMatch>>($"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<IReadOnlyList<FineractClientMatch>>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var json = await response.Content.ReadAsStringAsync(ct);
@@ -535,7 +535,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract client search error ({Criteria})", string.Join(",", body.Keys));
-            return Result.Failure<IReadOnlyList<FineractClientMatch>>($"Fineract error: {ex.Message}");
+            return Result.Failure<IReadOnlyList<FineractClientMatch>>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -568,12 +568,12 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract loanproducts failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<IReadOnlyList<FineractLoanProduct>>($"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<IReadOnlyList<FineractLoanProduct>>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var dtos = await response.Content.ReadFromJsonAsync<List<FineractLoanProductDto>>(_jsonOptions, ct);
             if (dtos == null)
-                return Result.Failure<IReadOnlyList<FineractLoanProduct>>("Empty response from Fineract");
+                return Result.Failure<IReadOnlyList<FineractLoanProduct>>("Empty response from core banking");
 
             var today = DateTime.UtcNow.Date;
             var products = dtos
@@ -590,7 +590,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract loanproducts error");
-            return Result.Failure<IReadOnlyList<FineractLoanProduct>>($"Fineract error: {ex.Message}");
+            return Result.Failure<IReadOnlyList<FineractLoanProduct>>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -608,12 +608,12 @@ public class FineractDirectService : IFineractDirectService
                 _logger.LogWarning("Fineract loan product {ProductId} failed ({Status}): {Body}", productId, response.StatusCode, errorBody);
                 return Result.Failure<FineractLoanProduct>(response.StatusCode == System.Net.HttpStatusCode.NotFound
                     ? $"Loan product {productId} was not found in core banking."
-                    : $"Fineract returned {(int)response.StatusCode}: {errorBody}");
+                    : CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var dto = await response.Content.ReadFromJsonAsync<FineractLoanProductDto>(_jsonOptions, ct);
             return dto is null
-                ? Result.Failure<FineractLoanProduct>("Empty response from Fineract")
+                ? Result.Failure<FineractLoanProduct>("Empty response from core banking")
                 : Result.Success(MapLoanProduct(dto, DateTime.UtcNow.Date));
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)
@@ -623,7 +623,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract loan product {ProductId} error", productId);
-            return Result.Failure<FineractLoanProduct>($"Fineract error: {ex.Message}");
+            return Result.Failure<FineractLoanProduct>($"Core banking error: {ex.Message}");
         }
     }
 
@@ -851,11 +851,12 @@ public class FineractDirectService : IFineractDirectService
 
                     if (IsDuplicateExternalIdError(errorBody))
                         return Result.Failure<FineractBookingResult>(
-                            $"Fineract reports a loan already exists for reference '{request.ExternalId}' but it could not be retrieved. " +
+                            $"Core banking reports a loan already exists for reference '{request.ExternalId}' but it could not be retrieved. " +
                             "Check the loan in core banking before retrying.");
                 }
 
-                return Result.Failure<FineractBookingResult>($"Fineract booking failed: {errorBody}");
+                return Result.Failure<FineractBookingResult>(
+                    $"Core banking did not create the loan: {CoreBankingErrorText.Describe(bookResponse.StatusCode, errorBody)}");
             }
 
             var createBody = await bookResponse.Content.ReadAsStringAsync(ct);
@@ -1411,7 +1412,7 @@ public class FineractDirectService : IFineractDirectService
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Fineract NAMP savings account lookup failed ({Status}): {Body}", response.StatusCode, errorBody);
-                return Result.Failure<NampBoaAccountInfo>($"Account lookup returned {(int)response.StatusCode}: {errorBody}");
+                return Result.Failure<NampBoaAccountInfo>(CoreBankingErrorText.Describe(response.StatusCode, errorBody));
             }
 
             var result = await response.Content.ReadFromJsonAsync<NampSavingsAccountResponse>(_jsonOptions, ct);
@@ -1427,7 +1428,7 @@ public class FineractDirectService : IFineractDirectService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Fineract NAMP savings account lookup error for {Account}", boaAccountNumber);
-            return Result.Failure<NampBoaAccountInfo>($"Fineract error: {ex.Message}");
+            return Result.Failure<NampBoaAccountInfo>($"Core banking error: {ex.Message}");
         }
     }
 
