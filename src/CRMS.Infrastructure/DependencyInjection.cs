@@ -1006,6 +1006,8 @@ public static class DependencyInjection
         // check, and FACILITY_BOOKED on the RH-SHF outbox. Switches under "Servicing", all off by default.
         services.AddScoped<ICreditFacilityRepository, Persistence.Repositories.Servicing.CreditFacilityRepository>();
         services.AddScoped<Application.Servicing.IFacilityBookingRecorder, Application.Servicing.FacilityBookingRecorder>();
+        services.AddScoped<Application.Servicing.GetFacilityByTrackSourceHandler>();
+        services.AddScoped<Application.Servicing.GetFacilityBookingReadinessHandler>();
 
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx
         services.AddScoped<IRhshfCollateralRepository, RhshfCollateralRepository>();

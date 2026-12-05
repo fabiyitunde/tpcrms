@@ -9217,4 +9217,39 @@ public partial class ApplicationService
             return ApiResponse.Fail("The alert could not be updated.");
         }
     }
+
+    // ── Loan servicing (CRMS-LR-003): the facility a case booked, and whether it may be booked ──────
+
+    /// <summary>The case's facility (latest cycle unless one is given); null when none is recorded.</summary>
+    public async Task<CRMS.Application.Servicing.CreditFacilityDto?> GetCreditFacilityAsync(
+        CRMS.Domain.Enums.FacilityTrack track, Guid sourceId, int? cycle = null)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Servicing.GetFacilityByTrackSourceHandler>();
+            var result = await handler.Handle(new CRMS.Application.Servicing.GetFacilityByTrackSourceQuery(track, sourceId, cycle), CancellationToken.None);
+            return result.IsSuccess ? result.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading the {Track} facility for {SourceId}", track, sourceId);
+            return null;
+        }
+    }
+
+    public async Task<CRMS.Application.Servicing.FacilityBookingReadinessDto?> GetFacilityBookingReadinessAsync(
+        CRMS.Domain.Enums.FacilityTrack track, Guid sourceId)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Servicing.GetFacilityBookingReadinessHandler>();
+            var result = await handler.Handle(new CRMS.Application.Servicing.GetFacilityBookingReadinessQuery(track, sourceId), CancellationToken.None);
+            return result.IsSuccess ? result.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking booking readiness for {Track} {SourceId}", track, sourceId);
+            return null;
+        }
+    }
 }
