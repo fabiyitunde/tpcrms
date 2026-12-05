@@ -16,7 +16,7 @@ namespace CRMS.Infrastructure.ExternalServices.FineractDirect;
 ///   3. GET /loans/{loanId}?associations=repaymentSchedule — loan detail
 ///   4. POST /tp/clients/find?accounts=true — clients by BVN (externalId), phone, email or NUBAN
 /// </summary>
-public class FineractDirectService : IFineractDirectService
+public partial class FineractDirectService : IFineractDirectService
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<FineractDirectService> _logger;
@@ -305,66 +305,7 @@ public class FineractDirectService : IFineractDirectService
             if (loanResponse == null)
                 return Result.Failure<FineractLoanDetail>("Empty response from core banking");
 
-            var summary = loanResponse.Summary != null
-                ? new FineractLoanSummary(
-                    TotalExpectedRepayment: loanResponse.Summary.TotalExpectedRepayment,
-                    TotalRepayment: loanResponse.Summary.TotalRepayment,
-                    TotalOutstanding: loanResponse.Summary.TotalOutstanding,
-                    PrincipalDisbursed: loanResponse.Summary.PrincipalDisbursed,
-                    PrincipalPaid: loanResponse.Summary.PrincipalPaid,
-                    PrincipalOutstanding: loanResponse.Summary.PrincipalOutstanding,
-                    InterestCharged: loanResponse.Summary.InterestCharged,
-                    InterestPaid: loanResponse.Summary.InterestPaid,
-                    InterestOutstanding: loanResponse.Summary.InterestOutstanding,
-                    FeeChargesCharged: loanResponse.Summary.FeeChargesCharged,
-                    FeeChargesPaid: loanResponse.Summary.FeeChargesPaid,
-                    FeeChargesOutstanding: loanResponse.Summary.FeeChargesOutstanding,
-                    PenaltyChargesCharged: loanResponse.Summary.PenaltyChargesCharged,
-                    PenaltyChargesPaid: loanResponse.Summary.PenaltyChargesPaid,
-                    PenaltyChargesOutstanding: loanResponse.Summary.PenaltyChargesOutstanding,
-                    TotalOverdue: loanResponse.Summary.TotalOverdue,
-                    OverdueSince: ParseFineractDate(loanResponse.Summary.OverdueSinceDate)
-                )
-                : new FineractLoanSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-
-            var schedulePeriods = (loanResponse.RepaymentSchedule?.Periods ?? [])
-                .Where(p => p.Period.HasValue && p.Period.Value > 0)
-                .Select(p => new FineractSchedulePeriod(
-                    Period: p.Period!.Value,
-                    FromDate: ParseFineractDate(p.FromDate) ?? DateTime.MinValue,
-                    DueDate: ParseFineractDate(p.DueDate) ?? DateTime.MinValue,
-                    PrincipalDue: p.PrincipalDue,
-                    PrincipalPaid: p.PrincipalPaid,
-                    PrincipalOutstanding: p.PrincipalLoanBalanceOutstanding,
-                    InterestDue: p.InterestDue,
-                    InterestPaid: p.InterestPaid,
-                    InterestOutstanding: p.InterestOutstanding,
-                    FeeChargesDue: p.FeeChargesDue,
-                    PenaltyChargesDue: p.PenaltyChargesDue,
-                    TotalDue: p.TotalDueForPeriod,
-                    TotalPaid: p.TotalPaidForPeriod,
-                    TotalOutstanding: p.TotalOutstandingForPeriod,
-                    Complete: p.Complete
-                ))
-                .ToList();
-
-            return Result.Success(new FineractLoanDetail(
-                Id: loanResponse.Id,
-                AccountNo: loanResponse.AccountNo ?? "",
-                ProductName: loanResponse.ProductName ?? loanResponse.LoanProductName ?? "",
-                Status: loanResponse.Status?.Value ?? "",
-                StatusCode: loanResponse.Status?.Id ?? 0,
-                Principal: loanResponse.Principal,
-                ApprovedPrincipal: loanResponse.ApprovedPrincipal,
-                InterestRate: loanResponse.AnnualInterestRate,
-                NumberOfRepayments: loanResponse.NumberOfRepayments,
-                DisbursementDate: ParseFineractDate(loanResponse.Timeline?.ActualDisbursementDate),
-                MaturityDate: ParseFineractDate(loanResponse.Timeline?.ExpectedMaturityDate),
-                Summary: summary,
-                RepaymentSchedule: schedulePeriods,
-                InArrears: loanResponse.InArrears,
-                SummaryReported: loanResponse.Summary != null
-            ));
+            return Result.Success(MapLoanDetail(loanResponse));
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)
         {
@@ -375,6 +316,72 @@ public class FineractDirectService : IFineractDirectService
             _logger.LogError(ex, "Fineract loan detail error for loanId={LoanId}", loanId);
             return Result.Failure<FineractLoanDetail>($"Core banking error: {ex.Message}");
         }
+    }
+
+    /// <summary>A loan as core banking answered it, in the CRMS's terms. Shared by the loan detail and the
+    /// servicing read-back, so both read the summary and schedule the same way.</summary>
+    internal static FineractLoanDetail MapLoanDetail(FineractLoanDetailResponse loanResponse)
+    {
+        var summary = loanResponse.Summary != null
+            ? new FineractLoanSummary(
+                TotalExpectedRepayment: loanResponse.Summary.TotalExpectedRepayment,
+                TotalRepayment: loanResponse.Summary.TotalRepayment,
+                TotalOutstanding: loanResponse.Summary.TotalOutstanding,
+                PrincipalDisbursed: loanResponse.Summary.PrincipalDisbursed,
+                PrincipalPaid: loanResponse.Summary.PrincipalPaid,
+                PrincipalOutstanding: loanResponse.Summary.PrincipalOutstanding,
+                InterestCharged: loanResponse.Summary.InterestCharged,
+                InterestPaid: loanResponse.Summary.InterestPaid,
+                InterestOutstanding: loanResponse.Summary.InterestOutstanding,
+                FeeChargesCharged: loanResponse.Summary.FeeChargesCharged,
+                FeeChargesPaid: loanResponse.Summary.FeeChargesPaid,
+                FeeChargesOutstanding: loanResponse.Summary.FeeChargesOutstanding,
+                PenaltyChargesCharged: loanResponse.Summary.PenaltyChargesCharged,
+                PenaltyChargesPaid: loanResponse.Summary.PenaltyChargesPaid,
+                PenaltyChargesOutstanding: loanResponse.Summary.PenaltyChargesOutstanding,
+                TotalOverdue: loanResponse.Summary.TotalOverdue,
+                OverdueSince: ParseFineractDate(loanResponse.Summary.OverdueSinceDate)
+            )
+            : new FineractLoanSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        var schedulePeriods = (loanResponse.RepaymentSchedule?.Periods ?? [])
+            .Where(p => p.Period.HasValue && p.Period.Value > 0)
+            .Select(p => new FineractSchedulePeriod(
+                Period: p.Period!.Value,
+                FromDate: ParseFineractDate(p.FromDate) ?? DateTime.MinValue,
+                DueDate: ParseFineractDate(p.DueDate) ?? DateTime.MinValue,
+                PrincipalDue: p.PrincipalDue,
+                PrincipalPaid: p.PrincipalPaid,
+                PrincipalOutstanding: p.PrincipalLoanBalanceOutstanding,
+                InterestDue: p.InterestDue,
+                InterestPaid: p.InterestPaid,
+                InterestOutstanding: p.InterestOutstanding,
+                FeeChargesDue: p.FeeChargesDue,
+                PenaltyChargesDue: p.PenaltyChargesDue,
+                TotalDue: p.TotalDueForPeriod,
+                TotalPaid: p.TotalPaidForPeriod,
+                TotalOutstanding: p.TotalOutstandingForPeriod,
+                Complete: p.Complete
+            ))
+            .ToList();
+
+        return new FineractLoanDetail(
+            Id: loanResponse.Id,
+            AccountNo: loanResponse.AccountNo ?? "",
+            ProductName: loanResponse.ProductName ?? loanResponse.LoanProductName ?? "",
+            Status: loanResponse.Status?.Value ?? "",
+            StatusCode: loanResponse.Status?.Id ?? 0,
+            Principal: loanResponse.Principal,
+            ApprovedPrincipal: loanResponse.ApprovedPrincipal,
+            InterestRate: loanResponse.AnnualInterestRate,
+            NumberOfRepayments: loanResponse.NumberOfRepayments,
+            DisbursementDate: ParseFineractDate(loanResponse.Timeline?.ActualDisbursementDate),
+            MaturityDate: ParseFineractDate(loanResponse.Timeline?.ExpectedMaturityDate),
+            Summary: summary,
+            RepaymentSchedule: schedulePeriods,
+            InArrears: loanResponse.InArrears,
+            SummaryReported: loanResponse.Summary != null
+        );
     }
 
     public async Task<Result<CustomerExposure>> GetCustomerExposureAsync(
@@ -1458,7 +1465,7 @@ public class FineractDirectService : IFineractDirectService
     /// <summary>
     /// Fineract returns dates as [year, month, day] integer arrays.
     /// </summary>
-    private static DateTime? ParseFineractDate(List<int>? dateParts)
+    internal static DateTime? ParseFineractDate(List<int>? dateParts)
     {
         if (dateParts == null || dateParts.Count < 3)
             return null;

@@ -1,0 +1,89 @@
+{
+  "id": 9123,
+  "accountNo": "000009123",
+  "externalId": "RHSHF-2026-0042-C1",
+  "clientId": 1001,
+  "clientName": "Kano Farmers Coop",
+  "loanProductId": 7,
+  "loanProductName": "RH-SHF Inputs",
+  "status": { "id": 300, "code": "loanStatusType.active", "value": "Active", "active": true, "closed": false },
+  "currency": { "code": "NGN", "name": "Nigerian Naira", "decimalPlaces": 2, "inMultiplesOf": 1, "displaySymbol": "₦" },
+  "principal": 1000000.000000,
+  "approvedPrincipal": 1000000.000000,
+  "annualInterestRate": 24.000000,
+  "numberOfRepayments": 2,
+  "linkedAccount": { "id": 5001, "accountNo": "000005001" },
+  "inArrears": false,
+  "totalOverpaid": 0,
+  "timeline": {
+    "submittedOnDate": [2026, 10, 1],
+    "approvedOnDate": [2026, 10, 1],
+    "expectedDisbursementDate": [2026, 10, 1],
+    "actualDisbursementDate": [2026, 10, 1],
+    "expectedMaturityDate": [2026, 12, 1]
+  },
+  "summary": {
+    "currency": { "code": "NGN" },
+    "principalDisbursed": 1000000.000000,
+    "principalPaid": 75000.000000,
+    "principalOutstanding": 925000.000000,
+    "interestCharged": 40000.000000,
+    "interestPaid": 20000.000000,
+    "interestOutstanding": 20000.000000,
+    "feeChargesCharged": 5000.000000,
+    "feeChargesPaid": 5000.000000,
+    "feeChargesOutstanding": 0.000000,
+    "penaltyChargesCharged": 0.000000,
+    "penaltyChargesPaid": 0.000000,
+    "penaltyChargesOutstanding": 0.000000,
+    "totalExpectedRepayment": 1045000.000000,
+    "totalRepayment": 100000.000000,
+    "totalOutstanding": 945000.000000,
+    "totalOverdue": 0.000000
+  },
+  "repaymentSchedule": {
+    "currency": { "code": "NGN" },
+    "periods": [
+      { "dueDate": [2026, 10, 1], "principalDisbursed": 1000000.0, "principalLoanBalanceOutstanding": 1000000.0 },
+      { "period": 1, "fromDate": [2026, 10, 1], "dueDate": [2026, 11, 1], "principalDue": 500000.0, "principalPaid": 75000.0,
+        "principalLoanBalanceOutstanding": 500000.0, "interestDue": 20000.0, "interestPaid": 20000.0, "interestOutstanding": 0.0,
+        "feeChargesDue": 5000.0, "penaltyChargesDue": 0.0, "totalDueForPeriod": 525000.0, "totalPaidForPeriod": 100000.0,
+        "totalOutstandingForPeriod": 425000.0, "complete": false },
+      { "period": 2, "fromDate": [2026, 11, 1], "dueDate": [2026, 12, 1], "principalDue": 500000.0, "principalPaid": 0.0,
+        "principalLoanBalanceOutstanding": 0.0, "interestDue": 20000.0, "interestPaid": 0.0, "interestOutstanding": 20000.0,
+        "feeChargesDue": 0.0, "penaltyChargesDue": 0.0, "totalDueForPeriod": 520000.0, "totalPaidForPeriod": 0.0,
+        "totalOutstandingForPeriod": 520000.0, "complete": false }
+    ]
+  },
+  "transactions": [
+    {
+      "id": 70001, "officeId": 1, "officeName": "Head Office",
+      "type": { "id": 1, "code": "loanTransactionType.disbursement", "value": "Disbursement", "disbursement": true, "repayment": false },
+      "date": [2026, 10, 1], "submittedOnDate": [2026, 10, 1],
+      "currency": { "code": "NGN", "decimalPlaces": 2 },
+      "amount": 1000000.000000, "netDisbursalAmount": 1000000.000000,
+      "principalPortion": 0, "interestPortion": 0, "feeChargesPortion": 0, "penaltyChargesPortion": 0, "overpaymentPortion": 0,
+      "unrecognizedIncomePortion": 0, "outstandingLoanBalance": 1000000.000000, "manuallyReversed": false
+    },
+    {
+      "id": 70002, "officeId": 1,
+      "type": { "id": 2, "code": "loanTransactionType.repayment", "value": "Repayment", "disbursement": false, "repayment": true },
+      "date": [2026, 11, 1], "submittedOnDate": [2026, 11, 2],
+      "currency": { "code": "NGN", "decimalPlaces": 2 },
+      "amount": 100000.000000, "principalPortion": 75000.000000, "interestPortion": 20000.000000,
+      "feeChargesPortion": 5000.000000, "penaltyChargesPortion": 0, "overpaymentPortion": 0,
+      "outstandingLoanBalance": 925000.000000, "manuallyReversed": false,
+      "transfer": { "id": 811, "reversed": false, "transferAmount": 100000.0, "transferDate": [2026, 11, 1],
+                    "transferDescription": "000009123 repayment Standing instruction transfer " }
+    },
+    {
+      "id": 70003, "officeId": 1,
+      "type": { "id": 2, "code": "loanTransactionType.repayment", "value": "Repayment", "disbursement": false, "repayment": true },
+      "date": [2026, 11, 15], "submittedOnDate": [2026, 11, 15],
+      "amount": 15000.000000, "principalPortion": 0, "interestPortion": 10000.000000,
+      "feeChargesPortion": 5000.000000, "penaltyChargesPortion": 0, "overpaymentPortion": 0,
+      "outstandingLoanBalance": 925000.000000, "externalId": "BOA-TLR-55120", "manuallyReversed": true,
+      "paymentDetailData": { "id": 33, "paymentType": { "id": 1, "name": "Cash", "isCashPayment": true }, "receiptNumber": "R-0091" }
+    }
+  ]
+}

@@ -224,7 +224,15 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 var date = ParseDate(Str(body, "transactionDate"), Str(body, "dateFormat"));
                 if (date is null)
                     return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The parameter `transactionDate` is mandatory.", "transactionDate");
-                var r = _sim.Repay(loanId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), idempotencyKey);
+                var paymentTypeId = (long)Num(body, "paymentTypeId");
+                var paymentType = paymentTypeId switch
+                {
+                    0 => null,
+                    _ when paymentTypeId == SimPaymentType.Cash.Id => SimPaymentType.Cash,
+                    _ when paymentTypeId == SimPaymentType.GmpOffset.Id => SimPaymentType.GmpOffset,
+                    _ => new SimPaymentType(paymentTypeId, $"Payment type {paymentTypeId}", false),
+                };
+                var r = _sim.Repay(loanId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), idempotencyKey, paymentType);
                 if (!r.IsSuccess) return Fail(r);
                 var cmd = CommandJson(_sim.FindLoan(loanId)!.ClientId, loanId, r.Value!.Id);
                 cmd["changes"] = new JsonObject
@@ -349,6 +357,7 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             ["clientId"] = l.ClientId,
             ["loanProductId"] = l.ProductId,
             ["loanProductName"] = l.ProductName,
+            ["currency"] = new JsonObject { ["code"] = "NGN", ["decimalPlaces"] = 2 },
             ["status"] = StatusJson(l.Status),
             ["principal"] = l.Principal,
             ["approvedPrincipal"] = l.ApprovedPrincipal,
@@ -454,8 +463,33 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         return json;
     }
 
-    private static JsonObject TransactionJson(SimTransaction t) => new()
+    private static JsonObject TransactionJson(SimTransaction t)
     {
+        var json = TransactionCore(t);
+        // As core banking: a transfer block on money that came by account transfer, which is how a
+        // standing-instruction debit arrives, and payment details when the posting named a type.
+        if (t.TransferId is { } transferId)
+            json["transfer"] = new JsonObject
+            {
+                ["id"] = transferId,
+                ["reversed"] = t.Reversed,
+                ["transferAmount"] = t.Amount,
+                ["transferDate"] = DateJson(t.Date),
+                ["transferDescription"] = $"LN{t.LoanId:D9} repayment Standing instruction transfer ",
+            };
+        if (t.PaymentType is { } pt)
+            json["paymentDetailData"] = new JsonObject
+            {
+                ["id"] = t.Id,
+                ["paymentType"] = new JsonObject { ["id"] = pt.Id, ["name"] = pt.Name, ["isCashPayment"] = pt.IsCashPayment },
+                ["receiptNumber"] = $"RCPT{t.Id}",
+            };
+        return json;
+    }
+
+    private static JsonObject TransactionCore(SimTransaction t) => new()
+    {
+        ["currency"] = new JsonObject { ["code"] = "NGN", ["decimalPlaces"] = 2 },
         ["id"] = t.Id,
         ["loanId"] = t.LoanId,
         ["officeId"] = 1,

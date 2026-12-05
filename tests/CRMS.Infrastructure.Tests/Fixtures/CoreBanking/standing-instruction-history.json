@@ -1,0 +1,24 @@
+{
+  "totalFilteredRecords": 2,
+  "pageItems": [
+    {
+      "standingInstructionId": 300, "name": "000009123 repayment",
+      "fromOffice": { "id": 1, "name": "Head Office" }, "fromClient": { "id": 1001, "displayName": "Kano Farmers Coop" },
+      "fromAccountType": { "id": 2, "code": "accountType.savings", "value": "Savings Account" },
+      "fromAccount": { "id": 5001, "accountNo": "000005001" },
+      "toAccountType": { "id": 1, "code": "accountType.loan", "value": "Loan Account" },
+      "toAccount": { "id": 9123, "accountNo": "000009123" },
+      "toOffice": { "id": 1, "name": "Head Office" }, "toClient": { "id": 1001, "displayName": "Kano Farmers Coop" },
+      "amount": 100000.000000, "status": "success", "executionTime": [2026, 11, 1], "errorLog": null
+    },
+    {
+      "standingInstructionId": 300, "name": "000009123 repayment",
+      "fromAccount": { "id": 5001, "accountNo": "000005001" },
+      "fromClient": { "id": 1001, "displayName": "Kano Farmers Coop" },
+      "toAccountType": { "id": 1, "value": "Loan Account" },
+      "toAccount": { "id": 9123, "accountNo": "000009123" },
+      "amount": 520000.000000, "status": "failed", "executionTime": [2026, 12, 1],
+      "errorLog": "Insufficient account balance."
+    }
+  ]
+}

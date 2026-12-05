@@ -1,0 +1,14 @@
+{
+  "totalFilteredRecords": 2,
+  "pageItems": [
+    { "id": 501, "officeId": 1, "officeName": "Head Office", "glAccountName": "Customer savings control", "glAccountId": 12,
+      "glAccountCode": "210100", "glAccountType": { "id": 2, "code": "accountType.liability", "value": "LIABILITY" },
+      "transactionDate": [2026, 11, 1], "entryType": { "id": 2, "code": "journalEntryType.debit", "value": "DEBIT" },
+      "amount": 100000.000000, "currency": { "code": "NGN" }, "transactionId": "L70002", "manualEntry": false,
+      "entityType": { "id": 2, "code": "accountingEntryType.loans", "value": "LOAN" }, "entityId": 9123, "reversed": false },
+    { "id": 502, "officeId": 1, "glAccountName": "Loans to customers", "glAccountId": 11, "glAccountCode": "130100",
+      "glAccountType": { "id": 1, "value": "ASSET" }, "transactionDate": [2026, 11, 1],
+      "entryType": { "id": 1, "value": "CREDIT" }, "amount": 75000.000000, "transactionId": "L70002",
+      "entityType": { "value": "LOAN" }, "entityId": 9123, "reversed": false }
+  ]
+}

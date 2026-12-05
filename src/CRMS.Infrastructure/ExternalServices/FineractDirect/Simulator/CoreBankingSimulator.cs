@@ -35,6 +35,7 @@ public sealed class CoreBankingSimulator
     private long _nextJournalId = 1;
     private long _nextStandingInstructionId = 300;
     private long _nextRunId = 1;
+    private long _nextTransferId = 800;
 
     private readonly Dictionary<long, SimClient> _clients = [];
     private readonly Dictionary<long, SimSavingsAccount> _savings = [];
@@ -322,7 +323,8 @@ public sealed class CoreBankingSimulator
     /// POST /loans/{id}/transactions?command=repayment. <paramref name="idempotencyKey"/> is recorded and
     /// otherwise ignored, as core banking ignores it.
     /// </summary>
-    public SimResult<SimTransaction> Repay(long loanId, DateOnly transactionDate, decimal amount, string? externalId, string? idempotencyKey = null)
+    public SimResult<SimTransaction> Repay(long loanId, DateOnly transactionDate, decimal amount, string? externalId, string? idempotencyKey = null,
+        SimPaymentType? paymentType = null)
     {
         lock (_gate)
         {
@@ -346,6 +348,7 @@ public sealed class CoreBankingSimulator
 
             var tx = NewTransaction(loan, SimTransactionType.Repayment, transactionDate, amount,
                 string.IsNullOrWhiteSpace(externalId) ? null : externalId, idempotencyKey);
+            tx.PaymentType = paymentType;
             Recalculate(loan);
             PostJournal(tx, reversal: false);
             return SimResult<SimTransaction>.Ok(tx);
@@ -397,6 +400,7 @@ public sealed class CoreBankingSimulator
                     savings.Balance -= due;
                     var tx = NewTransaction(loan, SimTransactionType.Repayment, runDate, due, externalId: null, idempotencyKey: null);
                     tx.ViaStandingInstruction = true;
+                    tx.TransferId = _nextTransferId++;
                     Recalculate(loan);
                     PostJournal(tx, reversal: false);
                     run = new SimStandingInstructionRun(_nextRunId++, loan.StandingInstructionId!.Value, loan.Id, savings.Id, loan.ClientId,
@@ -648,6 +652,17 @@ public sealed class SimTransaction(long id, long loanId, SimTransactionType type
     /// <summary>How many times undo was accepted for it; more than one is the double reversal core banking allows.</summary>
     public int UndoCount { get; set; }
     public bool ViaStandingInstruction { get; set; }
+    /// <summary>The account transfer a standing-instruction debit was made by.</summary>
+    public long? TransferId { get; set; }
+    /// <summary>The payment type a teller or API posting named, if any.</summary>
+    public SimPaymentType? PaymentType { get; set; }
+}
+
+/// <summary>A core banking payment type as a repayment names it (paymentTypeId on the request).</summary>
+public sealed record SimPaymentType(long Id, string Name, bool IsCashPayment)
+{
+    public static readonly SimPaymentType Cash = new(1, "Cash", true);
+    public static readonly SimPaymentType GmpOffset = new(9, "GMP Offset", false);
 }
 
 public sealed record SimGlAccount(int Id, string Name, string GlCode, string Type)

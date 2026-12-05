@@ -109,6 +109,36 @@ public interface IFineractDirectService
     /// </summary>
     Task<Result<IReadOnlyList<FineractClientMatch>>> FindClientsAsync(
         FineractClientSearch search, bool includeAccounts = true, CancellationToken ct = default);
+
+    // ── Servicing read-back (CRMS-LR-005, LR-010) ────────────────────────────────────────────────
+    // Core banking stays the ledger. These read what it holds; nothing here writes. The defaults
+    // answer "not available" for stand-ins without core banking, and a caller must treat that as
+    // unknown, never as an empty loan.
+
+    /// <summary>
+    /// The loan with every transaction and its schedule (GET /loans/{id}?associations=transactions,repaymentSchedule).
+    /// This is the only way back to a transaction: core banking keeps loan transaction externalIds
+    /// unique but has no lookup by them.
+    /// </summary>
+    Task<Result<FineractLoanWithTransactions>> GetLoanWithTransactionsAsync(long loanId, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<FineractLoanWithTransactions>("Loan transactions are not available from this core banking connection."));
+
+    /// <summary>
+    /// The standing-instruction run history (GET /standinginstructionrunhistory): one row per nightly
+    /// debit attempt, successful or not. A failed debit changes nothing on the loan; this is the only
+    /// place it shows.
+    /// </summary>
+    Task<Result<IReadOnlyList<FineractStandingInstructionRun>>> GetStandingInstructionHistoryAsync(
+        StandingInstructionHistoryQuery query, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyList<FineractStandingInstructionRun>>("Standing-instruction history is not available from this core banking connection."));
+
+    /// <summary>
+    /// The GL journal entries core banking's accounting rules wrote for one loan transaction
+    /// (GET /journalentries?loanId=..&amp;transactionId=L{id}). The CRMS never posts GL itself.
+    /// </summary>
+    Task<Result<IReadOnlyList<FineractJournalEntry>>> GetJournalEntriesForTransactionAsync(
+        long loanId, long transactionId, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyList<FineractJournalEntry>>("Journal entries are not available from this core banking connection."));
 }
 
 /// <summary>Criteria for <see cref="IFineractDirectService.FindClientsAsync"/>; null ones are not sent.</summary>
