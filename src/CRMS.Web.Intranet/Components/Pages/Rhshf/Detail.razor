@@ -303,6 +303,12 @@ else
                 <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">account_balance_wallet</span>Loan Account
             </div>
         }
+        @if (showRepaymentsTab)
+        {
+            <div class="tab @(activeTab == "repayments" ? "active" : "")" @onclick='() => activeTab = "repayments"'>
+                <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">payments</span>Repayments
+            </div>
+        }
         <div class="tab @(activeTab == "comments" ? "active" : "")" @onclick='() => activeTab = "comments"'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">forum</span>Comments
         </div>
@@ -384,6 +390,10 @@ else
             break;
         case "loanaccount":
             <RhshfLoanAccountTab LoanAccount="loanAccount" LoanAccountError="@loanAccountError" OnRefresh="LoadLoanAccount" />
+            break;
+        case "repayments" when showRepaymentsTab:
+            @* CRMS-LR-005, LR-010: core banking's transactions and balance as the CRMS last read them. *@
+            <RepaymentsTab Track="CRMS.Domain.Enums.FacilityTrack.Rhshf" SourceReference="@Reference" />
             break;
         case "advisory":
             <AdvisoryTab Advisory="advisory" IsGenerating="isGeneratingAdvisory" CanGenerate="CanGenerateAdvisory" OnGenerate="GenerateAdvisory"
@@ -540,6 +550,7 @@ else
     private RhshfFarmPlanDto? editingFarmPlan;
 
     private string activeTab = "overview";
+    private bool showRepaymentsTab;
     private bool isLoading = true;
     private bool isSubmitting;
     private string? pageError;
@@ -659,6 +670,7 @@ else
             // Feature access is the administrator's setting, so it is asked rather than read off roles.
             canViewPersonalDocuments = await AppService.CanViewRhshfPersonalDocumentsAsync(CurrentUserId);
             canRevealIdentity = await AppService.CanRevealRhshfIdentityAsync(CurrentUserId);
+            showRepaymentsTab = await AppService.IsRepaymentsTabEnabledAsync(CRMS.Domain.Enums.FacilityTrack.Rhshf, Guid.Empty, Reference);
         }
         catch (Exception ex)
         {

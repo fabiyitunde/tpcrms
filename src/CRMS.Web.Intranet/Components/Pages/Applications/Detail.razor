@@ -336,6 +336,13 @@ else
                 Loan Account
             </div>
         }
+        @if (showRepaymentsTab)
+        {
+            <div class="tab @(activeTab == "repayments" ? "active" : "")" @onclick='() => activeTab = "repayments"'>
+                <span class="material-symbols-outlined" style="font-size: 16px; margin-right: 4px;">payments</span>
+                Repayments
+            </div>
+        }
         <div class="tab @(activeTab == "comments" ? "active" : "")" @onclick='() => activeTab = "comments"'>Comments</div>
         <div class="tab @(activeTab == "workflow" ? "active" : "")" @onclick='() => activeTab = "workflow"'>Workflow</div>
     </div>
@@ -495,6 +502,10 @@ else
                              OnStartVoting="StartCommitteeVoting"
                              OnReplaceMember="ReplaceCommitteeMember"
                              OnConfirmDecision="ConfirmCommitteeDecision" />
+            break;
+        case "repayments" when showRepaymentsTab:
+            @* CRMS-LR-005, LR-010: core banking's transactions and balance as the CRMS last read them. *@
+            <RepaymentsTab Track="CRMS.Domain.Enums.FacilityTrack.Corporate" SourceId="Id" />
             break;
         case "loan-account":
             <div style="display: flex; justify-content: flex-end; margin-bottom: var(--space-3);">
@@ -2317,7 +2328,11 @@ else
     protected override async Task OnInitializedAsync()
     {
         await LoadApplication();
+        if (application is not null)
+            showRepaymentsTab = await AppService.IsRepaymentsTabEnabledAsync(CRMS.Domain.Enums.FacilityTrack.Corporate, Id);
     }
+
+    private bool showRepaymentsTab;
 
     private async Task LoadApplication()
     {

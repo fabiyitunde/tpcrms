@@ -270,6 +270,13 @@ else
                 @if (app.Status == "Closed") { <span class="badge badge-secondary" style="margin-left: 4px;">Closed</span> }
             </div>
         }
+        @if (showRepaymentsTab)
+        {
+            <div class="tab @(detailTab == "repayments" ? "active" : "")" @onclick='() => detailTab = "repayments"'>
+                <span class="material-symbols-outlined" style="font-size: 16px; margin-right: 4px;">payments</span>
+                Repayments
+            </div>
+        }
         <div class="tab @(detailTab == "workflow" ? "active" : "")" @onclick='() => detailTab = "workflow"'>
             Workflow <span class="badge badge-secondary" style="margin-left: 4px;">@app.StatusHistory.Count</span>
         </div>
@@ -3192,6 +3199,13 @@ else
         </div>
     }
 
+    @* Repayments (CRMS-LR-005, LR-010): core banking's transactions and balance as the CRMS last read them.
+       Behind ServicingReadBackEnabled. *@
+    @if (detailTab == "repayments" && showRepaymentsTab)
+    {
+        <RepaymentsTab Track="CRMS.Domain.Enums.FacilityTrack.Namp" SourceId="Id" />
+    }
+
     <!-- ══════════════════════════════════════════════
          LOAN ACCOUNT TAB
     ══════════════════════════════════════════════ -->
@@ -5188,7 +5202,11 @@ else
         await Load();
         if (app?.ApplicantCategory == "AgroServiceCompany" && !string.IsNullOrEmpty(app.BoaAccountNumber))
             await FetchCbsRecord();
+        if (app is not null)
+            showRepaymentsTab = await AppService.IsRepaymentsTabEnabledAsync(CRMS.Domain.Enums.FacilityTrack.Namp, Id);
     }
+
+    private bool showRepaymentsTab;
 
     private async Task FetchCbsRecord()
     {

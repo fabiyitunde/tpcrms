@@ -1,0 +1,356 @@
+@using CRMS.Application.Servicing
+@using CRMS.Domain.Enums
+@inject ApplicationService AppService
+
+@* The Repayments tab on the corporate, NAMP and RH-SHF case pages (CRMS-LR-005, LR-010). Everything here
+   is the CRMS's record of what core banking last said: the facility, core banking's balance with its
+   as-of time and whether the CRMS's record reconciled, the schedule, every transaction with its split and
+   channel, failed nightly debits and the exceptions held. "Refresh from core banking" reads the loan again
+   (the handler re-fetches the facility first) and then reloads this tab. Loads itself once when first
+   shown; one call at a time. *@
+
+<div class="rp-bar">
+    <div class="rp-bar-left">
+        @if (view?.Latest is { } l)
+        {
+            <span class="badge @StatusBadge(view.IsStale && l.IsAvailable ? ServicingReconciliationStatus.Stale : l.ReconciliationStatus)">
+                @StatusText(view.IsStale && l.IsAvailable ? ServicingReconciliationStatus.Stale : l.ReconciliationStatus)
+            </span>
+            <span class="rp-muted">Core banking read @l.AsOf.ToLocalTime().ToString("dd MMM yyyy HH:mm") · version @l.ProjectionVersion</span>
+        }
+        else if (view?.Facility is not null)
+        {
+            <span class="rp-muted">Not read from core banking yet.</span>
+        }
+    </div>
+    @if (view?.Facility?.CbsLoanId is not null)
+    {
+        <button class="btn btn-outline btn-sm" @onclick="RefreshAsync" disabled="@(loading || refreshing)">
+            <span class="material-symbols-outlined" style="font-size: 16px;">sync</span>
+            @(refreshing ? "Reading…" : "Refresh from core banking")
+        </button>
+    }
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger")" style="margin-bottom: var(--space-3);">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (view is null)
+{
+    <div class="alert alert-danger">The repayments could not be loaded.</div>
+}
+else if (view.Facility is null)
+{
+    <div class="alert alert-info">This case has no booked loan yet. Repayments appear here once core banking holds the loan.</div>
+}
+else
+{
+    var f = view.Facility;
+    var b = view.LatestAvailable;
+    var cur = f.Currency == "NGN" ? "₦" : f.Currency + " ";
+
+    @* Facility *@
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Facility</h3></div>
+        <div class="card-body rp-grid">
+            @Field("Facility reference", f.FacilityReference, mono: true)
+            @Field("Status", f.Status.ToString())
+            @Field("Core banking loan", f.CbsLoanAccountNumber ?? (f.CbsLoanId?.ToString() ?? "—"), mono: true)
+            @Field("Repayment account", f.RepaymentAccountRef ?? "—", mono: true)
+            @Field("Approved", Money(cur, f.ApprovedAmount))
+            @Field("Booked principal", Money(cur, f.BookedPrincipal))
+            @Field("Drawn principal", Money(cur, f.DrawnPrincipal))
+            @Field("Disbursed on", f.DisbursementDate?.ToString("dd MMM yyyy") ?? "—")
+        </div>
+    </div>
+
+    @* Balance *@
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Balance (core banking)</h3></div>
+        <div class="card-body">
+            @if (view.Latest is { IsAvailable: false } down)
+            {
+                <div class="alert alert-warning" style="margin-bottom: var(--space-3);">
+                    Core banking could not be read at @down.AsOf.ToLocalTime().ToString("dd MMM yyyy HH:mm"): @down.UnavailableReason.
+                    @if (b is not null)
+                    {
+                        <span> The figures below are from @b.AsOf.ToLocalTime().ToString("dd MMM yyyy HH:mm") and may be out of date.</span>
+                    }
+                </div>
+            }
+            else if (view.IsStale)
+            {
+                <div class="alert alert-warning" style="margin-bottom: var(--space-3);">These figures are more than @view.FreshnessHours hours old. Refresh before relying on them.</div>
+            }
+            @if (b is null)
+            {
+                <div class="rp-muted">No balance is available. It is not shown as zero because core banking has not given one.</div>
+            }
+            else
+            {
+                <div class="rp-grid">
+                    @Field("Total outstanding", Money(cur, b.TotalOutstanding), strong: true)
+                    @Field("Principal outstanding", Money(cur, b.OutstandingPrincipal))
+                    @Field("Interest outstanding", Money(cur, b.OutstandingInterest))
+                    @Field("Fees outstanding", Money(cur, b.OutstandingFees))
+                    @Field("Penalties outstanding", Money(cur, b.OutstandingPenalties))
+                    @Field("Due now", Money(cur, b.DueNow))
+                    @Field("Overdue", Money(cur, b.Overdue))
+                    @Field("Days in arrears", b.DaysInArrears?.ToString() ?? "—")
+                    @Field("Repayments confirmed", Money(cur, b.ConfirmedRepaymentsTotal))
+                    @Field("Overpaid (credit)", Money(cur, b.OverpaidCredit))
+                    @Field("Next due", b.NextDueDate is { } nd ? $"{nd:dd MMM yyyy} · {Money(cur, b.NextDueAmount)}" : "—")
+                    @Field("Core banking status", b.CbsStatus ?? "—")
+                </div>
+            }
+        </div>
+    </div>
+
+    @* Schedule *@
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Schedule</h3></div>
+        <div class="card-body">
+            @if (view.Schedule.Count == 0)
+            {
+                <div class="rp-muted">Core banking's schedule has not been read yet.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table rp-table">
+                        <thead><tr><th>#</th><th>Due</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Fees</th><th class="r">Penalties</th><th class="r">Due</th><th class="r">Paid</th><th class="r">Outstanding</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var p in view.Schedule)
+                            {
+                                <tr>
+                                    <td>@p.Period</td>
+                                    <td>@p.DueDate.ToString("dd MMM yyyy")</td>
+                                    <td class="r">@p.PrincipalDue.ToString("N2")</td>
+                                    <td class="r">@p.InterestDue.ToString("N2")</td>
+                                    <td class="r">@p.FeesDue.ToString("N2")</td>
+                                    <td class="r">@p.PenaltiesDue.ToString("N2")</td>
+                                    <td class="r">@p.TotalDue.ToString("N2")</td>
+                                    <td class="r">@p.TotalPaid.ToString("N2")</td>
+                                    <td class="r">@p.TotalOutstanding.ToString("N2")</td>
+                                    <td>@if (p.Complete) { <span class="badge badge-success">Paid</span> }</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    @* Transactions *@
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Transactions (core banking)</h3></div>
+        <div class="card-body">
+            @if (view.Transactions.Count == 0)
+            {
+                <div class="rp-muted">No transactions recorded yet.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table rp-table">
+                        <thead><tr><th>Value date</th><th>Type</th><th>Channel</th><th class="r">Amount</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Fees</th><th class="r">Penalties</th><th class="r">Overpaid</th><th>Core banking ref</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in view.Transactions)
+                            {
+                                <tr class="@(t.Revision > 0 ? "rp-derived" : "")">
+                                    <td>@t.ValueDate.ToString("dd MMM yyyy")</td>
+                                    <td>
+                                        @TypeText(t.EventType)
+                                        @if (t.Revision == 0 && t.IsReversed) { <span class="badge badge-danger" style="margin-left: 4px;">Reversed</span> }
+                                    </td>
+                                    <td>@ChannelText(t.Channel)@(t.PaymentType is { } pt ? $" · {pt}" : "")</td>
+                                    <td class="r">@t.Amount.ToString("N2")</td>
+                                    <td class="r">@t.Principal.ToString("N2")</td>
+                                    <td class="r">@t.Interest.ToString("N2")</td>
+                                    <td class="r">@t.Fees.ToString("N2")</td>
+                                    <td class="r">@t.Penalties.ToString("N2")</td>
+                                    <td class="r">@t.Overpayment.ToString("N2")</td>
+                                    <td class="rp-mono">@t.CbsTransactionId@(t.Revision > 0 ? $" (rev {t.Revision})" : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="rp-muted" style="margin-top: var(--space-2);">Reversals and replay adjustments are their own rows; the original is never changed.</div>
+            }
+        </div>
+    </div>
+
+    @* Failed nightly debits *@
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Nightly debits not taken</h3></div>
+        <div class="card-body">
+            @if (view.DebitFailures.Count == 0)
+            {
+                <div class="rp-muted">None recorded.</div>
+            }
+            else
+            {
+                <table class="table rp-table">
+                    <thead><tr><th>Date</th><th class="r">Amount due</th><th>From account</th><th>Reason</th></tr></thead>
+                    <tbody>
+                        @foreach (var d in view.DebitFailures)
+                        {
+                            <tr><td>@d.ExecutionDate.ToString("dd MMM yyyy")</td><td class="r">@d.AmountDue.ToString("N2")</td><td class="rp-mono">@(d.FromAccountNumberMasked ?? "—")</td><td>@(d.Reason ?? "—")</td></tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="rp-muted" style="margin-top: var(--space-2);">The nightly debit takes the full amount due or nothing. A failure changes no balance; core banking tries again the next night.</div>
+            }
+        </div>
+    </div>
+
+    @* Exceptions *@
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Differences from core banking</h3></div>
+        <div class="card-body">
+            @if (!view.ReconciliationEnabled)
+            {
+                <div class="rp-muted" style="margin-bottom: var(--space-2);">Reconciliation is switched off, so no differences are recorded.</div>
+            }
+            @if (view.Exceptions.Count == 0)
+            {
+                <div class="rp-muted">None.</div>
+            }
+            else
+            {
+                <table class="table rp-table">
+                    <thead><tr><th>Difference</th><th>Severity</th><th>Status</th><th>CRMS</th><th>Core banking</th><th>Owner</th><th>Last seen</th></tr></thead>
+                    <tbody>
+                        @foreach (var x in view.Exceptions)
+                        {
+                            <tr title="@x.Detail">
+                                <td>@ExceptionText(x.ExceptionType)</td>
+                                <td><span class="badge @(x.Severity == ServicingExceptionSeverity.High ? "badge-danger" : x.Severity == ServicingExceptionSeverity.Medium ? "badge-warning" : "badge-gray")">@x.Severity</span></td>
+                                <td>@x.Status</td>
+                                <td>@x.Expected</td>
+                                <td>@x.Actual</td>
+                                <td>@x.Owner</td>
+                                <td>@x.LastSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") (@x.Occurrences×)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .rp-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
+    .rp-bar-left { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+    .rp-muted { color: var(--text-secondary); font-size: 0.82rem; }
+    .rp-card { margin-bottom: var(--space-4); }
+    .rp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem 1.25rem; }
+    .rp-label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.2rem; }
+    .rp-value { font-weight: 600; font-size: 0.875rem; }
+    .rp-value.strong { font-weight: 700; font-size: 0.95rem; }
+    .rp-mono { font-family: monospace; }
+    .rp-table { font-size: 0.82rem; }
+    .rp-table .r { text-align: right; }
+    .rp-derived td { color: var(--text-secondary); font-style: italic; }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public FacilityTrack Track { get; set; }
+    [Parameter] public Guid SourceId { get; set; }
+    /// <summary>The case reference, for a page that does not hold the case's id (RH-SHF).</summary>
+    [Parameter] public string? SourceReference { get; set; }
+
+    private RepaymentsViewDto? view;
+    private bool loading = true;
+    private bool refreshing;
+    private string? message;
+    private bool messageOk;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        view = await AppService.GetRepaymentsViewAsync(Track, SourceId, SourceReference);
+        loading = false;
+    }
+
+    private async Task RefreshAsync()
+    {
+        refreshing = true;
+        message = null;
+        var result = await AppService.RefreshRepaymentsFromCoreBankingAsync(Track, SourceId, SourceReference);
+        messageOk = result.Success;
+        message = result.Success ? result.Message : result.Error;
+        refreshing = false;
+        await LoadAsync();
+    }
+
+    private static RenderFragment Field(string label, string value, bool mono = false, bool strong = false) => __builder =>
+    {
+        <div>
+            <div class="rp-label">@label</div>
+            <div class="rp-value @(strong ? "strong" : "") @(mono ? "rp-mono" : "")">@value</div>
+        </div>
+    };
+
+    private static string Money(string cur, decimal? v) => v is { } d ? $"{cur}{d:N2}" : "—";
+
+    private static string StatusBadge(ServicingReconciliationStatus s) => s switch
+    {
+        ServicingReconciliationStatus.Clean => "badge-success",
+        ServicingReconciliationStatus.Mismatch => "badge-danger",
+        _ => "badge-warning",
+    };
+
+    private static string StatusText(ServicingReconciliationStatus s) => s switch
+    {
+        ServicingReconciliationStatus.Clean => "Reconciled",
+        ServicingReconciliationStatus.Mismatch => "Differences found",
+        ServicingReconciliationStatus.Stale => "Out of date",
+        _ => "Core banking not available",
+    };
+
+    private static string TypeText(LoanFinancialEventType t) => t switch
+    {
+        LoanFinancialEventType.RepaymentAdjustment => "Replay adjustment",
+        LoanFinancialEventType.Writeoff => "Write-off",
+        _ => t.ToString(),
+    };
+
+    private static string ChannelText(RepaymentChannel c) => c switch
+    {
+        RepaymentChannel.StandingInstruction => "Nightly debit",
+        RepaymentChannel.GrainOffset => "Grain offset",
+        RepaymentChannel.Teller => "Teller",
+        RepaymentChannel.Api => "CRMS",
+        _ => "—",
+    };
+
+    private static string ExceptionText(ServicingExceptionType t) => t switch
+    {
+        ServicingExceptionType.CoreBankingUnavailable => "Core banking not readable",
+        ServicingExceptionType.LoanReferenceMismatch => "Loan reference differs",
+        ServicingExceptionType.BookedPrincipalMismatch => "Booked principal differs",
+        ServicingExceptionType.DrawnPrincipalMismatch => "Drawn principal differs",
+        ServicingExceptionType.FacilityStatusMismatch => "Status differs",
+        ServicingExceptionType.PrincipalRepaidMismatch => "Principal repaid differs",
+        ServicingExceptionType.InterestRepaidMismatch => "Interest repaid differs",
+        ServicingExceptionType.FeesRepaidMismatch => "Fees repaid differ",
+        ServicingExceptionType.PenaltiesRepaidMismatch => "Penalties repaid differ",
+        ServicingExceptionType.OutstandingPrincipalMismatch => "Outstanding principal differs",
+        ServicingExceptionType.TransactionMissingFromCoreBanking => "Transaction missing in core banking",
+        ServicingExceptionType.ReversalWithdrawn => "Reversal no longer shown",
+        ServicingExceptionType.LoanOverpaid => "Loan overpaid",
+        _ => t.ToString(),
+    };
+}

@@ -156,7 +156,9 @@ public record ServicingReconciliationOverviewDto(
 /// command is what reads core banking. Enabled is false while ServicingReadBackEnabled is off for the
 /// case's programme, and then nothing else is filled in.
 /// </summary>
-public record GetRepaymentsViewQuery(FacilityTrack Track, Guid SourceId) : IRequest<ApplicationResult<RepaymentsViewDto>>;
+/// <param name="SourceReference">Used instead of <paramref name="SourceId"/> when that is empty: the RH-SHF
+/// case page knows its case by reference.</param>
+public record GetRepaymentsViewQuery(FacilityTrack Track, Guid SourceId, string? SourceReference = null) : IRequest<ApplicationResult<RepaymentsViewDto>>;
 
 public class GetRepaymentsViewHandler : IRequestHandler<GetRepaymentsViewQuery, ApplicationResult<RepaymentsViewDto>>
 {
@@ -176,7 +178,7 @@ public class GetRepaymentsViewHandler : IRequestHandler<GetRepaymentsViewQuery, 
 
     public async Task<ApplicationResult<RepaymentsViewDto>> Handle(GetRepaymentsViewQuery request, CancellationToken ct = default)
     {
-        var facility = (await _facilities.GetAllBySourceAsync(request.Track, request.SourceId, ct)).FirstOrDefault();
+        var facility = await LatestFacilityAsync(_facilities, request.Track, request.SourceId, request.SourceReference, ct);
         var hours = await FreshnessHoursAsync(_policy, ct);
         var enabled = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility?.Programme, facility?.ProductCode, ct);
         if (!enabled)
@@ -208,6 +210,15 @@ public class GetRepaymentsViewHandler : IRequestHandler<GetRepaymentsViewQuery, 
             Exceptions: exceptions.Select(ServicingExceptionDto.From).ToList()));
     }
 
+    /// <summary>The case's latest facility, by id or, failing that, by reference.</summary>
+    public static async Task<CreditFacility?> LatestFacilityAsync(
+        ICreditFacilityRepository facilities, FacilityTrack track, Guid sourceId, string? sourceReference, CancellationToken ct) =>
+        sourceId != Guid.Empty
+            ? (await facilities.GetAllBySourceAsync(track, sourceId, ct)).FirstOrDefault()
+            : string.IsNullOrWhiteSpace(sourceReference)
+                ? null
+                : (await facilities.GetAllBySourceReferenceAsync(track, sourceReference.Trim(), ct)).FirstOrDefault();
+
     public static bool IsStale(DateTime asOf, int hours, DateTime now) => now - asOf > TimeSpan.FromHours(hours);
 
     public static async Task<int> FreshnessHoursAsync(IServicingPolicy? policy, CancellationToken ct)
@@ -230,7 +241,7 @@ public class GetRepaymentsViewHandler : IRequestHandler<GetRepaymentsViewQuery, 
 /// nightly reconciliation makes. Records exceptions only while ServicingReconciliationEnabled is on.
 /// Refused while ServicingReadBackEnabled is off.
 /// </summary>
-public record RefreshFacilityFromCoreBankingCommand(FacilityTrack Track, Guid SourceId, string RequestedBy)
+public record RefreshFacilityFromCoreBankingCommand(FacilityTrack Track, Guid SourceId, string RequestedBy, string? SourceReference = null)
     : IRequest<ApplicationResult<ServicingFacilitySyncCounts>>;
 
 public class RefreshFacilityFromCoreBankingHandler : IRequestHandler<RefreshFacilityFromCoreBankingCommand, ApplicationResult<ServicingFacilitySyncCounts>>
@@ -251,7 +262,7 @@ public class RefreshFacilityFromCoreBankingHandler : IRequestHandler<RefreshFaci
     public async Task<ApplicationResult<ServicingFacilitySyncCounts>> Handle(RefreshFacilityFromCoreBankingCommand request, CancellationToken ct = default)
     {
         // Re-fetch first: the page loaded its facility when it opened, and it may have moved since.
-        var facility = (await _facilities.GetAllBySourceAsync(request.Track, request.SourceId, ct)).FirstOrDefault();
+        var facility = await GetRepaymentsViewHandler.LatestFacilityAsync(_facilities, request.Track, request.SourceId, request.SourceReference, ct);
         if (facility is null)
             return ApplicationResult<ServicingFacilitySyncCounts>.Failure("This case has no booked loan to read back.");
         if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility.Programme, facility.ProductCode, ct))
