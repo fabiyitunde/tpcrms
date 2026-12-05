@@ -223,6 +223,10 @@ public class RhshfDisbursementConfiguration : IEntityTypeConfiguration<RhshfDisb
         builder.HasIndex(nameof(RhshfDisbursement.RhshfCreditProfileId), BookedCycleNumberColumn)
             .IsUnique()
             .HasDatabaseName("IX_RhshfDisbursements_Profile_BookedCycle");
+        // The composite index above also covers the foreign key, so EF would otherwise drop the FK's own
+        // index. Migrations stay additive: keep it.
+        builder.HasIndex(x => x.RhshfCreditProfileId)
+            .HasDatabaseName("IX_RhshfDisbursements_RhshfCreditProfileId");
     }
 
     public const string BookedCycleNumberColumn = "BookedCycleNumber";
