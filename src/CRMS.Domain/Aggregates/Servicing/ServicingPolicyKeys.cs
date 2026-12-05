@@ -1,0 +1,92 @@
+namespace CRMS.Domain.Aggregates.Servicing;
+
+/// <summary>
+/// The servicing policy settings, their value types and the defaults agreed in the CRMSQA#5-#24
+/// designs. The seeder adds each missing key as version 1 with its default; after that only the
+/// maker-checker flow on <see cref="ServicingPolicyVersion"/> changes them.
+/// </summary>
+public static class ServicingPolicyKeys
+{
+    public const string CapBasis = nameof(CapBasis);
+    public const string BackdatingAllowed = nameof(BackdatingAllowed);
+    public const string ReservationPriority = nameof(ReservationPriority);
+    public const string RhshfDebitWindow = nameof(RhshfDebitWindow);
+    public const string ExcessGrain = nameof(ExcessGrain);
+    public const string BalanceFreshnessHours = nameof(BalanceFreshnessHours);
+    public const string ArrearsBuckets = nameof(ArrearsBuckets);
+    public const string ParThresholds = nameof(ParThresholds);
+    public const string UnknownOutcomeResolution = nameof(UnknownOutcomeResolution);
+    public const string ReversedGrainReallocation = nameof(ReversedGrainReallocation);
+    public const string ExceptionRegister = nameof(ExceptionRegister);
+    public const string CollectionAccountRoute = nameof(CollectionAccountRoute);
+    public const string PaymentNotices = nameof(PaymentNotices);
+    public const string CpfBorrower = nameof(CpfBorrower);
+    public const string NapeifpBorrower = nameof(NapeifpBorrower);
+    public const string HistoricalCutoverDate = nameof(HistoricalCutoverDate);
+
+    /// <param name="ValueType">The .NET type the JSON value reads as.</param>
+    /// <param name="DefaultJson">The agreed default, as JSON.</param>
+    /// <param name="AllowedValues">For a text setting, the values it may take; null when any non-blank text is allowed.</param>
+    public sealed record Definition(
+        string Key,
+        string Label,
+        string Description,
+        Type ValueType,
+        string DefaultJson,
+        IReadOnlyList<string>? AllowedValues = null);
+
+    public static readonly IReadOnlyList<Definition> All =
+    [
+        new(CapBasis, "Repayment cap basis",
+            "What a repayment is capped at: the loan's full outstanding balance, or only what is due and overdue.",
+            typeof(string), "\"FullOutstanding\"", ["FullOutstanding", "DueAndOverdue"]),
+        new(BackdatingAllowed, "Backdated repayments",
+            "Whether a repayment may be posted with a value date earlier than the day it is posted.",
+            typeof(bool), "false"),
+        new(ReservationPriority, "Reservation priority",
+            "How competing cash and grain repayments on one loan are ordered. First to reserve wins favours neither.",
+            typeof(string), "\"FirstToReserve\"", ["FirstToReserve", "GrainFirst", "CashFirst"]),
+        new(RhshfDebitWindow, "RH-SHF debit window",
+            "Hold CRMS postings on RH-SHF loans while core banking's nightly standing-instruction debit runs.",
+            typeof(bool), "true"),
+        new(ExcessGrain, "Excess grain",
+            "What happens to grain worth more than the loan can take: cut the quantity to fit and hold the rest.",
+            typeof(string), "\"CutAndHold\"", ["CutAndHold"]),
+        new(BalanceFreshnessHours, "Balance freshness (hours)",
+            "How old a balance read from core banking may be before it is shown as stale and re-read before any posting.",
+            typeof(int), "24"),
+        new(ArrearsBuckets, "Arrears buckets",
+            "Days-past-due bands used for arrears reporting.",
+            typeof(string[]), "[\"0\",\"1-30\",\"31-60\",\"61-90\",\"91-180\",\"181+\"]"),
+        new(ParThresholds, "PAR thresholds",
+            "Days past due at which portfolio-at-risk is measured (PAR1, PAR30, ...).",
+            typeof(int[]), "[1,30,60,90]"),
+        new(UnknownOutcomeResolution, "Unknown core banking outcome",
+            "How a posting whose result core banking never confirmed is resolved: by two people, after reading the loan back.",
+            typeof(string), "\"TwoPerson\"", ["TwoPerson"]),
+        new(ReversedGrainReallocation, "Reallocating reversed grain",
+            "Whether grain released by a reversal can be allocated again only with its own approval.",
+            typeof(string), "\"SeparateApproval\"", ["SeparateApproval"]),
+        new(ExceptionRegister, "Exception register",
+            "Which system holds the register of servicing exceptions.",
+            typeof(string), "\"Crms\"", ["Crms"]),
+        new(CollectionAccountRoute, "Collection-account route",
+            "Whether repayments into a BOA collection account (statement import and matching) are used.",
+            typeof(string), "\"Off\"", ["Off", "On"]),
+        new(PaymentNotices, "Payment notices",
+            "Whether a payment notice from the portal binds the CRMS to post, or only tells it a payment is expected.",
+            typeof(string), "\"NonBinding\"", ["NonBinding", "Binding"]),
+        new(CpfBorrower, "CPF legal borrower",
+            "Who the legal borrower is on a Cooperative Production Financing facility.",
+            typeof(string), "\"Cooperative\"", ["Cooperative", "Member", "Both"]),
+        new(NapeifpBorrower, "NAPEIFP legal borrower",
+            "Who the legal borrower is on a NAPEIFP facility.",
+            typeof(string), "\"Esp\"", ["Esp"]),
+        new(HistoricalCutoverDate, "Historical cut-over date",
+            "Loans booked before this date are onboarded as historical facilities. Not set until the bank decides it.",
+            typeof(DateOnly?), "null"),
+    ];
+
+    public static Definition? Find(string key) =>
+        All.FirstOrDefault(d => string.Equals(d.Key, key, StringComparison.Ordinal));
+}

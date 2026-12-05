@@ -18,6 +18,7 @@ using LP = CRMS.Domain.Aggregates.LoanPack;
 using NA = CRMS.Domain.Aggregates.Namp;
 using NF = CRMS.Domain.Aggregates.Notification;
 using SA = CRMS.Domain.Aggregates.StatementAnalysis;
+using SV = CRMS.Domain.Aggregates.Servicing;
 using OL = CRMS.Domain.Aggregates.OfferLetter;
 using PE = CRMS.Domain.Aggregates.PartyExposure;
 using RH = CRMS.Domain.Aggregates.Rhshf;
@@ -204,6 +205,11 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Billing.BillingRate> BillingRates => Set<Domain.Aggregates.Billing.BillingRate>();
     public DbSet<Domain.Aggregates.Billing.BillingStatement> BillingStatements => Set<Domain.Aggregates.Billing.BillingStatement>();
     public DbSet<Domain.Aggregates.Billing.BillingAlert> BillingAlerts => Set<Domain.Aggregates.Billing.BillingAlert>();
+
+    // Loan repayment module controls (CRMS-LR-020): financial switches with their history, and versioned servicing policy.
+    public DbSet<SV.FinancialSwitch> FinancialSwitches => Set<SV.FinancialSwitch>();
+    public DbSet<SV.FinancialSwitchChange> FinancialSwitchChanges => Set<SV.FinancialSwitchChange>();
+    public DbSet<SV.ServicingPolicyVersion> ServicingPolicyVersions => Set<SV.ServicingPolicyVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -440,6 +446,14 @@ public class CRMSDbContext : DbContext, IUnitOfWork
 
         // Statement lines are written once, after the statement row already exists, and never edited.
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Billing.BillingStatementLine>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+
+        // A financial switch's history: every request and decision adds a row to a switch already
+        // loaded, and no row is ever changed afterwards.
+        foreach (var entry in ChangeTracker.Entries<SV.FinancialSwitchChange>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

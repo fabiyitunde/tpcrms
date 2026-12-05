@@ -428,6 +428,24 @@ public static class DependencyInjection
         services.AddScoped<Application.Access.IFeatureAccessService, Application.Access.FeatureAccessService>();
         services.AddScoped<Application.Access.GetFeatureAccessRulesHandler>();
         services.AddScoped<Application.Access.UpdateFeatureAccessRuleHandler>();
+
+        // Loan repayment module controls (CRMS-LR-020): financial switches and versioned servicing policy,
+        // both changed only by two people (Admin > Financial Controls).
+        services.AddSingleton<Application.Servicing.IServicingEnvironment>(_ => new ServicingEnvironment(configuration));
+        services.AddScoped<IFinancialSwitchRepository, FinancialSwitchRepository>();
+        services.AddScoped<IServicingPolicyRepository, ServicingPolicyRepository>();
+        services.AddScoped<Application.Servicing.IFinancialSwitches, Application.Servicing.FinancialSwitchService>();
+        services.AddScoped<Application.Servicing.IServicingPolicy, Application.Servicing.ServicingPolicyService>();
+        services.AddScoped<Application.Servicing.GetFinancialSwitchesHandler>();
+        services.AddScoped<Application.Servicing.RequestFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.ApproveFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.RejectFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.WithdrawFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.GetServicingPoliciesHandler>();
+        services.AddScoped<Application.Servicing.ProposeServicingPolicyChangeHandler>();
+        services.AddScoped<Application.Servicing.SubmitServicingPolicyVersionHandler>();
+        services.AddScoped<Application.Servicing.ApproveServicingPolicyVersionHandler>();
+        services.AddScoped<Application.Servicing.RejectServicingPolicyVersionHandler>();
         services.AddScoped<Application.CreditCheck.QueueStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckStatusHandler>();
