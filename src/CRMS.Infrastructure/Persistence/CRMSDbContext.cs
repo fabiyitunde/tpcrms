@@ -211,6 +211,9 @@ public class CRMSDbContext : DbContext, IUnitOfWork
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CRMSDbContext).Assembly);
     }
 
+    /// <inheritdoc />
+    public void DiscardChanges() => ChangeTracker.Clear();
+
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         // EF Core attaches new entities discovered through collection navigations with non-default

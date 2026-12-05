@@ -209,7 +209,21 @@ public class RhshfDisbursementConfiguration : IEntityTypeConfiguration<RhshfDisb
         builder.Property(x => x.SupplierName).HasMaxLength(200);
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.FailureReason).HasColumnType("longtext");
+
+        // One booked loan per case per review cycle, held by the database (CRMSQA#7). Two officers
+        // pressing Book together each get the same loan back from core banking, which refuses a second
+        // loan on the same reference, and without this each would record it and the portal would hear
+        // of it twice. Failed attempts are kept as history and may repeat, so the key is the cycle of
+        // a booked row only: null on every other row, and MySQL lets any number of nulls share a
+        // unique index. Computed by the database, so rows booked before this existed are covered too.
+        builder.Property<int?>(BookedCycleNumberColumn)
+            .HasComputedColumnSql("CASE WHEN `Status` = 'Booked' THEN `CycleNumber` END", stored: true);
+        builder.HasIndex(nameof(RhshfDisbursement.RhshfCreditProfileId), BookedCycleNumberColumn)
+            .IsUnique()
+            .HasDatabaseName("IX_RhshfDisbursements_Profile_BookedCycle");
     }
+
+    public const string BookedCycleNumberColumn = "BookedCycleNumber";
 }
 
 public class RhshfAppraisalConfiguration : IEntityTypeConfiguration<RhshfAppraisal>

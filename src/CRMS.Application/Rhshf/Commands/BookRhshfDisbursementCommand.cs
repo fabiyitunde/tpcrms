@@ -1,7 +1,9 @@
 using CRMS.Application.Common;
 using CRMS.Domain.Aggregates.Rhshf;
+using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
+using Microsoft.Extensions.Options;
 
 namespace CRMS.Application.Rhshf.Commands;
 
@@ -16,6 +18,12 @@ namespace CRMS.Application.Rhshf.Commands;
 /// no destination (DisburseToSavings=false): core banking credits the product's settlement account
 /// and the bank pays each supplier from there itself, outside the CRMS. The FAC's BoaAccountNumber
 /// is only ever used for repayment collection.
+/// <para>
+/// With Servicing:RhshfBookOnAcceptedOfferTerms on (CRMSQA#6, #7), the rate and tenor booked are the
+/// ones recorded on the offer the FAC accepted, and the booking is refused when the product no longer
+/// carries them. One booked loan per case and cycle is held by a unique index; an officer who loses
+/// the race to book is shown the booking the other made.
+/// </para>
 /// </summary>
 public record BookRhshfDisbursementCommand(string Reference, Guid DisbursementOfficerId) : IRequest<ApplicationResult>;
 
@@ -25,14 +33,21 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     private readonly ILoanProductRepository _productRepo;
     private readonly IFineractDirectService _fineract;
     private readonly IUnitOfWork _uow;
+    private readonly IRhshfOfferRepository _offerRepo;
+    private readonly IRhshfDisbursementLookup _bookings;
+    private readonly ServicingOptions _servicing;
 
     public BookRhshfDisbursementHandler(
-        IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow)
+        IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow,
+        IRhshfOfferRepository offerRepo, IRhshfDisbursementLookup bookings, IOptions<ServicingOptions> servicing)
     {
         _repo = repo;
         _productRepo = productRepo;
         _fineract = fineract;
         _uow = uow;
+        _offerRepo = offerRepo;
+        _bookings = bookings;
+        _servicing = servicing.Value;
     }
 
     public async Task<ApplicationResult> Handle(BookRhshfDisbursementCommand request, CancellationToken ct = default)
@@ -40,6 +55,13 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         var profile = await _repo.GetByReferenceAsync(request.Reference, ct);
         if (profile is null)
             return ApplicationResult.Failure("Case not found.");
+
+        // Another officer may have booked this cycle since this copy of the case was loaded. Their
+        // booking is the answer: show it, rather than "not at the disbursement stage" or a second
+        // trip to core banking.
+        if (await AlreadyBookedAsync(profile, ct))
+            return ApplicationResult.Success();
+
         if (profile.InternalStage != RhshfInternalStage.Disbursement)
             return ApplicationResult.Failure("Case is not at the disbursement stage.");
         if (profile.ApprovedAmount is null or <= 0)
@@ -67,13 +89,26 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         if (terms.IsFailure)
             return ApplicationResult.Failure(terms.Error);
 
+        var tenorMonths = terms.Value.TenorMonths;
+        var annualRate = fineractProduct.AnnualInterestRate;
+        if (_servicing.RhshfBookOnAcceptedOfferTerms)
+        {
+            // The accepted offer is the FAC's agreement; the product is only where core banking keeps
+            // the terms. Book on the offer's, and refuse outright when the product has moved, rather
+            // than book a loan the FAC never agreed to. A setup problem, so no attempt is recorded.
+            var accepted = await AcceptedOfferTermsAsync(profile, terms.Value, ct);
+            if (accepted.IsFailure)
+                return ApplicationResult.Failure(accepted.Error);
+            (tenorMonths, annualRate) = accepted.Value;
+        }
+
         var bookingRequest = new FineractLoanBookingRequest(
             ClientId: accountResult.Value.ClientId,
             ProductId: product.FineractProductId.Value,
             Principal: profile.ApprovedAmount.Value,
             // In months; booking splits it by the product's repayment interval (9 months, one payment).
-            TenorMonths: terms.Value.TenorMonths,
-            InterestRatePerAnnum: fineractProduct.AnnualInterestRate,
+            TenorMonths: tenorMonths,
+            InterestRatePerAnnum: annualRate,
             ValueDate: DateTime.UtcNow,
             RepaymentAccountNumber: profile.BoaAccountNumber,
             DisburseToSavings: false,
@@ -112,6 +147,36 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     private static string BuildExternalId(RhshfCreditProfile profile) =>
         $"{profile.Reference}-C{profile.CurrentCycleNumber}";
 
+    private async Task<bool> AlreadyBookedAsync(RhshfCreditProfile profile, CancellationToken ct) =>
+        profile.Disbursements.Any(d => d.CycleNumber == profile.CurrentCycleNumber && d.Status == RhshfDisbursementStatus.Booked)
+        || await _bookings.FindBookedAsync(profile.Id, profile.CurrentCycleNumber, ct) is not null;
+
+    /// <summary>
+    /// The tenor and rate of the offer the FAC accepted for this cycle, checked against what the core
+    /// banking product would book. Fails when there is no accepted offer, when the offer predates the
+    /// CRMS recording its terms (nothing to hold the booking to), or when the two differ.
+    /// </summary>
+    private async Task<Result<(int TenorMonths, decimal AnnualRate)>> AcceptedOfferTermsAsync(
+        RhshfCreditProfile profile, Services.RhshfProductTerms product, CancellationToken ct)
+    {
+        var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
+        if (offer is null || offer.Status != RhshfOfferStatus.Accepted)
+            return Result.Failure<(int, decimal)>(
+                "There is no accepted offer for this cycle, so there are no agreed terms to book. The loan has not been booked.");
+        if (offer.TenorMonths is not { } offerTenor || offer.InterestRatePercent is not { } offerRate)
+            return Result.Failure<(int, decimal)>(
+                "The accepted offer was issued before the CRMS recorded an offer's rate and tenor, so the booking cannot be " +
+                "checked against what the FAC agreed. The loan has not been booked. Issue a corrected offer for the FAC to accept.");
+
+        if (offerTenor != product.TenorMonths || offerRate != product.AnnualRatePercent)
+            return Result.Failure<(int, decimal)>(
+                $"The FAC accepted {offerRate:0.##}% a year over {offerTenor} months, but the RH-SHF product in Core Banking " +
+                $"now gives {product.AnnualRatePercent:0.##}% over {product.TenorMonths} months. The loan has not been booked. " +
+                "Put the product back to the accepted terms, or issue a corrected offer for the FAC to accept.");
+
+        return Result.Success((offerTenor, offerRate));
+    }
+
     private async Task<ApplicationResult> RecordAndSaveAsync(
         RhshfCreditProfile profile, BookRhshfDisbursementCommand request,
         long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason, CancellationToken ct)
@@ -124,7 +189,22 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 
-        await _uow.SaveChangesAsync(ct);
+        try
+        {
+            await _uow.SaveChangesAsync(ct);
+        }
+        catch (Exception) when (status == RhshfDisbursementStatus.Booked && !ct.IsCancellationRequested)
+        {
+            // Most likely another officer booked this cycle a moment earlier: core banking handed both
+            // of us the same loan, and the unique index on booked rows refused this second record. Drop
+            // the refused change so it is not retried by the next save, then look: if the other booking
+            // is there, it is this officer's answer too. Anything else is a real failure.
+            _uow.DiscardChanges();
+            if (await _bookings.FindBookedAsync(profile.Id, profile.CurrentCycleNumber, ct) is not null)
+                return ApplicationResult.Success();
+            throw;
+        }
+
         return status == RhshfDisbursementStatus.Booked
             ? ApplicationResult.Success()
             : ApplicationResult.Failure(failureReason!);
