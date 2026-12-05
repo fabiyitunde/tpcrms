@@ -662,6 +662,20 @@ public class NampApplication : AggregateRoot
 
     // ── Stage 6: Deployment ───────────────────────────────────────────────
 
+    /// <summary>
+    /// The stage check <see cref="ConfirmDeployment"/> makes, asked before the loan goes to core
+    /// banking instead of after it (CRMSQA#7), so a loan is never booked for an application that cannot
+    /// then be deployed. Nothing moves an application out of Deployment except deploying it, so the
+    /// stage cannot change between this check and the confirmation.
+    /// </summary>
+    public Result CheckReadyForCoreBankingBooking()
+    {
+        if (Status != NampApplicationStatus.Deployment)
+            return Result.Failure(
+                $"The application is at {Status}, not Deployment, so nothing has been sent to the Core Banking System.");
+        return Result.Success();
+    }
+
     public Result ConfirmDeployment(Guid userId, bool gpsActivated, string? note)
     {
         if (Status != NampApplicationStatus.Deployment)

@@ -93,6 +93,9 @@ public static class DependencyInjection
         services.AddScoped<IRoleRepository, RoleRepository>();
         services.AddScoped<IPermissionRepository, PermissionRepository>();
         services.Configure<Identity.JwtSettings>(configuration.GetSection("JwtSettings"));
+        // Loan-servicing corrections (CRMSQA#6, #7). Every switch defaults off; see ServicingOptions.
+        services.Configure<Application.Common.ServicingOptions>(
+            configuration.GetSection(Application.Common.ServicingOptions.SectionName));
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IAuthService, AuthService>();
@@ -891,6 +894,7 @@ public static class DependencyInjection
         // RH-SHF — own loan track, independent of NAMP (see docs/rhshf resources/)
         services.Configure<RhshfSettings>(configuration.GetSection(RhshfSettings.SectionName));
         services.AddScoped<IRhshfCreditProfileRepository, RhshfCreditProfileRepository>();
+        services.AddScoped<IRhshfDisbursementLookup, RhshfDisbursementLookup>();
         services.AddScoped<IRhshfTokenService, RhshfTokenService>();
         services.AddScoped<Application.Rhshf.Interfaces.IRhshfPublicUrlProvider, ExternalServices.Rhshf.RhshfPublicUrlProvider>();
         services.AddScoped<Application.Rhshf.Commands.SubmitConsolidatedEopHandler>();
