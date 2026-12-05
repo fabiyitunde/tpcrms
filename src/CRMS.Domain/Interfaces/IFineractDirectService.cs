@@ -311,7 +311,10 @@ public record FineractLoanDetail(
     IReadOnlyList<FineractSchedulePeriod> RepaymentSchedule,
     // Core banking's own arrears flag (an instalment overdue past the product's tolerance). This, not
     // whether penalties were charged, says whether the loan is in arrears: many products charge none.
-    bool InArrears = false
+    bool InArrears = false,
+    // True when core banking's answer carried a summary. Without one the summary above is all zeros,
+    // which must not be read as "nothing overdue".
+    bool SummaryReported = false
 );
 
 public record FineractLoanSummary(

@@ -375,6 +375,9 @@ public static class DependencyInjection
         // Reporting
         services.AddScoped<IReportingService, ReportingService>();
 
+        // Core banking's own figures in place of the CRMS's (CRMSQA#9), each off until switched on.
+        services.AddSingleton(configuration.GetSection(Application.Common.CoreBankingFactSettings.SectionName).Get<Application.Common.CoreBankingFactSettings>() ?? new Application.Common.CoreBankingFactSettings());
+
         // Party-exposure lookup for the portal's Farmer 360 (CRMSQA#4) — read-only, all three tracks
         services.Configure<Application.PartyExposure.PartyExposureSettings>(
             configuration.GetSection(Application.PartyExposure.PartyExposureSettings.SectionName));

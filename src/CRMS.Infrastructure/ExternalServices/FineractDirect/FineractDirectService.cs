@@ -360,7 +360,8 @@ public class FineractDirectService : IFineractDirectService
                 MaturityDate: ParseFineractDate(loanResponse.Timeline?.ExpectedMaturityDate),
                 Summary: summary,
                 RepaymentSchedule: schedulePeriods,
-                InArrears: loanResponse.InArrears
+                InArrears: loanResponse.InArrears,
+                SummaryReported: loanResponse.Summary != null
             ));
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)

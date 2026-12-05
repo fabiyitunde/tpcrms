@@ -223,7 +223,8 @@ public class MockFineractDirectService : IFineractDirectService
                 FeeChargesCharged: 0, FeeChargesPaid: 0, FeeChargesOutstanding: 0,
                 PenaltyChargesCharged: 0, PenaltyChargesPaid: 0, PenaltyChargesOutstanding: 0
             ),
-            RepaymentSchedule: new List<FineractSchedulePeriod>()
+            RepaymentSchedule: new List<FineractSchedulePeriod>(),
+            SummaryReported: true
         );
 
         return Task.FromResult(Result.Success(result));

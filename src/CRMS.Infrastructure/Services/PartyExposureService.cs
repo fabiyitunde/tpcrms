@@ -1,4 +1,5 @@
 using System.Reflection;
+using CRMS.Application.Common;
 using CRMS.Application.PartyExposure;
 using CRMS.Application.Rhshf.Webhooks;
 using CRMS.Domain.Aggregates.PartyExposure;
@@ -36,6 +37,7 @@ public class PartyExposureService : IPartyExposureService
     private readonly IRhshfOfferRepository _rhshfOffers;
     private readonly IFineractDirectService _coreBanking;
     private readonly PartyExposureSettings _settings;
+    private readonly CoreBankingFactSettings _facts;
     private readonly string _hashKey;
     private readonly ILogger<PartyExposureService> _logger;
 
@@ -46,13 +48,15 @@ public class PartyExposureService : IPartyExposureService
         IFineractDirectService coreBanking,
         IOptions<PartyExposureSettings> settings,
         IOptions<RhshfSettings> rhshfSettings,
-        ILogger<PartyExposureService> logger)
+        ILogger<PartyExposureService> logger,
+        CoreBankingFactSettings? facts = null)
     {
         _db = db;
         _rhshfProfiles = rhshfProfiles;
         _rhshfOffers = rhshfOffers;
         _coreBanking = coreBanking;
         _settings = settings.Value;
+        _facts = facts ?? new CoreBankingFactSettings();
         _hashKey = ResolveHashKey(_settings, rhshfSettings.Value);
         _logger = logger;
     }
@@ -418,6 +422,10 @@ public class PartyExposureService : IPartyExposureService
                 if (detail.IsFailure)
                     return (id, (LiveBalance?)null);
                 var d = detail.Value;
+                // Core banking's arrears figures, so Farmer 360 agrees with what the NAMP partner is
+                // sent (CRMSQA#9); the CRMS's own sum of the schedule until that is switched on.
+                if (_facts.ExposureOverdueFromCoreBanking)
+                    return (id, (LiveBalance?)PartyExposureRules.BalanceFromCoreBanking(d, DateTime.UtcNow));
                 return (id, (LiveBalance?)PartyExposureRules.BalanceFrom(
                     d.Summary.PrincipalDisbursed, d.Summary.TotalOutstanding, d.MaturityDate,
                     d.RepaymentSchedule.Where(p => p.Period > 0).Select(p => (p.DueDate, p.TotalOutstanding)),

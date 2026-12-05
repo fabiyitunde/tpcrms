@@ -144,7 +144,11 @@ public record ExposureRelationship(
     string BalanceSource,
     DateTime? BalanceAsOf,
     DateTime RoleSince,
-    DateTime? RoleEnded);
+    DateTime? RoleEnded,
+    /// <summary>Where the overdue amount and days past due came from, for a balance read live
+    /// (see <see cref="OverdueSources"/>). Null when not read live, or while the CRMS still works the
+    /// overdue amount out itself and does not label it.</summary>
+    string? OverdueSource = null);
 
 public record ExposureObligor(string Type, string DisplayName);
 
@@ -162,6 +166,16 @@ public static class BalanceSources
     public const string NotBooked = "NOT_BOOKED";
     /// <summary>Batch mode, or a request that did not ask for balances.</summary>
     public const string NotRequested = "NOT_REQUESTED";
+}
+
+public static class OverdueSources
+{
+    /// <summary>Core banking's own arrears figures: its overdue total and the date the oldest unpaid
+    /// instalment fell due. The same figures the NAMP partner receives.</summary>
+    public const string CoreBankingArrears = "CORE_BANKING_ARREARS";
+    /// <summary>Added up by the CRMS from core banking's schedule, because core banking's answer
+    /// carried no summary. Ignores core banking's grace and tolerance, so may differ from it.</summary>
+    public const string CrmsSchedule = "CRMS_SCHEDULE";
 }
 
 // ── Batch ────────────────────────────────────────────────────────────────────────────────────────
