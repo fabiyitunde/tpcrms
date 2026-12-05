@@ -124,7 +124,17 @@ public static class DependencyInjection
 
         // Fineract Direct — direct Fineract API for schedule preview + customer exposure
         var fineractSection = configuration.GetSection(FineractDirectSettings.SectionName);
-        if (fineractSection.Exists() && !fineractSection.GetValue<bool>("UseMock"))
+        if (configuration.GetValue<bool>("CoreBanking:UseSimulator"))
+        {
+            // The in-memory core banking (loans, transactions, GL, standing instructions) behind the real
+            // client, so nothing reaches the sandbox. Off unless set; state lasts until the app restarts.
+            services.AddSingleton(_ => new ExternalServices.FineractDirect.Simulator.CoreBankingSimulator().WithDemoData());
+            services.AddHttpClient<IFineractDirectService, FineractDirectService>(client =>
+                    client.BaseAddress = new Uri(ExternalServices.FineractDirect.Simulator.CoreBankingSimulator.BaseAddress))
+                .ConfigurePrimaryHttpMessageHandler(sp => new ExternalServices.FineractDirect.Simulator.SimulatedFineractHandler(
+                    sp.GetRequiredService<ExternalServices.FineractDirect.Simulator.CoreBankingSimulator>()));
+        }
+        else if (fineractSection.Exists() && !fineractSection.GetValue<bool>("UseMock"))
         {
             services.Configure<FineractDirectSettings>(fineractSection);
             services.AddTransient<FineractDirectAuthHandler>();
@@ -428,6 +438,24 @@ public static class DependencyInjection
         services.AddScoped<Application.Access.IFeatureAccessService, Application.Access.FeatureAccessService>();
         services.AddScoped<Application.Access.GetFeatureAccessRulesHandler>();
         services.AddScoped<Application.Access.UpdateFeatureAccessRuleHandler>();
+
+        // Loan repayment module controls (CRMS-LR-020): financial switches and versioned servicing policy,
+        // both changed only by two people (Admin > Financial Controls).
+        services.AddSingleton<Application.Servicing.IServicingEnvironment>(_ => new ServicingEnvironment(configuration));
+        services.AddScoped<IFinancialSwitchRepository, FinancialSwitchRepository>();
+        services.AddScoped<IServicingPolicyRepository, ServicingPolicyRepository>();
+        services.AddScoped<Application.Servicing.IFinancialSwitches, Application.Servicing.FinancialSwitchService>();
+        services.AddScoped<Application.Servicing.IServicingPolicy, Application.Servicing.ServicingPolicyService>();
+        services.AddScoped<Application.Servicing.GetFinancialSwitchesHandler>();
+        services.AddScoped<Application.Servicing.RequestFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.ApproveFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.RejectFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.WithdrawFinancialSwitchChangeHandler>();
+        services.AddScoped<Application.Servicing.GetServicingPoliciesHandler>();
+        services.AddScoped<Application.Servicing.ProposeServicingPolicyChangeHandler>();
+        services.AddScoped<Application.Servicing.SubmitServicingPolicyVersionHandler>();
+        services.AddScoped<Application.Servicing.ApproveServicingPolicyVersionHandler>();
+        services.AddScoped<Application.Servicing.RejectServicingPolicyVersionHandler>();
         services.AddScoped<Application.CreditCheck.QueueStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckStatusHandler>();
