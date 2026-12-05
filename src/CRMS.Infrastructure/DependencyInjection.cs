@@ -1068,6 +1068,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetRepaymentsViewHandler>();
         services.AddScoped<Application.Servicing.RefreshFacilityFromCoreBankingHandler>();
         services.AddScoped<Application.Servicing.GetServicingReconciliationOverviewHandler>();
+        services.AddScoped<Application.Servicing.PortalFacilityResolver>();
+        services.AddScoped<Application.Servicing.GetPortalFacilityHandler>();
+        services.AddScoped<Application.Servicing.GetPortalScheduleHandler>();
+        services.AddScoped<Application.Servicing.GetPortalScheduleHistoryHandler>();
+        services.AddScoped<Application.Servicing.GetPortalBalanceHandler>();
+        services.AddScoped<Application.Servicing.GetPortalRepaymentsHandler>();
         services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
 
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx

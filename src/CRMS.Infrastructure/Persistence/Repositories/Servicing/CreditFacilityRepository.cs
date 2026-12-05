@@ -35,6 +35,12 @@ public class CreditFacilityRepository : ICreditFacilityRepository
             .OrderByDescending(f => f.Cycle)
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<CreditFacility>> GetAllBySourceReferenceAsync(FacilityTrack track, string sourceReference, CancellationToken ct = default)
+        => await WithAttempts()
+            .Where(f => f.Track == track && f.SourceReference == sourceReference)
+            .OrderByDescending(f => f.Cycle)
+            .ToListAsync(ct);
+
     public async Task AddAsync(CreditFacility facility, CancellationToken ct = default)
         => await _context.CreditFacilities.AddAsync(facility, ct);
 

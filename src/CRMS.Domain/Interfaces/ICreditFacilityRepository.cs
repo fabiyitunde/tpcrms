@@ -11,6 +11,9 @@ public interface ICreditFacilityRepository
     Task<CreditFacility?> GetByCbsLoanIdAsync(long cbsLoanId, CancellationToken ct = default);
     /// <summary>Every facility a case has, one per cycle, newest cycle first.</summary>
     Task<IReadOnlyList<CreditFacility>> GetAllBySourceAsync(FacilityTrack track, Guid sourceId, CancellationToken ct = default);
+    /// <summary>Every facility booked from the case with this reference (RH-SHF case reference, or
+    /// application number), newest cycle first.</summary>
+    Task<IReadOnlyList<CreditFacility>> GetAllBySourceReferenceAsync(FacilityTrack track, string sourceReference, CancellationToken ct = default);
     Task AddAsync(CreditFacility facility, CancellationToken ct = default);
 
     /// <summary>Stops tracking a facility whose save failed, so the next save in the same scope (a
