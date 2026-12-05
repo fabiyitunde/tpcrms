@@ -1,0 +1,399 @@
+@page "/admin/financial-controls"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@using CRMS.Application.Servicing
+
+<PageTitle>Financial Controls - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Financial Controls</h1>
+        <p class="page-subtitle">Switches and settings for the loan repayment module. Every change is asked for by one person and approved by another.</p>
+    </div>
+</div>
+
+<div class="alert alert-info mb-4" style="display: flex; gap: 8px; align-items: flex-start;">
+    <span class="material-symbols-outlined" style="font-size: 20px;">info</span>
+    <span>
+        A system administrator or a risk manager can ask for a change; a different system administrator or risk manager must approve it.
+        Nobody can approve their own request. A switch applies only in the environment it was approved for
+        @if (view is not null) { <text>(this one is <strong>@view.EnvironmentName</strong>)</text> }.
+    </span>
+</div>
+
+<div class="fc-tabs">
+    <button class="fc-tab @(tab == "switches" ? "on" : "")" @onclick='() => tab = "switches"'>Switches</button>
+    <button class="fc-tab @(tab == "policy" ? "on" : "")" @onclick='() => tab = "policy"'>Servicing policy</button>
+</div>
+
+@if (loading)
+{
+    <div style="display: flex; justify-content: center; padding: var(--space-12);"><span class="material-symbols-outlined fc-spin" style="font-size: 32px; color: var(--primary-500);">progress_activity</span></div>
+}
+else if (tab == "switches")
+{
+    @if (view is null)
+    {
+        <div class="alert alert-danger">The switches could not be loaded.</div>
+    }
+    else
+    {
+        @foreach (var s in view.Switches)
+        {
+            var mine = s.PendingRequestedByUserId == CurrentUserId;
+            <div class="card fc-card">
+                <div class="fc-head">
+                    <div>
+                        <h3 class="fc-title">@s.Label</h3>
+                        <code class="fc-code">@s.Name</code>
+                        <p class="fc-desc">@s.Description</p>
+                    </div>
+                    <div>
+                        @if (s.IsOnHere)
+                        {
+                            <span class="fc-pill on">On</span>
+                        }
+                        else if (s.IsOn)
+                        {
+                            <span class="fc-pill other" title="Approved for @s.Environment, not for @view.EnvironmentName">Off here (on in @s.Environment)</span>
+                        }
+                        else
+                        {
+                            <span class="fc-pill off">Off</span>
+                        }
+                    </div>
+                </div>
+
+                @if (s.IsOn)
+                {
+                    <div class="fc-facts">
+                        <span><strong>Programmes:</strong> @(s.ProgrammeScope ?? "All")</span>
+                        <span><strong>Products:</strong> @(s.ProductScope ?? "All")</span>
+                        <span><strong>Approval reference:</strong> @s.ApprovalReference</span>
+                        <span><strong>Turned on:</strong> @Wat(s.ActivatedAt) by @s.ActivatedByName</span>
+                    </div>
+                }
+                else if (s.DeactivatedAt is not null)
+                {
+                    <div class="fc-facts"><span><strong>Turned off:</strong> @Wat(s.DeactivatedAt) by @s.DeactivatedByName</span></div>
+                }
+
+                @if (s.HasPendingChange)
+                {
+                    <div class="fc-pending">
+                        <div>
+                            <strong>Waiting for approval:</strong> turn <strong>@(s.PendingIsOn == true ? "on" : "off")</strong> in @s.PendingEnvironment
+                            @if (s.PendingIsOn == true)
+                            {
+                                <text> for programmes @(s.PendingProgrammeScope ?? "all"), products @(s.PendingProductScope ?? "all"), approval reference @s.PendingApprovalReference</text>
+                            }
+                        </div>
+                        <div class="fc-muted">Asked by @s.PendingRequestedByName on @Wat(s.PendingRequestedAt): @s.PendingReason</div>
+                        <div class="fc-actions">
+                            @if (mine)
+                            {
+                                <span class="fc-muted">A different person must approve this.</span>
+                                <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => WithdrawAsync(s)">Withdraw</button>
+                            }
+                            else
+                            {
+                                <input class="form-control form-control-sm fc-note" placeholder="Note (optional to approve, required to reject)" @bind="decisionNotes[s.Name]" />
+                                <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => RejectAsync(s)">Reject</button>
+                                <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ApproveAsync(s)">Approve</button>
+                            }
+                        </div>
+                    </div>
+                }
+                else if (requesting == s.Name)
+                {
+                    <div class="fc-form">
+                        <label><input type="radio" name="dir-@s.Name" checked="@draft.TurnOn" @onchange="() => draft.TurnOn = true" /> Turn on</label>
+                        <label><input type="radio" name="dir-@s.Name" checked="@(!draft.TurnOn)" @onchange="() => draft.TurnOn = false" /> Turn off</label>
+                        @if (draft.TurnOn)
+                        {
+                            <input class="form-control form-control-sm" placeholder="Programmes, comma-separated (blank for all), e.g. RHSHF" @bind="draft.Programmes" />
+                            <input class="form-control form-control-sm" placeholder="Products, comma-separated (blank for all)" @bind="draft.Products" />
+                            <input class="form-control form-control-sm" placeholder="Bank approval reference (required)" @bind="draft.ApprovalReference" />
+                        }
+                        <textarea class="form-control form-control-sm" rows="2" placeholder="Reason (required)" @bind="draft.Reason"></textarea>
+                        <div class="fc-actions">
+                            <button class="btn btn-ghost btn-sm" @onclick="() => requesting = null">Cancel</button>
+                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => RequestAsync(s)">Send for approval</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="fc-actions">
+                        <button class="btn btn-ghost btn-sm" @onclick="() => StartRequest(s)">Request a change</button>
+                    </div>
+                }
+
+                @if (messages.TryGetValue(s.Name, out var msg))
+                {
+                    <div class="@(msg.Ok ? "fc-ok" : "fc-err")">@msg.Text</div>
+                }
+
+                <details class="fc-details">
+                    <summary>How to turn it off</summary>
+                    <p class="fc-muted">@s.DeactivationProcedure</p>
+                </details>
+                <details class="fc-details">
+                    <summary>History (@s.History.Count)</summary>
+                    <table class="fc-table">
+                        <thead><tr><th>When</th><th>What</th><th>Who</th><th>Scope</th><th>Reference</th><th>Reason</th></tr></thead>
+                        <tbody>
+                        @foreach (var h in s.History)
+                        {
+                            <tr>
+                                <td>@Wat(h.OccurredAt)</td>
+                                <td>@h.Action (@(h.IsOnAfter ? "on" : "off"))</td>
+                                <td>@h.ActorName</td>
+                                <td>@h.Environment @(h.ProgrammeScope is null ? "" : "· " + h.ProgrammeScope) @(h.ProductScope is null ? "" : "· " + h.ProductScope)</td>
+                                <td>@h.ApprovalReference</td>
+                                <td>@h.Reason</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </details>
+            </div>
+        }
+    }
+}
+else
+{
+    @foreach (var p in policies)
+    {
+        var open = p.Versions.FirstOrDefault(v => v.Status is "Draft" or "PendingApproval");
+        <div class="card fc-card">
+            <div class="fc-head">
+                <div>
+                    <h3 class="fc-title">@p.Label</h3>
+                    <code class="fc-code">@p.Key</code>
+                    <p class="fc-desc">@p.Description</p>
+                </div>
+                <div class="fc-value">
+                    <code>@(p.InForce?.ValueJson ?? p.DefaultJson)</code>
+                    <span class="fc-muted">@(p.InForce is null ? "Default (nothing approved yet)" : $"v{p.InForce.Version}, approved by {p.InForce.CheckerName}")</span>
+                </div>
+            </div>
+
+            @if (open is not null)
+            {
+                <div class="fc-pending">
+                    <div><strong>v@(open.Version) @(open.Status == "Draft" ? "draft" : "waiting for approval"):</strong> <code>@open.ValueJson</code>, effective @Wat(open.EffectiveFrom)</div>
+                    <div class="fc-muted">Proposed by @open.MakerName: @open.Reason</div>
+                    <div class="fc-actions">
+                        @if (open.MakerUserId == CurrentUserId)
+                        {
+                            <span class="fc-muted">A different person must approve this.</span>
+                        }
+                        else if (open.Status == "PendingApproval")
+                        {
+                            <input class="form-control form-control-sm fc-note" placeholder="Reason, to reject" @bind="decisionNotes[p.Key]" />
+                            <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => RejectPolicyAsync(p, open)">Reject</button>
+                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ApprovePolicyAsync(p, open)">Approve</button>
+                        }
+                    </div>
+                </div>
+            }
+            else if (proposing == p.Key)
+            {
+                <div class="fc-form">
+                    @if (p.ValueType == "Yes/No")
+                    {
+                        <select class="form-control form-control-sm" @bind="policyDraft.Value"><option value="true">Yes</option><option value="false">No</option></select>
+                    }
+                    else if (p.AllowedValues is { } allowed)
+                    {
+                        <select class="form-control form-control-sm" @bind="policyDraft.Value">
+                            @foreach (var a in allowed) { <option value="@($"\"{a}\"")">@a</option> }
+                        </select>
+                    }
+                    else
+                    {
+                        <input class="form-control form-control-sm" placeholder="Value as JSON, e.g. 12, [1,30], &quot;2026-10-01&quot; or null" @bind="policyDraft.Value" />
+                    }
+                    <label class="fc-muted">Effective from (blank for now) <input type="date" class="form-control form-control-sm" @bind="policyDraft.EffectiveFrom" /></label>
+                    <textarea class="form-control form-control-sm" rows="2" placeholder="Reason (required)" @bind="policyDraft.Reason"></textarea>
+                    <div class="fc-actions">
+                        <button class="btn btn-ghost btn-sm" @onclick="() => proposing = null">Cancel</button>
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ProposeAsync(p)">Send for approval</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="fc-actions"><button class="btn btn-ghost btn-sm" @onclick="() => StartProposal(p)">Propose a change</button></div>
+            }
+
+            @if (messages.TryGetValue(p.Key, out var msg))
+            {
+                <div class="@(msg.Ok ? "fc-ok" : "fc-err")">@msg.Text</div>
+            }
+
+            <details class="fc-details">
+                <summary>Versions (@p.Versions.Count)</summary>
+                <table class="fc-table">
+                    <thead><tr><th>Version</th><th>Value</th><th>Status</th><th>Effective</th><th>Maker</th><th>Checker</th><th>Reason</th></tr></thead>
+                    <tbody>
+                    @foreach (var v in p.Versions)
+                    {
+                        <tr>
+                            <td>v@(v.Version)</td>
+                            <td><code>@v.ValueJson</code></td>
+                            <td>@v.Status</td>
+                            <td>@Wat(v.EffectiveFrom)</td>
+                            <td>@v.MakerName</td>
+                            <td>@v.CheckerName</td>
+                            <td>@(v.RejectionReason ?? v.Reason)</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </details>
+        </div>
+    }
+}
+
+<style>
+    .fc-spin { animation: fc-spin 1s linear infinite; }
+    @@keyframes fc-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .fc-tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); }
+    .fc-tab { border: 1px solid var(--gray-200); background: white; border-radius: var(--radius-lg); padding: 6px 14px; font-size: var(--text-sm); cursor: pointer; }
+    .fc-tab.on { border-color: var(--primary-600); background: var(--primary-50); color: var(--primary-700); font-weight: 500; }
+    .fc-card { padding: var(--space-5) var(--space-6); margin-bottom: var(--space-4); }
+    .fc-head { display: flex; justify-content: space-between; gap: var(--space-4); }
+    .fc-title { font-size: var(--text-lg); margin: 0; }
+    .fc-code { font-size: var(--text-xs); color: var(--gray-500); }
+    .fc-desc { color: var(--gray-500); font-size: var(--text-sm); margin: 4px 0 0; max-width: 760px; }
+    .fc-pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+    .fc-pill.on { background: #d1fae5; color: #047857; }
+    .fc-pill.off { background: var(--gray-100); color: var(--gray-600); }
+    .fc-pill.other { background: #fef3c7; color: #92400e; }
+    .fc-facts { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); font-size: var(--text-sm); }
+    .fc-pending { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid #fcd34d; background: #fffbeb; border-radius: var(--radius-lg); font-size: var(--text-sm); }
+    .fc-form { display: grid; gap: var(--space-2); margin-top: var(--space-3); max-width: 640px; font-size: var(--text-sm); }
+    .fc-actions { display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; margin-top: var(--space-3); flex-wrap: wrap; }
+    .fc-note { max-width: 320px; }
+    .fc-value { text-align: right; display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; max-width: 320px; }
+    .fc-details { margin-top: var(--space-3); font-size: var(--text-sm); }
+    .fc-details summary { cursor: pointer; color: var(--gray-600); }
+    .fc-table { width: 100%; margin-top: var(--space-2); font-size: var(--text-xs); border-collapse: collapse; }
+    .fc-table th, .fc-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--gray-100); vertical-align: top; }
+    .fc-muted { color: var(--gray-500); font-size: var(--text-xs); }
+    .fc-ok { color: #047857; font-size: var(--text-sm); margin-top: var(--space-2); }
+    .fc-err { color: #b91c1c; font-size: var(--text-sm); margin-top: var(--space-2); }
+</style>
+
+@code {
+    private string tab = "switches";
+    private bool loading = true;
+    private bool busy;
+    private FinancialSwitchesView? view;
+    private List<ServicingPolicySettingDto> policies = [];
+    private readonly Dictionary<string, (bool Ok, string Text)> messages = [];
+    private readonly Dictionary<string, string?> decisionNotes = [];
+
+    private string? requesting;
+    private SwitchDraft draft = new();
+    private string? proposing;
+    private PolicyDraft policyDraft = new();
+
+    private Guid? CurrentUserId => AuthService.CurrentUser?.Id;
+
+    private sealed class SwitchDraft
+    {
+        public bool TurnOn { get; set; } = true;
+        public string? Programmes { get; set; }
+        public string? Products { get; set; }
+        public string? ApprovalReference { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    private sealed class PolicyDraft
+    {
+        public string? Value { get; set; }
+        public DateTime? EffectiveFrom { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        // Sequential: never two ApplicationService calls at once.
+        view = await AppService.GetFinancialSwitchesAsync();
+        policies = await AppService.GetServicingPoliciesAsync();
+        foreach (var s in view?.Switches ?? []) decisionNotes.TryAdd(s.Name, null);
+        foreach (var p in policies) decisionNotes.TryAdd(p.Key, null);
+        loading = false;
+    }
+
+    private void StartRequest(FinancialSwitchDto s)
+    {
+        messages.Remove(s.Name);
+        requesting = s.Name;
+        draft = new SwitchDraft { TurnOn = !s.IsOnHere, Programmes = s.ProgrammeScope, Products = s.ProductScope };
+    }
+
+    private async Task RequestAsync(FinancialSwitchDto s)
+    {
+        await DecideAsync(s.Name, () => AppService.RequestFinancialSwitchChangeAsync(
+            s.Name, draft.TurnOn, draft.Programmes, draft.Products, draft.ApprovalReference, draft.Reason ?? ""), "Sent for approval.");
+        if (messages.TryGetValue(s.Name, out var m) && m.Ok) requesting = null;
+    }
+
+    private Task ApproveAsync(FinancialSwitchDto s) =>
+        DecideAsync(s.Name, () => AppService.ApproveFinancialSwitchChangeAsync(s.Name, s.Revision, decisionNotes[s.Name]), "Approved.");
+
+    private Task RejectAsync(FinancialSwitchDto s) =>
+        DecideAsync(s.Name, () => AppService.RejectFinancialSwitchChangeAsync(s.Name, s.Revision, decisionNotes[s.Name] ?? ""), "Rejected.");
+
+    private Task WithdrawAsync(FinancialSwitchDto s) =>
+        DecideAsync(s.Name, () => AppService.WithdrawFinancialSwitchChangeAsync(s.Name), "Withdrawn.");
+
+    private void StartProposal(ServicingPolicySettingDto p)
+    {
+        messages.Remove(p.Key);
+        proposing = p.Key;
+        policyDraft = new PolicyDraft { Value = p.InForce?.ValueJson ?? p.DefaultJson };
+    }
+
+    private async Task ProposeAsync(ServicingPolicySettingDto p)
+    {
+        DateTime? effective = policyDraft.EffectiveFrom is { } d ? DateTime.SpecifyKind(d.Date, DateTimeKind.Utc) : null;
+        await DecideAsync(p.Key, () => AppService.ProposeServicingPolicyChangeAsync(p.Key, policyDraft.Value ?? "", effective, policyDraft.Reason ?? ""),
+            "Sent for approval.");
+        if (messages.TryGetValue(p.Key, out var m) && m.Ok) proposing = null;
+    }
+
+    private Task ApprovePolicyAsync(ServicingPolicySettingDto p, ServicingPolicyVersionDto v) =>
+        DecideAsync(p.Key, () => AppService.ApproveServicingPolicyVersionAsync(v.Id, v.Revision), "Approved.");
+
+    private Task RejectPolicyAsync(ServicingPolicySettingDto p, ServicingPolicyVersionDto v) =>
+        DecideAsync(p.Key, () => AppService.RejectServicingPolicyVersionAsync(v.Id, decisionNotes[p.Key] ?? ""), "Rejected.");
+
+    private async Task DecideAsync(string key, Func<Task<ApiResponse>> action, string done)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            // Re-read after every decision: someone else may have acted on the same row meanwhile.
+            await LoadAsync();
+            messages[key] = result.Success ? (true, done) : (false, result.Error ?? "Could not save.");
+            if (result.Success) decisionNotes[key] = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // Stored in UTC; shown in West Africa Time as the other admin pages do.
+    private static string Wat(DateTime? utc) => utc is { } at ? (at + TimeSpan.FromHours(1)).ToString("dd MMM yyyy HH:mm") : "";
+}

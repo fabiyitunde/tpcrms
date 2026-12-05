@@ -187,6 +187,10 @@
                 <span class="material-symbols-outlined nav-item-icon">admin_panel_settings</span>
                 @if (!Collapsed) { <span class="nav-item-text">Feature Access</span> }
             </NavLink>
+            <NavLink href="/admin/financial-controls" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">toggle_on</span>
+                @if (!Collapsed) { <span class="nav-item-text">Financial Controls</span> }
+            </NavLink>
             <NavLink href="/admin/products" class="nav-item">
                 <span class="material-symbols-outlined nav-item-icon">inventory_2</span>
                 @if (!Collapsed) { <span class="nav-item-text">Products</span> }
@@ -270,6 +274,21 @@
         </div>
     }
 
+    @* Risk managers are the second person on financial controls, and most are not administrators. *@
+    @if (IsRiskManager && !IsAdmin)
+    {
+        <div class="nav-section">
+            @if (!Collapsed)
+            {
+                <div class="nav-section-title">Risk Controls</div>
+            }
+            <NavLink href="/admin/financial-controls" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">toggle_on</span>
+                @if (!Collapsed) { <span class="nav-item-text">Financial Controls</span> }
+            </NavLink>
+        </div>
+    }
+
     <div class="nav-section">
         @if (!Collapsed)
         {
@@ -301,6 +320,7 @@
     private bool CanViewReports => User?.HasAnyRole("SystemAdmin", "RiskManager", "CreditOfficer", "HOReviewer", "Auditor") ?? false;
     private bool CanViewAudit => User?.HasAnyRole("SystemAdmin", "RiskManager", "Auditor") ?? false;
     private bool IsAdmin => User?.HasRole("SystemAdmin") ?? false;
+    private bool IsRiskManager => User?.HasRole("RiskManager") ?? false;
     private bool IsBillingManager => User?.HasRole("BillingManager") ?? false;
     private bool CanViewBilling => User?.HasAnyRole("SystemAdmin", "BillingManager") ?? false;
     private bool CanViewNamp => User?.HasAnyRole("SystemAdmin", "LoanOfficer", "CreditOfficer",
