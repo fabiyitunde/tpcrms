@@ -128,9 +128,9 @@ public class KfsPdfGenerator : IKfsPdfGenerator
                     t.ColumnsDefinition(c => { c.RelativeColumn(1); c.RelativeColumn(2); });
                     KfsRow(t, "Loan Amount",            $"{data.Currency} {data.LoanAmount:N2}",          true);
                     KfsRow(t, "Tenor",                  $"{data.TenorMonths} months",                    false);
-                    KfsRow(t, "Repayment Frequency",    "Monthly",                                        true);
-                    KfsRow(t, "Amortisation Method",    "Equal Monthly Installments (EMI)",              false);
-                    KfsRowHighlight(t, "Monthly Installment", $"{data.Currency} {data.MonthlyInstallment:N2}");
+                    KfsRow(t, "Repayment Frequency",    data.RepaymentFrequency ?? "Monthly",             true);
+                    KfsRow(t, "Amortisation Method",    data.AmortizationMethod ?? "Equal Monthly Installments (EMI)", false);
+                    KfsRowHighlight(t, data.RepaymentFrequency is null or "Monthly" ? "Monthly Installment" : "Average Instalment", $"{data.Currency} {data.MonthlyInstallment:N2}");
                 });
             });
 

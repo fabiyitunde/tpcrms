@@ -1,5 +1,6 @@
 using CRMS.Application.Common;
 using CRMS.Application.OfferLetter.Interfaces;
+using CRMS.Application.OfferLetter.Services;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using OL = CRMS.Domain.Aggregates.OfferLetter;
@@ -36,6 +37,7 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
     private readonly IKfsPdfGenerator _kfsGenerator;
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ServicingEstimateSettings _servicing;
 
     public GenerateOfferLetterHandler(
         ILoanApplicationRepository loanAppRepository,
@@ -47,8 +49,10 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
         IAmortisationSchedulePdfGenerator amortisationGenerator,
         IKfsPdfGenerator kfsGenerator,
         IFileStorageService fileStorage,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ServicingEstimateSettings? servicing = null)
     {
+        _servicing = servicing ?? new ServicingEstimateSettings();
         _loanAppRepository = loanAppRepository;
         _productRepository = productRepository;
         _committeeRepository = committeeRepository;
@@ -102,6 +106,7 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
             return ApplicationResult<OfferLetterResultDto>.Failure($"Failed to calculate repayment schedule: {scheduleResult.Error}");
 
         var schedule = scheduleResult.Value;
+        var wording = OfferScheduleWording.For(_servicing, await CoreBankingProductAsync(fineractProductId, ct), schedule);
 
         // Get committee conditions
         var committeeReview = await _committeeRepository.GetByLoanApplicationIdAsync(request.LoanApplicationId, ct);
@@ -140,6 +145,7 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
         try
         {
             // Build PDF data
+            // Stored as the source code; the letters print the wording's text for it.
             var scheduleSource = schedule.SourceLabel;
             var monthlyInstallment = schedule.Installments.Any()
                 ? schedule.Installments.Average(i => i.TotalDue)
@@ -155,8 +161,8 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
                 Currency: currency,
                 TenorMonths: approvedTenor,
                 InterestRatePerAnnum: approvedRate,
-                RepaymentFrequency: "Monthly",
-                AmortizationMethod: "Equal Installments (EMI)",
+                RepaymentFrequency: wording.RepaymentFrequency,
+                AmortizationMethod: wording.AmortizationMethod,
                 RepaymentSchedule: schedule.Installments.Select(i => new ScheduleInstallmentData(
                     InstallmentNumber: i.PeriodNumber,
                     DueDate: i.DueDate,
@@ -172,8 +178,9 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
                 Conditions: conditions,
                 BankName: request.BankName,
                 BranchName: request.BranchName,
-                ScheduleSource: scheduleSource,
-                Version: nextVersion
+                ScheduleSource: wording.ScheduleSource,
+                Version: nextVersion,
+                EstimateNotice: wording.EstimateNotice
             );
 
             // Generate PDF
@@ -188,12 +195,14 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
                 contentType: "application/pdf",
                 ct: ct);
 
-            // Generate supplementary documents (best-effort — failure does not block the offer letter)
+            // Generate supplementary documents (best-effort — failure does not block the offer letter).
+            // Where each was saved is recorded, so the downloads serve the documents issued.
+            string? schedulePath = null, kfsPath = null;
             try
             {
                 var amortBytes = await _amortisationGenerator.GenerateAsync(pdfData, ct);
                 var amortFileName = $"AmortisationSchedule_{loanApp.ApplicationNumber}_v{nextVersion}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf";
-                await _fileStorage.UploadAsync("amortisationschedules", $"{loanApp.ApplicationNumber}/{amortFileName}", amortBytes, "application/pdf", ct);
+                schedulePath = await _fileStorage.UploadAsync("amortisationschedules", $"{loanApp.ApplicationNumber}/{amortFileName}", amortBytes, "application/pdf", ct);
             }
             catch { /* Supplementary PDF failure is non-fatal */ }
 
@@ -225,13 +234,16 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
                     SecurityRequired: "As detailed in offer letter conditions",
                     BankName: request.BankName,
                     BranchName: request.BranchName,
-                    ComplaintChannel: "customercare@thebank.com | +234-800-000-0000"
+                    ComplaintChannel: "customercare@thebank.com | +234-800-000-0000",
+                    RepaymentFrequency: wording.KfsRepaymentFrequency,
+                    AmortizationMethod: wording.KfsAmortizationMethod
                 );
                 var kfsBytes = await _kfsGenerator.GenerateAsync(kfsData, ct);
                 var kfsFileName = $"KFS_{loanApp.ApplicationNumber}_v{nextVersion}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf";
-                await _fileStorage.UploadAsync("kfs", $"{loanApp.ApplicationNumber}/{kfsFileName}", kfsBytes, "application/pdf", ct);
+                kfsPath = await _fileStorage.UploadAsync("kfs", $"{loanApp.ApplicationNumber}/{kfsFileName}", kfsBytes, "application/pdf", ct);
             }
             catch { /* Supplementary PDF failure is non-fatal */ }
+            offerLetter.SetSupplementaryDocuments(schedulePath, kfsPath);
 
             // Calculate content hash
             using var sha256 = System.Security.Cryptography.SHA256.Create();
@@ -273,5 +285,15 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
             catch { /* ignore — the primary failure is what matters */ }
             return ApplicationResult<OfferLetterResultDto>.Failure($"Failed to generate offer letter: {ex.Message}");
         }
+    }
+
+    /// <summary>The core banking product, for the letter's wording only; read just when that wording
+    /// is switched on. Null when there is none or core banking does not answer.</summary>
+    private async Task<FineractLoanProduct?> CoreBankingProductAsync(int fineractProductId, CancellationToken ct)
+    {
+        if (!_servicing.ProductMethodWording || fineractProductId <= 0)
+            return null;
+        var product = await _fineractService.GetLoanProductAsync(fineractProductId, ct);
+        return product.IsSuccess ? product.Value : null;
     }
 }

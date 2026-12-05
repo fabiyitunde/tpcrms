@@ -1,3 +1,4 @@
+using CRMS.Application.Common;
 using CRMS.Domain.Common;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -11,15 +12,61 @@ namespace CRMS.Infrastructure.ExternalServices.FineractDirect;
 public class MockFineractDirectService : IFineractDirectService
 {
     private readonly ILogger _logger;
+    private readonly bool _perPeriodRate;
 
     /// <summary>Stands in for core banking's externalId uniqueness index (process-lifetime only).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> BookedLoansByExternalId = new();
 
-    public MockFineractDirectService(ILogger<MockFineractDirectService> logger) : this((ILogger)logger) { }
+    public MockFineractDirectService(ILogger<MockFineractDirectService> logger, ServicingEstimateSettings? servicing = null)
+        : this((ILogger)logger, servicing?.PerPeriodEstimateRate ?? false) { }
 
-    public MockFineractDirectService(ILogger logger)
+    /// <param name="perPeriodRate">Charge interest for the whole repayment period
+    /// (<see cref="ServicingEstimateSettings.PerPeriodEstimateRate"/>); off charges one month's.</param>
+    public MockFineractDirectService(ILogger logger, bool perPeriodRate = false)
     {
         _logger = logger;
+        _perPeriodRate = perPeriodRate;
+    }
+
+    /// <summary>
+    /// The interest rate for one repayment period, as a fraction. Core banking charges a period's
+    /// interest at the annual rate scaled to the period (calculation "same as repayment period", which
+    /// is how the CRMS books), so a loan repaid every 3 months pays 3 months' interest per instalment.
+    /// Without <paramref name="perPeriod"/> it is the old reading: one month's interest per instalment
+    /// whatever the interval, a third of a quarterly loan's interest (CRMSQA#8).
+    /// </summary>
+    internal static decimal PeriodicRate(ScheduleCalculationRequest request, bool perPeriod)
+    {
+        var rate = request.InterestRatePerPeriod / 100m;
+        if (!perPeriod)
+            return request.InterestRateFrequencyType == 3 ? rate / 12m : rate;
+
+        var every = Math.Max(1, request.RepaymentEvery);
+        // The rate a year, whichever way it is quoted. Weeks and days count against a 365-day year.
+        var annual = request.InterestRateFrequencyType == 2 ? rate * 12m : rate;
+        return request.RepaymentFrequencyType switch
+        {
+            0 => annual * every / 365m,      // days
+            1 => annual * every * 7m / 365m, // weeks
+            _ => annual * every / 12m        // months
+        };
+    }
+
+    /// <summary>The date instalment <paramref name="period"/> falls due (0 is disbursement). Weekly and
+    /// daily repayments step in days; the old reading stepped every product in months.</summary>
+    internal static DateTime DueDate(ScheduleCalculationRequest request, int period, bool perPeriod)
+    {
+        var start = request.ExpectedDisbursementDate;
+        if (!perPeriod)
+            return start.AddMonths(period * request.RepaymentEvery);
+
+        var every = Math.Max(1, request.RepaymentEvery);
+        return request.RepaymentFrequencyType switch
+        {
+            0 => start.AddDays(period * every),
+            1 => start.AddDays(period * every * 7),
+            _ => start.AddMonths(period * every)
+        };
     }
 
     public Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(
@@ -32,17 +79,11 @@ public class MockFineractDirectService : IFineractDirectService
         var principal = request.Principal;
         var numRepayments = request.NumberOfRepayments;
 
-        // Convert rate to periodic rate
-        decimal periodicRate;
-        if (request.InterestRateFrequencyType == 3) // Per Year
-            periodicRate = request.InterestRatePerPeriod / 100m / 12m;
-        else // Per Month
-            periodicRate = request.InterestRatePerPeriod / 100m;
+        var periodicRate = PeriodicRate(request, _perPeriodRate);
 
         decimal totalInterest = 0;
         decimal totalFees = 0;
         var outstanding = principal;
-        var startDate = request.ExpectedDisbursementDate;
 
         if (request.InterestType == 1) // Flat
         {
@@ -52,8 +93,8 @@ public class MockFineractDirectService : IFineractDirectService
 
             for (int i = 1; i <= numRepayments; i++)
             {
-                var fromDate = startDate.AddMonths((i - 1) * request.RepaymentEvery);
-                var dueDate = startDate.AddMonths(i * request.RepaymentEvery);
+                var fromDate = DueDate(request, i - 1, _perPeriodRate);
+                var dueDate = DueDate(request, i, _perPeriodRate);
 
                 var principalDue = i == numRepayments ? outstanding : principalPerPeriod;
                 outstanding -= principalDue;
@@ -81,8 +122,8 @@ public class MockFineractDirectService : IFineractDirectService
 
                 for (int i = 1; i <= numRepayments; i++)
                 {
-                    var fromDate = startDate.AddMonths((i - 1) * request.RepaymentEvery);
-                    var dueDate = startDate.AddMonths(i * request.RepaymentEvery);
+                    var fromDate = DueDate(request, i - 1, _perPeriodRate);
+                    var dueDate = DueDate(request, i, _perPeriodRate);
 
                     var interestDue = Math.Round(outstanding * periodicRate, 2);
                     var principalDue = i == numRepayments ? outstanding : Math.Round(emi - interestDue, 2);
@@ -109,8 +150,8 @@ public class MockFineractDirectService : IFineractDirectService
 
                 for (int i = 1; i <= numRepayments; i++)
                 {
-                    var fromDate = startDate.AddMonths((i - 1) * request.RepaymentEvery);
-                    var dueDate = startDate.AddMonths(i * request.RepaymentEvery);
+                    var fromDate = DueDate(request, i - 1, _perPeriodRate);
+                    var dueDate = DueDate(request, i, _perPeriodRate);
 
                     var interestDue = Math.Round(outstanding * periodicRate, 2);
                     var principalDue = i == numRepayments ? outstanding : principalPerPeriod;

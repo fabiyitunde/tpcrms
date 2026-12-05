@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using CRMS.Application.Common;
 using CRMS.Domain.Common;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -26,12 +27,13 @@ public class FineractDirectService : IFineractDirectService
 
     public FineractDirectService(
         HttpClient httpClient,
-        ILogger<FineractDirectService> logger)
+        ILogger<FineractDirectService> logger,
+        ServicingEstimateSettings? servicing = null)
     {
         _httpClient = httpClient;
         _logger = logger;
         _jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        _fallbackCalculator = new MockFineractDirectService(logger);
+        _fallbackCalculator = new MockFineractDirectService(logger, servicing?.PerPeriodEstimateRate ?? false);
     }
 
     public async Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(

@@ -85,7 +85,11 @@ public record RhshfOfferDocumentData(
 
     /// <summary>Schedule B: the whole facility by component — inputs, services, packaging excess and
     /// each charge — footing to the approved amount, each charge marked with how it is paid.</summary>
-    IReadOnlyList<RhshfOfferSummaryRow>? Summary = null);
+    IReadOnlyList<RhshfOfferSummaryRow>? Summary = null,
+
+    /// <summary>Describe interest as core banking charges it on every loan the CRMS books: per repayment
+    /// period, not daily (Servicing:ProductMethodWording, CRMSQA#8). False keeps the old daily wording.</summary>
+    bool PerPeriodInterestWording = false);
 
 /// <summary>One approved EOP's part of the facility.</summary>
 public record RhshfOfferEopSchedule(

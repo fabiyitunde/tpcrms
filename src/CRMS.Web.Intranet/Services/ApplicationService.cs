@@ -2289,6 +2289,20 @@ public partial class ApplicationService
     {
         try
         {
+            // CRMSQA#8: the schedule issued with the letter, or core banking's, labelled honestly.
+            if (_sp.GetRequiredService<CRMS.Application.Common.ServicingEstimateSettings>().CoreBankingScheduleDownload)
+            {
+                var handler = _sp.GetRequiredService<CRMS.Application.OfferLetter.Queries.DownloadOfferScheduleHandler>();
+                var result = await handler.Handle(new CRMS.Application.OfferLetter.Queries.DownloadOfferScheduleQuery(
+                    offerLetterId, _bankSettings.BankName, _bankSettings.BranchName));
+                if (!result.IsSuccess || result.Data is null)
+                {
+                    _logger.LogWarning("Amortisation schedule for offer letter {Id} unavailable: {Error}", offerLetterId, result.Error);
+                    return (null, null);
+                }
+                return (result.Data.Bytes, result.Data.FileName);
+            }
+
             var repo = _sp.GetRequiredService<IOfferLetterRepository>();
             var letter = await repo.GetByIdAsync(offerLetterId);
             if (letter == null) return (null, null);
@@ -2359,6 +2373,19 @@ public partial class ApplicationService
     {
         try
         {
+            // CRMSQA#8: the KFS issued with the offer, never a rebuilt one.
+            if (_sp.GetRequiredService<CRMS.Application.Common.ServicingEstimateSettings>().StoredKfsDownload)
+            {
+                var handler = _sp.GetRequiredService<CRMS.Application.OfferLetter.Queries.DownloadOfferKfsHandler>();
+                var result = await handler.Handle(new CRMS.Application.OfferLetter.Queries.DownloadOfferKfsQuery(offerLetterId));
+                if (!result.IsSuccess || result.Data is null)
+                {
+                    _logger.LogWarning("KFS for offer letter {Id} unavailable: {Error}", offerLetterId, result.Error);
+                    return (null, null);
+                }
+                return (result.Data.Bytes, result.Data.FileName);
+            }
+
             var repo = _sp.GetRequiredService<IOfferLetterRepository>();
             var letter = await repo.GetByIdAsync(offerLetterId);
             if (letter == null) return (null, null);

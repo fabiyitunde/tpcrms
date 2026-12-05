@@ -1,3 +1,5 @@
+using CRMS.Application.Common;
+using CRMS.Application.Namp.Services;
 using System.Text.Json;
 using CRMS.Domain.Aggregates.Namp;
 using CRMS.Domain.Enums;
@@ -28,6 +30,7 @@ public class NampWebhookController : ControllerBase
     private readonly ILocationRepository _locationRepo;
     private readonly NampSettings _settings;
     private readonly ILogger<NampWebhookController> _logger;
+    private readonly ServicingEstimateSettings _servicing;
 
     public NampWebhookController(
         INampStagingRepository stagingRepo,
@@ -37,7 +40,8 @@ public class NampWebhookController : ControllerBase
         IFineractDirectService fineract,
         ILocationRepository locationRepo,
         IOptions<NampSettings> settings,
-        ILogger<NampWebhookController> logger)
+        ILogger<NampWebhookController> logger,
+        ServicingEstimateSettings? servicing = null)
     {
         _stagingRepo = stagingRepo;
         _nampAppRepo = nampAppRepo;
@@ -47,6 +51,7 @@ public class NampWebhookController : ControllerBase
         _locationRepo = locationRepo;
         _settings = settings.Value;
         _logger = logger;
+        _servicing = servicing ?? new ServicingEstimateSettings();
     }
 
     /// <summary>
@@ -301,56 +306,18 @@ public class NampWebhookController : ControllerBase
 
     private async Task<NampPortalOfferDetails> BuildOfferDetailsAsync(NampApplication app, CancellationToken ct)
     {
-        var interestRate = app.ApprovedInterestRate ?? app.FineractNominalInterestRate ?? 9m;
-        decimal? monthlyInstallment = null;
-        decimal? totalInterest = null;
-        decimal? totalRepayable = null;
-        var fineractDataAvailable = false;
-
-        if (app.FineractProductId.HasValue && app.LoanAmount.HasValue && app.RequestedTenorMonths.HasValue)
-        {
-            try
-            {
-                // The schedule of the loan deployment will book: same product, customer, amount, tenor and rate.
-                var result = await _fineract.PreviewBookingScheduleAsync(new LoanSchedulePreviewRequest(
-                    ClientId: app.FineractClientId ?? 0,
-                    ProductId: app.FineractProductId.Value,
-                    Principal: app.LoanAmount.Value,
-                    TenorMonths: app.RequestedTenorMonths.Value,
-                    InterestRatePerAnnum: interestRate,
-                    ExpectedDisbursementDate: DateTime.UtcNow.Date), ct);
-                if (result.IsSuccess)
-                {
-                    var schedule = result.Value;
-                    var firstInstallment = schedule.Installments.FirstOrDefault(i => i.PeriodNumber == 1);
-                    monthlyInstallment = firstInstallment?.TotalDue;
-                    totalInterest = schedule.TotalInterest;
-                    totalRepayable = schedule.TotalRepayment;
-                    // Still true for the CRMS's estimate, as the portal has always read it; whether to tell
-                    // the portal which kind it got (schedule.FromCoreBanking) is the portal team's call.
-                    fineractDataAvailable = true;
-                }
-                else
-                {
-                    _logger.LogWarning("NAMP portal status: Fineract schedule calc failed for {Ref} — {Error}",
-                        app.ApplicationReference, result.Error);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "NAMP portal status: Fineract schedule calc threw for {Ref}", app.ApplicationReference);
-            }
-        }
+        // Shared with the tests; the instalment and the missing-rate rule follow the Servicing switches.
+        var figures = await NampOfferFigures.BuildAsync(app, _fineract, _servicing, _logger, ct);
 
         return new NampPortalOfferDetails
         {
             ApprovedAmount = app.LoanAmount,
             ApprovedTenorMonths = app.RequestedTenorMonths,
-            InterestRatePerAnnum = interestRate,
-            MonthlyInstallment = monthlyInstallment,
-            TotalInterest = totalInterest,
-            TotalRepayable = totalRepayable,
-            FineractDataAvailable = fineractDataAvailable
+            InterestRatePerAnnum = figures.InterestRatePerAnnum,
+            MonthlyInstallment = figures.Instalment,
+            TotalInterest = figures.TotalInterest,
+            TotalRepayable = figures.TotalRepayable,
+            FineractDataAvailable = figures.Available
         };
     }
 
@@ -811,7 +778,11 @@ public sealed class NampPortalOfferDetails
 {
     public decimal? ApprovedAmount { get; set; }
     public int? ApprovedTenorMonths { get; set; }
-    public decimal InterestRatePerAnnum { get; set; }
+    /// <summary>The annual rate core banking set for the loan. Null when none has been read yet (only
+    /// with Servicing:NampRequireInterestRate on; before, 9% was assumed), and then no figures are sent.</summary>
+    public decimal? InterestRatePerAnnum { get; set; }
+    /// <summary>The instalment the offer letter prints: the schedule's average instalment with
+    /// Servicing:NampPortalInstalmentAsLetter on, the first instalment with it off.</summary>
     public decimal? MonthlyInstallment { get; set; }
     public decimal? TotalInterest { get; set; }
     public decimal? TotalRepayable { get; set; }
