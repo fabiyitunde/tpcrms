@@ -1,6 +1,7 @@
 using CRMS.Application.PartyExposure;
 using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
+using CRMS.Domain.Interfaces;
 using Xunit;
 
 namespace CRMS.Application.Tests.PartyExposure;
@@ -126,6 +127,79 @@ public class PartyExposureRulesTests
         Assert.Equal(200_000m, balance.Overdue);
         Assert.Equal(40, balance.DaysPastDue);
         Assert.Equal(600_000m, balance.Outstanding);
+    }
+
+    private static FineractLoanDetail Loan(decimal totalOverdue, DateTime? overdueSince, bool summaryReported,
+        params (DateTime Due, decimal Outstanding)[] schedule)
+        => new(1, "LN-1", "NAMP", "Active", 300, 900_000m, 900_000m, 15m, 6, Now.AddMonths(-3), Now.AddMonths(3),
+            new FineractLoanSummary(1_000_000m, 400_000m, 600_000m, 900_000m, 300_000m, 600_000m, 100_000m, 100_000m, 0m,
+                0m, 0m, 0m, 0m, 0m, 0m, totalOverdue, overdueSince),
+            schedule.Select((s, i) => new FineractSchedulePeriod(i + 1, s.Due.AddMonths(-1), s.Due, 0m, 0m, 0m, 0m, 0m, 0m,
+                0m, 0m, s.Outstanding, 0m, s.Outstanding, s.Outstanding == 0m)).ToList(),
+            SummaryReported: summaryReported);
+
+    [Fact]
+    public void Core_banking_balance_takes_its_arrears_figures_not_the_schedule_sum()
+    {
+        // Core banking is still inside its grace period on the instalment 10 days late, so it reports
+        // only the older one; the CRMS's own sum would have counted both.
+        var loan = Loan(100_000m, Now.AddDays(-40), summaryReported: true,
+            (Now.AddDays(-40), 100_000m), (Now.AddDays(-10), 100_000m), (Now.AddDays(20), 100_000m));
+
+        var balance = PartyExposureRules.BalanceFromCoreBanking(loan, Now);
+
+        Assert.Equal(100_000m, balance.Overdue);
+        Assert.Equal(40, balance.DaysPastDue);
+        Assert.Equal(600_000m, balance.Outstanding);
+        Assert.Equal(900_000m, balance.Disbursed);
+        Assert.Equal(OverdueSources.CoreBankingArrears, balance.OverdueSource);
+    }
+
+    [Fact]
+    public void Core_banking_balance_with_nothing_overdue_reads_zero_days()
+    {
+        var balance = PartyExposureRules.BalanceFromCoreBanking(Loan(0m, null, summaryReported: true), Now);
+
+        Assert.Equal(0m, balance.Overdue);
+        Assert.Equal(0, balance.DaysPastDue);
+        Assert.Equal(OverdueSources.CoreBankingArrears, balance.OverdueSource);
+    }
+
+    [Fact]
+    public void Core_banking_answer_without_a_summary_falls_back_to_the_schedule_and_says_so()
+    {
+        var loan = Loan(0m, null, summaryReported: false,
+            (Now.AddDays(-40), 100_000m), (Now.AddDays(-10), 100_000m), (Now.AddDays(20), 100_000m));
+
+        var balance = PartyExposureRules.BalanceFromCoreBanking(loan, Now);
+
+        Assert.Equal(200_000m, balance.Overdue);
+        Assert.Equal(40, balance.DaysPastDue);
+        Assert.Equal(OverdueSources.CrmsSchedule, balance.OverdueSource);
+    }
+
+    [Fact]
+    public void Reply_labels_where_a_live_overdue_figure_came_from()
+    {
+        var candidates = new[]
+        {
+            Candidate(loanId: 1, reference: "NAMP-1"),
+            Candidate(loanId: 2, reference: "NAMP-2"),
+            Candidate(loanId: 3, reference: "NAMP-3"),
+        };
+        var balances = new Dictionary<long, LiveBalance?>
+        {
+            [1] = new(1_000_000m, 750_000m, 50_000m, 12, null, Now, OverdueSources.CoreBankingArrears),
+            // Switch off: the CRMS's own figure, unlabelled, as before.
+            [2] = new(1_000_000m, 750_000m, 50_000m, 12, null, Now),
+            [3] = null,
+        };
+
+        var reply = PartyExposureRules.BuildResponse("r1", Query(), candidates, balances, 200, Key, "1", Now);
+
+        Assert.Equal(OverdueSources.CoreBankingArrears, reply.Relationships.Single(r => r.CaseReference == "NAMP-1").OverdueSource);
+        Assert.Null(reply.Relationships.Single(r => r.CaseReference == "NAMP-2").OverdueSource);
+        Assert.Null(reply.Relationships.Single(r => r.CaseReference == "NAMP-3").OverdueSource);
     }
 
     // ── Reply ────────────────────────────────────────────────────────────────────────────────────

@@ -32,6 +32,14 @@
                             <div class="field-chip-label">Disbursed Amount</div>
                             <div class="field-chip-value">@d.DisbursedAmount.ToString("N2")</div>
                         </div>
+                        @* Core banking's date, which interest runs from; the time above is when the officer booked it. *@
+                        @if (d.CoreBankingDisbursedOn is { } disbursedOn)
+                        {
+                            <div class="field-chip">
+                                <div class="field-chip-label">Disbursement Date (Core Banking)</div>
+                                <div class="field-chip-value">@disbursedOn.ToString("MMM dd, yyyy")</div>
+                            </div>
+                        }
                         @* Only on attempts from before the bank took over paying suppliers directly. *@
                         @if (!string.IsNullOrEmpty(d.SupplierAccountNumber))
                         {

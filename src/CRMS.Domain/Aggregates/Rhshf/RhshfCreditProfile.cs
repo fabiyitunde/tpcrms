@@ -1345,7 +1345,8 @@ public class RhshfCreditProfile : AggregateRoot
     /// case stays at Disbursement, not regressed to an earlier stage.</summary>
     public Result RecordDisbursementAttempt(
         Guid disbursementOfficerId, decimal disbursedAmount,
-        RhshfDisbursementStatus status, long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason)
+        RhshfDisbursementStatus status, long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason,
+        DateOnly? coreBankingDisbursedOn = null)
     {
         if (Status != RhshfCaseStatus.UnderReview || InternalStage != RhshfInternalStage.Disbursement)
             return Result.Failure("Case is not at the disbursement stage.");
@@ -1354,7 +1355,7 @@ public class RhshfCreditProfile : AggregateRoot
 
         _disbursements.Add(new RhshfDisbursement(
             Id, CurrentCycleNumber, disbursementOfficerId, disbursedAmount,
-            status, fineractLoanId, fineractLoanAccountNumber, failureReason));
+            status, fineractLoanId, fineractLoanAccountNumber, failureReason, coreBankingDisbursedOn));
 
         if (status == RhshfDisbursementStatus.Booked)
         {

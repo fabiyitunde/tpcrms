@@ -209,6 +209,8 @@ public class RhshfDisbursementConfiguration : IEntityTypeConfiguration<RhshfDisb
         builder.Property(x => x.SupplierName).HasMaxLength(200);
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.FailureReason).HasColumnType("longtext");
+        // Additive and nullable: rows booked before CRMSQA#9 have no core banking date.
+        builder.Property(x => x.CoreBankingDisbursedOn).HasColumnType("date");
     }
 }
 

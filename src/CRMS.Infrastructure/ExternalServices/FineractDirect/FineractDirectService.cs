@@ -360,7 +360,8 @@ public class FineractDirectService : IFineractDirectService
                 MaturityDate: ParseFineractDate(loanResponse.Timeline?.ExpectedMaturityDate),
                 Summary: summary,
                 RepaymentSchedule: schedulePeriods,
-                InArrears: loanResponse.InArrears
+                InArrears: loanResponse.InArrears,
+                SummaryReported: loanResponse.Summary != null
             ));
         }
         catch (TaskCanceledException) when (ct.IsCancellationRequested)
@@ -902,6 +903,23 @@ public class FineractDirectService : IFineractDirectService
     private static readonly int[] DisbursedLoanStatusCodes = [300, 600, 601, 602, 700];
 
     /// <summary>
+    /// The externalId sent on the disbursement transaction: the loan's own CRMS reference (or its core
+    /// banking id when it has none), "-DISB", and the attempt's UTC time to the millisecond. The time is
+    /// there because core banking keeps a reversed transaction's externalId: once a disbursement is undone
+    /// there, a fixed reference would make every later disbursement of that loan fail as a duplicate.
+    /// It is not what stops a double disbursement; the loan's status check before disbursing is.
+    /// </summary>
+    public static string DisbursementExternalId(string? loanExternalId, long loanId, DateTime utcNow)
+    {
+        const int maxLength = 100; // core banking's external_id column
+        var suffix = $"-DISB-{utcNow:yyyyMMddHHmmssfff}";
+        var loanRef = string.IsNullOrWhiteSpace(loanExternalId) ? $"CRMS-LOAN-{loanId}" : loanExternalId.Trim();
+        if (loanRef.Length > maxLength - suffix.Length)
+            loanRef = loanRef[..(maxLength - suffix.Length)];
+        return loanRef + suffix;
+    }
+
+    /// <summary>
     /// Approve (when still pending) and disburse a loan that already exists in Fineract, then read back
     /// the generated account number. A failure at either step returns Success with Disbursed=false and the
     /// loanId intact, so the caller can report "not disbursed" and a later retry can resume this same loan.
@@ -980,7 +998,10 @@ public class FineractDirectService : IFineractDirectService
             ["locale"] = "en",
             ["actualDisbursementDate"] = formattedDate,
             ["transactionAmount"] = request.Principal,
-            ["note"] = $"Disbursed automatically by CRMS booking workflow ({command})"
+            ["note"] = $"Disbursed automatically by CRMS booking workflow ({command})",
+            // The disbursement is a loan transaction; without its own reference it could not be traced
+            // back to the CRMS. Core banking holds transaction externalIds unique.
+            ["externalId"] = DisbursementExternalId(request.ExternalId, loanId, DateTime.UtcNow)
         };
 
         HttpResponseMessage disburseResponse;

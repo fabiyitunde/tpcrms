@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
+using CRMS.Domain.Interfaces;
 
 namespace CRMS.Application.PartyExposure;
 
@@ -33,9 +34,12 @@ public record ExposureCandidate(
     DateTime RoleSince,
     DateTime? RoleEnded);
 
-/// <summary>A booked loan's position as core banking reports it.</summary>
+/// <summary>A booked loan's position as core banking reports it. <paramref name="OverdueSource"/> says
+/// where the overdue amount and days past due came from (<see cref="OverdueSources"/>); null when the
+/// reply is not to say.</summary>
 public record LiveBalance(
-    decimal? Disbursed, decimal Outstanding, decimal Overdue, int DaysPastDue, DateTime? Maturity, DateTime AsOf);
+    decimal? Disbursed, decimal Outstanding, decimal Overdue, int DaysPastDue, DateTime? Maturity, DateTime AsOf,
+    string? OverdueSource = null);
 
 public static class ObligorTypes
 {
@@ -168,7 +172,8 @@ public static class PartyExposureRules
 
     /// <summary>
     /// Overdue is what is still owed on instalments already due; days past due run from the oldest
-    /// of those. Computed from the schedule because the loan summary carries no arrears figure.
+    /// of those. The CRMS's own reckoning from the schedule; it ignores core banking's grace and
+    /// arrears tolerance, so it can disagree with core banking's arrears figure.
     /// </summary>
     public static LiveBalance BalanceFrom(
         decimal principalDisbursed, decimal totalOutstanding, DateTime? maturity,
@@ -178,6 +183,27 @@ public static class PartyExposureRules
         var overdue = due.Sum(i => i.Outstanding);
         var dpd = due.Count == 0 ? 0 : (int)(now.Date - due.Min(i => i.DueDate).Date).TotalDays;
         return new LiveBalance(principalDisbursed, totalOutstanding, overdue, dpd, maturity, now);
+    }
+
+    /// <summary>
+    /// The loan's balance with core banking's own overdue amount and overdue-since date, the figures
+    /// the NAMP partner already receives, so Farmer 360 and the partner agree. Only when core banking's
+    /// answer carried no summary does it fall back to the schedule, and the source says so.
+    /// </summary>
+    public static LiveBalance BalanceFromCoreBanking(FineractLoanDetail loan, DateTime now)
+    {
+        if (!loan.SummaryReported)
+        {
+            var fromSchedule = BalanceFrom(
+                loan.Summary.PrincipalDisbursed, loan.Summary.TotalOutstanding, loan.MaturityDate,
+                loan.RepaymentSchedule.Where(p => p.Period > 0).Select(p => (p.DueDate, p.TotalOutstanding)), now);
+            return fromSchedule with { OverdueSource = OverdueSources.CrmsSchedule };
+        }
+
+        return new LiveBalance(
+            loan.Summary.PrincipalDisbursed, loan.Summary.TotalOutstanding,
+            loan.Summary.TotalOverdue, loan.Summary.DaysOverdue(now), loan.MaturityDate, now,
+            OverdueSources.CoreBankingArrears);
     }
 
     // ── Party grouping and identity conflicts ────────────────────────────────────────────────────
@@ -347,7 +373,8 @@ public static class PartyExposureRules
             source,
             live?.AsOf,
             c.RoleSince,
-            c.RoleEnded ?? closed);
+            c.RoleEnded ?? closed,
+            source == BalanceSources.CoreBankingLive ? live!.OverdueSource : null);
     }
 
     /// <summary>

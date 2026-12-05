@@ -103,8 +103,29 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
                 booking.NotDisbursedAdvice,
                 ct);
 
+        var disbursedOn = await CoreBankingDisbursementDateAsync(booking.LoanId, ct);
         return await RecordAndSaveAsync(
-            profile, request, booking.LoanId, booking.LoanAccountNumber, null, ct);
+            profile, request, booking.LoanId, booking.LoanAccountNumber, null, ct, disbursedOn);
+    }
+
+    /// <summary>The disbursement date core banking holds for the loan, read back once it has been
+    /// disbursed (CRMSQA#9): the date its interest and schedule run from, which need not be the day
+    /// the officer pressed the button. The money has moved by now, so a failed read never fails the
+    /// booking; the date is simply left blank.</summary>
+    private async Task<DateOnly?> CoreBankingDisbursementDateAsync(long loanId, CancellationToken ct)
+    {
+        try
+        {
+            var loan = await _fineract.GetLoanDetailAsync(loanId, ct);
+            return loan.IsSuccess && loan.Value.DisbursementDate is { } date
+                ? DateOnly.FromDateTime(date)
+                : null;
+        }
+        catch (Exception)
+        {
+            // Including a timeout: recording the booked loan matters more than its date.
+            return null;
+        }
     }
 
     /// <summary>The stable, unique reference core banking stores on the loan as its externalId. A case
@@ -114,13 +135,15 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
 
     private async Task<ApplicationResult> RecordAndSaveAsync(
         RhshfCreditProfile profile, BookRhshfDisbursementCommand request,
-        long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason, CancellationToken ct)
+        long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason, CancellationToken ct,
+        DateOnly? coreBankingDisbursedOn = null)
     {
         // Never surface the core-banking vendor name to officers — sanitise raw service errors too.
         failureReason = Sanitize(failureReason);
         var status = failureReason is null ? RhshfDisbursementStatus.Booked : RhshfDisbursementStatus.Failed;
         var result = profile.RecordDisbursementAttempt(
-            request.DisbursementOfficerId, profile.ApprovedAmount!.Value, status, fineractLoanId, fineractLoanAccountNumber, failureReason);
+            request.DisbursementOfficerId, profile.ApprovedAmount!.Value, status, fineractLoanId, fineractLoanAccountNumber, failureReason,
+            coreBankingDisbursedOn);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 

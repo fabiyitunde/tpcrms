@@ -243,6 +243,113 @@ public class BookRhshfDisbursementHandlerTests
         Assert.Equal(RhshfDisbursementStatus.Failed, profile.Disbursements.Single().Status);
     }
 
+    // ── Core banking's disbursement date (CRMSQA#9) ──────────────────────────────────────────────
+
+    private static FineractLoanDetail LoanDisbursedOn(DateTime? date) => new(
+        9001, "LN-009001", "RHSHF", "Active", 300, TotalEopValue, TotalEopValue, 9.5m, 1, date, null,
+        new FineractLoanSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), [], SummaryReported: true);
+
+    [Fact]
+    public async Task Book_StoresCoreBankingsDisbursementDate_NotTheOfficersClock()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+            // Core banking's business date can differ from the day the officer pressed the button.
+            LoanDetail = LoanDisbursedOn(new DateTime(2026, 11, 30)),
+        };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+
+        var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.True(result.IsSuccess);
+        var attempt = Assert.Single(profile.Disbursements);
+        Assert.Equal(new DateOnly(2026, 11, 30), attempt.CoreBankingDisbursedOn);
+        Assert.Equal(9001, fineract.LastLoanDetailId);
+        // The officer's booking time is kept as it was.
+        Assert.True((DateTime.UtcNow - attempt.BookedAt).TotalMinutes < 1);
+    }
+
+    [Fact]
+    public async Task Book_CoreBankingCannotBeReadBack_StillRecordsTheBooking_WithoutADate()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+            LoanDetailFailure = "Core banking timed out",
+        };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+
+        var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(RhshfInternalStage.Active, profile.InternalStage);
+        var attempt = Assert.Single(profile.Disbursements);
+        Assert.Equal(RhshfDisbursementStatus.Booked, attempt.Status);
+        Assert.Null(attempt.CoreBankingDisbursedOn);
+    }
+
+    [Fact]
+    public async Task Book_NotDisbursed_DoesNotAskForADisbursementDate()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingResult = new FineractBookingResult(9001, "", true, true, false, "Approved"),
+            LoanDetail = LoanDisbursedOn(new DateTime(2026, 11, 30)),
+        };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+
+        await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.Null(fineract.LastLoanDetailId);
+        Assert.Null(Assert.Single(profile.Disbursements).CoreBankingDisbursedOn);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task History_ShowsCoreBankingsDate_OnlyWhenSwitchedOn(bool switchedOn)
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+            LoanDetail = LoanDisbursedOn(new DateTime(2026, 11, 30)),
+        };
+        var repo = new FakeProfileRepository(profile);
+        await new BookRhshfDisbursementHandler(repo, new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork())
+            .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        var history = await new CRMS.Application.Rhshf.Queries.GetRhshfDisbursementHistoryHandler(
+                repo, new FakeNames(), new CRMS.Application.Common.CoreBankingFactSettings { RhshfCoreBankingDisbursementDate = switchedOn })
+            .Handle(new CRMS.Application.Rhshf.Queries.GetRhshfDisbursementHistoryQuery(profile.Reference));
+
+        var row = Assert.Single(history.Data!);
+        Assert.Equal(switchedOn ? new DateOnly(2026, 11, 30) : null, row.CoreBankingDisbursedOn);
+    }
+
+    private class FakeNames : CRMS.Application.Common.IUserNameResolver
+    {
+        public Task<string> ResolveAsync(Guid userId, CancellationToken ct = default) => Task.FromResult("Officer");
+        public Task<string?> ResolveAsync(Guid? userId, CancellationToken ct = default) => Task.FromResult<string?>("Officer");
+        public Task<IReadOnlyDictionary<Guid, string>> ResolveManyAsync(IEnumerable<Guid> userIds, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyDictionary<Guid, string>>(userIds.Distinct().ToDictionary(id => id, _ => "Officer"));
+    }
+
     private class FakeProfileRepository : IRhshfCreditProfileRepository
     {
         private readonly RhshfCreditProfile? _profile;
@@ -310,7 +417,19 @@ public class BookRhshfDisbursementHandlerTests
         public Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(ScheduleCalculationRequest request, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task<Result<ClientAccountSummary>> GetClientAccountsAsync(long clientId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<Result<FineractLoanDetail>> GetLoanDetailAsync(long loanId, CancellationToken ct = default) => throw new NotSupportedException();
+        public FineractLoanDetail? LoanDetail { get; set; }
+        public string? LoanDetailFailure { get; set; }
+        public long? LastLoanDetailId { get; private set; }
+
+        public Task<Result<FineractLoanDetail>> GetLoanDetailAsync(long loanId, CancellationToken ct = default)
+        {
+            LastLoanDetailId = loanId;
+            if (LoanDetailFailure is not null)
+                return Task.FromResult(Result.Failure<FineractLoanDetail>(LoanDetailFailure));
+            if (LoanDetail is null)
+                throw new NotSupportedException();
+            return Task.FromResult(Result.Success(LoanDetail));
+        }
         public Task<Result<CustomerExposure>> GetCustomerExposureAsync(long clientId, string accountNumber, string customerName, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Result<FineractClientInfo>> GetClientByIdAsync(long clientId, CancellationToken ct = default) => throw new NotSupportedException();
     }

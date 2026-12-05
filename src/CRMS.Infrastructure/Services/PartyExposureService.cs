@@ -1,4 +1,5 @@
 using System.Reflection;
+using CRMS.Application.Common;
 using CRMS.Application.PartyExposure;
 using CRMS.Application.Rhshf.Webhooks;
 using CRMS.Domain.Aggregates.PartyExposure;
@@ -36,6 +37,7 @@ public class PartyExposureService : IPartyExposureService
     private readonly IRhshfOfferRepository _rhshfOffers;
     private readonly IFineractDirectService _coreBanking;
     private readonly PartyExposureSettings _settings;
+    private readonly CoreBankingFactSettings _facts;
     private readonly string _hashKey;
     private readonly ILogger<PartyExposureService> _logger;
 
@@ -46,13 +48,15 @@ public class PartyExposureService : IPartyExposureService
         IFineractDirectService coreBanking,
         IOptions<PartyExposureSettings> settings,
         IOptions<RhshfSettings> rhshfSettings,
-        ILogger<PartyExposureService> logger)
+        ILogger<PartyExposureService> logger,
+        CoreBankingFactSettings? facts = null)
     {
         _db = db;
         _rhshfProfiles = rhshfProfiles;
         _rhshfOffers = rhshfOffers;
         _coreBanking = coreBanking;
         _settings = settings.Value;
+        _facts = facts ?? new CoreBankingFactSettings();
         _hashKey = ResolveHashKey(_settings, rhshfSettings.Value);
         _logger = logger;
     }
@@ -333,7 +337,7 @@ public class PartyExposureService : IPartyExposureService
             .ToDictionaryAsync(p => p.Id, ct);
         var booked = (await _db.RhshfDisbursements.AsNoTracking()
                 .Where(d => ids.Contains(d.RhshfCreditProfileId) && d.Status == RhshfDisbursementStatus.Booked)
-                .Select(d => new { d.RhshfCreditProfileId, d.FineractLoanId, d.FineractLoanAccountNumber, d.DisbursedAmount, d.BookedAt })
+                .Select(d => new { d.RhshfCreditProfileId, d.FineractLoanId, d.FineractLoanAccountNumber, d.DisbursedAmount, d.BookedAt, d.CoreBankingDisbursedOn })
                 .ToListAsync(ct))
             .GroupBy(d => d.RhshfCreditProfileId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.BookedAt).First());
@@ -361,13 +365,21 @@ public class PartyExposureService : IPartyExposureService
                     PartyExposureRules.RhshfStatus(c.Status, c.InternalStage),
                     creditStatus.GetValueOrDefault(c.Id),
                     c.ApprovedAmount, loan?.DisbursedAmount, m.Guarantee,
-                    c.CreatedAt, c.DecidedAt, loan?.BookedAt, c.UpdatedAt,
+                    c.CreatedAt, c.DecidedAt, loan is null ? null : RhshfDisbursedAt(loan.BookedAt, loan.CoreBankingDisbursedOn), c.UpdatedAt,
                     loan?.FineractLoanId, loan?.FineractLoanAccountNumber,
                     m.Key.Bvn, m.Key.Nin, m.Key.Nuban ?? (m.Key.Type == RelationshipTypes.Borrower ? c.BoaAccountNumber : null),
                     m.Matched, m.Since, m.Ended);
             })
             .ToList();
     }
+
+    /// <summary>An RH-SHF loan's disbursement date: core banking's once that is switched on and known
+    /// (CRMSQA#9), otherwise when the officer booked it, as before. Core banking's is a calendar date,
+    /// sent as midnight UTC.</summary>
+    private DateTime? RhshfDisbursedAt(DateTime bookedAt, DateOnly? coreBankingDisbursedOn)
+        => _facts.RhshfCoreBankingDisbursementDate && coreBankingDisbursedOn is { } on
+            ? on.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
+            : bookedAt;
 
     /// <summary>
     /// One record found by several identifiers (BVN and NIN on the same guarantor, say) is one
@@ -418,6 +430,10 @@ public class PartyExposureService : IPartyExposureService
                 if (detail.IsFailure)
                     return (id, (LiveBalance?)null);
                 var d = detail.Value;
+                // Core banking's arrears figures, so Farmer 360 agrees with what the NAMP partner is
+                // sent (CRMSQA#9); the CRMS's own sum of the schedule until that is switched on.
+                if (_facts.ExposureOverdueFromCoreBanking)
+                    return (id, (LiveBalance?)PartyExposureRules.BalanceFromCoreBanking(d, DateTime.UtcNow));
                 return (id, (LiveBalance?)PartyExposureRules.BalanceFrom(
                     d.Summary.PrincipalDisbursed, d.Summary.TotalOutstanding, d.MaturityDate,
                     d.RepaymentSchedule.Where(p => p.Period > 0).Select(p => (p.DueDate, p.TotalOutstanding)),
