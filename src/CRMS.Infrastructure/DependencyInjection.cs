@@ -124,7 +124,17 @@ public static class DependencyInjection
 
         // Fineract Direct — direct Fineract API for schedule preview + customer exposure
         var fineractSection = configuration.GetSection(FineractDirectSettings.SectionName);
-        if (fineractSection.Exists() && !fineractSection.GetValue<bool>("UseMock"))
+        if (configuration.GetValue<bool>("CoreBanking:UseSimulator"))
+        {
+            // The in-memory core banking (loans, transactions, GL, standing instructions) behind the real
+            // client, so nothing reaches the sandbox. Off unless set; state lasts until the app restarts.
+            services.AddSingleton(_ => new ExternalServices.FineractDirect.Simulator.CoreBankingSimulator().WithDemoData());
+            services.AddHttpClient<IFineractDirectService, FineractDirectService>(client =>
+                    client.BaseAddress = new Uri(ExternalServices.FineractDirect.Simulator.CoreBankingSimulator.BaseAddress))
+                .ConfigurePrimaryHttpMessageHandler(sp => new ExternalServices.FineractDirect.Simulator.SimulatedFineractHandler(
+                    sp.GetRequiredService<ExternalServices.FineractDirect.Simulator.CoreBankingSimulator>()));
+        }
+        else if (fineractSection.Exists() && !fineractSection.GetValue<bool>("UseMock"))
         {
             services.Configure<FineractDirectSettings>(fineractSection);
             services.AddTransient<FineractDirectAuthHandler>();

@@ -1,0 +1,692 @@
+using System.Net;
+
+namespace CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
+
+/// <summary>
+/// An in-memory core banking (Fineract fork) for tests and for running the CRMS without the sandbox.
+/// It keeps the behaviours the CRMS has to defend against, not an idealised ledger:
+/// <list type="bullet">
+/// <item>A loan transaction's externalId is unique, and a duplicate is refused with core banking's
+/// generic data-integrity error, which does not say which field clashed. There is no lookup by
+/// externalId: the only way back to a transaction is reading the loan with its transactions.</item>
+/// <item>An Idempotency-Key header is accepted and ignored. The same request sent twice without an
+/// externalId posts twice.</item>
+/// <item>A write can be committed and then answered with a timeout (<see cref="TimeoutAfterCommit"/>),
+/// so the caller cannot tell from the response whether it took effect.</item>
+/// <item>A repayment larger than what is owed is accepted and the loan becomes OVERPAID (700).</item>
+/// <item>Undo has no guard against reversing a transaction twice, and does not check that the
+/// transaction belongs to the loan named in the request.</item>
+/// <item>GL journal entries come from accounting rules and can be made to appear late
+/// (<see cref="JournalEntryDelay"/>) or not at all (<see cref="DropJournalEntries"/>).</item>
+/// <item>Standing instructions debit the linked savings account all-or-nothing when
+/// <see cref="RunStandingInstructions"/> runs, and failures show only in the run history.</item>
+/// </list>
+/// The HTTP surface is <see cref="SimulatedFineractHandler"/>, so the real
+/// <see cref="FineractDirectService"/> runs against it unchanged. Thread-safe: every operation takes
+/// one lock, as a single database would serialise conflicting writes.
+/// </summary>
+public sealed class CoreBankingSimulator
+{
+    private readonly object _gate = new();
+    private long _nextClientId = 1000;
+    private long _nextSavingsId = 5000;
+    private long _nextLoanId = 9000;
+    private long _nextTransactionId = 70000;
+    private long _nextJournalId = 1;
+    private long _nextStandingInstructionId = 300;
+    private long _nextRunId = 1;
+
+    private readonly Dictionary<long, SimClient> _clients = [];
+    private readonly Dictionary<long, SimSavingsAccount> _savings = [];
+    private readonly Dictionary<int, SimLoanProduct> _products = [];
+    private readonly Dictionary<long, SimLoan> _loans = [];
+    private readonly Dictionary<long, SimTransaction> _transactions = [];
+    private readonly List<SimJournalEntry> _journal = [];
+    private readonly List<SimStandingInstructionRun> _runs = [];
+    private readonly List<SimulatedCall> _calls = [];
+    private readonly Dictionary<string, int> _timeoutsAfterCommit = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Queue<(HttpStatusCode Status, string Message)>> _rejections = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The base address the simulated client uses. Any host works; the handler routes on the path.</summary>
+    public const string BaseAddress = "https://core-banking.simulator/fineract-provider/api/v1/";
+
+    /// <summary>An HttpClient whose requests this simulator answers.</summary>
+    public HttpClient CreateHttpClient() => new(new SimulatedFineractHandler(this)) { BaseAddress = new Uri(BaseAddress) };
+
+    /// <summary>The CRMS's real core banking client, talking to this simulator.</summary>
+    public FineractDirectService CreateFineractDirectService(Microsoft.Extensions.Logging.ILogger<FineractDirectService>? logger = null) =>
+        new(CreateHttpClient(), logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<FineractDirectService>.Instance);
+
+    /// <summary>
+    /// A small book to run the CRMS against when CoreBanking:UseSimulator is on: one product (id 1),
+    /// and one customer with a funded savings account whose BOA account number is 0000000001.
+    /// </summary>
+    public CoreBankingSimulator WithDemoData()
+    {
+        AddLoanProduct(1, "Simulated Agric Loan", 9m, defaultNumberOfRepayments: 6);
+        var client = AddClient("Simulated Customer", externalId: "22200000001", mobileNo: "08000000001");
+        AddSavingsAccount(client.Id, "0000000001", balance: 5_000_000m);
+        return this;
+    }
+
+    /// <summary>The simulator's clock. Tests set it to move time on (journal delays, due dates).</summary>
+    public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    public DateOnly Today => DateOnly.FromDateTime(UtcNow());
+
+    /// <summary>How long after a transaction its GL journal entries become visible. Zero by default.</summary>
+    public TimeSpan JournalEntryDelay { get; set; } = TimeSpan.Zero;
+
+    /// <summary>When true, transactions post with no GL journal entries at all (a broken accounting rule).</summary>
+    public bool DropJournalEntries { get; set; }
+
+    // ── Fault injection ──────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The next <paramref name="times"/> calls of <paramref name="operation"/> (create, approve,
+    /// disburse, repayment, undo) are committed and then answered with a timeout.</summary>
+    public void TimeoutAfterCommit(string operation, int times = 1)
+    {
+        lock (_gate) _timeoutsAfterCommit[operation] = _timeoutsAfterCommit.GetValueOrDefault(operation) + times;
+    }
+
+    /// <summary>The next call of <paramref name="operation"/> is refused, with nothing committed.</summary>
+    public void RejectNext(string operation, HttpStatusCode status, string message)
+    {
+        lock (_gate)
+        {
+            if (!_rejections.TryGetValue(operation, out var queue))
+                _rejections[operation] = queue = new Queue<(HttpStatusCode, string)>();
+            queue.Enqueue((status, message));
+        }
+    }
+
+    internal bool TakeTimeoutAfterCommit(string operation)
+    {
+        lock (_gate)
+        {
+            if (_timeoutsAfterCommit.GetValueOrDefault(operation) <= 0) return false;
+            _timeoutsAfterCommit[operation]--;
+            return true;
+        }
+    }
+
+    internal (HttpStatusCode Status, string Message)? TakeRejection(string operation)
+    {
+        lock (_gate)
+            return _rejections.TryGetValue(operation, out var queue) && queue.Count > 0 ? queue.Dequeue() : null;
+    }
+
+    /// <summary>Every request the HTTP surface received, in order: for asserting what was sent.</summary>
+    public IReadOnlyList<SimulatedCall> Calls
+    {
+        get { lock (_gate) return _calls.ToList(); }
+    }
+
+    internal void RecordCall(SimulatedCall call)
+    {
+        lock (_gate) _calls.Add(call);
+    }
+
+    // ── Reference data ───────────────────────────────────────────────────────────────────────────
+
+    public SimClient AddClient(string displayName, string? externalId = null, int officeId = 1, string officeName = "Head Office", string? mobileNo = null)
+    {
+        lock (_gate)
+        {
+            var client = new SimClient(_nextClientId++, displayName, officeId, officeName, externalId, mobileNo);
+            _clients[client.Id] = client;
+            return client;
+        }
+    }
+
+    /// <summary>A savings account. <paramref name="externalId"/> is the BOA account number booking resolves.</summary>
+    public SimSavingsAccount AddSavingsAccount(long clientId, string externalId, decimal balance = 0m)
+    {
+        lock (_gate)
+        {
+            if (!_clients.ContainsKey(clientId)) throw new InvalidOperationException($"No client {clientId}.");
+            var id = _nextSavingsId++;
+            var account = new SimSavingsAccount(id, $"SAV{id:D9}", externalId, clientId) { Balance = balance };
+            _savings[id] = account;
+            return account;
+        }
+    }
+
+    public SimLoanProduct AddLoanProduct(int id, string name, decimal annualInterestRate, int defaultNumberOfRepayments = 6,
+        int repaymentEvery = 1, bool equalInstallments = false, bool flat = false, string currencyCode = "NGN")
+    {
+        lock (_gate)
+        {
+            var product = new SimLoanProduct(id, name, name.Length > 4 ? name[..4].ToUpperInvariant() : name.ToUpperInvariant(),
+                annualInterestRate, defaultNumberOfRepayments, repaymentEvery, equalInstallments, flat, currencyCode);
+            _products[id] = product;
+            return product;
+        }
+    }
+
+    public void CreditSavings(long savingsId, decimal amount)
+    {
+        lock (_gate) Savings(savingsId).Balance += amount;
+    }
+
+    // ── Reads ────────────────────────────────────────────────────────────────────────────────────
+
+    public SimClient? FindClient(long id) { lock (_gate) return _clients.GetValueOrDefault(id); }
+    public SimSavingsAccount? FindSavings(long id) { lock (_gate) return _savings.GetValueOrDefault(id); }
+    public SimSavingsAccount? FindSavingsByExternalId(string externalId)
+    {
+        lock (_gate) return _savings.Values.FirstOrDefault(s => string.Equals(s.ExternalId, externalId, StringComparison.Ordinal));
+    }
+    public SimLoanProduct? FindProduct(int id) { lock (_gate) return _products.GetValueOrDefault(id); }
+    public IReadOnlyList<SimLoanProduct> Products { get { lock (_gate) return _products.Values.OrderBy(p => p.Id).ToList(); } }
+    public SimLoan? FindLoan(long id) { lock (_gate) return _loans.GetValueOrDefault(id); }
+    public SimLoan? FindLoanByExternalId(string externalId)
+    {
+        lock (_gate) return _loans.Values.FirstOrDefault(l => string.Equals(l.ExternalId, externalId, StringComparison.Ordinal));
+    }
+    public IReadOnlyList<SimLoan> LoansOfClient(long clientId) { lock (_gate) return _loans.Values.Where(l => l.ClientId == clientId).ToList(); }
+    public IReadOnlyList<SimSavingsAccount> SavingsOfClient(long clientId) { lock (_gate) return _savings.Values.Where(s => s.ClientId == clientId).ToList(); }
+    public IReadOnlyList<SimClient> Clients { get { lock (_gate) return _clients.Values.ToList(); } }
+
+    public SimTransaction? FindTransaction(long id) { lock (_gate) return _transactions.GetValueOrDefault(id); }
+
+    public IReadOnlyList<SimTransaction> TransactionsOf(long loanId)
+    {
+        lock (_gate) return _transactions.Values.Where(t => t.LoanId == loanId).OrderBy(t => t.Id).ToList();
+    }
+
+    /// <summary>Journal entries visible now, filtered as GET /journalentries filters.</summary>
+    public IReadOnlyList<SimJournalEntry> JournalEntries(long? loanId = null, string? transactionId = null, int? glAccountId = null)
+    {
+        lock (_gate)
+        {
+            var now = UtcNow();
+            return _journal
+                .Where(j => j.VisibleFromUtc <= now)
+                .Where(j => loanId is null || j.LoanId == loanId)
+                .Where(j => transactionId is null || string.Equals(j.TransactionRef, transactionId, StringComparison.OrdinalIgnoreCase))
+                .Where(j => glAccountId is null || j.GlAccount.Id == glAccountId)
+                .OrderBy(j => j.Id)
+                .ToList();
+        }
+    }
+
+    public IReadOnlyList<SimStandingInstructionRun> StandingInstructionRuns(long? clientId = null, long? fromAccountId = null,
+        DateOnly? from = null, DateOnly? to = null)
+    {
+        lock (_gate)
+            return _runs
+                .Where(r => clientId is null || r.ClientId == clientId)
+                .Where(r => fromAccountId is null || r.SavingsId == fromAccountId)
+                .Where(r => from is null || r.ExecutionDate >= from)
+                .Where(r => to is null || r.ExecutionDate <= to)
+                .OrderBy(r => r.Id)
+                .ToList();
+    }
+
+    // ── Loan lifecycle ───────────────────────────────────────────────────────────────────────────
+
+    public SimResult<SimLoan> CreateLoan(long clientId, int productId, decimal principal, int numberOfRepayments, int repaymentEvery,
+        decimal annualInterestRate, DateOnly expectedDisbursementDate, DateOnly submittedOn, string? externalId,
+        long? linkAccountId, bool createStandingInstruction)
+    {
+        lock (_gate)
+        {
+            if (!_clients.ContainsKey(clientId))
+                return SimResult<SimLoan>.NotFound("error.msg.client.id.invalid", $"Client with identifier {clientId} does not exist");
+            if (!_products.TryGetValue(productId, out var product))
+                return SimResult<SimLoan>.NotFound("error.msg.loanproduct.id.invalid", $"Loan product with identifier {productId} does not exist");
+            if (principal <= 0)
+                return SimResult<SimLoan>.Validation("principal", "The parameter `principal` must be greater than 0.");
+            if (!string.IsNullOrWhiteSpace(externalId) && _loans.Values.Any(l => l.ExternalId == externalId))
+                return SimResult<SimLoan>.DataIntegrity();
+            if (linkAccountId is { } link && !_savings.ContainsKey(link))
+                return SimResult<SimLoan>.NotFound("error.msg.savingsaccount.id.invalid", $"Savings account with identifier {link} does not exist");
+
+            var id = _nextLoanId++;
+            var loan = new SimLoan(id, $"LN{id:D9}", clientId, productId, product.Name)
+            {
+                ExternalId = string.IsNullOrWhiteSpace(externalId) ? null : externalId,
+                Principal = principal,
+                ApprovedPrincipal = principal,
+                AnnualInterestRate = annualInterestRate,
+                NumberOfRepayments = Math.Max(1, numberOfRepayments),
+                RepaymentEvery = Math.Max(1, repaymentEvery),
+                EqualInstallments = product.EqualInstallments,
+                Flat = product.Flat,
+                Status = SimLoanStatus.SubmittedAndPendingApproval,
+                SubmittedOn = submittedOn,
+                ExpectedDisbursementDate = expectedDisbursementDate,
+                LinkAccountId = linkAccountId,
+                CreateStandingInstruction = createStandingInstruction && linkAccountId is not null,
+            };
+            loan.Schedule.AddRange(BuildSchedule(principal, loan.NumberOfRepayments, loan.RepaymentEvery, annualInterestRate,
+                expectedDisbursementDate, loan.EqualInstallments, loan.Flat));
+            _loans[id] = loan;
+            return SimResult<SimLoan>.Ok(loan);
+        }
+    }
+
+    public SimResult<SimLoan> Approve(long loanId, DateOnly approvedOn, decimal? approvedAmount)
+    {
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var loan))
+                return SimResult<SimLoan>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (loan.Status != SimLoanStatus.SubmittedAndPendingApproval)
+                return SimResult<SimLoan>.Rule("error.msg.loan.approve.account.is.not.submitted.and.pending.state",
+                    "Loan Account Approval is not allowed. Loan Account is not in submitted and pending approval state.");
+            loan.Status = SimLoanStatus.Approved;
+            loan.ApprovedOn = approvedOn;
+            if (approvedAmount is > 0) loan.ApprovedPrincipal = approvedAmount.Value;
+            return SimResult<SimLoan>.Ok(loan);
+        }
+    }
+
+    public SimResult<SimTransaction> Disburse(long loanId, DateOnly disbursedOn, decimal? amount, bool toSavings)
+    {
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var loan))
+                return SimResult<SimTransaction>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (loan.Status != SimLoanStatus.Approved)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.disbursal.account.is.not.approve.not.disbursed.state",
+                    "Loan Disbursal is not allowed. Loan Account is not in approved and not disbursed state.");
+            if (disbursedOn > Today)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.disbursal.cannot.be.a.future.date",
+                    "The date on which a loan is disbursed cannot be in the future.");
+            if (toSavings && loan.LinkAccountId is null)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.linked.savings.account.not.found",
+                    "Linked savings account is not available for this loan.");
+
+            var principal = amount is > 0 ? amount.Value : loan.ApprovedPrincipal;
+            loan.Principal = principal;
+            loan.DisbursedOn = disbursedOn;
+            loan.Schedule.Clear();
+            loan.Schedule.AddRange(BuildSchedule(principal, loan.NumberOfRepayments, loan.RepaymentEvery, loan.AnnualInterestRate,
+                disbursedOn, loan.EqualInstallments, loan.Flat));
+            loan.Status = SimLoanStatus.Active;
+            if (loan.CreateStandingInstruction)
+                loan.StandingInstructionId = _nextStandingInstructionId++;
+
+            var tx = NewTransaction(loan, SimTransactionType.Disbursement, disbursedOn, principal, externalId: null, idempotencyKey: null);
+            tx.PrincipalPortion = principal;
+            if (toSavings) _savings[loan.LinkAccountId!.Value].Balance += principal;
+            PostJournal(tx, reversal: false);
+            Recalculate(loan);
+            return SimResult<SimTransaction>.Ok(tx);
+        }
+    }
+
+    /// <summary>
+    /// POST /loans/{id}/transactions?command=repayment. <paramref name="idempotencyKey"/> is recorded and
+    /// otherwise ignored, as core banking ignores it.
+    /// </summary>
+    public SimResult<SimTransaction> Repay(long loanId, DateOnly transactionDate, decimal amount, string? externalId, string? idempotencyKey = null)
+    {
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var loan))
+                return SimResult<SimTransaction>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (amount <= 0)
+                return SimResult<SimTransaction>.Validation("transactionAmount", "The parameter `transactionAmount` must be greater than 0.");
+            if (loan.Status is not (SimLoanStatus.Active or SimLoanStatus.Overpaid))
+                return SimResult<SimTransaction>.Rule("error.msg.loan.repayment.account.is.not.active",
+                    "Loan Repayment (or its types) or Waiver is not allowed. Loan Account is not active.");
+            if (transactionDate > Today)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.cannot.be.a.future.date",
+                    "The transaction date cannot be in the future.");
+            if (loan.DisbursedOn is { } disbursed && transactionDate < disbursed)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.cannot.be.before.disbursement.date",
+                    "The transaction date cannot be before the loan disbursement date.");
+            // The unique index on the transaction table, reported the way core banking reports any
+            // integrity failure: without saying which column.
+            if (!string.IsNullOrWhiteSpace(externalId) && _transactions.Values.Any(t => t.ExternalId == externalId))
+                return SimResult<SimTransaction>.DataIntegrity();
+
+            var tx = NewTransaction(loan, SimTransactionType.Repayment, transactionDate, amount,
+                string.IsNullOrWhiteSpace(externalId) ? null : externalId, idempotencyKey);
+            Recalculate(loan);
+            PostJournal(tx, reversal: false);
+            return SimResult<SimTransaction>.Ok(tx);
+        }
+    }
+
+    /// <summary>
+    /// POST /loans/{loanId}/transactions/{transactionId}?command=undo. As core banking: the transaction is
+    /// found by id alone, whichever loan the path names, and undoing one already undone is accepted and
+    /// posts its GL reversal again.
+    /// </summary>
+    public SimResult<SimTransaction> Undo(long pathLoanId, long transactionId)
+    {
+        lock (_gate)
+        {
+            if (!_transactions.TryGetValue(transactionId, out var tx))
+                return SimResult<SimTransaction>.NotFound("error.msg.loan.transaction.id.invalid",
+                    $"Transaction with identifier {transactionId} does not exist for loan with identifier {pathLoanId}.");
+            if (tx.Type == SimTransactionType.Disbursement)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.update.not.allowed",
+                    "A disbursement is undone with the undoDisbursal command, not by undoing the transaction.");
+            var loan = _loans[tx.LoanId];
+            tx.Reversed = true;
+            tx.UndoCount++;
+            Recalculate(loan);
+            PostJournal(tx, reversal: true);
+            return SimResult<SimTransaction>.Ok(tx);
+        }
+    }
+
+    /// <summary>
+    /// Core banking's nightly standing-instruction job for <paramref name="runDate"/>: for each active
+    /// loan with an instruction, everything due by that date is debited from the linked savings account
+    /// in one go, or nothing is and the run history says why.
+    /// </summary>
+    public IReadOnlyList<SimStandingInstructionRun> RunStandingInstructions(DateOnly runDate)
+    {
+        lock (_gate)
+        {
+            var runs = new List<SimStandingInstructionRun>();
+            foreach (var loan in _loans.Values.Where(l => l.Status == SimLoanStatus.Active && l.StandingInstructionId is not null).ToList())
+            {
+                var due = loan.Schedule.Where(p => p.Due <= runDate).Sum(p => p.Outstanding);
+                if (due <= 0) continue;
+                var savings = _savings[loan.LinkAccountId!.Value];
+                SimStandingInstructionRun run;
+                if (savings.Balance >= due)
+                {
+                    savings.Balance -= due;
+                    var tx = NewTransaction(loan, SimTransactionType.Repayment, runDate, due, externalId: null, idempotencyKey: null);
+                    tx.ViaStandingInstruction = true;
+                    Recalculate(loan);
+                    PostJournal(tx, reversal: false);
+                    run = new SimStandingInstructionRun(_nextRunId++, loan.StandingInstructionId!.Value, loan.Id, savings.Id, loan.ClientId,
+                        due, true, runDate, null, tx.Id);
+                }
+                else
+                {
+                    run = new SimStandingInstructionRun(_nextRunId++, loan.StandingInstructionId!.Value, loan.Id, savings.Id, loan.ClientId,
+                        due, false, runDate,
+                        $"Insufficient account balance. Available {savings.Balance:0.00}, required {due:0.00}.", null);
+                }
+                _runs.Add(run);
+                runs.Add(run);
+            }
+            return runs;
+        }
+    }
+
+    // ── Internals ────────────────────────────────────────────────────────────────────────────────
+
+    private SimSavingsAccount Savings(long id) =>
+        _savings.TryGetValue(id, out var s) ? s : throw new InvalidOperationException($"No savings account {id}.");
+
+    private SimTransaction NewTransaction(SimLoan loan, SimTransactionType type, DateOnly date, decimal amount, string? externalId, string? idempotencyKey)
+    {
+        var tx = new SimTransaction(_nextTransactionId++, loan.Id, type, date, amount)
+        {
+            ExternalId = externalId,
+            IdempotencyKeySent = idempotencyKey,
+            SubmittedAtUtc = UtcNow(),
+        };
+        _transactions[tx.Id] = tx;
+        return tx;
+    }
+
+    /// <summary>
+    /// Replays the loan's live transactions over a clean schedule, as core banking reprocesses after an
+    /// undo: each repayment pays the oldest instalment's interest, then its principal; what is left over
+    /// is overpayment.
+    /// </summary>
+    private void Recalculate(SimLoan loan)
+    {
+        foreach (var p in loan.Schedule) { p.PrincipalPaid = 0; p.InterestPaid = 0; }
+        loan.Overpaid = 0;
+        foreach (var tx in _transactions.Values.Where(t => t.LoanId == loan.Id && t.Type == SimTransactionType.Repayment)
+                     .OrderBy(t => t.Date).ThenBy(t => t.Id))
+        {
+            tx.PrincipalPortion = tx.InterestPortion = tx.OverpaymentPortion = 0;
+            if (tx.Reversed) continue;
+            var left = tx.Amount;
+            foreach (var p in loan.Schedule.OrderBy(p => p.Number))
+            {
+                if (left <= 0) break;
+                var interest = Math.Min(left, p.InterestDue - p.InterestPaid);
+                p.InterestPaid += interest; tx.InterestPortion += interest; left -= interest;
+                var principal = Math.Min(left, p.PrincipalDue - p.PrincipalPaid);
+                p.PrincipalPaid += principal; tx.PrincipalPortion += principal; left -= principal;
+            }
+            tx.OverpaymentPortion = left;
+            loan.Overpaid += left;
+            tx.OutstandingAfter = loan.Schedule.Sum(p => p.PrincipalDue - p.PrincipalPaid);
+        }
+
+        if (loan.Status is SimLoanStatus.Active or SimLoanStatus.Closed or SimLoanStatus.Overpaid)
+        {
+            var outstanding = loan.Schedule.Sum(p => p.Outstanding);
+            loan.Status = outstanding > 0 ? SimLoanStatus.Active
+                : loan.Overpaid > 0 ? SimLoanStatus.Overpaid
+                : SimLoanStatus.Closed;
+        }
+    }
+
+    private void PostJournal(SimTransaction tx, bool reversal)
+    {
+        if (DropJournalEntries) return;
+        var now = UtcNow();
+        var visible = now + JournalEntryDelay;
+        var lines = new List<(SimGlAccount Account, bool Debit, decimal Amount)>();
+        if (tx.Type == SimTransactionType.Disbursement)
+        {
+            lines.Add((SimGlAccount.LoanPortfolio, true, tx.Amount));
+            lines.Add((SimGlAccount.FundSource, false, tx.Amount));
+        }
+        else
+        {
+            // A reversal undoes what the repayment posted when it was made, so read its original split
+            // from the entries already written rather than from the portions as they now stand.
+            if (reversal)
+            {
+                var original = _journal.Where(j => j.LoanTransactionId == tx.Id && !j.IsReversal).ToList();
+                foreach (var j in original) lines.Add((j.GlAccount, !j.Debit, j.Amount));
+            }
+            else
+            {
+                lines.Add((SimGlAccount.FundSource, true, tx.Amount));
+                if (tx.PrincipalPortion > 0) lines.Add((SimGlAccount.LoanPortfolio, false, tx.PrincipalPortion));
+                if (tx.InterestPortion > 0) lines.Add((SimGlAccount.InterestIncome, false, tx.InterestPortion));
+                if (tx.OverpaymentPortion > 0) lines.Add((SimGlAccount.OverpaymentLiability, false, tx.OverpaymentPortion));
+            }
+        }
+        foreach (var (account, debit, amount) in lines)
+            _journal.Add(new SimJournalEntry(_nextJournalId++, tx.LoanId, tx.Id, $"L{tx.Id}", account, debit, amount, tx.Date, now, visible, reversal));
+    }
+
+    /// <summary>
+    /// Monthly instalments. Equal principal unless the product is equal-instalment; interest on the
+    /// declining balance unless the product is flat. Rounded to kobo, with the last instalment taking
+    /// the rounding so principal adds up exactly.
+    /// </summary>
+    internal static List<SimSchedulePeriod> BuildSchedule(decimal principal, int numberOfRepayments, int repaymentEvery,
+        decimal annualInterestRate, DateOnly start, bool equalInstallments, bool flat)
+    {
+        var periods = new List<SimSchedulePeriod>();
+        var rate = annualInterestRate / 100m / 12m * repaymentEvery;
+        var balance = principal;
+        decimal? emi = null;
+        if (equalInstallments && !flat && rate > 0)
+        {
+            var factor = (decimal)Math.Pow((double)(1 + rate), numberOfRepayments);
+            emi = Math.Round(principal * rate * factor / (factor - 1), 2, MidpointRounding.AwayFromZero);
+        }
+        var from = start;
+        for (var n = 1; n <= numberOfRepayments; n++)
+        {
+            var due = start.AddMonths(n * repaymentEvery);
+            var interest = Math.Round((flat ? principal : balance) * rate, 2, MidpointRounding.AwayFromZero);
+            decimal principalDue = n == numberOfRepayments
+                ? balance
+                : emi is { } e ? e - interest : Math.Round(principal / numberOfRepayments, 2, MidpointRounding.AwayFromZero);
+            principalDue = Math.Min(principalDue, balance);
+            balance -= principalDue;
+            periods.Add(new SimSchedulePeriod(n, from, due, principalDue, interest, balance));
+            from = due;
+        }
+        return periods;
+    }
+}
+
+public enum SimLoanStatus
+{
+    SubmittedAndPendingApproval = 100,
+    Approved = 200,
+    Active = 300,
+    Closed = 600,
+    Overpaid = 700,
+}
+
+public enum SimTransactionType
+{
+    Disbursement = 1,
+    Repayment = 2,
+}
+
+public sealed record SimClient(long Id, string DisplayName, int OfficeId, string OfficeName, string? ExternalId, string? MobileNo);
+
+public sealed record SimLoanProduct(int Id, string Name, string ShortName, decimal AnnualInterestRate, int DefaultNumberOfRepayments,
+    int RepaymentEvery, bool EqualInstallments, bool Flat, string CurrencyCode);
+
+public sealed class SimSavingsAccount(long id, string accountNo, string externalId, long clientId)
+{
+    public long Id { get; } = id;
+    public string AccountNo { get; } = accountNo;
+    public string ExternalId { get; } = externalId;
+    public long ClientId { get; } = clientId;
+    public decimal Balance { get; set; }
+}
+
+public sealed class SimLoan(long id, string accountNo, long clientId, int productId, string productName)
+{
+    public long Id { get; } = id;
+    public string AccountNo { get; } = accountNo;
+    public long ClientId { get; } = clientId;
+    public int ProductId { get; } = productId;
+    public string ProductName { get; } = productName;
+    public string? ExternalId { get; init; }
+    public decimal Principal { get; set; }
+    public decimal ApprovedPrincipal { get; set; }
+    public decimal AnnualInterestRate { get; init; }
+    public int NumberOfRepayments { get; init; }
+    public int RepaymentEvery { get; init; }
+    public bool EqualInstallments { get; init; }
+    public bool Flat { get; init; }
+    public SimLoanStatus Status { get; set; }
+    public DateOnly SubmittedOn { get; init; }
+    public DateOnly ExpectedDisbursementDate { get; init; }
+    public DateOnly? ApprovedOn { get; set; }
+    public DateOnly? DisbursedOn { get; set; }
+    public long? LinkAccountId { get; init; }
+    public bool CreateStandingInstruction { get; init; }
+    public long? StandingInstructionId { get; set; }
+    public decimal Overpaid { get; set; }
+    public List<SimSchedulePeriod> Schedule { get; } = [];
+
+    public decimal PrincipalOutstanding => Schedule.Sum(p => p.PrincipalDue - p.PrincipalPaid);
+    public decimal InterestOutstanding => Schedule.Sum(p => p.InterestDue - p.InterestPaid);
+    public decimal TotalOutstanding => PrincipalOutstanding + InterestOutstanding;
+    public DateOnly? MaturityDate => Schedule.Count == 0 ? null : Schedule[^1].Due;
+
+    public static string StatusText(SimLoanStatus status) => status switch
+    {
+        SimLoanStatus.SubmittedAndPendingApproval => "Submitted and pending approval",
+        SimLoanStatus.Approved => "Approved",
+        SimLoanStatus.Active => "Active",
+        SimLoanStatus.Closed => "Closed (obligations met)",
+        SimLoanStatus.Overpaid => "Overpaid",
+        _ => status.ToString(),
+    };
+
+    public static string StatusCode(SimLoanStatus status) => status switch
+    {
+        SimLoanStatus.SubmittedAndPendingApproval => "loanStatusType.submitted.and.pending.approval",
+        SimLoanStatus.Approved => "loanStatusType.approved",
+        SimLoanStatus.Active => "loanStatusType.active",
+        SimLoanStatus.Closed => "loanStatusType.closed.obligations.met",
+        SimLoanStatus.Overpaid => "loanStatusType.overpaid",
+        _ => status.ToString(),
+    };
+}
+
+public sealed class SimSchedulePeriod(int number, DateOnly from, DateOnly due, decimal principalDue, decimal interestDue, decimal balanceAfter)
+{
+    public int Number { get; } = number;
+    public DateOnly From { get; } = from;
+    public DateOnly Due { get; } = due;
+    public decimal PrincipalDue { get; } = principalDue;
+    public decimal InterestDue { get; } = interestDue;
+    public decimal BalanceAfter { get; } = balanceAfter;
+    public decimal PrincipalPaid { get; set; }
+    public decimal InterestPaid { get; set; }
+    public decimal Outstanding => PrincipalDue - PrincipalPaid + InterestDue - InterestPaid;
+    public bool Complete => Outstanding <= 0;
+}
+
+public sealed class SimTransaction(long id, long loanId, SimTransactionType type, DateOnly date, decimal amount)
+{
+    public long Id { get; } = id;
+    public long LoanId { get; } = loanId;
+    public SimTransactionType Type { get; } = type;
+    public DateOnly Date { get; } = date;
+    public decimal Amount { get; } = amount;
+    public string? ExternalId { get; init; }
+    public string? IdempotencyKeySent { get; init; }
+    public DateTime SubmittedAtUtc { get; init; }
+    public decimal PrincipalPortion { get; set; }
+    public decimal InterestPortion { get; set; }
+    public decimal OverpaymentPortion { get; set; }
+    public decimal OutstandingAfter { get; set; }
+    public bool Reversed { get; set; }
+    /// <summary>How many times undo was accepted for it; more than one is the double reversal core banking allows.</summary>
+    public int UndoCount { get; set; }
+    public bool ViaStandingInstruction { get; set; }
+}
+
+public sealed record SimGlAccount(int Id, string Name, string GlCode, string Type)
+{
+    public static readonly SimGlAccount LoanPortfolio = new(11, "Loans to customers", "130100", "ASSET");
+    public static readonly SimGlAccount FundSource = new(12, "Customer savings control", "210100", "LIABILITY");
+    public static readonly SimGlAccount InterestIncome = new(41, "Interest income on loans", "410100", "INCOME");
+    public static readonly SimGlAccount OverpaymentLiability = new(22, "Loan overpayments", "220500", "LIABILITY");
+}
+
+public sealed record SimJournalEntry(long Id, long LoanId, long LoanTransactionId, string TransactionRef, SimGlAccount GlAccount,
+    bool Debit, decimal Amount, DateOnly TransactionDate, DateTime CreatedAtUtc, DateTime VisibleFromUtc, bool IsReversal);
+
+public sealed record SimStandingInstructionRun(long Id, long StandingInstructionId, long LoanId, long SavingsId, long ClientId,
+    decimal Amount, bool Success, DateOnly ExecutionDate, string? ErrorLog, long? LoanTransactionId);
+
+/// <summary>A request as the HTTP surface received it.</summary>
+public sealed record SimulatedCall(string Method, string Path, string? Body, string? IdempotencyKey, DateTime AtUtc);
+
+/// <summary>The outcome of a simulator operation, carrying the HTTP status and error core banking would send.</summary>
+public sealed class SimResult<T>
+{
+    public T? Value { get; private init; }
+    public HttpStatusCode Status { get; private init; } = HttpStatusCode.OK;
+    public string? Code { get; private init; }
+    public string? Message { get; private init; }
+    public string? Parameter { get; private init; }
+    public bool IsSuccess => Status == HttpStatusCode.OK;
+
+    public static SimResult<T> Ok(T value) => new() { Value = value };
+    public static SimResult<T> NotFound(string code, string message) => new() { Status = HttpStatusCode.NotFound, Code = code, Message = message };
+    public static SimResult<T> Validation(string parameter, string message) =>
+        new() { Status = HttpStatusCode.BadRequest, Code = "validation.msg.validation.errors.exist", Message = message, Parameter = parameter };
+    public static SimResult<T> Rule(string code, string message) => new() { Status = HttpStatusCode.Forbidden, Code = code, Message = message };
+    /// <summary>Core banking's answer to any unique-constraint failure: it does not name the field.</summary>
+    public static SimResult<T> DataIntegrity() => new()
+    {
+        Status = HttpStatusCode.Forbidden,
+        Code = "error.msg.unknown.data.integrity.issue",
+        Message = "Unknown data integrity issue with resource.",
+    };
+}
