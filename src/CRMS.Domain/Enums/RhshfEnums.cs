@@ -319,6 +319,9 @@ public enum RhshfCallbackEventType
     CorrectionRequired,
     CorrectionSubmitted,
     OfferAccepted,
+    /// <summary>The loan was booked and disbursed in core banking (CRMS-LR-003). Sent only while
+    /// Servicing:PortalEventsEnabled is on.</summary>
+    FacilityBooked,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

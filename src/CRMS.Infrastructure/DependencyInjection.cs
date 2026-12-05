@@ -1004,10 +1004,13 @@ public static class DependencyInjection
 
         // Loan servicing (CRMS-LR-003): the facility record every booking path keeps, its readiness
         // check, and FACILITY_BOOKED on the RH-SHF outbox. Switches under "Servicing", all off by default.
+        services.Configure<Application.Servicing.ServicingOptions>(configuration.GetSection(Application.Servicing.ServicingOptions.SectionName));
+        services.AddSingleton<Application.Servicing.IServicingSwitches, Services.Servicing.ServicingSwitches>();
         services.AddScoped<ICreditFacilityRepository, Persistence.Repositories.Servicing.CreditFacilityRepository>();
         services.AddScoped<Application.Servicing.IFacilityBookingRecorder, Application.Servicing.FacilityBookingRecorder>();
         services.AddScoped<Application.Servicing.GetFacilityByTrackSourceHandler>();
         services.AddScoped<Application.Servicing.GetFacilityBookingReadinessHandler>();
+        services.AddScoped<IDomainEventHandler<Domain.Aggregates.Servicing.CreditFacilityBookedEvent>, FacilityBookedCallbackHandler>();
 
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx
         services.AddScoped<IRhshfCollateralRepository, RhshfCollateralRepository>();

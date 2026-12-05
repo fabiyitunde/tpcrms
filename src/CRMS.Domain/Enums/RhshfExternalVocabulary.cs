@@ -51,6 +51,7 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.CorrectionRequired => "CORRECTION_REQUIRED",
         RhshfCallbackEventType.CorrectionSubmitted => "CORRECTION_SUBMITTED",
         RhshfCallbackEventType.OfferAccepted => "OFFER_ACCEPTED",
+        RhshfCallbackEventType.FacilityBooked => "FACILITY_BOOKED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 
