@@ -38,12 +38,25 @@ public class FinancialSwitchRepository : IFinancialSwitchRepository
             await _context.SaveChangesAsync(ct);
             return true;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException ex) when (IsConflict(ex))
         {
             DiscardPending<FinancialSwitch, FinancialSwitchChange>(_context);
             return false;
         }
     }
+
+    /// <summary>
+    /// The other decision got there first. Usually a concurrency-token miss; but two saves that each
+    /// insert a history row (taking a shared lock on the switch through its foreign key) and then update
+    /// the switch can deadlock instead, and MySQL rolls one of them back. Either way the loser wrote
+    /// nothing.
+    /// </summary>
+    internal static bool IsConflict(DbUpdateException ex) =>
+        ex is DbUpdateConcurrencyException
+        || ex.InnerException is MySqlConnector.MySqlException
+        {
+            ErrorCode: MySqlConnector.MySqlErrorCode.LockDeadlock or MySqlConnector.MySqlErrorCode.LockWaitTimeout
+        };
 
     /// <summary>
     /// Drops the losing side of a conflict from the change tracker, so nothing it changed is written by
@@ -117,7 +130,7 @@ public class ServicingPolicyRepository : IServicingPolicyRepository
             await _context.SaveChangesAsync(ct);
             return true;
         }
-        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || IsDuplicateKey(ex))
+        catch (DbUpdateException ex) when (FinancialSwitchRepository.IsConflict(ex) || IsDuplicateKey(ex))
         {
             // A concurrency conflict (another decision changed the row first) or the (Key, Version)
             // unique index (another maker took this version number first).
