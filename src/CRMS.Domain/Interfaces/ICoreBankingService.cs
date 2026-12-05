@@ -185,7 +185,58 @@ public enum LoanStatus
     Active,
     Closed,
     WrittenOff,
-    Rejected
+    Rejected,
+    // Core banking took more than the loan owed (OVERPAID, 700). Not settled: the excess belongs to the
+    // borrower until it is refunded.
+    Overpaid
+}
+
+/// <summary>
+/// Core banking's loan statuses in the CRMS's terms. Codes and names are core banking's
+/// (loanStatusType): 100 submitted, 200 approved, 300 active, 303/304 transfer in progress or on hold,
+/// 400 withdrawn, 500 rejected, 600 closed (obligations met), 601 written off, 602 closed by
+/// rescheduling, 700 overpaid.
+/// </summary>
+public static class LoanStatusMapping
+{
+    /// <summary>Null for a code with no CRMS status: 0 (invalid), 400 (withdrawn by the client, so
+    /// never a loan and not a credit decision either), and any code core banking adds later.</summary>
+    public static LoanStatus? FromCoreBankingCode(int statusCode) => statusCode switch
+    {
+        100 => LoanStatus.PendingApproval,
+        200 => LoanStatus.Approved,
+        // A loan being moved between branches still owes everything it owed.
+        300 or 303 or 304 => LoanStatus.Active,
+        500 => LoanStatus.Rejected,
+        // 602: the outstanding amount moved to a new, rescheduled loan; this one owes nothing more.
+        600 or 602 => LoanStatus.Closed,
+        601 => LoanStatus.WrittenOff,
+        700 => LoanStatus.Overpaid,
+        _ => null,
+    };
+
+    /// <summary>The same mapping from the status's code ("loanStatusType.overpaid") or an upper-case
+    /// name ("OVERPAID"), for answers that carry no numeric id.</summary>
+    public static LoanStatus? FromCoreBankingName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        var key = name.Trim();
+        if (key.StartsWith("loanStatusType.", StringComparison.OrdinalIgnoreCase))
+            key = key["loanStatusType.".Length..];
+        key = key.Replace(".", "_").Replace(" ", "_").ToUpperInvariant();
+        return key switch
+        {
+            "SUBMITTED_AND_PENDING_APPROVAL" => LoanStatus.PendingApproval,
+            "APPROVED" => LoanStatus.Approved,
+            "ACTIVE" or "TRANSFER_IN_PROGRESS" or "TRANSFER_ON_HOLD" => LoanStatus.Active,
+            "REJECTED" => LoanStatus.Rejected,
+            "CLOSED_OBLIGATIONS_MET" or "CLOSED_RESCHEDULE_OUTSTANDING_AMOUNT" => LoanStatus.Closed,
+            "CLOSED_WRITTEN_OFF" => LoanStatus.WrittenOff,
+            "OVERPAID" => LoanStatus.Overpaid,
+            _ => null,
+        };
+    }
 }
 
 public record RepaymentSchedule(

@@ -315,7 +315,12 @@ public record FineractLoanDetail(
     // True when core banking's answer carried a summary. Without one the summary above is all zeros,
     // which must not be read as "nothing overdue".
     bool SummaryReported = false
-);
+)
+{
+    /// <summary>The loan's status in the CRMS's terms, from core banking's status code; null for a
+    /// code the CRMS has no status for (withdrawn, or one core banking adds later).</summary>
+    public LoanStatus? CrmsStatus => LoanStatusMapping.FromCoreBankingCode(StatusCode);
+}
 
 public record FineractLoanSummary(
     decimal TotalExpectedRepayment,
