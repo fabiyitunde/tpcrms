@@ -11,6 +11,7 @@ using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace CRMS.Application.Namp.Commands;
 
@@ -1172,6 +1173,7 @@ public class ConfirmNampDeploymentHandler
     private readonly IFineractDirectService _fineractService;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<ConfirmNampDeploymentHandler> _logger;
+    private readonly ServicingOptions _servicing;
 
     public ConfirmNampDeploymentHandler(
         INampApplicationRepository repo,
@@ -1179,7 +1181,8 @@ public class ConfirmNampDeploymentHandler
         ILoanProductRepository productRepo,
         IFineractDirectService fineractService,
         IUnitOfWork uow,
-        ILogger<ConfirmNampDeploymentHandler> logger)
+        ILogger<ConfirmNampDeploymentHandler> logger,
+        IOptions<ServicingOptions> servicing)
     {
         _repo           = repo;
         _auth           = auth;
@@ -1187,6 +1190,7 @@ public class ConfirmNampDeploymentHandler
         _fineractService = fineractService;
         _uow            = uow;
         _logger         = logger;
+        _servicing      = servicing.Value;
     }
 
     public async Task<ApplicationResult<NampApplicationDto>> Handle(
@@ -1197,6 +1201,14 @@ public class ConfirmNampDeploymentHandler
 
         var authorised = await _auth.AuthoriseAsync(request.UserId, NampStageAction.Deployment, app, ct);
         if (authorised.IsFailure) return ApplicationResult<NampApplicationDto>.Failure(authorised.Error);
+
+        // The stage check ConfirmDeployment makes, made before booking rather than after (CRMSQA#7): a
+        // loan booked for an application that then cannot be deployed was left with nothing recording it.
+        if (_servicing.ClaimStageBeforeBooking)
+        {
+            var ready = app.CheckReadyForCoreBankingBooking();
+            if (ready.IsFailure) return ApplicationResult<NampApplicationDto>.Failure(ready.Error);
+        }
 
         // ── Fineract loan booking ─────────────────────────────────────────────
         // All conditions below are hard failures — deployment is blocked until CBS booking succeeds.
@@ -1275,7 +1287,22 @@ public class ConfirmNampDeploymentHandler
             booking.LoanId, booking.LoanAccountNumber, booking.Resumed);
 
         var result = app.ConfirmDeployment(request.UserId, request.GpsActivated, request.Note);
-        if (result.IsFailure) return ApplicationResult<NampApplicationDto>.Failure(result.Error);
+        if (result.IsFailure)
+        {
+            if (!_servicing.ClaimStageBeforeBooking)
+                return ApplicationResult<NampApplicationDto>.Failure(result.Error);
+
+            // The loan is booked and disbursed whatever happens to the deployment step, so keep its
+            // record rather than drop it with the failed confirmation.
+            _logger.LogError(
+                "NAMP deployment: CBS loan {LoanId} for application {Id} is disbursed but deployment could not be confirmed: {Error}",
+                booking.LoanId, app.Id, result.Error);
+            app.SetAuditInfo(request.UserId.ToString());
+            await _uow.SaveChangesAsync(ct);
+            return ApplicationResult<NampApplicationDto>.Failure(
+                $"The Core Banking System booked and disbursed the loan (id {booking.LoanId}), and it is recorded on the application, " +
+                $"but deployment could not be confirmed: {result.Error}");
+        }
 
         app.SetAuditInfo(request.UserId.ToString());
         await _uow.SaveChangesAsync(ct);
