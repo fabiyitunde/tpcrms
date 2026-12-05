@@ -59,6 +59,9 @@ public static class SeedData
             if (isDevelopment)
                 await SeedTestUsersAsync(context, logger, passwordHasher);
         }
+
+        // Last, and failure-tolerant: a facility for every loan already disbursed before facilities existed.
+        await CreditFacilityBackfill.RunAsync(context, logger);
     }
 
     /// <summary>
