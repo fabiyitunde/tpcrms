@@ -60,3 +60,114 @@ public enum FacilityBookingOutcome
     /// recorded as disbursed before facilities existed.</summary>
     BackFilled,
 }
+
+// ── Core banking read-back, balance projection and reconciliation (CRMS-LR-005, LR-006, LR-010) ──
+
+/// <summary>Where a financial event came from. Core banking is the only source in wave A; the CRMS
+/// records what core banking posted and never posts a balance of its own.</summary>
+public enum FinancialEventSource
+{
+    CoreBanking,
+}
+
+/// <summary>
+/// What a mirrored core banking transaction was. Reversal and RepaymentAdjustment are never core
+/// banking's own types: the CRMS appends them when core banking marks a transaction reversed, or
+/// replays a loan and changes a transaction's split, so the original row is never edited.
+/// </summary>
+public enum LoanFinancialEventType
+{
+    Disbursement,
+    Repayment,
+    RepaymentAdjustment,
+    Reversal,
+    Charge,
+    Waiver,
+    Accrual,
+    Writeoff,
+    Refund,
+    Other,
+}
+
+/// <summary>How money reached the loan, as far as core banking's record shows it.</summary>
+public enum RepaymentChannel
+{
+    StandingInstruction,
+    Teller,
+    GrainOffset,
+    Api,
+    Unknown,
+}
+
+/// <summary>How far a financial event has gone. Only Posted exists in wave A: the CRMS mirrors only what
+/// core banking has already posted, so nothing pending ever reduces a balance.</summary>
+public enum FinancialConfirmationStatus
+{
+    Posted,
+}
+
+/// <summary>Whether a balance can be trusted. Unavailable means core banking could not be read, and
+/// then no figure is shown, never a zero.</summary>
+public enum ServicingReconciliationStatus
+{
+    Clean,
+    Mismatch,
+    Stale,
+    Unavailable,
+}
+
+public enum ServicingReconciliationTrigger
+{
+    Scheduled,
+    Manual,
+}
+
+public enum ServicingReconciliationRunStatus
+{
+    Running,
+    Completed,
+    Failed,
+}
+
+/// <summary>A difference between the CRMS's record and core banking's. Each one is held for a person;
+/// nothing is adjusted to make the two agree.</summary>
+public enum ServicingExceptionType
+{
+    CoreBankingUnavailable,
+    LoanReferenceMismatch,
+    BookedPrincipalMismatch,
+    DrawnPrincipalMismatch,
+    FacilityStatusMismatch,
+    PrincipalRepaidMismatch,
+    InterestRepaidMismatch,
+    FeesRepaidMismatch,
+    PenaltiesRepaidMismatch,
+    OutstandingPrincipalMismatch,
+    TransactionMissingFromCoreBanking,
+    ReversalWithdrawn,
+    LoanOverpaid,
+}
+
+public enum ServicingExceptionSeverity
+{
+    Low,
+    Medium,
+    High,
+}
+
+/// <summary>Open until a person resolves it. Cleared means a later run found the two records agree
+/// again; the row stays as the audit of the difference.</summary>
+public enum ServicingExceptionStatus
+{
+    Open,
+    Cleared,
+    Resolved,
+}
+
+/// <summary>The independent version streams of portal updates (LR-006 L6-ORDER).</summary>
+public enum ServicingPortalEventFamily
+{
+    Repayment,
+    Balance,
+    Facility,
+}

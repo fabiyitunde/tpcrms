@@ -1,0 +1,40 @@
+namespace CRMS.Application.Servicing;
+
+/// <summary>
+/// Settings for reading booked loans back from core banking and reconciling them (CRMS-LR-005, LR-010),
+/// bound from the "Servicing" section beside the other servicing settings, with no property name in
+/// common with them. None of these turns anything on: the read-back, the nightly reconciliation and
+/// the portal updates each stay behind their financial switch (Admin > Financial Controls).
+/// </summary>
+public class ServicingReadBackSettings
+{
+    public const string SectionName = "Servicing";
+
+    /// <summary>The time of day the nightly reconciliation runs, in <see cref="ReconciliationTimeZone"/>.
+    /// After core banking's own nightly standing-instruction debit, so the night's collections are in.</summary>
+    public string ReconciliationTimeOfDay { get; set; } = "02:00";
+
+    /// <summary>IANA name. Nigeria keeps West Africa Time all year; if the host does not know the zone,
+    /// UTC+1 is used.</summary>
+    public string ReconciliationTimeZone { get; set; } = "Africa/Lagos";
+
+    /// <summary>Core banking's payment type id for grain (GMP) offsets, when the bank has created one
+    /// (CRMS-LR-007 Dec 1). A repayment posted under it is shown as a grain offset, never as cash.</summary>
+    public long? GrainOffsetPaymentTypeId { get; set; }
+
+    /// <summary>How many days of standing-instruction history each read looks back over for failed
+    /// nightly debits. A failure already recorded is not recorded again.</summary>
+    public int DebitFailureLookbackDays { get; set; } = 7;
+
+    public TimeOnly ReconciliationTime =>
+        TimeOnly.TryParse(ReconciliationTimeOfDay, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(2, 0);
+
+    public TimeZoneInfo ResolveTimeZone()
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById(ReconciliationTimeZone); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            return TimeZoneInfo.CreateCustomTimeZone("WAT", TimeSpan.FromHours(1), "West Africa Time", "West Africa Time");
+        }
+    }
+}

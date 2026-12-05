@@ -1,0 +1,235 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
+using CRMS.Domain.Interfaces;
+
+namespace CRMS.Application.Servicing;
+
+/// <summary>One difference found between the CRMS's record and core banking's.</summary>
+public sealed record ServicingFinding(
+    ServicingExceptionType Type,
+    ServicingExceptionSeverity Severity,
+    string Expected,
+    string Actual,
+    string Detail);
+
+/// <summary>
+/// The comparisons a reconciliation makes for one facility (CRMS-LR-005 SL-R09, SL-INV, SL-X5; LR-006
+/// L6-RECDET). Expected is the CRMS's side, actual core banking's. Each finding is held as an exception;
+/// none changes either record.
+/// </summary>
+public static class ServicingReconciliationRules
+{
+    // Core banking status codes (LoanStatus): 100 submitted, 200 approved, 300 active, 600 closed with
+    // obligations met, 700 overpaid.
+    public const int CbsActive = 300;
+    public const int CbsClosed = 600;
+    public const int CbsOverpaid = 700;
+
+    /// <summary>Types worked out afresh on every read: when a later read no longer finds one, its open
+    /// exception is marked cleared. The others are about history and wait for a person.</summary>
+    public static bool ClearsItself(ServicingExceptionType type) =>
+        type is not (ServicingExceptionType.TransactionMissingFromCoreBanking or ServicingExceptionType.ReversalWithdrawn);
+
+    public static List<ServicingFinding> Compare(
+        CreditFacility facility, FineractLoanWithTransactions read, IReadOnlyList<LoanFinancialEvent> events, LoanEventLedgerChanges ledger)
+    {
+        var findings = new List<ServicingFinding>();
+        var loan = read.Loan;
+        var s = loan.Summary;
+
+        if (!string.IsNullOrWhiteSpace(read.ExternalId)
+            && !string.Equals(read.ExternalId.Trim(), facility.FacilityReference, StringComparison.OrdinalIgnoreCase))
+            findings.Add(new(ServicingExceptionType.LoanReferenceMismatch, ServicingExceptionSeverity.High,
+                facility.FacilityReference, read.ExternalId,
+                $"Core banking loan {loan.Id} carries a different reference from the facility it is recorded against."));
+
+        if (facility.BookedPrincipal is { } booked && loan.Principal > 0 && booked != loan.Principal)
+            findings.Add(new(ServicingExceptionType.BookedPrincipalMismatch, ServicingExceptionSeverity.Medium,
+                Money(booked), Money(loan.Principal), "The principal the CRMS recorded at booking differs from the loan's principal in core banking."));
+
+        var disbursedInCbs = loan.SummaryReported ? s.PrincipalDisbursed : 0m;
+        if (facility.DrawnPrincipal is { } drawn && drawn != disbursedInCbs)
+            findings.Add(new(ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High,
+                Money(drawn), Money(disbursedInCbs), "The principal the CRMS recorded as drawn differs from what core banking disbursed."));
+        else if (facility.DrawnPrincipal is null && disbursedInCbs > 0)
+            findings.Add(new(ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High,
+                "nothing drawn", Money(disbursedInCbs), "Core banking has disbursed a loan the CRMS records as not drawn."));
+
+        var statusFinding = CompareStatus(facility, loan.StatusCode, loan.Status);
+        if (statusFinding is not null)
+            findings.Add(statusFinding);
+
+        if (loan.SummaryReported)
+        {
+            var paid = PaidByComponent(events);
+            Component(findings, ServicingExceptionType.PrincipalRepaidMismatch, "principal repaid", paid.Principal, s.PrincipalPaid);
+            Component(findings, ServicingExceptionType.InterestRepaidMismatch, "interest repaid", paid.Interest, s.InterestPaid);
+            Component(findings, ServicingExceptionType.FeesRepaidMismatch, "fees repaid", paid.Fees, s.FeeChargesPaid);
+            Component(findings, ServicingExceptionType.PenaltiesRepaidMismatch, "penalties repaid", paid.Penalties, s.PenaltyChargesPaid);
+
+            // SL-INV: outstanding principal = confirmed drawn - net principal repaid or written off.
+            var outstanding = OutstandingPrincipal(events);
+            if (outstanding != s.PrincipalOutstanding)
+                findings.Add(new(ServicingExceptionType.OutstandingPrincipalMismatch, ServicingExceptionSeverity.High,
+                    Money(outstanding), Money(s.PrincipalOutstanding),
+                    "Principal drawn less principal repaid, from the transactions the CRMS holds, differs from core banking's outstanding principal."));
+        }
+
+        if (read.TotalOverpaid > 0 || loan.StatusCode == CbsOverpaid)
+            findings.Add(new(ServicingExceptionType.LoanOverpaid, ServicingExceptionSeverity.Medium,
+                Money(0), Money(read.TotalOverpaid),
+                "Core banking holds more than the loan owed. It may be the overdue sweep and the nightly debit both collecting; a refund needs two people."));
+
+        foreach (var id in ledger.MissingFromCoreBanking)
+            findings.Add(new(ServicingExceptionType.TransactionMissingFromCoreBanking, ServicingExceptionSeverity.High,
+                $"transaction {id}", "not listed",
+                $"Core banking no longer lists transaction {id}, which the CRMS recorded. Nothing was removed from the CRMS's record."));
+        foreach (var id in ledger.ReversalWithdrawn)
+            findings.Add(new(ServicingExceptionType.ReversalWithdrawn, ServicingExceptionSeverity.High,
+                $"transaction {id} reversed", "not reversed",
+                $"Core banking shows transaction {id} as live, but the CRMS recorded it as reversed. The reversal was kept."));
+
+        return findings;
+    }
+
+    public static ServicingFinding? CompareStatus(CreditFacility facility, int cbsStatusCode, string cbsStatus)
+    {
+        var notDisbursed = cbsStatusCode is > 0 and < CbsActive;
+        var disbursed = cbsStatusCode >= CbsActive;
+        return facility.Status switch
+        {
+            CreditFacilityStatus.Active or CreditFacilityStatus.Overpaid when notDisbursed => new(
+                ServicingExceptionType.FacilityStatusMismatch, ServicingExceptionSeverity.High, facility.Status.ToString(), cbsStatus,
+                "The CRMS records the loan as disbursed; core banking has not disbursed it."),
+            CreditFacilityStatus.Booked or CreditFacilityStatus.BookingPending or CreditFacilityStatus.PendingReconciliation when disbursed => new(
+                ServicingExceptionType.FacilityStatusMismatch, ServicingExceptionSeverity.Medium, facility.Status.ToString(), cbsStatus,
+                "Core banking has disbursed a loan the CRMS has not recorded as disbursed. The booking needs to be resumed to record it."),
+            _ => null,
+        };
+    }
+
+    /// <summary>What the mirror says was paid toward each part of the loan, reversals and replays included.</summary>
+    public static LoanFinancialEventSplit PaidByComponent(IEnumerable<LoanFinancialEvent> events) =>
+        LoanEventLedger.Net(events.Where(e => FineractLoanTransaction.IsPaymentType(e.CbsTypeId)));
+
+    /// <summary>Drawn principal less principal repaid or written off, from the mirror alone.</summary>
+    public static decimal OutstandingPrincipal(IEnumerable<LoanFinancialEvent> events)
+    {
+        var list = events.ToList();
+        var drawn = list.Where(e => e.CbsTypeId == FineractLoanTransaction.Disbursement).Sum(e => e.Amount);
+        var reduced = list.Where(e => e.CbsTypeId != FineractLoanTransaction.Disbursement).Sum(e => e.PrincipalPortion);
+        return drawn - reduced;
+    }
+
+    /// <summary>Repayments received and not reversed, from the mirror: core banking's posted repayments.</summary>
+    public static decimal ConfirmedRepayments(IEnumerable<LoanFinancialEvent> events) =>
+        events.Where(e => FineractLoanTransaction.IsPaymentType(e.CbsTypeId)).Sum(e => e.Amount);
+
+    private static void Component(List<ServicingFinding> findings, ServicingExceptionType type, string what, decimal crms, decimal cbs)
+    {
+        if (crms != cbs)
+            findings.Add(new(type, ServicingExceptionSeverity.Medium, Money(crms), Money(cbs),
+                $"The {what}, added up from the transactions the CRMS holds, differs from core banking's figure."));
+    }
+
+    public static string Money(decimal v) => v.ToString("N2", CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// Builds a balance snapshot's figures from core banking's answer (CRMS-LR-005 SL-BAL, LR-006 L6-BAL).
+/// Every figure is core banking's own, except the confirmed repayments total, which adds up the
+/// repayments core banking posted. A loan core banking has not disbursed truly owes nothing; a
+/// disbursed loan whose summary is missing has no figures at all, never zeros.
+/// </summary>
+public static class BalanceProjectionBuilder
+{
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    public static LoanBalanceFigures Build(FineractLoanWithTransactions read, string facilityCurrency, IReadOnlyList<LoanFinancialEvent> events)
+    {
+        var loan = read.Loan;
+        var s = loan.Summary;
+        var today = CreditFacility.BankDate(read.ReadAtUtc);
+        var periods = loan.RepaymentSchedule.OrderBy(p => p.Period).ToList();
+        var (scheduleJson, scheduleHash) = Schedule(periods);
+        var next = periods.FirstOrDefault(p => !p.Complete && p.TotalOutstanding > 0);
+        var currency = read.CurrencyCode ?? facilityCurrency;
+
+        if (!loan.SummaryReported)
+        {
+            // Not disbursed: nothing drawn and nothing owed (SL-T01). Disbursed without a summary: unknown.
+            decimal? zero = loan.StatusCode is > 0 and < ServicingReconciliationRules.CbsActive ? 0m : null;
+            return new LoanBalanceFigures(currency, loan.Id, loan.StatusCode, loan.Status, R(loan.ApprovedPrincipal), zero, zero,
+                zero, zero, zero, zero, zero, zero, zero is null ? null : 0, loan.InArrears, R(read.TotalOverpaid), zero,
+                Day(next?.DueDate), R(next?.TotalOutstanding), Day(loan.MaturityDate), scheduleJson, scheduleHash);
+        }
+
+        var dueNow = periods.Where(p => DateOnly.FromDateTime(p.DueDate) <= today).Sum(p => p.TotalOutstanding);
+        return new LoanBalanceFigures(
+            Currency: currency,
+            CbsLoanId: loan.Id,
+            CbsStatusCode: loan.StatusCode,
+            CbsStatus: loan.Status,
+            ApprovedPrincipal: R(loan.ApprovedPrincipal),
+            DrawnPrincipal: R(s.PrincipalDisbursed),
+            OutstandingPrincipal: R(s.PrincipalOutstanding),
+            OutstandingInterest: R(s.InterestOutstanding),
+            OutstandingFees: R(s.FeeChargesOutstanding),
+            OutstandingPenalties: R(s.PenaltyChargesOutstanding),
+            TotalOutstanding: R(s.TotalOutstanding),
+            DueNow: R(dueNow),
+            Overdue: R(s.TotalOverdue),
+            DaysInArrears: s.DaysOverdue(today.ToDateTime(TimeOnly.MinValue)),
+            InArrears: loan.InArrears,
+            OverpaidCredit: R(read.TotalOverpaid),
+            ConfirmedRepaymentsTotal: R(ServicingReconciliationRules.ConfirmedRepayments(events)),
+            NextDueDate: Day(next?.DueDate),
+            NextDueAmount: R(next?.TotalOutstanding),
+            MaturityDate: Day(loan.MaturityDate),
+            ScheduleJson: scheduleJson,
+            ScheduleHash: scheduleHash);
+    }
+
+    /// <summary>The schedule with what is paid so far, and a hash of its terms only (dates and amounts
+    /// due), so paying an instalment is not a new schedule version but changing one is.</summary>
+    public static (string? Json, string? Hash) Schedule(IReadOnlyList<FineractSchedulePeriod> periods)
+    {
+        if (periods.Count == 0)
+            return (null, null);
+        var rows = periods.Select(p => new ServicingScheduleRow(
+            p.Period, DateOnly.FromDateTime(p.FromDate), DateOnly.FromDateTime(p.DueDate), R(p.PrincipalDue), R(p.InterestDue),
+            R(p.FeeChargesDue), R(p.PenaltyChargesDue), R(p.TotalDue), R(p.TotalPaid), R(p.TotalOutstanding), p.Complete)).ToList();
+        var terms = string.Join("|", rows.Select(r => string.Join(",",
+            r.Period.ToString(CultureInfo.InvariantCulture), r.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            r.DueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), r.PrincipalDue.ToString("0.00", CultureInfo.InvariantCulture),
+            r.InterestDue.ToString("0.00", CultureInfo.InvariantCulture), r.FeesDue.ToString("0.00", CultureInfo.InvariantCulture),
+            r.PenaltiesDue.ToString("0.00", CultureInfo.InvariantCulture))));
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(terms))).ToLowerInvariant();
+        return (JsonSerializer.Serialize(rows, Json), hash);
+    }
+
+    public static IReadOnlyList<ServicingScheduleRow> ReadSchedule(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<ServicingScheduleRow>>(json, Json) ?? [];
+
+    private static decimal R(decimal v) => Math.Round(v, 2, MidpointRounding.ToEven);
+    private static decimal? R(decimal? v) => v is { } d ? R(d) : null;
+    private static DateOnly? Day(DateTime? d) => d is { } v && v != DateTime.MinValue ? DateOnly.FromDateTime(v) : null;
+}
+
+/// <summary>One instalment as core banking scheduled it, with what is paid so far.</summary>
+public sealed record ServicingScheduleRow(
+    int Period,
+    DateOnly FromDate,
+    DateOnly DueDate,
+    decimal PrincipalDue,
+    decimal InterestDue,
+    decimal FeesDue,
+    decimal PenaltiesDue,
+    decimal TotalDue,
+    decimal TotalPaid,
+    decimal TotalOutstanding,
+    bool Complete);

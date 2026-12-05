@@ -1053,6 +1053,23 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetFacilityBookingReadinessHandler>();
         services.AddScoped<IDomainEventHandler<Domain.Aggregates.Servicing.CreditFacilityBookedEvent>, FacilityBookedCallbackHandler>();
 
+        // Servicing read-back (CRMS-LR-005, LR-006, LR-010): core banking's transactions, balances and
+        // nightly-debit failures mirrored per facility, the nightly reconciliation, the Repayments tab,
+        // the portal's servicing reads and its REPAYMENT_* / BALANCE_* / FACILITY_SETTLED updates. Every
+        // part is behind a financial switch (ServicingReadBackEnabled, ServicingReconciliationEnabled,
+        // ServicingPortalEventsEnabled), all off until two people turn them on.
+        services.AddSingleton(configuration.GetSection(Application.Servicing.ServicingReadBackSettings.SectionName)
+            .Get<Application.Servicing.ServicingReadBackSettings>() ?? new Application.Servicing.ServicingReadBackSettings());
+        services.AddScoped<ILoanServicingRepository, Persistence.Repositories.Servicing.LoanServicingRepository>();
+        services.AddScoped<Application.Servicing.ServicingPortalEventWriter>();
+        services.AddScoped<Application.Servicing.ILoanServicingSync, Application.Servicing.LoanServicingSync>();
+        services.AddScoped<Application.Servicing.ServicingReconciliationJob>();
+        services.AddScoped<Application.Servicing.RunServicingReconciliationHandler>();
+        services.AddScoped<Application.Servicing.GetRepaymentsViewHandler>();
+        services.AddScoped<Application.Servicing.RefreshFacilityFromCoreBankingHandler>();
+        services.AddScoped<Application.Servicing.GetServicingReconciliationOverviewHandler>();
+        services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
+
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx
         services.AddScoped<IRhshfCollateralRepository, RhshfCollateralRepository>();
 

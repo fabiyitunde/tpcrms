@@ -392,6 +392,11 @@
         RhshfCallbackEventType.OfferAccepted => "Offer accepted",
         RhshfCallbackEventType.Decided => "Final outcome",
         RhshfCallbackEventType.FacilityBooked => "Loan booked",
+        RhshfCallbackEventType.RepaymentConfirmed => "Repayment confirmed",
+        RhshfCallbackEventType.RepaymentReversed => "Repayment reversed",
+        RhshfCallbackEventType.RepaymentDebitFailed => "Nightly debit failed",
+        RhshfCallbackEventType.BalanceUpdated => "Balance updated",
+        RhshfCallbackEventType.FacilitySettled => "Loan settled",
         _ => type.ToString(),
     };
 

@@ -322,6 +322,14 @@ public enum RhshfCallbackEventType
     /// <summary>The loan was booked and disbursed in core banking (CRMS-LR-003). Sent only while
     /// Servicing:PortalEventsEnabled is on.</summary>
     FacilityBooked,
+    /// <summary>Servicing updates (CRMS-LR-006, LR-010). Each has a payload of its own, frozen when it
+    /// was raised (ServicingPortalEvent), and is sent only while the ServicingPortalEventsEnabled
+    /// financial switch is on.</summary>
+    RepaymentConfirmed,
+    RepaymentReversed,
+    RepaymentDebitFailed,
+    BalanceUpdated,
+    FacilitySettled,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

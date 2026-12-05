@@ -1,0 +1,170 @@
+using CRMS.Domain.Aggregates.Servicing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace CRMS.Infrastructure.Persistence.Configurations.Servicing;
+
+// The CRMS's mirror of core banking for booked loans (CRMS-LR-005, LR-006, LR-010). Each table is its
+// own aggregate with its own DbSet, never reached through another aggregate's collection, so none of
+// them needs the Modified-to-Added flip in CRMSDbContext. The unique indexes are the duplicate guard:
+// core banking ignores idempotency keys, so the CRMS's own constraints are what stop a transaction,
+// a failed debit or a portal update being recorded twice when two reads race.
+
+public class LoanFinancialEventConfiguration : IEntityTypeConfiguration<LoanFinancialEvent>
+{
+    public void Configure(EntityTypeBuilder<LoanFinancialEvent> builder)
+    {
+        builder.ToTable("LoanFinancialEvents");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.SourceSystem).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.EventType).IsRequired().HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.Channel).IsRequired().HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.ConfirmationStatus).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.CbsTypeCode).HasMaxLength(100);
+        builder.Property(x => x.Currency).IsRequired().HasMaxLength(3);
+        builder.Property(x => x.ExternalId).HasMaxLength(100);
+        builder.Property(x => x.PaymentType).HasMaxLength(100);
+        builder.Property(x => x.ReceiptNumber).HasMaxLength(100);
+        builder.Property(x => x.CorrelationId).HasMaxLength(64);
+
+        builder.Property(x => x.Amount).HasPrecision(18, 2);
+        builder.Property(x => x.PrincipalPortion).HasPrecision(18, 2);
+        builder.Property(x => x.InterestPortion).HasPrecision(18, 2);
+        builder.Property(x => x.FeePortion).HasPrecision(18, 2);
+        builder.Property(x => x.PenaltyPortion).HasPrecision(18, 2);
+        builder.Property(x => x.OverpaymentPortion).HasPrecision(18, 2);
+        builder.Property(x => x.OutstandingAfter).HasPrecision(18, 2);
+
+        // One row per transaction and revision: the original is revision 0, a reversal or replay
+        // adjustment the next number.
+        builder.HasIndex(x => new { x.FacilityId, x.CbsTransactionId, x.Revision }).IsUnique();
+        builder.HasIndex(x => x.FacilityId);
+
+        builder.Ignore(x => x.Split);
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public class LoanBalanceProjectionConfiguration : IEntityTypeConfiguration<LoanBalanceProjection>
+{
+    public void Configure(EntityTypeBuilder<LoanBalanceProjection> builder)
+    {
+        builder.ToTable("LoanBalanceProjections");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.ReconciliationStatus).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.UnavailableReason).HasMaxLength(1000);
+        builder.Property(x => x.CorrelationId).HasMaxLength(64);
+        builder.Property(x => x.Currency).IsRequired().HasMaxLength(3);
+        builder.Property(x => x.CbsStatus).HasMaxLength(100);
+
+        builder.Property(x => x.ApprovedPrincipal).HasPrecision(18, 2);
+        builder.Property(x => x.DrawnPrincipal).HasPrecision(18, 2);
+        builder.Property(x => x.OutstandingPrincipal).HasPrecision(18, 2);
+        builder.Property(x => x.OutstandingInterest).HasPrecision(18, 2);
+        builder.Property(x => x.OutstandingFees).HasPrecision(18, 2);
+        builder.Property(x => x.OutstandingPenalties).HasPrecision(18, 2);
+        builder.Property(x => x.TotalOutstanding).HasPrecision(18, 2);
+        builder.Property(x => x.DueNow).HasPrecision(18, 2);
+        builder.Property(x => x.Overdue).HasPrecision(18, 2);
+        builder.Property(x => x.OverpaidCredit).HasPrecision(18, 2);
+        builder.Property(x => x.ConfirmedRepaymentsTotal).HasPrecision(18, 2);
+        builder.Property(x => x.NextDueAmount).HasPrecision(18, 2);
+        builder.Property(x => x.ScheduleJson).HasColumnType("longtext");
+        builder.Property(x => x.ScheduleHash).HasMaxLength(64);
+
+        builder.HasIndex(x => new { x.FacilityId, x.ProjectionVersion }).IsUnique();
+
+        builder.Ignore(x => x.IsAvailable);
+        builder.Ignore(x => x.Figures);
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public class ServicingDebitFailureConfiguration : IEntityTypeConfiguration<ServicingDebitFailure>
+{
+    public void Configure(EntityTypeBuilder<ServicingDebitFailure> builder)
+    {
+        builder.ToTable("ServicingDebitFailures");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.HistoryKey).IsRequired().HasMaxLength(120);
+        builder.Property(x => x.AmountDue).HasPrecision(18, 2);
+        builder.Property(x => x.FromAccountNumberMasked).HasMaxLength(30);
+        builder.Property(x => x.Reason).HasMaxLength(1000);
+        builder.Property(x => x.CorrelationId).HasMaxLength(64);
+
+        builder.HasIndex(x => x.HistoryKey).IsUnique();
+        builder.HasIndex(x => x.FacilityId);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public class ServicingReconciliationRunConfiguration : IEntityTypeConfiguration<ServicingReconciliationRun>
+{
+    public void Configure(EntityTypeBuilder<ServicingReconciliationRun> builder)
+    {
+        builder.ToTable("ServicingReconciliationRuns");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Trigger).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.InitiatedBy).HasMaxLength(200);
+        builder.Property(x => x.CorrelationId).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.Error).HasMaxLength(2000);
+
+        // One scheduled run per bank day; manual runs leave it null, and MySQL allows any number of nulls.
+        builder.HasIndex(x => x.ScheduledFor).IsUnique();
+        builder.HasIndex(x => x.StartedAt);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public class ServicingReconciliationExceptionConfiguration : IEntityTypeConfiguration<ServicingReconciliationException>
+{
+    public void Configure(EntityTypeBuilder<ServicingReconciliationException> builder)
+    {
+        builder.ToTable("ServicingReconciliationExceptions");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.FacilityReference).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.ExceptionType).IsRequired().HasConversion<string>().HasMaxLength(50);
+        builder.Property(x => x.Severity).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Expected).IsRequired().HasMaxLength(500);
+        builder.Property(x => x.Actual).IsRequired().HasMaxLength(500);
+        builder.Property(x => x.Detail).IsRequired().HasMaxLength(2000);
+        builder.Property(x => x.Owner).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.ResolvedBy).HasMaxLength(200);
+        builder.Property(x => x.ResolutionNote).HasMaxLength(2000);
+
+        builder.HasIndex(x => new { x.FacilityId, x.ExceptionType, x.Status });
+        builder.HasIndex(x => x.Status);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public class ServicingPortalEventConfiguration : IEntityTypeConfiguration<ServicingPortalEvent>
+{
+    public void Configure(EntityTypeBuilder<ServicingPortalEvent> builder)
+    {
+        builder.ToTable("ServicingPortalEvents");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Family).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.EventType).IsRequired().HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.DedupKey).IsRequired().HasMaxLength(150);
+        builder.Property(x => x.EventId).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.PayloadJson).IsRequired().HasColumnType("longtext");
+
+        builder.HasIndex(x => x.DedupKey).IsUnique();
+        builder.HasIndex(x => new { x.FacilityId, x.Family, x.FamilyVersion }).IsUnique();
+        builder.HasIndex(x => x.EventId);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}

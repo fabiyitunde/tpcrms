@@ -215,6 +215,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<SV.CreditFacility> CreditFacilities => Set<SV.CreditFacility>();
     public DbSet<SV.FacilityBookingAttempt> FacilityBookingAttempts => Set<SV.FacilityBookingAttempt>();
 
+    // Servicing read-back (CRMS-LR-005, LR-006, LR-010): core banking's transactions and balances as the CRMS
+    // last read them, the nightly debit failures, reconciliation runs and their exceptions, and the servicing
+    // updates raised for the portal. Each is its own aggregate added through its own set, never through a
+    // collection, so none needs the Modified-to-Added flip below.
+    public DbSet<SV.LoanFinancialEvent> LoanFinancialEvents => Set<SV.LoanFinancialEvent>();
+    public DbSet<SV.LoanBalanceProjection> LoanBalanceProjections => Set<SV.LoanBalanceProjection>();
+    public DbSet<SV.ServicingDebitFailure> ServicingDebitFailures => Set<SV.ServicingDebitFailure>();
+    public DbSet<SV.ServicingReconciliationRun> ServicingReconciliationRuns => Set<SV.ServicingReconciliationRun>();
+    public DbSet<SV.ServicingReconciliationException> ServicingReconciliationExceptions => Set<SV.ServicingReconciliationException>();
+    public DbSet<SV.ServicingPortalEvent> ServicingPortalEvents => Set<SV.ServicingPortalEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
