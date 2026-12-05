@@ -1,5 +1,6 @@
 using CRMS.Application.Common;
 using CRMS.Application.Namp.DTOs;
+using CRMS.Application.Servicing;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using CRMS.Domain.ValueObjects;
@@ -367,19 +368,22 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
     private readonly IFineractDirectService _fineractService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<CompleteCorporateDisbursementHandler> _logger;
+    private readonly IFacilityBookingRecorder? _facilities;
 
     public CompleteCorporateDisbursementHandler(
         ILoanApplicationRepository repository,
         ILoanProductRepository productRepo,
         IFineractDirectService fineractService,
         IUnitOfWork unitOfWork,
-        ILogger<CompleteCorporateDisbursementHandler> logger)
+        ILogger<CompleteCorporateDisbursementHandler> logger,
+        IFacilityBookingRecorder? facilities = null)
     {
         _repository = repository;
         _productRepo = productRepo;
         _fineractService = fineractService;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _facilities = facilities;
     }
 
     public async Task<ApplicationResult> Handle(CompleteCorporateDisbursementCommand request, CancellationToken ct = default)
@@ -417,9 +421,22 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
             CreateRepaymentStandingInstruction: true,
             ExternalId: application.ApplicationNumber);
 
+        // The facility record and the Farmer 360 check (CRMS-LR-003): recorded beside the booking, never
+        // deciding it.
+        var origin = _facilities is null ? null : FacilityOrigins.ForCorporate(application, product);
+        var exposure = origin is null ? null
+            : await _facilities!.CheckExposureAsync(
+                origin, new FacilityBorrowerIdentifiers(null, null, [application.AccountNumber]), request.UserId, ct);
+        var clientId = accountResult.Value.ClientId;
+
         var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
         if (bookingResult.IsFailure)
+        {
+            if (origin is not null)
+                await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromFailure(
+                    bookingResult.Error, request.UserId, exposure, clientId), ct);
             return ApplicationResult.Failure($"Fineract loan booking failed: {bookingResult.Error}");
+        }
 
         var booking = bookingResult.Value;
 
@@ -438,6 +455,9 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
             {
                 _repository.Update(application);
                 await _unitOfWork.SaveChangesAsync(ct);
+                if (origin is not null)
+                    await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                        booking, application.ApprovedAmount.Amount, request.UserId, exposure, clientId), ct);
             }
 
             return ApplicationResult.Failure(
@@ -454,6 +474,9 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
 
         _repository.Update(application);
         await _unitOfWork.SaveChangesAsync(ct);
+        if (origin is not null)
+            await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                booking, application.ApprovedAmount.Amount, request.UserId, exposure, clientId), ct);
         return ApplicationResult.Success();
     }
 }

@@ -1,4 +1,6 @@
 using CRMS.Application.Common;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
@@ -25,18 +27,32 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     private readonly ILoanProductRepository _productRepo;
     private readonly IFineractDirectService _fineract;
     private readonly IUnitOfWork _uow;
+    private readonly IFacilityBookingRecorder? _facilities;
+    private readonly IRhshfOfferRepository? _offers;
+
+    // The facility record is kept beside the booking, never instead of it; without a recorder (older
+    // tests) the booking runs exactly as it always has.
+    private CreditFacilityOrigin? _origin;
+    private FacilityExposureResult? _exposure;
 
     public BookRhshfDisbursementHandler(
-        IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow)
+        IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow,
+        IFacilityBookingRecorder? facilities = null, IRhshfOfferRepository? offers = null)
     {
         _repo = repo;
         _productRepo = productRepo;
         _fineract = fineract;
         _uow = uow;
+        _facilities = facilities;
+        _offers = offers;
     }
 
     public async Task<ApplicationResult> Handle(BookRhshfDisbursementCommand request, CancellationToken ct = default)
     {
+        // The handler is scoped, so a Blazor circuit reuses it: nothing may carry over from the last call.
+        _origin = null;
+        _exposure = null;
+
         var profile = await _repo.GetByReferenceAsync(request.Reference, ct);
         if (profile is null)
             return ApplicationResult.Failure("Case not found.");
@@ -49,6 +65,12 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         if (product?.FineractProductId is null || product.FineractProductId <= 0)
             return ApplicationResult.Failure(
                 "No active RH-SHF loan product with a linked Core Banking product is configured. Contact an administrator.");
+
+        if (_facilities is not null)
+        {
+            var offer = _offers is null ? null : await _offers.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
+            _origin = FacilityOrigins.ForRhshf(profile, profile.CurrentCycleNumber, profile.ApprovedAmount.Value, offer, product);
+        }
 
         var accountResult = await _fineract.GetNampBoaAccountAsync(profile.BoaAccountNumber, ct);
         if (accountResult.IsFailure)
@@ -85,13 +107,19 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             ExcludedChargeIds: Services.RhshfFinancedChargeMatcher.FinancedChargeIds(
                 fineractProduct.ProductCharges, Services.RhshfFinancedChargeMatcher.FinancedBy(profile)));
 
+        // Farmer 360 (FR-015): what else this FAC owes or stands behind, recorded on the attempt. It
+        // informs; it does not stop the booking.
+        if (_facilities is not null && _origin is not null)
+            _exposure = await _facilities.CheckExposureAsync(
+                _origin, new FacilityBorrowerIdentifiers(null, null, [profile.BoaAccountNumber]), request.DisbursementOfficerId, ct);
+
         var bookingResult = await _fineract.BookApprovedLoanAsync(bookingRequest, ct);
         if (bookingResult.IsFailure)
             return await RecordAndSaveAsync(profile, request, null, null, bookingResult.Error, ct);
 
         var booking = bookingResult.Value;
         if (!booking.Booked)
-            return await RecordAndSaveAsync(profile, request, null, null, $"Booking did not complete (status: {booking.Status}).", ct);
+            return await RecordAndSaveAsync(profile, request, null, null, $"Booking did not complete (status: {booking.Status}).", ct, booking);
 
         // Core banking can create (and even approve) the loan and still fail to disburse it. That is a
         // failed disbursement: the money has not moved, so the case must not be recorded as disbursed.
@@ -101,10 +129,10 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
                 profile, request, booking.LoanId, null,
                 $"Core Banking created the loan (id {booking.LoanId}) but did not disburse it (status: {booking.Status}). " +
                 booking.NotDisbursedAdvice,
-                ct);
+                ct, booking);
 
         return await RecordAndSaveAsync(
-            profile, request, booking.LoanId, booking.LoanAccountNumber, null, ct);
+            profile, request, booking.LoanId, booking.LoanAccountNumber, null, ct, booking);
     }
 
     /// <summary>The stable, unique reference core banking stores on the loan as its externalId. A case
@@ -114,7 +142,8 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
 
     private async Task<ApplicationResult> RecordAndSaveAsync(
         RhshfCreditProfile profile, BookRhshfDisbursementCommand request,
-        long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason, CancellationToken ct)
+        long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason, CancellationToken ct,
+        FineractBookingResult? booking = null)
     {
         // Never surface the core-banking vendor name to officers — sanitise raw service errors too.
         failureReason = Sanitize(failureReason);
@@ -125,6 +154,14 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             return ApplicationResult.Failure(result.Error);
 
         await _uow.SaveChangesAsync(ct);
+
+        // After the case is saved, and separately: see IFacilityBookingRecorder.
+        if (_facilities is not null && _origin is not null)
+            await _facilities.RecordAsync(_origin, booking is not null
+                ? FacilityBookingAttemptFactory.FromBooking(
+                    booking, profile.ApprovedAmount!.Value, request.DisbursementOfficerId, _exposure, errorText: failureReason)
+                : FacilityBookingAttemptFactory.FromFailure(failureReason, request.DisbursementOfficerId, _exposure), ct);
+
         return status == RhshfDisbursementStatus.Booked
             ? ApplicationResult.Success()
             : ApplicationResult.Failure(failureReason!);
