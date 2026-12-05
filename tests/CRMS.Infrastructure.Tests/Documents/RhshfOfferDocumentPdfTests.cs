@@ -117,6 +117,34 @@ public class RhshfOfferDocumentPdfTests
         Assert.True(IsPdf(bytes));
     }
 
+    [Fact]
+    public async Task InterestWording_FollowsHowTheLoanIsBooked_WithTheSwitchOn()
+    {
+        // The CRMS books interest per repayment period; the letter said daily (CRMSQA#8).
+        var data = Data() with { PerPeriodInterestWording = true };
+        var sentence = RhshfOfferDocumentPdfGenerator.InterestSentence(data)!;
+
+        Assert.DoesNotContain("daily", sentence);
+        Assert.DoesNotContain("actual number of days", sentence);
+        Assert.StartsWith("Interest is charged at 9% per annum on the principal for the repayment period", sentence);
+        Assert.Contains("interest is estimated at", sentence);
+        Assert.Contains("Core banking sets the exact amount", sentence);
+        Assert.True(IsPdf(await new RhshfOfferDocumentPdfGenerator().GenerateAsync(data)));
+    }
+
+    [Fact]
+    public void InterestWording_IsUnchanged_WithTheSwitchOff()
+    {
+        var sentence = RhshfOfferDocumentPdfGenerator.InterestSentence(Data())!;
+
+        Assert.StartsWith("Interest accrues daily at 9% per annum", sentence);
+        Assert.EndsWith("The exact amount depends on the date the loan is disbursed.", sentence);
+    }
+
+    [Fact]
+    public void InterestWording_IsLeftOut_WithNoInterestFigure() =>
+        Assert.Null(RhshfOfferDocumentPdfGenerator.InterestSentence(Data() with { InterestCharge = null, PerPeriodInterestWording = true }));
+
     private static RhshfOfferDocumentData Data() => new(
         Reference: "RHSHF-2026-811951",
         CompanyName: "Sagad Farms Limited",

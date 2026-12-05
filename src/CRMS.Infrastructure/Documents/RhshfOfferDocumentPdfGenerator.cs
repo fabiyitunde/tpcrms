@@ -515,22 +515,45 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
             + "outstanding principal together with accrued but unpaid interest shall be repaid in full on or "
             + "before expiry of the loan tenor.");
 
-        // The method is core banking's own: interest accrues daily on the outstanding principal from
-        // the actual disbursement date, counting actual days. With one repayment that is the whole
-        // principal for the whole period, so the figure here is an estimate that moves with the
-        // disbursement date by a few days' interest — and is said to be one.
-        if (data.InterestCharge is { } interest && data.AmountDueAtHarvest is { } due)
-            col.Item().PaddingTop(4).Text(
-                (data.InterestRatePercent is { } rate
-                    ? $"Interest accrues daily at {rate:0.##}% per annum on the outstanding principal from the date "
-                      + "of disbursement, counting the actual number of days. "
+        if (InterestSentence(data) is { } sentence)
+            col.Item().PaddingTop(4).Text(sentence).FontSize(9).FontColor(Muted);
+    }
+
+    /// <summary>
+    /// How interest is charged, with the CRMS's estimate of it. Null when the letter has no interest
+    /// figure.
+    /// <para>
+    /// The CRMS books every loan with interest calculated per repayment period, and an RH-SHF loan has
+    /// one period, the whole tenor; the estimate (amount × rate × months ÷ 12) is worked out the same
+    /// way. The letter used to say interest accrues daily over the actual days, which is not how the
+    /// loan is booked (CRMSQA#8); that wording stays only while
+    /// <see cref="RhshfOfferDocumentData.PerPeriodInterestWording"/> is off.
+    /// </para>
+    /// </summary>
+    internal static string? InterestSentence(RhshfOfferDocumentData data)
+    {
+        if (data.InterestCharge is not { } interest || data.AmountDueAtHarvest is not { } due)
+            return null;
+
+        var estimate = (data.TenorMonths is { } months
+                ? $"On the approved amount over {months} month{(months == 1 ? "" : "s")}, interest is estimated at "
+                : "Interest over the facility period is estimated at ")
+            + $"{Money(data.Currency, interest)}, making about {Money(data.Currency, due)} repayable. ";
+
+        if (data.PerPeriodInterestWording)
+            return (data.InterestRatePercent is { } periodRate
+                    ? $"Interest is charged at {periodRate:0.##}% per annum on the principal for the repayment period, "
+                      + "which runs for the whole tenor. "
                     : "")
-                + (data.TenorMonths is { } months
-                    ? $"On the approved amount over {months} month{(months == 1 ? "" : "s")}, interest is estimated at "
-                    : "Interest over the facility period is estimated at ")
-                + $"{Money(data.Currency, interest)}, making about {Money(data.Currency, due)} repayable. "
-                + "The exact amount depends on the date the loan is disbursed.")
-                .FontSize(9).FontColor(Muted);
+                + estimate
+                + "Core banking sets the exact amount when the loan is booked.";
+
+        return (data.InterestRatePercent is { } rate
+                ? $"Interest accrues daily at {rate:0.##}% per annum on the outstanding principal from the date "
+                  + "of disbursement, counting the actual number of days. "
+                : "")
+            + estimate
+            + "The exact amount depends on the date the loan is disbursed.";
     }
 
     private static void ConditionsPrecedent(ColumnDescriptor col, RhshfOfferDocumentData data)

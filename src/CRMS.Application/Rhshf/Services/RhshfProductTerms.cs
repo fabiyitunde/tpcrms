@@ -20,8 +20,9 @@ public record RhshfProductTerms(
 {
     /// <summary>
     /// What a loan of <paramref name="principal"/> costs in interest over the full tenor, as an
-    /// estimate. Core banking charges daily on the outstanding principal from the actual disbursement
-    /// date, counting actual days, so the final figure moves by a few days' interest either way.
+    /// estimate. The CRMS books the loan with interest calculated per repayment period (one period,
+    /// the whole tenor), which is how this works it out; core banking's own day-count and rounding
+    /// settings on the product decide the final figure (CRMSQA#8).
     /// </summary>
     public decimal EstimatedInterest(decimal principal)
         => Math.Round(principal * AnnualRatePercent / 100m * TenorMonths / 12m, 2, MidpointRounding.AwayFromZero);
