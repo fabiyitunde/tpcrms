@@ -16,10 +16,18 @@ public class RhshfDisbursement : Entity
     public Guid RhshfCreditProfileId { get; private set; }
     public int CycleNumber { get; private set; }
     public Guid DisbursementOfficerId { get; private set; }
+    /// <summary>When the officer made the attempt (UTC). Not the loan's disbursement date: that is
+    /// core banking's, in <see cref="CoreBankingDisbursedOn"/>.</summary>
     public DateTime BookedAt { get; private set; }
     public long? FineractLoanId { get; private set; }
     public string? FineractLoanAccountNumber { get; private set; }
     public decimal DisbursedAmount { get; private set; }
+
+    /// <summary>The disbursement date core banking holds for the loan (its actualDisbursementDate),
+    /// read back after a booked attempt. Interest and the schedule run from this date, not from
+    /// <see cref="BookedAt"/>. Null on failed attempts, on attempts made before it was captured
+    /// (CRMSQA#9), and when core banking could not be read back straight after booking.</summary>
+    public DateOnly? CoreBankingDisbursedOn { get; private set; }
 
     /// <summary>Recorded on attempts made before 23 Nov 2026, when the officer typed in one supplier
     /// account. It was never sent to core banking, and an RH-SHF loan pays several suppliers, so it is
@@ -34,7 +42,8 @@ public class RhshfDisbursement : Entity
 
     public RhshfDisbursement(
         Guid rhshfCreditProfileId, int cycleNumber, Guid disbursementOfficerId, decimal disbursedAmount,
-        RhshfDisbursementStatus status, long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason)
+        RhshfDisbursementStatus status, long? fineractLoanId, string? fineractLoanAccountNumber, string? failureReason,
+        DateOnly? coreBankingDisbursedOn = null)
     {
         RhshfCreditProfileId = rhshfCreditProfileId;
         CycleNumber = cycleNumber;
@@ -45,5 +54,7 @@ public class RhshfDisbursement : Entity
         FineractLoanId = fineractLoanId;
         FineractLoanAccountNumber = fineractLoanAccountNumber;
         FailureReason = failureReason;
+        // Only a booked attempt disbursed anything.
+        CoreBankingDisbursedOn = status == RhshfDisbursementStatus.Booked ? coreBankingDisbursedOn : null;
     }
 }

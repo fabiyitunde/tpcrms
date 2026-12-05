@@ -692,7 +692,9 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             Th(table, "Booked", true); Th(table, "Officer", true); Th(table, "Amount"); Th(table, "Core banking loan", true); Th(table, "Status", true);
             foreach (var d in ds.OrderBy(d => d.BookedAt))
             {
-                Td(table, Wat(d.BookedAt).ToString("dd MMM yyyy"), true);
+                // Core banking's disbursement date, when known, is the loan's; the booking day is the officer's.
+                Td(table, Wat(d.BookedAt).ToString("dd MMM yyyy")
+                    + (d.CoreBankingDisbursedOn is { } on ? $"\nDisbursed {on:dd MMM yyyy} (core banking)" : ""), true);
                 Td(table, d.DisbursementOfficerName, true);
                 Td(table, $"{ccy} {d.DisbursedAmount:N2}");
                 Td(table, d.FineractLoanAccountNumber ?? "—", true);

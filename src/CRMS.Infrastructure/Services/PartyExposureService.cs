@@ -337,7 +337,7 @@ public class PartyExposureService : IPartyExposureService
             .ToDictionaryAsync(p => p.Id, ct);
         var booked = (await _db.RhshfDisbursements.AsNoTracking()
                 .Where(d => ids.Contains(d.RhshfCreditProfileId) && d.Status == RhshfDisbursementStatus.Booked)
-                .Select(d => new { d.RhshfCreditProfileId, d.FineractLoanId, d.FineractLoanAccountNumber, d.DisbursedAmount, d.BookedAt })
+                .Select(d => new { d.RhshfCreditProfileId, d.FineractLoanId, d.FineractLoanAccountNumber, d.DisbursedAmount, d.BookedAt, d.CoreBankingDisbursedOn })
                 .ToListAsync(ct))
             .GroupBy(d => d.RhshfCreditProfileId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.BookedAt).First());
@@ -365,13 +365,21 @@ public class PartyExposureService : IPartyExposureService
                     PartyExposureRules.RhshfStatus(c.Status, c.InternalStage),
                     creditStatus.GetValueOrDefault(c.Id),
                     c.ApprovedAmount, loan?.DisbursedAmount, m.Guarantee,
-                    c.CreatedAt, c.DecidedAt, loan?.BookedAt, c.UpdatedAt,
+                    c.CreatedAt, c.DecidedAt, loan is null ? null : RhshfDisbursedAt(loan.BookedAt, loan.CoreBankingDisbursedOn), c.UpdatedAt,
                     loan?.FineractLoanId, loan?.FineractLoanAccountNumber,
                     m.Key.Bvn, m.Key.Nin, m.Key.Nuban ?? (m.Key.Type == RelationshipTypes.Borrower ? c.BoaAccountNumber : null),
                     m.Matched, m.Since, m.Ended);
             })
             .ToList();
     }
+
+    /// <summary>An RH-SHF loan's disbursement date: core banking's once that is switched on and known
+    /// (CRMSQA#9), otherwise when the officer booked it, as before. Core banking's is a calendar date,
+    /// sent as midnight UTC.</summary>
+    private DateTime? RhshfDisbursedAt(DateTime bookedAt, DateOnly? coreBankingDisbursedOn)
+        => _facts.RhshfCoreBankingDisbursementDate && coreBankingDisbursedOn is { } on
+            ? on.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
+            : bookedAt;
 
     /// <summary>
     /// One record found by several identifiers (BVN and NIN on the same guarantor, say) is one
