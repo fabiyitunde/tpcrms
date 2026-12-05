@@ -102,6 +102,10 @@ public static class DependencyInjection
         // Toggle with ThirdPartyApi:LogPayloads (default on).
         services.AddTransient<ThirdPartyApiLoggingHandler>();
 
+        // Estimate fixes from CRMSQA#8, each off until turned on (Servicing__<Name>=true).
+        services.AddSingleton(configuration.GetSection(Application.Common.ServicingEstimateSettings.SectionName).Get<Application.Common.ServicingEstimateSettings>()
+            ?? new Application.Common.ServicingEstimateSettings());
+
         // Core Banking — real CBS API or mock based on config
         var cbsSection = configuration.GetSection(CoreBankingSettings.SectionName);
         if (cbsSection.Exists() && !cbsSection.GetValue<bool>("UseMock"))
