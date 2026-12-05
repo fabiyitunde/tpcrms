@@ -116,6 +116,41 @@ public class FineractBookingResumeTests
     }
 
     [Fact]
+    public async Task Disburse_SendsItsOwnExternalId_TracedToTheLoansReference()
+    {
+        var (service, handler) = Build((req, path) => CommonReads(path) ?? (req.Method.Method, path) switch
+        {
+            ("GET", var p) when p.Contains("loans?externalId") => Json(EmptyLookupJson),
+            ("POST", var p) when p.EndsWith("loans") => Json("""{"loanId":901,"resourceId":901,"clientId":555}"""),
+            ("POST", var p) when p.Contains("command=approve") => Json("""{"loanId":901}"""),
+            ("POST", var p) when p.Contains("command=disburse") => Json("""{"loanId":901}"""),
+            ("GET", var p) when p.Contains("loans/901") => Json("""{"id":901,"accountNo":"LN-000901","status":{"id":300,"value":"Active"}}"""),
+            _ => null
+        });
+
+        await service.BookApprovedLoanAsync(Request());
+
+        var body = handler.BodyOf("POST", "command=disburse")!;
+        Assert.Matches($"\"externalId\":\"{ExternalId}-DISB-\\d{{17}}\"", body);
+    }
+
+    [Fact]
+    public void Disbursement_externalId_is_unique_per_attempt_and_fits_core_banking()
+    {
+        var at = new DateTime(2026, 12, 5, 9, 30, 15, 123, DateTimeKind.Utc);
+
+        Assert.Equal("NAMP-2026-0001-DISB-20261205093015123",
+            FineractDirectService.DisbursementExternalId("NAMP-2026-0001", 901, at));
+        // A loan booked without a CRMS reference is still traceable, by its core banking id.
+        Assert.Equal("CRMS-LOAN-901-DISB-20261205093015123", FineractDirectService.DisbursementExternalId(null, 901, at));
+        // A retry after core banking undid the first disbursement must not collide with it.
+        Assert.NotEqual(
+            FineractDirectService.DisbursementExternalId("NAMP-2026-0001", 901, at),
+            FineractDirectService.DisbursementExternalId("NAMP-2026-0001", 901, at.AddMilliseconds(1)));
+        Assert.True(FineractDirectService.DisbursementExternalId(new string('X', 150), 901, at).Length <= 100);
+    }
+
+    [Fact]
     public async Task ApproveFails_ReportsNotDisbursed_AndKeepsTheLoanId()
     {
         var (service, _) = Build((req, path) => CommonReads(path) ?? (req.Method.Method, path) switch
