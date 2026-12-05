@@ -96,4 +96,73 @@ public class CorporateCoreBankingBookingStateTests
         Assert.True(result.IsFailure);
         Assert.Null(app.FineractLoanId);
     }
+
+    // ── Holding the stage for a booking (CRMSQA#7) ───────────────────────────────────────────────
+
+    [Fact]
+    public void Claim_IsRefusedOutsideDisbursement()
+    {
+        var app = App.CreateCorporate(
+            loanProductId: Guid.NewGuid(), productCode: "CORP-TERM", accountNumber: "0123456789",
+            customerId: "CUST-001", customerName: "Alliedsoft Limited", requestedAmount: Money.Create(50_000_000m),
+            requestedTenorMonths: 24, interestRatePerAnnum: 21.5m, interestRateType: InterestRateType.Reducing,
+            initiatedByUserId: Guid.NewGuid(), branchId: Guid.NewGuid()).Value;
+
+        var result = app.ClaimCoreBankingBooking(Guid.NewGuid());
+
+        Assert.True(result.IsFailure);
+        Assert.Null(app.CoreBankingBookingClaimedAt);
+    }
+
+    [Fact]
+    public void Claim_HoldsTheApplicationAtDisbursement_UntilTheDisbursementIsRecorded()
+    {
+        var app = MakeApplicationAtDisbursement();
+        var officer = Guid.NewGuid();
+
+        Assert.True(app.ClaimCoreBankingBooking(officer).IsSuccess);
+        Assert.Equal(officer, app.CoreBankingBookingClaimedByUserId);
+        Assert.True(app.ReturnFromDisbursement(officer, "Wrong account").IsFailure);
+
+        Assert.True(app.CompleteDisbursement("LN-000901", officer, 901).IsSuccess);
+        Assert.Null(app.CoreBankingBookingClaimedAt);
+        Assert.Null(app.CoreBankingBookingClaimedByUserId);
+    }
+
+    [Fact]
+    public void Claim_AgainByAnotherOfficer_ResumesTheSameClaim()
+    {
+        var app = MakeApplicationAtDisbursement();
+        var first = Guid.NewGuid();
+        app.ClaimCoreBankingBooking(first);
+        var claimedAt = app.CoreBankingBookingClaimedAt;
+
+        Assert.True(app.ClaimCoreBankingBooking(Guid.NewGuid()).IsSuccess);
+        Assert.Equal(first, app.CoreBankingBookingClaimedByUserId);
+        Assert.Equal(claimedAt, app.CoreBankingBookingClaimedAt);
+    }
+
+    [Fact]
+    public void Release_KeepsTheClaim_WhileCoreBankingHoldsALoanForIt()
+    {
+        var app = MakeApplicationAtDisbursement();
+        app.ClaimCoreBankingBooking(Guid.NewGuid());
+        app.RecordCoreBankingLoanCreatedNotDisbursed(901);
+
+        app.ReleaseCoreBankingBookingClaim();
+
+        Assert.NotNull(app.CoreBankingBookingClaimedAt);
+    }
+
+    [Fact]
+    public void Release_WithNoLoan_LetsTheApplicationBeReturned()
+    {
+        var app = MakeApplicationAtDisbursement();
+        app.ClaimCoreBankingBooking(Guid.NewGuid());
+
+        app.ReleaseCoreBankingBookingClaim();
+
+        Assert.Null(app.CoreBankingBookingClaimedAt);
+        Assert.True(app.ReturnFromDisbursement(Guid.NewGuid(), "Wrong account").IsSuccess);
+    }
 }

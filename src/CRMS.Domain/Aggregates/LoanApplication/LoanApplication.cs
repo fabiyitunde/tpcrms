@@ -69,6 +69,15 @@ public class LoanApplication : AggregateRoot
     public string? CoreBankingLoanId { get; private set; }
     public long? FineractLoanId { get; private set; }
 
+    /// <summary>
+    /// When an officer started booking this application in core banking, null when no booking is
+    /// under way. Set before anything is sent and cleared once the disbursement is recorded (or core
+    /// banking refused without creating a loan), so a loan core banking creates always finds the
+    /// application still at Disbursement. Only set with Servicing:ClaimStageBeforeBooking on.
+    /// </summary>
+    public DateTime? CoreBankingBookingClaimedAt { get; private set; }
+    public Guid? CoreBankingBookingClaimedByUserId { get; private set; }
+
     // Disbursement Memo
     public string? DisbursementMemoStoragePath { get; private set; }
 
@@ -650,10 +659,7 @@ public class LoanApplication : AggregateRoot
             return Result.Failure("KFS acknowledgement is required before recording acceptance");
 
         // Validate all mandatory CP items are resolved
-        var blockers = _checklistItems
-            .Where(i => i.BlocksDisbursement)
-            .Select(i => i.ItemName)
-            .ToList();
+        var blockers = UnresolvedConditionsPrecedent();
 
         if (blockers.Count > 0)
             return Result.Failure(
@@ -1016,13 +1022,27 @@ public class LoanApplication : AggregateRoot
         return Result.Success();
     }
 
-    public Result RecordCorporateOfferAcceptance(Guid userId, DateTime customerSignedAt, OfferAcceptanceMethod acceptanceMethod, bool kfsAcknowledged)
+    /// <summary>
+    /// The Loan Officer's offer-acceptance step. <paramref name="requireConditionsPrecedent"/> makes it
+    /// refuse while a mandatory condition precedent is unresolved, as <see cref="AcceptOffer"/> always
+    /// has; it needs the checklist loaded. Off by default so the switch decides (CRMSQA#7).
+    /// </summary>
+    public Result RecordCorporateOfferAcceptance(Guid userId, DateTime customerSignedAt, OfferAcceptanceMethod acceptanceMethod, bool kfsAcknowledged,
+        bool requireConditionsPrecedent = false)
     {
         if (Status != LoanApplicationStatus.OfferGenerated)
             return Result.Failure("Offer can only be accepted from OfferGenerated status");
 
         if (!kfsAcknowledged)
             return Result.Failure("KFS acknowledgement is required before recording acceptance");
+
+        if (requireConditionsPrecedent)
+        {
+            var blockers = UnresolvedConditionsPrecedent();
+            if (blockers.Count > 0)
+                return Result.Failure(
+                    $"The following mandatory conditions precedent are unresolved: {string.Join(", ", blockers)}");
+        }
 
         Status = LoanApplicationStatus.OfferAccepted;
         OfferAcceptedAt = DateTime.UtcNow;
@@ -1053,6 +1073,45 @@ public class LoanApplication : AggregateRoot
     /// else: the application stays at Disbursement, CoreBankingLoanId and DisbursedAt stay unset, so
     /// nothing in CRMS claims money moved. A retry resumes this same loan via its externalId.
     /// </summary>
+    /// <summary>The mandatory conditions precedent neither satisfied nor waived, by name. Reads the
+    /// checklist, so the application must have been loaded with it.</summary>
+    public IReadOnlyList<string> UnresolvedConditionsPrecedent() =>
+        _checklistItems.Where(i => i.BlocksDisbursement).Select(i => i.ItemName).ToList();
+
+    /// <summary>
+    /// Holds the application at Disbursement for a core banking booking, before anything is sent. The
+    /// check that used to come after booking (am I still at Disbursement?) comes first, and while the
+    /// claim stands the application cannot be returned from Disbursement, so a loan core banking
+    /// creates always has the application to land on. Claiming again resumes the same booking.
+    /// </summary>
+    public Result ClaimCoreBankingBooking(Guid userId)
+    {
+        if (Status != LoanApplicationStatus.Disbursement)
+            return Result.Failure(
+                $"The application is at {Status}, not Disbursement, so nothing has been sent to Core Banking.");
+        if (DisbursedAt.HasValue)
+            return Result.Failure("This loan has already been disbursed.");
+
+        if (CoreBankingBookingClaimedAt is null)
+        {
+            CoreBankingBookingClaimedAt = DateTime.UtcNow;
+            CoreBankingBookingClaimedByUserId = userId;
+        }
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Lets go of a claim when core banking refused the booking and holds no loan for it. Kept while a
+    /// loan exists (created, not disbursed): that loan still needs this application to finish on.
+    /// </summary>
+    public void ReleaseCoreBankingBookingClaim()
+    {
+        if (FineractLoanId is not null)
+            return;
+        CoreBankingBookingClaimedAt = null;
+        CoreBankingBookingClaimedByUserId = null;
+    }
+
     public Result RecordCoreBankingLoanCreatedNotDisbursed(long fineractLoanId)
     {
         if (Status != LoanApplicationStatus.Disbursement)
@@ -1074,6 +1133,8 @@ public class LoanApplication : AggregateRoot
         CoreBankingLoanId = coreBankingLoanId;
         FineractLoanId = fineractLoanId;
         DisbursedAt = DateTime.UtcNow;
+        CoreBankingBookingClaimedAt = null;
+        CoreBankingBookingClaimedByUserId = null;
 
         foreach (var item in _checklistItems.Where(i => i.ConditionType == Enums.ConditionType.Subsequent))
             item.SetDueDate(DisbursedAt.Value);
@@ -1099,6 +1160,13 @@ public class LoanApplication : AggregateRoot
     {
         if (Status != LoanApplicationStatus.Disbursement)
             return Result.Failure("Application must be in Disbursement status to return");
+
+        // Returning now would leave core banking's loan with no application at Disbursement to land on.
+        if (CoreBankingBookingClaimedAt is not null)
+            return Result.Failure(
+                "A Core Banking booking has been started for this application" +
+                (FineractLoanId is { } loanId ? $" (loan id {loanId})" : "") +
+                ". Finish it with Disburse, which picks up the same loan, before returning the application.");
 
         Status = LoanApplicationStatus.SecurityPerfection;
         AddStatusHistory(Status, userId, reason);

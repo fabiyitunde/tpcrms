@@ -4,6 +4,7 @@ using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using CRMS.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace CRMS.Application.LoanApplication.Commands;
 
@@ -292,11 +293,14 @@ public class RecordCorporateOfferAcceptanceHandler : IRequestHandler<RecordCorpo
 {
     private readonly ILoanApplicationRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ServicingOptions _servicing;
 
-    public RecordCorporateOfferAcceptanceHandler(ILoanApplicationRepository repository, IUnitOfWork unitOfWork)
+    public RecordCorporateOfferAcceptanceHandler(
+        ILoanApplicationRepository repository, IUnitOfWork unitOfWork, IOptions<ServicingOptions> servicing)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
+        _servicing = servicing.Value;
     }
 
     public async Task<ApplicationResult> Handle(RecordCorporateOfferAcceptanceCommand request, CancellationToken ct = default)
@@ -305,11 +309,14 @@ public class RecordCorporateOfferAcceptanceHandler : IRequestHandler<RecordCorpo
         if (loanApp == null)
             return ApplicationResult.Failure("Loan application not found");
 
+        // The older Operations path (ConfirmOfferAcceptance) has always refused while a mandatory
+        // condition precedent was open; this Loan Officer path never did (CRMSQA#7).
         var result = loanApp.RecordCorporateOfferAcceptance(
             request.UserId,
             request.CustomerSignedAt,
             request.AcceptanceMethod,
-            request.KfsAcknowledged);
+            request.KfsAcknowledged,
+            requireConditionsPrecedent: _servicing.CorporateConditionsPrecedentGate);
 
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
@@ -367,19 +374,22 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
     private readonly IFineractDirectService _fineractService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<CompleteCorporateDisbursementHandler> _logger;
+    private readonly ServicingOptions _servicing;
 
     public CompleteCorporateDisbursementHandler(
         ILoanApplicationRepository repository,
         ILoanProductRepository productRepo,
         IFineractDirectService fineractService,
         IUnitOfWork unitOfWork,
-        ILogger<CompleteCorporateDisbursementHandler> logger)
+        ILogger<CompleteCorporateDisbursementHandler> logger,
+        IOptions<ServicingOptions> servicing)
     {
         _repository = repository;
         _productRepo = productRepo;
         _fineractService = fineractService;
         _unitOfWork = unitOfWork;
         _logger = logger;
+        _servicing = servicing.Value;
     }
 
     public async Task<ApplicationResult> Handle(CompleteCorporateDisbursementCommand request, CancellationToken ct = default)
@@ -387,6 +397,18 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         var application = await _repository.GetByIdAsync(request.ApplicationId, ct);
         if (application == null)
             return ApplicationResult.Failure("Loan application not found");
+
+        if (_servicing.CorporateConditionsPrecedentGate)
+        {
+            // The conditions are re-read at booking, not trusted from whenever the offer was accepted.
+            // Within one context this is the same tracked application, now with its checklist loaded.
+            var withChecklist = await _repository.GetByIdWithChecklistAsync(request.ApplicationId, ct) ?? application;
+            var openConditions = withChecklist.UnresolvedConditionsPrecedent();
+            if (openConditions.Count > 0)
+                return ApplicationResult.Failure(
+                    $"The following mandatory conditions precedent are unresolved: {string.Join(", ", openConditions)}. " +
+                    "Nothing has been sent to Core Banking.");
+        }
 
         if (application.ApprovedAmount == null || application.ApprovedAmount.Amount <= 0)
             return ApplicationResult.Failure("Approved loan amount is not set — ratification must complete before disbursement.");
@@ -417,9 +439,32 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
             CreateRepaymentStandingInstruction: true,
             ExternalId: application.ApplicationNumber);
 
+        // Confirm and hold the stage first, and save that, so a loan core banking creates can always be
+        // recorded against an application still at Disbursement (CRMSQA#7). The old order checked the
+        // stage only after core banking had booked.
+        var claimed = _servicing.ClaimStageBeforeBooking;
+        if (claimed)
+        {
+            var claim = application.ClaimCoreBankingBooking(request.UserId);
+            if (claim.IsFailure)
+                return ApplicationResult.Failure(claim.Error);
+            _repository.Update(application);
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+
         var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
         if (bookingResult.IsFailure)
+        {
+            // Core banking refused, and the booking service has already looked for a loan under this
+            // reference and found none, so there is nothing to hold the application for.
+            if (claimed)
+            {
+                application.ReleaseCoreBankingBookingClaim();
+                _repository.Update(application);
+                await _unitOfWork.SaveChangesAsync(ct);
+            }
             return ApplicationResult.Failure($"Fineract loan booking failed: {bookingResult.Error}");
+        }
 
         var booking = bookingResult.Value;
 
@@ -450,7 +495,22 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
 
         var result = application.CompleteDisbursement(booking.LoanAccountNumber, request.UserId, booking.LoanId);
         if (result.IsFailure)
-            return ApplicationResult.Failure(result.Error);
+        {
+            if (!claimed)
+                return ApplicationResult.Failure(result.Error);
+
+            // Should not happen while the claim holds the stage, but if it does the loan still exists
+            // and must not be lost from view: keep its id on the application, and say so.
+            _logger.LogError(
+                "Corporate disbursement: Core Banking loan {LoanId} for application {Id} is disbursed but the application could not be moved: {Error}",
+                booking.LoanId, application.Id, result.Error);
+            application.RecordCoreBankingLoanCreatedNotDisbursed(booking.LoanId);
+            _repository.Update(application);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return ApplicationResult.Failure(
+                $"Core Banking booked and disbursed the loan (id {booking.LoanId}), but the application could not be moved on: {result.Error} " +
+                "Retry Disburse: the same loan is picked up, not booked again.");
+        }
 
         _repository.Update(application);
         await _unitOfWork.SaveChangesAsync(ct);
