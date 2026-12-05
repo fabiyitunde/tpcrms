@@ -1,5 +1,7 @@
 using CRMS.Application.Rhshf.Interfaces;
 using CRMS.Application.Rhshf.Webhooks;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using CRMS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +38,8 @@ public class RhshfCallbackDispatcher
     private readonly IUnitOfWork _uow;
     private readonly IRhshfPublicUrlProvider _urls;
     private readonly ILogger<RhshfCallbackDispatcher> _logger;
+    private readonly ICreditFacilityRepository? _facilities;
+    private readonly IServicingSwitches? _switches;
 
     public RhshfCallbackDispatcher(
         CRMSDbContext db,
@@ -45,8 +49,12 @@ public class RhshfCallbackDispatcher
         IRhshfCallbackService callbackService,
         IUnitOfWork uow,
         IRhshfPublicUrlProvider urls,
-        ILogger<RhshfCallbackDispatcher> logger)
+        ILogger<RhshfCallbackDispatcher> logger,
+        ICreditFacilityRepository? facilities = null,
+        IServicingSwitches? switches = null)
     {
+        _facilities = facilities;
+        _switches = switches;
         _db = db;
         _profileRepo = profileRepo;
         _attemptRepo = attemptRepo;
@@ -86,9 +94,20 @@ public class RhshfCallbackDispatcher
         // URLs resolved here rather than in the builder: the public host is Infrastructure
         // configuration, and the builder lives in Application.
         var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
+
+        // The facility rides on FACILITY_BOOKED, which is only ever queued while the switch was on, and
+        // gives the final outcome its loan number while the switch is on now.
+        var loanDetails = _switches?.PortalEventsEnabled == true;
+        var facility = _facilities is not null
+                       && (attempt.EventType == RhshfCallbackEventType.FacilityBooked
+                           || (loanDetails && attempt.EventType == RhshfCallbackEventType.Decided))
+            ? await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, ct)
+            : null;
+
         var payload = RhshfWebhookPayloadBuilder.Build(
             profile, attempt.EventType, attempt.EventId, attempt.EventOccurredAt, offer,
-            offerUrl: _urls.OfferUrl(profile.Reference), profilingUrl: _urls.ProfilingUrl(profile.Reference));
+            offerUrl: _urls.OfferUrl(profile.Reference), profilingUrl: _urls.ProfilingUrl(profile.Reference),
+            facility: facility, includeLoanDetails: loanDetails);
         var result = await _callbackService.SendAsync(profile.CallbackUrl, payload, ct);
 
         attempt.RecordResult(result.Succeeded, result.StatusCode);

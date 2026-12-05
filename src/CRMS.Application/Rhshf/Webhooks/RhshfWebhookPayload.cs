@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CRMS.Domain.Aggregates.Rhshf;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
 
 namespace CRMS.Application.Rhshf.Webhooks;
@@ -41,7 +42,9 @@ public record RhshfWebhookPayload(
     /// <summary>Why the case is where it is; omitted when there is no reason to give.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StatusReasonCode = null,
     /// <summary>Set while the current review follows an amendment of the EOPs (CRMSQA#3); omitted otherwise.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalAmendment? Amendment = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalAmendment? Amendment = null,
+    /// <summary>The booked loan, on FACILITY_BOOKED only (CRMS-LR-003, CRMSQA#10 and #14); omitted otherwise.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalFacilityPayload? Facility = null);
 
 public record RhshfWebhookDecisionPayload(
     string Outcome,
@@ -49,7 +52,39 @@ public record RhshfWebhookDecisionPayload(
     string Currency,
     string[] Reasons,
     DateTime DecidedAt,
-    string DecidedBy);
+    string DecidedBy,
+    /// <summary>The core banking loan account the approval was booked as. Additive and behind
+    /// Servicing:PortalEventsEnabled; omitted while that is off and before booking.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LoanNumber = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DisbursementDate = null);
+
+/// <summary>
+/// The booked facility as the portal sees it. Carries the identifiers the portal keys on (programme,
+/// season, FAC, EOPs, case and cycle) beside the CRMS's and core banking's, so the portal can match it
+/// without the FAC's name. The repayment account is masked to its last four digits.
+/// </summary>
+public record RhshfPortalFacilityPayload(
+    Guid FacilityId,
+    string FacilityReference,
+    string Status,
+    int Version,
+    string? Programme,
+    string? Season,
+    string? FacId,
+    IReadOnlyList<Guid> EopIds,
+    string CaseReference,
+    int Cycle,
+    long? CbsLoanId,
+    string? LoanAccountNumber,
+    long? CbsClientId,
+    string? RepaymentAccountMasked,
+    DateOnly? BookingDate,
+    DateOnly? DisbursementDate,
+    string Currency,
+    decimal ApprovedAmount,
+    decimal FacilityLimit,
+    decimal? BookedPrincipal,
+    decimal? DrawnPrincipal);
 
 /// <summary>Builds the envelope off the profile's CURRENT state, not the state when the event fired.
 /// A retry that lands after the case has moved on therefore reports where the case is now — with a
@@ -61,17 +96,27 @@ public static class RhshfWebhookPayloadBuilder
     /// <param name="offerUrl">The FAC-facing offer page, resolved by the caller (which has the
     /// configured public host); null omits it.</param>
     /// <param name="profilingUrl">The FAC-facing profiling form, for a correction; null omits it.</param>
+    /// <param name="facility">The case's facility for the current cycle, if one is recorded. Sent as the
+    /// facility block on FACILITY_BOOKED.</param>
+    /// <param name="includeLoanDetails">Servicing:PortalEventsEnabled: adds the loan number and
+    /// disbursement date to an approved decision.</param>
     public static RhshfWebhookPayload Build(
         RhshfCreditProfile profile, RhshfCallbackEventType eventType, string eventId, DateTime eventOccurredAt,
-        RhshfOffer? currentOffer = null, string? offerUrl = null, string? profilingUrl = null)
+        RhshfOffer? currentOffer = null, string? offerUrl = null, string? profilingUrl = null,
+        CreditFacility? facility = null, bool includeLoanDetails = false)
     {
         var state = RhshfPortalStateBuilder.Build(profile, currentOffer, offerUrl, profilingUrl);
+
+        var decision = BuildDecision(profile, eventOccurredAt);
+        if (decision is not null && includeLoanDetails && profile.DecisionOutcome == RhshfDecisionOutcome.Approved
+            && facility?.CbsLoanAccountNumber is not null)
+            decision = decision with { LoanNumber = facility.CbsLoanAccountNumber, DisbursementDate = facility.DisbursementDate };
 
         return new RhshfWebhookPayload(
             Reference: profile.Reference,
             SubmissionId: profile.SubmissionId,
             Status: profile.Status.ToExternalStatus(),
-            Decision: BuildDecision(profile, eventOccurredAt),
+            Decision: decision,
             EventId: eventId,
             OccurredAt: eventOccurredAt,
             ActionRequired: state.ActionRequired,
@@ -84,8 +129,48 @@ public static class RhshfWebhookPayloadBuilder
             DecisionBasis: state.DecisionBasis,
             ActionDeadline: state.ActionDeadline,
             StatusReasonCode: state.StatusReasonCode,
-            Amendment: state.Amendment);
+            Amendment: state.Amendment,
+            Facility: eventType == RhshfCallbackEventType.FacilityBooked && facility is not null
+                ? BuildFacility(profile, facility)
+                : null);
     }
+
+    public static RhshfPortalFacilityPayload BuildFacility(RhshfCreditProfile profile, CreditFacility facility) => new(
+        FacilityId: facility.Id,
+        FacilityReference: facility.FacilityReference,
+        Status: ToExternalFacilityStatus(facility.Status),
+        Version: facility.Version,
+        Programme: facility.Programme,
+        Season: facility.Season,
+        FacId: facility.BorrowerPartyId,
+        EopIds: profile.FinancingEops.Where(e => e.EopId is not null).Select(e => e.EopId!.Value).ToList(),
+        CaseReference: profile.Reference,
+        Cycle: facility.Cycle,
+        CbsLoanId: facility.CbsLoanId,
+        LoanAccountNumber: facility.CbsLoanAccountNumber,
+        CbsClientId: facility.CbsClientId,
+        RepaymentAccountMasked: facility.RepaymentAccountNumberMasked,
+        BookingDate: facility.BookingDate,
+        DisbursementDate: facility.DisbursementDate,
+        Currency: facility.Currency,
+        ApprovedAmount: facility.ApprovedAmount,
+        FacilityLimit: facility.FacilityLimit,
+        BookedPrincipal: facility.BookedPrincipal,
+        DrawnPrincipal: facility.DrawnPrincipal);
+
+    public static string ToExternalFacilityStatus(CreditFacilityStatus status) => status switch
+    {
+        CreditFacilityStatus.BookingRequested => "BOOKING_REQUESTED",
+        CreditFacilityStatus.BookingPending => "BOOKING_PENDING",
+        CreditFacilityStatus.PendingReconciliation => "PENDING_RECONCILIATION",
+        CreditFacilityStatus.Booked => "BOOKED",
+        CreditFacilityStatus.Active => "ACTIVE",
+        CreditFacilityStatus.Settled => "SETTLED",
+        CreditFacilityStatus.Overpaid => "OVERPAID",
+        CreditFacilityStatus.Cancelled => "CANCELLED",
+        CreditFacilityStatus.BookingFailed => "BOOKING_FAILED",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unmapped CreditFacilityStatus."),
+    };
 
     /// <summary>"reasons" is populated on DECLINE / INFO_REQUIRED only (brief §4.4) — DecisionNotes
     /// on an Approved outcome is an internal audit note (e.g. "Booked as Fineract loan LN-000123."),

@@ -1,5 +1,7 @@
 using CRMS.Application.Common;
 using CRMS.Application.Rhshf.Commands;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Aggregates.ProductCatalog;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Common;
@@ -576,6 +578,126 @@ public class BookRhshfDisbursementHandlerTests
         public void DiscardChanges() => Discarded = true;
     }
 
+    // ── Facility record (CRMS-LR-003) ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Book_Disbursed_ChecksExposureFirst_ThenRecordsTheFacilityAfterTheCase()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+        };
+        var recorder = new FakeFacilityRecorder(fineract);
+        var officer = Guid.NewGuid();
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork(),
+            new FakeOfferRepository(null), new FakeBookingLookup(), Switches(), recorder);
+
+        var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, officer));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(["exposure", "book", "record"], recorder.Order);
+        Assert.Equal(["0123456789"], recorder.ExposureIdentifiers!.Nubans);
+        var (origin, attempt) = Assert.Single(recorder.Recorded);
+        Assert.Equal($"{profile.Reference}-C{profile.CurrentCycleNumber}", origin.FacilityReference);
+        Assert.Equal(FacilityTrack.Rhshf, origin.Track);
+        Assert.Equal(profile.CurrentCycleNumber, origin.Cycle);
+        Assert.Equal(TotalEopValue, origin.ApprovedAmount);
+        Assert.Equal(77, origin.CbsProductId);
+        Assert.Equal(FacilityBookingOutcome.Disbursed, attempt.Outcome);
+        Assert.Equal(9001, attempt.CbsLoanId);
+        Assert.Equal(officer, attempt.ActorUserId);
+        Assert.Same(FakeFacilityRecorder.Found, attempt.Exposure);
+    }
+
+    [Fact]
+    public async Task Book_CoreBankingUnconfirmed_RecordsPendingReconciliationOutcome()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingResult = new FineractBookingResult(9001, "", true, false, false, "Submitted and pending approval", OutcomeUnconfirmed: true),
+        };
+        var recorder = new FakeFacilityRecorder(fineract);
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork(),
+            new FakeOfferRepository(null), new FakeBookingLookup(), Switches(), recorder);
+
+        var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.False(result.IsSuccess);
+        var (_, attempt) = Assert.Single(recorder.Recorded);
+        Assert.Equal(FacilityBookingOutcome.OutcomeUnconfirmed, attempt.Outcome);
+        Assert.Equal(9001, attempt.CbsLoanId);
+    }
+
+    [Fact]
+    public async Task Book_CoreBankingRefuses_RecordsAFailedAttempt()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9.5m, 1)],
+            BookingFailureMessage = "Fineract unavailable",
+        };
+        var recorder = new FakeFacilityRecorder(fineract);
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork(),
+            new FakeOfferRepository(null), new FakeBookingLookup(), Switches(), recorder);
+
+        await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        var (_, attempt) = Assert.Single(recorder.Recorded);
+        Assert.Equal(FacilityBookingOutcome.Failed, attempt.Outcome);
+        Assert.DoesNotContain("Fineract", attempt.ErrorText);
+    }
+
+    [Fact]
+    public async Task Book_StoppedBeforeCoreBanking_RecordsNothing()
+    {
+        var profile = MakeProfileAtDisbursement();
+        var fineract = new FakeFineractDirectService { ClientId = 555 };
+        var recorder = new FakeFacilityRecorder(fineract);
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(null), fineract, new FakeUnitOfWork(),
+            new FakeOfferRepository(null), new FakeBookingLookup(), Switches(), recorder);
+
+        await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.Empty(recorder.Recorded);
+        Assert.Empty(recorder.Order);
+    }
+
+    private class FakeFacilityRecorder(FakeFineractDirectService fineract) : IFacilityBookingRecorder
+    {
+        public static readonly FacilityExposureResult Found = new("MATCH", 1, 0, 2_000_000m, null);
+        public List<string> Order { get; } = [];
+        public FacilityBorrowerIdentifiers? ExposureIdentifiers { get; private set; }
+        public List<(CreditFacilityOrigin Origin, FacilityBookingAttemptDetails Attempt)> Recorded { get; } = [];
+
+        public Task<FacilityExposureResult> CheckExposureAsync(
+            CreditFacilityOrigin origin, FacilityBorrowerIdentifiers identifiers, Guid? userId, CancellationToken ct = default)
+        {
+            Order.Add("exposure");
+            ExposureIdentifiers = identifiers;
+            fineract.OnBook = () => Order.Add("book");
+            return Task.FromResult(Found);
+        }
+
+        public Task<CreditFacility?> RecordAsync(CreditFacilityOrigin origin, FacilityBookingAttemptDetails attempt, CancellationToken ct = default)
+        {
+            Order.Add("record");
+            Recorded.Add((origin, attempt));
+            return Task.FromResult<CreditFacility?>(null);
+        }
+    }
+
     private class FakeProfileRepository : IRhshfCreditProfileRepository
     {
         private readonly RhshfCreditProfile? _profile;
@@ -621,6 +743,7 @@ public class BookRhshfDisbursementHandlerTests
         public string? BookingFailureMessage { get; set; }
         public string? ClientResolutionFailureMessage { get; set; }
         public FineractLoanBookingRequest? LastBookingRequest { get; private set; }
+        public Action? OnBook { get; set; }
         public void ResetLastBookingRequest() => LastBookingRequest = null;
 
         public Task<Result<IReadOnlyList<FineractClientMatch>>> FindClientsAsync(FineractClientSearch search, bool includeAccounts = true, CancellationToken ct = default)
@@ -636,6 +759,7 @@ public class BookRhshfDisbursementHandlerTests
         public Task<Result<FineractBookingResult>> BookApprovedLoanAsync(FineractLoanBookingRequest request, CancellationToken ct = default)
         {
             LastBookingRequest = request;
+            OnBook?.Invoke();
             if (BookingFailureMessage is not null)
                 return Task.FromResult(Result.Failure<FineractBookingResult>(BookingFailureMessage));
             return Task.FromResult(Result.Success(BookingResult!));

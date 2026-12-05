@@ -28,4 +28,9 @@ public class ServicingOptions
     /// banking, so a loan core banking creates always has a case at the right stage to land on.
     /// </summary>
     public bool ClaimStageBeforeBooking { get; set; }
+
+    /// <summary>Servicing:PortalEventsEnabled (CRMS-LR-003/006). Sends FACILITY_BOOKED to the RH-SHF
+    /// portal and adds the loan number and disbursement date to its final-outcome update. Read live
+    /// through <see cref="Servicing.IServicingSwitches"/>.</summary>
+    public bool PortalEventsEnabled { get; set; }
 }

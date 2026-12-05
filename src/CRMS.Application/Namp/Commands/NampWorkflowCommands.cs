@@ -5,6 +5,7 @@ using CRMS.Application.Namp.DTOs;
 using CRMS.Application.Namp.Interfaces;
 using CRMS.Application.Namp.Queries;
 using CRMS.Application.OfferLetter.Interfaces;
+using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Committee;
 using CRMS.Domain.Aggregates.Namp;
 using CRMS.Domain.Common;
@@ -1181,6 +1182,7 @@ public class ConfirmNampDeploymentHandler
     private readonly IUnitOfWork _uow;
     private readonly ILogger<ConfirmNampDeploymentHandler> _logger;
     private readonly ServicingOptions _servicing;
+    private readonly IFacilityBookingRecorder? _facilities;
 
     public ConfirmNampDeploymentHandler(
         INampApplicationRepository repo,
@@ -1189,7 +1191,8 @@ public class ConfirmNampDeploymentHandler
         IFineractDirectService fineractService,
         IUnitOfWork uow,
         ILogger<ConfirmNampDeploymentHandler> logger,
-        IOptions<ServicingOptions> servicing)
+        IOptions<ServicingOptions> servicing,
+        IFacilityBookingRecorder? facilities = null)
     {
         _repo           = repo;
         _auth           = auth;
@@ -1198,6 +1201,7 @@ public class ConfirmNampDeploymentHandler
         _uow            = uow;
         _logger         = logger;
         _servicing      = servicing.Value;
+        _facilities     = facilities;
     }
 
     public async Task<ApplicationResult<NampApplicationDto>> Handle(
@@ -1259,11 +1263,22 @@ public class ConfirmNampDeploymentHandler
             ExternalId: app.ApplicationNumber
         );
 
+        // The facility record and the Farmer 360 check (CRMS-LR-003): recorded beside the booking, never
+        // deciding it.
+        var origin = _facilities is null ? null
+            : FacilityOrigins.ForNamp(app, null) with { CbsProductId = fineractProductId };
+        var exposure = origin is null ? null
+            : await _facilities!.CheckExposureAsync(
+                origin, new FacilityBorrowerIdentifiers(app.Bvn, app.Nin, [app.BoaAccountNumber]), request.UserId, ct);
+
         var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
         if (bookingResult.IsFailure)
         {
             _logger.LogError("NAMP deployment: Fineract loan booking failed for application {Id}: {Error}",
                 app.Id, bookingResult.Error);
+            if (origin is not null)
+                await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromFailure(
+                    bookingResult.Error, request.UserId, exposure, app.FineractClientId), ct);
             return ApplicationResult<NampApplicationDto>.Failure(
                 $"Core Banking System booking failed: {bookingResult.Error}");
         }
@@ -1283,6 +1298,9 @@ public class ConfirmNampDeploymentHandler
             app.SetFineractLoanCreatedNotDisbursed(booking.LoanId);
             app.SetAuditInfo(request.UserId.ToString());
             await _uow.SaveChangesAsync(ct);
+            if (origin is not null)
+                await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                    booking, app.LoanAmount.Value, request.UserId, exposure, app.FineractClientId), ct);
 
             return ApplicationResult<NampApplicationDto>.Failure(
                 $"Core Banking System created the loan (id {booking.LoanId}) but did not disburse it (status: {booking.Status}). " +
@@ -1306,6 +1324,9 @@ public class ConfirmNampDeploymentHandler
                 booking.LoanId, app.Id, result.Error);
             app.SetAuditInfo(request.UserId.ToString());
             await _uow.SaveChangesAsync(ct);
+            if (origin is not null)
+                await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                    booking, app.LoanAmount.Value, request.UserId, exposure, app.FineractClientId), ct);
             return ApplicationResult<NampApplicationDto>.Failure(
                 $"The Core Banking System booked and disbursed the loan (id {booking.LoanId}), and it is recorded on the application, " +
                 $"but deployment could not be confirmed: {result.Error}");
@@ -1313,6 +1334,9 @@ public class ConfirmNampDeploymentHandler
 
         app.SetAuditInfo(request.UserId.ToString());
         await _uow.SaveChangesAsync(ct);
+        if (origin is not null)
+            await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                booking, app.LoanAmount.Value, request.UserId, exposure, app.FineractClientId), ct);
 
         return ApplicationResult<NampApplicationDto>.Success(GetNampApplicationByIdHandler.MapToDto(app));
     }
@@ -1336,6 +1360,7 @@ public class RetryNampFineractBookingHandler
     private readonly IFineractDirectService _fineractService;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<RetryNampFineractBookingHandler> _logger;
+    private readonly IFacilityBookingRecorder? _facilities;
 
     public RetryNampFineractBookingHandler(
         INampApplicationRepository repo,
@@ -1343,7 +1368,8 @@ public class RetryNampFineractBookingHandler
         ILoanProductRepository productRepo,
         IFineractDirectService fineractService,
         IUnitOfWork uow,
-        ILogger<RetryNampFineractBookingHandler> logger)
+        ILogger<RetryNampFineractBookingHandler> logger,
+        IFacilityBookingRecorder? facilities = null)
     {
         _repo            = repo;
         _auth            = auth;
@@ -1351,6 +1377,7 @@ public class RetryNampFineractBookingHandler
         _fineractService = fineractService;
         _uow             = uow;
         _logger          = logger;
+        _facilities      = facilities;
     }
 
     public async Task<ApplicationResult<NampApplicationDto>> Handle(
@@ -1416,10 +1443,22 @@ public class RetryNampFineractBookingHandler
             ExternalId: app.ApplicationNumber
         );
 
+        var origin = _facilities is null ? null
+            : FacilityOrigins.ForNamp(app, null) with { CbsProductId = fineractProductId };
+        var exposure = origin is null ? null
+            : await _facilities!.CheckExposureAsync(
+                origin, new FacilityBorrowerIdentifiers(app.Bvn, app.Nin, [app.BoaAccountNumber]), request.UserId, ct);
+
         var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
         if (bookingResult.IsFailure)
+        {
+            // The recorder's save also keeps a client id resolved above; that lookup was correct either way.
+            if (origin is not null)
+                await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromFailure(
+                    bookingResult.Error, request.UserId, exposure, app.FineractClientId), ct);
             return ApplicationResult<NampApplicationDto>.Failure(
                 $"CBS booking failed: {bookingResult.Error}");
+        }
 
         var booking = bookingResult.Value;
 
@@ -1434,6 +1473,9 @@ public class RetryNampFineractBookingHandler
             app.SetFineractLoanCreatedNotDisbursed(booking.LoanId);
             app.SetAuditInfo(request.UserId.ToString());
             await _uow.SaveChangesAsync(ct);
+            if (origin is not null)
+                await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                    booking, app.LoanAmount.Value, request.UserId, exposure, app.FineractClientId), ct);
 
             return ApplicationResult<NampApplicationDto>.Failure(
                 $"Core Banking System created the loan (id {booking.LoanId}) but did not disburse it (status: {booking.Status}). " +
@@ -1443,6 +1485,9 @@ public class RetryNampFineractBookingHandler
         app.SetFineractLoanResult(booking.LoanId, booking.LoanAccountNumber);
         app.SetAuditInfo(request.UserId.ToString());
         await _uow.SaveChangesAsync(ct);
+        if (origin is not null)
+            await _facilities!.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(
+                booking, app.LoanAmount.Value, request.UserId, exposure, app.FineractClientId), ct);
 
         _logger.LogInformation("RetryNampFineractBooking: booked LoanId={LoanId}, Account={Account}, Resumed={Resumed} for application {Id}",
             booking.LoanId, booking.LoanAccountNumber, booking.Resumed, app.Id);
