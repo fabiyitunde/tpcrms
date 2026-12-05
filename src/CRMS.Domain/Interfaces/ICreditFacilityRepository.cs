@@ -1,0 +1,19 @@
+using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
+
+namespace CRMS.Domain.Interfaces;
+
+public interface ICreditFacilityRepository
+{
+    Task<CreditFacility?> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<CreditFacility?> GetBySourceAsync(FacilityTrack track, Guid sourceId, int cycle, CancellationToken ct = default);
+    Task<CreditFacility?> GetByReferenceAsync(string facilityReference, CancellationToken ct = default);
+    Task<CreditFacility?> GetByCbsLoanIdAsync(long cbsLoanId, CancellationToken ct = default);
+    /// <summary>Every facility a case has, one per cycle, newest cycle first.</summary>
+    Task<IReadOnlyList<CreditFacility>> GetAllBySourceAsync(FacilityTrack track, Guid sourceId, CancellationToken ct = default);
+    Task AddAsync(CreditFacility facility, CancellationToken ct = default);
+
+    /// <summary>Stops tracking a facility whose save failed, so the next save in the same scope (a
+    /// Blazor circuit keeps one for its lifetime) does not retry it and fail again.</summary>
+    void Forget(CreditFacility facility);
+}

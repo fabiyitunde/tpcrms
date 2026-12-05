@@ -205,6 +205,10 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Billing.BillingStatement> BillingStatements => Set<Domain.Aggregates.Billing.BillingStatement>();
     public DbSet<Domain.Aggregates.Billing.BillingAlert> BillingAlerts => Set<Domain.Aggregates.Billing.BillingAlert>();
 
+    // Loan servicing (CRMS-LR-003): the CRMS's record of each booked loan, one per case and cycle, and every booking attempt.
+    public DbSet<Domain.Aggregates.Servicing.CreditFacility> CreditFacilities => Set<Domain.Aggregates.Servicing.CreditFacility>();
+    public DbSet<Domain.Aggregates.Servicing.FacilityBookingAttempt> FacilityBookingAttempts => Set<Domain.Aggregates.Servicing.FacilityBookingAttempt>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -443,6 +447,15 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;
+        }
+
+        // Booking attempts are appended to a loaded facility and never edited afterwards.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Servicing.FacilityBookingAttempt>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            var existsInDb = await FacilityBookingAttempts.AnyAsync(a => a.Id == entry.Entity.Id, cancellationToken);
+            if (!existsInDb)
+                entry.State = EntityState.Added;
         }
 
         return await base.SaveChangesAsync(cancellationToken);
