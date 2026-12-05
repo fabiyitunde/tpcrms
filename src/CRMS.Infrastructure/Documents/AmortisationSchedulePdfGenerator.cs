@@ -99,13 +99,17 @@ public class AmortisationSchedulePdfGenerator : IAmortisationSchedulePdfGenerato
                     SummaryKpi(row, "Approved Amount", $"{data.Currency} {data.ApprovedAmount:N2}");
                     SummaryKpi(row, "Tenor", $"{data.TenorMonths} months");
                     SummaryKpi(row, "Rate (p.a.)", $"{data.InterestRatePerAnnum:N2}%");
-                    SummaryKpi(row, "Monthly Instalment", $"{data.Currency} {data.MonthlyInstallment:N2}");
+                    SummaryKpi(row, data.RepaymentFrequency == "Monthly" ? "Monthly Instalment" : "Average Instalment", $"{data.Currency} {data.MonthlyInstallment:N2}");
                 });
 
             // Source note
             col.Item().PaddingBottom(8)
                 .Text($"Schedule source: {data.ScheduleSource}  |  Version: {data.Version}")
                 .FontSize(7).Italic().FontColor(Colors.Grey.Darken1);
+            if (!string.IsNullOrWhiteSpace(data.EstimateNotice))
+                col.Item().PaddingBottom(8)
+                    .Text(data.EstimateNotice)
+                    .FontSize(8).Italic().FontColor(Colors.Grey.Darken2);
 
             // Schedule table
             col.Item().Table(table =>

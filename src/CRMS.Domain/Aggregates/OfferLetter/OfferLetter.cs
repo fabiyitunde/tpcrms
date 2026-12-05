@@ -48,6 +48,12 @@ public class OfferLetter : AggregateRoot
     public DateTime? ExpectedDisbursementDate { get; private set; }
     public string ScheduleSource { get; private set; } = string.Empty;
 
+    // The amortisation schedule and Key Facts Statement issued with this letter. The downloads serve
+    // these rather than recalculating, so they always match what the customer was given (CRMSQA#8).
+    // Null on letters issued before they were recorded.
+    public string? ScheduleStoragePath { get; private set; }
+    public string? KfsStoragePath { get; private set; }
+
     private OfferLetter() { }
 
     public static Result<OfferLetter> Create(
@@ -126,6 +132,14 @@ public class OfferLetter : AggregateRoot
         ExpectedDisbursementDate = expectedDisbursementDate;
 
         return Result.Success();
+    }
+
+    /// <summary>Records where the schedule and KFS issued with this letter were saved. Either may be
+    /// null: they are best-effort, and a letter is issued without one that failed.</summary>
+    public void SetSupplementaryDocuments(string? scheduleStoragePath, string? kfsStoragePath)
+    {
+        ScheduleStoragePath = string.IsNullOrWhiteSpace(scheduleStoragePath) ? null : scheduleStoragePath;
+        KfsStoragePath = string.IsNullOrWhiteSpace(kfsStoragePath) ? null : kfsStoragePath;
     }
 
     public Result MarkAsFailed(string errorMessage)

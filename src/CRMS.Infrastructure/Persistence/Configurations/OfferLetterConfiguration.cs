@@ -31,6 +31,8 @@ public class OfferLetterConfiguration : IEntityTypeConfiguration<OfferLetter>
         builder.Property(x => x.TotalRepayment).HasPrecision(18, 2);
         builder.Property(x => x.MonthlyInstallment).HasPrecision(18, 2);
         builder.Property(x => x.ScheduleSource).HasMaxLength(50);
+        builder.Property(x => x.ScheduleStoragePath).HasMaxLength(1000);
+        builder.Property(x => x.KfsStoragePath).HasMaxLength(1000);
 
         builder.HasIndex(x => x.LoanApplicationId);
         builder.HasIndex(x => new { x.LoanApplicationId, x.Version }).IsUnique();

@@ -26,5 +26,9 @@ public record KfsData(
     string SecurityRequired,
     string BankName,
     string BranchName,
-    string ComplaintChannel
+    string ComplaintChannel,
+    // The product's repayment frequency and method (Servicing:ProductMethodWording). Null prints the
+    // old fixed "Monthly" and "Equal Monthly Installments (EMI)".
+    string? RepaymentFrequency = null,
+    string? AmortizationMethod = null
 );

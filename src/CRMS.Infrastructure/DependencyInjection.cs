@@ -616,6 +616,8 @@ public static class DependencyInjection
         // OfferLetter
         services.AddScoped<Application.OfferLetter.Commands.GenerateOfferLetterHandler>();
         services.AddScoped<Application.OfferLetter.Queries.GetOfferLettersByApplicationHandler>();
+        services.AddScoped<Application.OfferLetter.Queries.DownloadOfferScheduleHandler>();
+        services.AddScoped<Application.OfferLetter.Queries.DownloadOfferKfsHandler>();
 
         // OfferAcceptance — Disbursement Checklist
         services.AddScoped<Application.OfferAcceptance.Interfaces.IDisbursementMemoPdfGenerator, Documents.DisbursementMemoPdfGenerator>();

@@ -163,8 +163,12 @@ public class OfferLetterPdfGenerator : IOfferLetterPdfGenerator
                     SummaryDivider(row);
                     SummaryCell(row, "Total Repayment",   $"{data.Currency} {data.TotalRepayment:N2}",   false);
                     SummaryDivider(row);
-                    SummaryCell(row, "Monthly Instalment", $"{data.Currency} {data.MonthlyInstallment:N2}", true);
+                    SummaryCell(row, data.RepaymentFrequency == "Monthly" ? "Monthly Instalment" : "Average Instalment", $"{data.Currency} {data.MonthlyInstallment:N2}", true);
                 });
+            if (!string.IsNullOrWhiteSpace(data.EstimateNotice))
+                c.Item().PaddingTop(4)
+                    .Text(data.EstimateNotice)
+                    .FontSize(9).Italic().FontColor(Colors.Grey.Darken2);
         });
     }
 

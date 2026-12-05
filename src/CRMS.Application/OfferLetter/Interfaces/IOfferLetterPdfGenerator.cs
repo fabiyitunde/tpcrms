@@ -35,7 +35,10 @@ public record OfferLetterData(
     string BankName,
     string BranchName,
     string ScheduleSource,
-    int Version
+    int Version,
+    // Printed under the repayment summary when the schedule is the CRMS's estimate rather than core
+    // banking's (Servicing:ProductMethodWording). Null prints nothing.
+    string? EstimateNotice = null
 );
 
 public record ScheduleInstallmentData(
