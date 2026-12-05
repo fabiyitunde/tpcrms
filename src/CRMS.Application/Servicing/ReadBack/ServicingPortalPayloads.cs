@@ -1,0 +1,224 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
+using CRMS.Domain.Interfaces;
+
+namespace CRMS.Application.Servicing;
+
+/// <summary>
+/// A servicing update to the RH-SHF portal (CRMS-LR-006, LR-010): new event types at schemaVersion 1,
+/// sent on the same signed webhook as the case updates. Each carries the identifiers the portal keys on
+/// (programme, participant type, case, cycle, FAC, facility) and never the FAC's name, and a version
+/// counted per family so the portal can tell a gap or a replay in each stream. Exactly one of the
+/// detail blocks is set, by event type.
+/// </summary>
+public record ServicingPortalEnvelope(
+    string EventId,
+    string EventType,
+    int SchemaVersion,
+    string Family,
+    int FamilyVersion,
+    DateTime OccurredAt,
+    string? Programme,
+    string ParticipantType,
+    string? Season,
+    string CaseReference,
+    int Cycle,
+    string? FacId,
+    Guid FacilityId,
+    string FacilityReference,
+    string? LoanAccountNumber,
+    string Currency,
+    string? CorrelationId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalRepaymentPayload? Repayment = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalRepaymentReversalPayload? Reversal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalDebitFailurePayload? DebitFailure = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalancePayload? Balance = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalSettlementPayload? Settlement = null);
+
+/// <summary>
+/// A repayment core banking has posted, after the CRMS reconciled the loan. Received is what came in,
+/// applied what reduced the loan, unapplied what core banking holds as overpayment; received always
+/// equals applied plus unapplied.
+/// </summary>
+public record PortalRepaymentPayload(
+    long CbsTransactionId,
+    string? ExternalId,
+    DateOnly ValueDate,
+    DateOnly? PostingDate,
+    string PostingStatus,
+    decimal Received,
+    decimal Applied,
+    decimal Unapplied,
+    decimal Principal,
+    decimal Interest,
+    decimal Fees,
+    decimal Penalties,
+    string Source,
+    string Channel,
+    string? PaymentType,
+    decimal? OutstandingPrincipalAfter);
+
+/// <summary>A repayment core banking has reversed. Names the repayment it undoes, which stays in the
+/// history; the amounts are what the reversal takes back.</summary>
+public record PortalRepaymentReversalPayload(
+    long OriginalCbsTransactionId,
+    string? OriginalEventId,
+    DateOnly OriginalValueDate,
+    decimal ReversedAmount,
+    decimal Principal,
+    decimal Interest,
+    decimal Fees,
+    decimal Penalties,
+    decimal Unapplied,
+    DateTime DetectedAt);
+
+/// <summary>A nightly debit core banking tried and did not take. It changes no balance.</summary>
+public record PortalDebitFailurePayload(
+    DateOnly ExecutionDate,
+    decimal AmountDue,
+    string? Reason,
+    string? RepaymentAccountMasked);
+
+/// <summary>The balance as core banking gave it, with its as-of time, version and whether it reconciled.</summary>
+public record PortalBalancePayload(
+    DateTime AsOf,
+    int ProjectionVersion,
+    long? Watermark,
+    string ReconciliationStatus,
+    decimal? ApprovedPrincipal,
+    decimal? DrawnPrincipal,
+    decimal? OutstandingPrincipal,
+    decimal? OutstandingInterest,
+    decimal? OutstandingFees,
+    decimal? OutstandingPenalties,
+    decimal? TotalOutstanding,
+    decimal? DueNow,
+    decimal? Overdue,
+    int? DaysInArrears,
+    decimal? OverpaidCredit,
+    decimal? ConfirmedRepaymentsTotal,
+    DateOnly? NextDueDate,
+    decimal? NextDueAmount,
+    DateOnly? MaturityDate,
+    string? ScheduleHash);
+
+/// <summary>Core banking closed the loan with its obligations met, and the CRMS's record of it reconciled
+/// with nothing left open.</summary>
+public record PortalSettlementPayload(
+    DateTime SettledAt,
+    int ProjectionVersion,
+    decimal? ConfirmedRepaymentsTotal,
+    decimal? OverpaidCredit);
+
+public static class ServicingPortalVocabulary
+{
+    public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    public static string Family(ServicingPortalEventFamily family) => family switch
+    {
+        ServicingPortalEventFamily.Repayment => "REPAYMENT",
+        ServicingPortalEventFamily.Balance => "BALANCE",
+        ServicingPortalEventFamily.Facility => "FACILITY",
+        _ => family.ToString().ToUpperInvariant(),
+    };
+
+    public static string Channel(RepaymentChannel channel) => channel switch
+    {
+        RepaymentChannel.StandingInstruction => "STANDING_INSTRUCTION",
+        RepaymentChannel.Teller => "TELLER",
+        RepaymentChannel.GrainOffset => "GRAIN_OFFSET",
+        RepaymentChannel.Api => "API",
+        _ => "UNKNOWN",
+    };
+
+    /// <summary>Cash or grain: what the portal keeps apart (CRMS-LR-010 CT-14).</summary>
+    public static string Source(RepaymentChannel channel) => channel == RepaymentChannel.GrainOffset ? "GRAIN" : channel == RepaymentChannel.Unknown ? "UNKNOWN" : "CASH";
+
+    public static string Status(ServicingReconciliationStatus status) => status switch
+    {
+        ServicingReconciliationStatus.Clean => "CLEAN",
+        ServicingReconciliationStatus.Mismatch => "MISMATCH",
+        ServicingReconciliationStatus.Stale => "STALE",
+        _ => "UNAVAILABLE",
+    };
+
+    public static string ParticipantType(FacilityBorrowerType type) => type switch
+    {
+        FacilityBorrowerType.Fac => "FAC",
+        FacilityBorrowerType.CooperativeMember => "COOPERATIVE_MEMBER",
+        FacilityBorrowerType.Esp => "ESP",
+        FacilityBorrowerType.Individual => "INDIVIDUAL",
+        _ => "CORPORATE",
+    };
+
+    public static PortalBalancePayload Balance(LoanBalanceProjection p, ServicingReconciliationStatus? shownStatus = null) => new(
+        p.AsOf, p.ProjectionVersion, p.LastCbsTransactionId, Status(shownStatus ?? p.ReconciliationStatus),
+        p.ApprovedPrincipal, p.DrawnPrincipal, p.OutstandingPrincipal, p.OutstandingInterest, p.OutstandingFees,
+        p.OutstandingPenalties, p.TotalOutstanding, p.DueNow, p.Overdue, p.DaysInArrears, p.OverpaidCredit,
+        p.ConfirmedRepaymentsTotal, p.NextDueDate, p.NextDueAmount, p.MaturityDate, p.ScheduleHash);
+}
+
+/// <summary>
+/// Raises servicing updates for the RH-SHF portal: one stored event per update, deduplicated, with its
+/// family version, and the outbox row that sends it. Saving is the caller's, in the same unit of work as
+/// whatever the update reports, so an update is never raised for something that was not recorded.
+/// </summary>
+public class ServicingPortalEventWriter
+{
+    private readonly ILoanServicingRepository _repo;
+    private readonly IRhshfCallbackAttemptRepository _outbox;
+
+    public ServicingPortalEventWriter(ILoanServicingRepository repo, IRhshfCallbackAttemptRepository outbox)
+    {
+        _repo = repo;
+        _outbox = outbox;
+    }
+
+    public static string RepaymentConfirmedKey(Guid facilityId, long cbsTransactionId) => $"RC:{facilityId:N}:{cbsTransactionId}";
+    public static string RepaymentReversedKey(Guid facilityId, long cbsTransactionId) => $"RR:{facilityId:N}:{cbsTransactionId}";
+    public static string DebitFailedKey(string historyKey) => $"DF:{historyKey}";
+    public static string BalanceUpdatedKey(Guid facilityId, int projectionVersion) => $"BU:{facilityId:N}:{projectionVersion}";
+    public static string FacilitySettledKey(Guid facilityId) => $"FS:{facilityId:N}";
+
+    /// <summary>Raises the update unless one with the same key exists. Returns the event, or null when it
+    /// was already raised.</summary>
+    public async Task<ServicingPortalEvent?> RaiseAsync(
+        CreditFacility facility, RhshfCallbackEventType type, string dedupKey, DateTime occurredAt, string? correlationId,
+        ISet<string> knownKeys, Func<ServicingPortalEnvelope, ServicingPortalEnvelope> detail, CancellationToken ct)
+    {
+        if (facility.Track != FacilityTrack.Rhshf || knownKeys.Contains(dedupKey) || await _repo.PortalEventExistsAsync(dedupKey, ct))
+            return null;
+
+        var family = ServicingPortalEvent.FamilyOf(type);
+        var version = await _repo.GetLatestPortalFamilyVersionAsync(facility.Id, family, ct) + 1;
+        var eventId = ServicingPortalEvent.NewEventId();
+        var envelope = detail(new ServicingPortalEnvelope(
+            EventId: eventId,
+            EventType: type.ToExternalEventType(),
+            SchemaVersion: ServicingPortalEvent.SchemaVersion,
+            Family: ServicingPortalVocabulary.Family(family),
+            FamilyVersion: version,
+            OccurredAt: occurredAt,
+            Programme: facility.Programme,
+            ParticipantType: ServicingPortalVocabulary.ParticipantType(facility.BorrowerType),
+            Season: facility.Season,
+            CaseReference: facility.SourceReference,
+            Cycle: facility.Cycle,
+            FacId: facility.BorrowerPartyId,
+            FacilityId: facility.Id,
+            FacilityReference: facility.FacilityReference,
+            LoanAccountNumber: facility.CbsLoanAccountNumber,
+            Currency: facility.Currency,
+            CorrelationId: correlationId));
+
+        var stored = ServicingPortalEvent.Raise(facility.Id, facility.SourceId, family, version, type, dedupKey, eventId,
+            JsonSerializer.Serialize(envelope, ServicingPortalVocabulary.Json), occurredAt);
+        await _repo.AddPortalEventAsync(stored, ct);
+        await _outbox.AddAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt.CreateForServicingEvent(
+            facility.SourceId, type, occurredAt, stored.Id, eventId), ct);
+        knownKeys.Add(dedupKey);
+        return stored;
+    }
+}

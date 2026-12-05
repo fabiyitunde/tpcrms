@@ -1,0 +1,155 @@
+@page "/admin/servicing-reconciliation"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@using CRMS.Application.Servicing
+@using CRMS.Domain.Enums
+
+<PageTitle>Servicing Reconciliation - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Servicing Reconciliation</h1>
+        <p class="page-subtitle">Each night every booked loan is read back from core banking and compared with the CRMS's record. Differences are held here for a person; nothing is adjusted.</p>
+    </div>
+    @if (IsAdmin)
+    {
+        <button class="btn btn-primary" @onclick="RunNowAsync" disabled="@(loading || running || overview?.ReconciliationSwitchOn != true)"
+                title="@(overview?.ReconciliationSwitchOn == true ? "Read every booked loan back now" : "Switched off in Financial Controls")">
+            <span class="material-symbols-outlined" style="font-size: 18px; vertical-align: middle;">sync</span>
+            @(running ? "Running…" : "Run now")
+        </button>
+    }
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (overview is null)
+{
+    <div class="alert alert-danger">The reconciliation runs could not be loaded.</div>
+}
+else
+{
+    @if (!overview.ReconciliationSwitchOn)
+    {
+        <div class="alert alert-warning mb-4">
+            Servicing reconciliation is switched off in this environment (Admin &gt; Financial Controls, "Servicing reconciliation").
+            No run takes place until two people turn it on.
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Open differences (@overview.OpenExceptions.Count)</h3></div>
+        <div class="card-body">
+            @if (overview.OpenExceptions.Count == 0)
+            {
+                <div class="sr-muted">None open.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table sr-table">
+                        <thead><tr><th>Facility</th><th>Difference</th><th>Severity</th><th>CRMS</th><th>Core banking</th><th>Owner</th><th>First seen</th><th>Last seen</th></tr></thead>
+                        <tbody>
+                            @foreach (var x in overview.OpenExceptions)
+                            {
+                                <tr title="@x.Detail">
+                                    <td class="sr-mono">@x.FacilityReference</td>
+                                    <td>@x.ExceptionType</td>
+                                    <td><span class="badge @(x.Severity == ServicingExceptionSeverity.High ? "badge-danger" : x.Severity == ServicingExceptionSeverity.Medium ? "badge-warning" : "badge-gray")">@x.Severity</span></td>
+                                    <td>@x.Expected</td>
+                                    <td>@x.Actual</td>
+                                    <td>@x.Owner</td>
+                                    <td>@x.FirstSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                    <td>@x.LastSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") (@x.Occurrences×)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Runs</h3></div>
+        <div class="card-body">
+            @if (overview.Runs.Count == 0)
+            {
+                <div class="sr-muted">No run yet.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table sr-table">
+                        <thead><tr><th>Started</th><th>For</th><th>By</th><th>Status</th><th class="r">Loans</th><th class="r">Read</th><th class="r">Not readable</th><th class="r">With differences</th><th class="r">New txns</th><th class="r">Reversals</th><th class="r">Failed debits</th><th class="r">Opened</th><th class="r">Cleared</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in overview.Runs)
+                            {
+                                <tr title="@r.Error">
+                                    <td>@r.StartedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                    <td>@(r.ScheduledFor?.ToString("dd MMM yyyy") ?? "Manual")</td>
+                                    <td>@(r.InitiatedBy ?? "—")</td>
+                                    <td><span class="badge @(r.Status == ServicingReconciliationRunStatus.Completed ? "badge-success" : r.Status == ServicingReconciliationRunStatus.Failed ? "badge-danger" : "badge-info")">@r.Status</span></td>
+                                    <td class="r">@r.FacilitiesConsidered</td>
+                                    <td class="r">@r.FacilitiesRead</td>
+                                    <td class="r">@r.FacilitiesUnavailable</td>
+                                    <td class="r">@r.FacilitiesMismatched</td>
+                                    <td class="r">@r.EventsAdded</td>
+                                    <td class="r">@r.ReversalsAdded</td>
+                                    <td class="r">@r.DebitFailuresAdded</td>
+                                    <td class="r">@r.ExceptionsOpened</td>
+                                    <td class="r">@r.ExceptionsCleared</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .sr-muted { color: var(--text-secondary); font-size: 0.85rem; }
+    .sr-table { font-size: 0.82rem; }
+    .sr-table .r { text-align: right; }
+    .sr-mono { font-family: monospace; }
+</style>
+
+@code {
+    private ServicingReconciliationOverviewDto? overview;
+    private bool loading = true;
+    private bool running;
+    private string? message;
+    private bool messageOk;
+
+    private bool IsAdmin => AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        overview = await AppService.GetServicingReconciliationOverviewAsync();
+        loading = false;
+    }
+
+    private async Task RunNowAsync()
+    {
+        running = true;
+        message = null;
+        var result = await AppService.RunServicingReconciliationNowAsync();
+        messageOk = result.Success;
+        message = result.Success ? result.Message : result.Error;
+        running = false;
+        await LoadAsync();
+    }
+}

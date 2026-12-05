@@ -1,0 +1,149 @@
+using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
+using CRMS.Domain.Interfaces;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMS.Infrastructure.Persistence.Repositories.Servicing;
+
+public class LoanServicingRepository : ILoanServicingRepository
+{
+    private static readonly CreditFacilityStatus[] Reconciled =
+    [
+        CreditFacilityStatus.Booked,
+        CreditFacilityStatus.Active,
+        CreditFacilityStatus.Overpaid,
+        CreditFacilityStatus.BookingPending,
+        CreditFacilityStatus.PendingReconciliation,
+    ];
+
+    private readonly CRMSDbContext _context;
+
+    public LoanServicingRepository(CRMSDbContext context) => _context = context;
+
+    public async Task<IReadOnlyList<Guid>> GetFacilityIdsToReconcileAsync(CancellationToken ct = default)
+        => await _context.CreditFacilities
+            .Where(f => f.CbsLoanId != null && Reconciled.Contains(f.Status))
+            .OrderBy(f => f.CreatedAt)
+            .Select(f => f.Id)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<LoanFinancialEvent>> GetEventsAsync(Guid facilityId, CancellationToken ct = default)
+        => await _context.LoanFinancialEvents
+            .Where(e => e.FacilityId == facilityId)
+            .OrderBy(e => e.CbsTransactionId).ThenBy(e => e.Revision)
+            .ToListAsync(ct);
+
+    public async Task AddEventAsync(LoanFinancialEvent ev, CancellationToken ct = default)
+        => await _context.LoanFinancialEvents.AddAsync(ev, ct);
+
+    public Task<LoanBalanceProjection?> GetLatestProjectionAsync(Guid facilityId, CancellationToken ct = default)
+        => _context.LoanBalanceProjections
+            .Where(p => p.FacilityId == facilityId)
+            .OrderByDescending(p => p.ProjectionVersion)
+            .FirstOrDefaultAsync(ct);
+
+    public Task<LoanBalanceProjection?> GetLatestAvailableProjectionAsync(Guid facilityId, CancellationToken ct = default)
+        => _context.LoanBalanceProjections
+            .Where(p => p.FacilityId == facilityId && p.ReconciliationStatus != ServicingReconciliationStatus.Unavailable)
+            .OrderByDescending(p => p.ProjectionVersion)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<LoanBalanceProjection>> GetProjectionsAsync(Guid facilityId, CancellationToken ct = default)
+        => await _context.LoanBalanceProjections
+            .AsNoTracking()
+            .Where(p => p.FacilityId == facilityId)
+            .OrderBy(p => p.ProjectionVersion)
+            .ToListAsync(ct);
+
+    public async Task AddProjectionAsync(LoanBalanceProjection projection, CancellationToken ct = default)
+        => await _context.LoanBalanceProjections.AddAsync(projection, ct);
+
+    public async Task<IReadOnlyList<ServicingDebitFailure>> GetDebitFailuresAsync(Guid facilityId, CancellationToken ct = default)
+        => await _context.ServicingDebitFailures
+            .Where(f => f.FacilityId == facilityId)
+            .OrderByDescending(f => f.ExecutionDate)
+            .ToListAsync(ct);
+
+    public async Task<bool> DebitFailureExistsAsync(string historyKey, CancellationToken ct = default)
+        => await _context.ServicingDebitFailures.AnyAsync(f => f.HistoryKey == historyKey, ct)
+           || _context.ServicingDebitFailures.Local.Any(f => f.HistoryKey == historyKey);
+
+    public async Task AddDebitFailureAsync(ServicingDebitFailure failure, CancellationToken ct = default)
+        => await _context.ServicingDebitFailures.AddAsync(failure, ct);
+
+    public async Task<IReadOnlyList<ServicingReconciliationException>> GetExceptionsAsync(Guid facilityId, CancellationToken ct = default)
+        => await _context.ServicingReconciliationExceptions
+            .Where(x => x.FacilityId == facilityId)
+            .OrderByDescending(x => x.LastSeenAt)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ServicingReconciliationException>> GetOpenExceptionsAsync(int take, CancellationToken ct = default)
+        => await _context.ServicingReconciliationExceptions
+            .AsNoTracking()
+            .Where(x => x.Status == ServicingExceptionStatus.Open)
+            .OrderByDescending(x => x.Severity).ThenByDescending(x => x.LastSeenAt)
+            .Take(take)
+            .ToListAsync(ct);
+
+    public async Task AddExceptionAsync(ServicingReconciliationException exception, CancellationToken ct = default)
+        => await _context.ServicingReconciliationExceptions.AddAsync(exception, ct);
+
+    public Task<ServicingReconciliationRun?> GetRunAsync(Guid runId, CancellationToken ct = default)
+        => _context.ServicingReconciliationRuns.FirstOrDefaultAsync(r => r.Id == runId, ct);
+
+    public async Task<IReadOnlyList<ServicingReconciliationRun>> GetRecentRunsAsync(int take, CancellationToken ct = default)
+        => await _context.ServicingReconciliationRuns
+            .AsNoTracking()
+            .OrderByDescending(r => r.StartedAt)
+            .Take(take)
+            .ToListAsync(ct);
+
+    public async Task<bool> TryStartRunAsync(ServicingReconciliationRun run, CancellationToken ct = default)
+    {
+        if (run.ScheduledFor is { } day && await _context.ServicingReconciliationRuns.AnyAsync(r => r.ScheduledFor == day, ct))
+            return false;
+        await _context.ServicingReconciliationRuns.AddAsync(run, ct);
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            // Another server claimed the same night between the check and the insert.
+            _context.Entry(run).State = EntityState.Detached;
+            return false;
+        }
+    }
+
+    public async Task<bool> PortalEventExistsAsync(string dedupKey, CancellationToken ct = default)
+        => _context.ServicingPortalEvents.Local.Any(e => e.DedupKey == dedupKey)
+           || await _context.ServicingPortalEvents.AnyAsync(e => e.DedupKey == dedupKey, ct);
+
+    public async Task<int> GetLatestPortalFamilyVersionAsync(Guid facilityId, ServicingPortalEventFamily family, CancellationToken ct = default)
+    {
+        var saved = await _context.ServicingPortalEvents
+            .Where(e => e.FacilityId == facilityId && e.Family == family)
+            .MaxAsync(e => (int?)e.FamilyVersion, ct) ?? 0;
+        // Events raised earlier in the same read are not saved yet.
+        var pending = _context.ServicingPortalEvents.Local
+            .Where(e => e.FacilityId == facilityId && e.Family == family)
+            .Select(e => e.FamilyVersion)
+            .DefaultIfEmpty(0)
+            .Max();
+        return Math.Max(saved, pending);
+    }
+
+    public async Task<IReadOnlyList<ServicingPortalEvent>> GetPortalEventsAsync(Guid facilityId, CancellationToken ct = default)
+        => await _context.ServicingPortalEvents
+            .AsNoTracking()
+            .Where(e => e.FacilityId == facilityId)
+            .OrderBy(e => e.OccurredAt)
+            .ToListAsync(ct);
+
+    public Task<ServicingPortalEvent?> GetPortalEventAsync(Guid id, CancellationToken ct = default)
+        => _context.ServicingPortalEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
+
+    public async Task AddPortalEventAsync(ServicingPortalEvent ev, CancellationToken ct = default)
+        => await _context.ServicingPortalEvents.AddAsync(ev, ct);
+}

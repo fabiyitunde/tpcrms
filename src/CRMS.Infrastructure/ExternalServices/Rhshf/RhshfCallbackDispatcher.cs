@@ -91,23 +91,17 @@ public class RhshfCallbackDispatcher
             return;
         }
 
-        // URLs resolved here rather than in the builder: the public host is Infrastructure
-        // configuration, and the builder lives in Application.
-        var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
-
-        // The facility rides on FACILITY_BOOKED, which is only ever queued while the switch was on, and
-        // gives the final outcome its loan number while the switch is on now.
-        var loanDetails = _switches?.PortalEventsEnabled == true;
-        var facility = _facilities is not null
-                       && (attempt.EventType == RhshfCallbackEventType.FacilityBooked
-                           || (loanDetails && attempt.EventType == RhshfCallbackEventType.Decided))
-            ? await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, ct)
-            : null;
-
-        var payload = RhshfWebhookPayloadBuilder.Build(
-            profile, attempt.EventType, attempt.EventId, attempt.EventOccurredAt, offer,
-            offerUrl: _urls.OfferUrl(profile.Reference), profilingUrl: _urls.ProfilingUrl(profile.Reference),
-            facility: facility, includeLoanDetails: loanDetails);
+        var payload = attempt.ServicingPortalEventId is { } servicingEventId
+            ? await ServicingPayloadAsync(servicingEventId, ct)
+            : await CaseStatusPayloadAsync(attempt, profile, ct);
+        if (payload is null)
+        {
+            _logger.LogError("RH-SHF callback attempt {AttemptId}: servicing event {ServicingEventId} not found — nothing to send",
+                attemptId, attempt.ServicingPortalEventId);
+            attempt.RecordResult(succeeded: false, responseStatusCode: null);
+            await _uow.SaveChangesAsync(ct);
+            return;
+        }
         var result = await _callbackService.SendAsync(profile.CallbackUrl, payload, ct);
 
         attempt.RecordResult(result.Succeeded, result.StatusCode);
@@ -133,5 +127,38 @@ public class RhshfCallbackDispatcher
         }
 
         await _uow.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A servicing update (repayment, balance, settlement) sends exactly what was raised: it
+    /// reports a moment, so a retry must not restate it from today's figures.</summary>
+    private async Task<object?> ServicingPayloadAsync(Guid servicingEventId, CancellationToken ct)
+    {
+        var stored = await _db.ServicingPortalEvents.AsNoTracking().FirstOrDefaultAsync(e => e.Id == servicingEventId, ct);
+        if (stored is null)
+            return null;
+        using var doc = System.Text.Json.JsonDocument.Parse(stored.PayloadJson);
+        return doc.RootElement.Clone();
+    }
+
+    private async Task<object> CaseStatusPayloadAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt,
+        Domain.Aggregates.Rhshf.RhshfCreditProfile profile, CancellationToken ct)
+    {
+        // URLs resolved here rather than in the builder: the public host is Infrastructure
+        // configuration, and the builder lives in Application.
+        var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
+
+        // The facility rides on FACILITY_BOOKED, which is only ever queued while the switch was on, and
+        // gives the final outcome its loan number while the switch is on now.
+        var loanDetails = _switches?.PortalEventsEnabled == true;
+        var facility = _facilities is not null
+                       && (attempt.EventType == RhshfCallbackEventType.FacilityBooked
+                           || (loanDetails && attempt.EventType == RhshfCallbackEventType.Decided))
+            ? await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, ct)
+            : null;
+
+        return RhshfWebhookPayloadBuilder.Build(
+            profile, attempt.EventType, attempt.EventId, attempt.EventOccurredAt, offer,
+            offerUrl: _urls.OfferUrl(profile.Reference), profilingUrl: _urls.ProfilingUrl(profile.Reference),
+            facility: facility, includeLoanDetails: loanDetails);
     }
 }

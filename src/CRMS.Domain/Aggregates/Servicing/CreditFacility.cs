@@ -247,6 +247,20 @@ public class CreditFacility : AggregateRoot
         Touch();
     }
 
+    /// <summary>
+    /// Core banking has closed the loan with its obligations met and the CRMS's record of it reconciles
+    /// with nothing left open (CRMS-LR-005 SL-T20). The caller checks both; only an active facility
+    /// moves. True when this call settled it.
+    /// </summary>
+    public bool MarkSettledFromCoreBanking()
+    {
+        if (Status != CreditFacilityStatus.Active)
+            return false;
+        Status = CreditFacilityStatus.Settled;
+        Touch();
+        return true;
+    }
+
     private void Touch()
     {
         UpdatedAt = DateTime.UtcNow;

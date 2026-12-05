@@ -43,6 +43,8 @@ public class CreditFacilityConfiguration : IEntityTypeConfiguration<CreditFacili
         // MySQL allows any number of NULLs in a unique index, so facilities with no loan yet don't collide.
         builder.HasIndex(x => x.CbsLoanId).IsUnique();
         builder.HasIndex(x => x.Status);
+        // The portal's servicing reads find a facility by its case reference (CRMS-LR-006).
+        builder.HasIndex(x => new { x.Track, x.SourceReference });
 
         builder.HasMany(x => x.Attempts)
             .WithOne()

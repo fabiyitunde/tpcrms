@@ -35,6 +35,11 @@ public class RhshfCallbackAttempt : AggregateRoot
     /// naturally drops out without a separate status flag.</summary>
     public DateTime? NextRetryAt { get; private set; }
 
+    /// <summary>Set on a servicing update (repayment, balance, settlement): the stored event whose
+    /// frozen payload this attempt sends. Null on the case-status updates, whose payload is built from
+    /// the case as it stands at send time.</summary>
+    public Guid? ServicingPortalEventId { get; private set; }
+
     protected RhshfCallbackAttempt() { }
 
     public static RhshfCallbackAttempt CreateFirst(Guid rhshfCreditProfileId, RhshfCallbackEventType eventType, DateTime eventOccurredAt)
@@ -48,6 +53,21 @@ public class RhshfCallbackAttempt : AggregateRoot
             NextRetryAt = DateTime.UtcNow,
         };
 
+    /// <summary>The first attempt to send a servicing update. The event id is the one already written into
+    /// the stored payload, so every retry and re-send carries the same id.</summary>
+    public static RhshfCallbackAttempt CreateForServicingEvent(
+        Guid rhshfCreditProfileId, RhshfCallbackEventType eventType, DateTime eventOccurredAt, Guid servicingPortalEventId, string eventId)
+        => new()
+        {
+            RhshfCreditProfileId = rhshfCreditProfileId,
+            EventId = eventId,
+            EventType = eventType,
+            EventOccurredAt = eventOccurredAt,
+            AttemptNumber = 1,
+            NextRetryAt = DateTime.UtcNow,
+            ServicingPortalEventId = servicingPortalEventId,
+        };
+
     /// <summary>Schedules the next attempt for the same logical event after this one failed.</summary>
     public RhshfCallbackAttempt CreateRetry(DateTime nextRetryAt)
         => new()
@@ -58,6 +78,7 @@ public class RhshfCallbackAttempt : AggregateRoot
             EventOccurredAt = EventOccurredAt,
             AttemptNumber = AttemptNumber + 1,
             NextRetryAt = nextRetryAt,
+            ServicingPortalEventId = ServicingPortalEventId,
         };
 
     /// <summary>A staff-requested re-send of an event the automatic retries gave up on (or the
@@ -72,6 +93,7 @@ public class RhshfCallbackAttempt : AggregateRoot
             EventOccurredAt = EventOccurredAt,
             AttemptNumber = 1,
             NextRetryAt = DateTime.UtcNow,
+            ServicingPortalEventId = ServicingPortalEventId,
         };
 
     /// <summary>Records the outcome of actually sending this attempt. Clears NextRetryAt regardless
