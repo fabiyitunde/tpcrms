@@ -138,8 +138,8 @@ public class NampOfferLetterPdfGenerator : INampOfferLetterPdfGenerator
                     if (data.TenorMonths.HasValue)
                         FacilityRow(table, "Loan Tenor", $"{data.TenorMonths} months");
                     FacilityRow(table, "Interest Rate", $"{data.InterestRatePerAnnum:N2}% per annum");
-                    FacilityRow(table, "Repayment Frequency", "Monthly");
-                    FacilityRow(table, "Amortization Method", "Equal Monthly Installments (EMI)");
+                    FacilityRow(table, "Repayment Frequency", data.RepaymentFrequency ?? "Monthly");
+                    FacilityRow(table, "Amortization Method", data.AmortizationMethod ?? "Equal Monthly Installments (EMI)");
                     if (!string.IsNullOrWhiteSpace(data.LoanPurpose))
                         FacilityRow(table, "Purpose", data.LoanPurpose);
                 });
@@ -177,7 +177,7 @@ public class NampOfferLetterPdfGenerator : INampOfferLetterPdfGenerator
 
                             row.RelativeItem().Background(Color.FromHex(DarkBlue)).Padding(10).Column(cell =>
                             {
-                                cell.Item().Text("Monthly Installment").FontSize(9).FontColor(Colors.White);
+                                cell.Item().Text(data.RepaymentFrequency is null or "Monthly" ? "Monthly Installment" : "Average Instalment").FontSize(9).FontColor(Colors.White);
                                 cell.Item().Text($"NGN {data.MonthlyInstallment:N2}")
                                     .Bold().FontSize(12).FontColor(Colors.White);
                             });
@@ -187,6 +187,10 @@ public class NampOfferLetterPdfGenerator : INampOfferLetterPdfGenerator
                     c.Item().PaddingTop(3).AlignRight()
                         .Text($"Schedule source: {data.ScheduleSource}")
                         .FontSize(7).Italic().FontColor(Colors.Grey.Darken1);
+                    if (!string.IsNullOrWhiteSpace(data.EstimateNotice))
+                        c.Item().PaddingTop(3)
+                            .Text(data.EstimateNotice)
+                            .FontSize(8).Italic().FontColor(Colors.Grey.Darken2);
                 });
             }
 

@@ -548,6 +548,7 @@ public class RatifyNampDecisionHandler
     private readonly INampDocumentTemplateRepository _templateRepo;
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _uow;
+    private readonly ServicingEstimateSettings _servicing;
 
     public RatifyNampDecisionHandler(
         INampApplicationRepository repo,
@@ -559,8 +560,10 @@ public class RatifyNampDecisionHandler
         INampDocumentTemplateRepository templateRepo,
         IFileStorageService fileStorage,
         INampStageAuthorizer auth,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        ServicingEstimateSettings? servicing = null)
     {
+        _servicing = servicing ?? new ServicingEstimateSettings();
         _repo = repo;
         _productRepo = productRepo;
         _fineractService = fineractService;
@@ -631,10 +634,11 @@ public class RatifyNampDecisionHandler
                 $"Failed to calculate repayment schedule: {scheduleResult.Error}");
 
         var schedule = scheduleResult.Value;
-        var scheduleSource = schedule.SourceLabel;
-        var monthlyInstallment = schedule.Installments.Any()
-            ? Math.Round(schedule.Installments.Average(i => i.TotalDue), 2)
-            : 0;
+        var scheduleSource = _servicing.ProductMethodWording
+            ? RepaymentMethodWording.Source(schedule.FromCoreBanking)
+            : schedule.SourceLabel;
+        // The same figure the portal is sent (NampOfferFigures), so letter and portal agree.
+        var monthlyInstallment = Services.NampOfferFigures.LetterInstalment(schedule);
 
         // ── Fetch document templates (gracefully fall back if not seeded yet) ──
         var tokenVars = new Dictionary<string, string>
@@ -690,7 +694,10 @@ public class RatifyNampDecisionHandler
             MonthlyInstallment: monthlyInstallment,
             ScheduleSource: scheduleSource,
             RenderedIntro: offerTemplate?.RenderBody(tokenVars),
-            RenderedConditions: offerTemplate?.RenderConditions(tokenVars)
+            RenderedConditions: offerTemplate?.RenderConditions(tokenVars),
+            RepaymentFrequency: _servicing.ProductMethodWording ? RepaymentMethodWording.Frequency(fineractProduct) : null,
+            AmortizationMethod: _servicing.ProductMethodWording ? RepaymentMethodWording.Method(fineractProduct) : null,
+            EstimateNotice: _servicing.ProductMethodWording && !schedule.FromCoreBanking ? RepaymentMethodWording.EstimateNotice : null
         );
 
         var pdfBytes = await _pdfGenerator.GenerateAsync(offerData, ct);

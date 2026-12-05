@@ -34,5 +34,10 @@ public record NampOfferLetterData(
     string ScheduleSource,
     // Template-rendered content (placeholders already substituted; null = use hardcoded defaults)
     string? RenderedIntro = null,
-    string? RenderedConditions = null
+    string? RenderedConditions = null,
+    // The product's repayment frequency and method, and a note when the schedule is the CRMS's
+    // estimate (Servicing:ProductMethodWording). Null prints the old fixed wording and no note.
+    string? RepaymentFrequency = null,
+    string? AmortizationMethod = null,
+    string? EstimateNotice = null
 );

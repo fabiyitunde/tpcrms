@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject IConfiguration Config
+@inject CRMS.Application.Common.ServicingEstimateSettings Servicing
 
 <PageTitle>@(app?.ApplicationNumber ?? "NAMP Application") - CRMS</PageTitle>
 
@@ -1059,9 +1060,15 @@ else
                         <h3 class="card-title">Tractor Loan Viability Calculator</h3>
                         <p style="font-size: var(--text-sm); color: var(--text-secondary); margin-top: 2px;">Enter operational assumptions collected from the applicant — all appraisal metrics are computed automatically.</p>
                     </div>
-                    <span class="badge badge-primary" style="white-space: nowrap;">@FinTrackLabel · @FinTenorMonths months · @($"{FinInterestRate:F1}")% p.a.</span>
+                    <span class="badge badge-primary" style="white-space: nowrap;">@FinTrackLabel · @FinTenorMonths months · @(FinRateMissing ? "rate not set" : $"{FinInterestRate:F1}% p.a.")</span>
                 </div>
                 <div class="card-body">
+                    @if (FinRateMissing)
+                    {
+                        <div class="alert alert-warning" style="margin-bottom: 1rem;">
+                            The interest rate has not been read from core banking for this application, so the instalment and the checks below are not worked out. Check the NAMP product is linked to core banking, then recall the application.
+                        </div>
+                    }
 
                     <!-- Loan parameters (read-only) -->
                     <div style="font-size: 0.7rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 0.75rem;">Loan parameters — from application &amp; product</div>
@@ -1084,11 +1091,11 @@ else
                         </div>
                         <div class="form-group">
                             <label class="form-label">Interest Rate (% p.a.) — product rate</label>
-                            <input class="form-control" readonly value="@FinInterestRate.ToString("F1")" />
+                            <input class="form-control" readonly value="@(FinRateMissing ? "Not set" : FinInterestRate.ToString("F1"))" />
                         </div>
                         <div class="form-group">
                             <label class="form-label">Monthly Instalment (computed)</label>
-                            <input class="form-control" readonly value="@FmtM(FinMonthlyInstalment)"
+                            <input class="form-control" readonly value="@(FinRateMissing ? "—" : FmtM(FinMonthlyInstalment))"
                                    style="border-color: var(--primary-600); background: var(--primary-50, #f0fdf4); color: var(--primary-600); font-weight: 600;" />
                         </div>
                     </div>
@@ -1182,7 +1189,14 @@ else
                     </div>
 
                     <!-- Verdict -->
-                    <div class="alert @verdictClass" style="margin-bottom: 1rem;">@verdictText</div>
+                    @if (FinRateMissing)
+                    {
+                        <div class="alert alert-warning" style="margin-bottom: 1rem;">No verdict: the instalment cannot be worked out until the product's interest rate is read from core banking.</div>
+                    }
+                    else
+                    {
+                        <div class="alert @verdictClass" style="margin-bottom: 1rem;">@verdictText</div>
+                    }
 
                     <!-- 5-check appraisal framework -->
                     <div style="font-size: 0.7rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 0.75rem;">Bank appraisal viability framework</div>
@@ -4806,14 +4820,18 @@ else
     // Financial Appraisal — computed from application data
     private decimal FinLoanPrincipal       => app?.LoanAmount ?? 0;
     private decimal FinEquipmentValue      => app?.EquipmentValue ?? 0;
-    private decimal FinInterestRate        => app?.FineractNominalInterestRate ?? app?.ApprovedInterestRate ?? 9m;
+    // With Servicing:NampRequireInterestRate on, a missing rate is said to be missing (CRMSQA#8);
+    // off, 9% is assumed as before.
+    private bool    FinRateMissing         => Servicing.NampRequireInterestRate && app is not null
+                                              && app.FineractNominalInterestRate is null && app.ApprovedInterestRate is null;
+    private decimal FinInterestRate        => app?.FineractNominalInterestRate ?? app?.ApprovedInterestRate ?? (FinRateMissing ? 0m : 9m);
     private int     FinTenorMonths         => app?.RequestedTenorMonths ?? (app?.ApplicantCategory == "AgroServiceCompany" ? 36 : 60);
     private decimal FinEquityPct           => app?.ApplicantCategory == "AgroServiceCompany" ? 0.25m : 0.15m;
     private decimal FinEquityAmount        => FinEquipmentValue * FinEquityPct;
     private string  FinTrackLabel          => app?.ApplicantCategory == "AgroServiceCompany" ? "Track B — Companies" : "Track A — Women & Youth";
 
     // Financial Appraisal — computed from calculator inputs
-    private decimal FinMonthlyInstalment   => ComputePmt(FinLoanPrincipal, FinInterestRate, FinTenorMonths);
+    private decimal FinMonthlyInstalment   => FinRateMissing ? 0m : ComputePmt(FinLoanPrincipal, FinInterestRate, FinTenorMonths);
     private decimal FinGrossRevenue        => (finHectaresPerMonth ?? 0) * (finRatePerHectare ?? 0);
     private decimal FinTotalCosts          => (finMonthlyFuelCost ?? 0) + (finMonthlyMaintenanceCost ?? 0) + (finMonthlyOperatorWage ?? 0);
     private decimal FinNetIncome           => FinGrossRevenue - FinTotalCosts;
