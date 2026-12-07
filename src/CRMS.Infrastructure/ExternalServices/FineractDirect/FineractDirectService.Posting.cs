@@ -139,8 +139,9 @@ public static class FineractPostingMapper
     /// <summary>
     /// Committed only on success naming a resource; awaiting approval on success naming only a command (core banking's
     /// own maker-checker); Rejected only on a refusal that applies nothing (validation, a business rule, not found,
-    /// not authorised); Unknown on a server error, a conflict, or core banking's generic data-integrity error, which is
-    /// exactly how it refuses a second transaction with the same externalId and so may mean the first one landed.
+    /// not authorised); Unknown on a server error, a timeout, a conflict, core banking's generic data-integrity error,
+    /// or its "externalId must be unique" validation error (<see cref="IsDuplicateReference"/>), the last two being how it
+    /// refuses a second transaction with the same externalId, and so may mean the first one landed.
     /// </summary>
     public static (FineractWriteOutcome Outcome, long? ResourceId, string? Error) Classify(HttpStatusCode status, string? body)
     {
@@ -165,6 +166,9 @@ public static class FineractPostingMapper
         }
 
         var text = CoreBankingErrorText.Describe(status, body);
+        if (IsDuplicateReference(body))
+            return (FineractWriteOutcome.Unknown, null,
+                "Core banking says it already holds a transaction under this reference, so an earlier attempt may have landed: " + text);
         if (IsIntegrityError(body))
             return (FineractWriteOutcome.Unknown, null,
                 "Core banking refused it with its generic data-integrity error, which is also how it refuses a reference it already holds: " + text);
@@ -172,6 +176,17 @@ public static class FineractPostingMapper
             return (FineractWriteOutcome.Unknown, null, text);
         return (FineractWriteOutcome.Rejected, null, text);
     }
+
+    /// <summary>
+    /// Core banking's refusal of a loan transaction whose externalId it already holds. In the core banking source
+    /// (LoanWritePlatformServiceJpaRepositoryImpl and LoanAccountDomainServiceJpa, saveAndFlush...WithDataIntegrityViolationChecks)
+    /// the unique key external_id_UNIQUE on m_loan_transaction is turned into a 400 validation error with the code
+    /// validation.msg.loan.transaction.externalId.value.must.be.unique. It reads like a plain validation refusal, but it
+    /// means a transaction under that reference is already on core banking, so it is never a definite refusal.
+    /// </summary>
+    public static bool IsDuplicateReference(string? body) =>
+        body is not null && body.Contains("value.must.be.unique", StringComparison.OrdinalIgnoreCase)
+                         && body.Contains("externalId", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsIntegrityError(string? body) =>
         body is not null && (body.Contains("data.integrity", StringComparison.OrdinalIgnoreCase)

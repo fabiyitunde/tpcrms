@@ -127,6 +127,8 @@ public class CoreBankingPostingContractTests
     [InlineData(400, "{\"defaultUserMessage\":\"The parameter `transactionDate` is mandatory.\"}", FineractWriteOutcome.Rejected)]
     [InlineData(404, "{\"defaultUserMessage\":\"Loan with identifier 9 does not exist\"}", FineractWriteOutcome.Rejected)]
     [InlineData(403, "{\"userMessageGlobalisationCode\":\"error.msg.unknown.data.integrity.issue\"}", FineractWriteOutcome.Unknown)]
+    // Core banking's refusal of a transaction externalId it already holds: a 400 that is not a definite refusal.
+    [InlineData(400, "{\"userMessageGlobalisationCode\":\"validation.msg.validation.errors.exist\",\"errors\":[{\"userMessageGlobalisationCode\":\"validation.msg.loan.transaction.externalId.value.must.be.unique\",\"defaultUserMessage\":\"Failed data validation due to: value.must.be.unique.\",\"parameterName\":\"externalId\"}]}", FineractWriteOutcome.Unknown)]
     [InlineData(500, "{\"defaultUserMessage\":\"Internal error\"}", FineractWriteOutcome.Unknown)]
     [InlineData(504, "", FineractWriteOutcome.Unknown)]
     public void ORCH_F_core_bankings_answers_are_sorted_by_whether_the_posting_may_have_landed(int status, string body, FineractWriteOutcome expected)

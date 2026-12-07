@@ -812,7 +812,8 @@ track and basis as numbers: RH-SHF is `2`, Progressive is `1`.
    Officer then tries `POST .../drawdowns/{drawdownId}/decision` with `{"approve": true}`: refused, own drawdown.
 4. GM: approves it (My approvals, or the decision call). Officer: `POST .../drawdowns/{drawdownId}/send`.
 5. Officer: `POST .../drawdowns/{drawdownId}/send` again. Expected: nothing new is sent. If an answer was lost,
-   `POST .../drawdowns/{drawdownId}/resolve` reads it back.
+   `POST .../drawdowns/{drawdownId}/resolve` reads it back. A drawdown core banking answered with a server or gateway
+   error, or with "externalId must be unique", shows `PendingReconciliation`, never `Failed`.
 6. Repeat 3 and 4 for a second ₦1,000. Then ask for one above the undrawn limit: refused.
 
 ```sql

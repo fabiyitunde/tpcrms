@@ -238,6 +238,26 @@ renumbered). The two branches share the LR-012 approval engine: bookings and dra
 My Approvals, and postings run only from approved money actions. The posting queue offers only actions that map to a
 posting type, so a booking approval never appears there. The registry has 43 switches.
 
+#### Code-review fixes (loan-repayment, 2026-12-07)
+
+Findings from the review of Waves A and B, each fixed in its own commit with a test that failed before it.
+
+- LR-004 (AM-023): an approved reschedule reaches core banking once. The send is claimed and saved before core
+  banking is called; a lost claim sends nothing; a claimed send with no answer cannot be retried until
+  `Servicing:RescheduleSendSettleMinutes` (10) has passed, and is then looked up by the CRMS reference first.
+- LR-003 (BI-06, FR-008): a drawdown answer is sorted as postings are (`FineractPostingMapper.Classify`). Only a clear
+  refusal marks it Failed; a 5xx, 502/504, 409, data-integrity error or duplicate reference leaves it pending
+  reconciliation and the loan is read back. A Failed drawdown is sent again only after a read-back shows its money is
+  not on the loan; if the read-back finds it, it is counted, not resent. Core banking source (tpbackend, read only):
+  `m_loan_transaction.external_id` has the unique key `external_id_UNIQUE` across all loans, and a disbursement or
+  repayment that repeats one is turned into **HTTP 400** `validation.msg.loan.transaction.externalId.value.must.be.unique`
+  ("Failed data validation due to: value.must.be.unique.") by `saveAndFlushLoanWithDataIntegrityViolationChecks`
+  (LoanWritePlatformServiceJpaRepositoryImpl) and `saveLoanTransactionWithDataIntegrityViolationChecks`
+  (LoanAccountDomainServiceJpa). It reads like a validation refusal but means the reference is already on core banking,
+  so it is now Unknown for postings as well as drawdowns. When the database's message does not name the key, the same
+  code swallows the error and the request fails later with no clear code, which is also Unknown. The simulator now
+  answers a duplicate disbursement the same way.
+
 #### Wave B: LR-004 schedules (lr/schedules)
 
 Built 2026-12-07 on `lr/schedules` (0da824a to 3da15ce); design and the golden-master reconciliation in

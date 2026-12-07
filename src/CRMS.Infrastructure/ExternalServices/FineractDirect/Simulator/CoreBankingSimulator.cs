@@ -329,8 +329,7 @@ public sealed class CoreBankingSimulator
             if (!_loans.TryGetValue(loanId, out var loan))
                 return SimResult<SimTransaction>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
             if (!string.IsNullOrWhiteSpace(externalId) && _transactions.Values.Any(t => t.ExternalId == externalId))
-                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.duplicate.externalid",
-                    $"A loan transaction with external id {externalId} already exists.");
+                return SimResult<SimTransaction>.DuplicateExternalId(externalId);
             var multi = _products.TryGetValue(loan.ProductId, out var product) && product.MultiDisburse;
             if (multi && loan.Status == SimLoanStatus.Active)
             {
@@ -1107,5 +1106,18 @@ public sealed class SimResult<T>
         Status = HttpStatusCode.Forbidden,
         Code = "error.msg.unknown.data.integrity.issue",
         Message = "Unknown data integrity issue with resource.",
+    };
+
+    /// <summary>
+    /// Core banking's answer to a disbursement whose externalId a loan transaction already carries
+    /// (LoanWritePlatformServiceJpaRepositoryImpl.saveAndFlushLoanWithDataIntegrityViolationChecks): a 400 validation
+    /// error on the externalId parameter, which reads like a plain refusal but means the reference is already used.
+    /// </summary>
+    public static SimResult<T> DuplicateExternalId(string externalId) => new()
+    {
+        Status = HttpStatusCode.BadRequest,
+        Code = "validation.msg.loan.transaction.externalId.value.must.be.unique",
+        Message = "Failed data validation due to: value.must.be.unique.",
+        Parameter = "externalId",
     };
 }

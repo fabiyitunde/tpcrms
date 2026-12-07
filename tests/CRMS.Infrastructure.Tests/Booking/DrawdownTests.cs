@@ -237,6 +237,71 @@ public class DrawdownTests
         Assert.Single(h.Sim.Calls, c => c.Method == "POST" && c.Path.Contains("command=disburse"));
     }
 
+    [Theory]
+    [InlineData(502)]
+    [InlineData(504)]
+    [InlineData(500)]
+    [InlineData(409)]
+    public async Task BI_06_A_server_or_gateway_error_is_not_a_refusal_the_drawdown_waits_for_a_read_back(int status)
+    {
+        var h = await ProgressiveBookedAsync($"{nameof(BI_06_A_server_or_gateway_error_is_not_a_refusal_the_drawdown_waits_for_a_read_back)}_{status}");
+        var id = (await h.FacilityAsync())!.Id;
+        var asked = await AskAsync(h, id, 350_000_000m);
+        await DecideAsync(h, id, asked.Data!.Id, approve: true);
+        h.Sim.RejectNext("disburse", (System.Net.HttpStatusCode)status, "Bad gateway.");
+
+        var sent = await SendAsync(h, id, asked.Data.Id);
+        var sentAgain = await SendAsync(h, id, asked.Data.Id);
+
+        Assert.False(sent.IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.PendingReconciliation, (await h.FacilityAsync())!.FindDrawdown(asked.Data.Id)!.Status);
+        Assert.False(sentAgain.IsSuccess);
+        Assert.Single(h.Sim.Calls, c => c.Method == "POST" && c.Path.Contains("command=disburse"));
+    }
+
+    [Fact]
+    public async Task BI_06_A_failed_drawdown_is_read_back_before_it_is_sent_again_and_counted_if_it_landed()
+    {
+        var h = await ProgressiveBookedAsync(nameof(BI_06_A_failed_drawdown_is_read_back_before_it_is_sent_again_and_counted_if_it_landed));
+        var f0 = (await h.FacilityAsync())!;
+        var asked = await AskAsync(h, f0.Id, 350_000_000m);
+        await DecideAsync(h, f0.Id, asked.Data!.Id, approve: true);
+        h.Sim.RejectNext("disburse", System.Net.HttpStatusCode.BadRequest, "The parameter `transactionAmount` is mandatory.");
+        var refused = await SendAsync(h, f0.Id, asked.Data.Id);
+        Assert.False(refused.IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.Failed, (await h.FacilityAsync())!.FindDrawdown(asked.Data.Id)!.Status);
+
+        // Someone disbursed it in core banking under the drawdown's own reference meanwhile.
+        var external = (await h.FacilityAsync())!.FindDrawdown(asked.Data.Id)!.ExternalId;
+        Assert.True(h.Sim.Disburse(f0.CbsLoanId!.Value, new DateOnly(2026, 12, 5), 350_000_000m, false, external).IsSuccess);
+        var postsBefore = h.Sim.Calls.Count(c => c.Method == "POST" && c.Path.Contains("command=disburse"));
+
+        var again = await SendAsync(h, f0.Id, asked.Data.Id);
+
+        Assert.True(again.IsSuccess, again.Error);
+        Assert.Equal(FacilityDrawdownStatus.Confirmed, again.Data!.Status);
+        Assert.Equal(postsBefore, h.Sim.Calls.Count(c => c.Method == "POST" && c.Path.Contains("command=disburse"))); // nothing sent
+        Assert.Equal(350_000_000m, (await h.FacilityAsync())!.DrawnPrincipal);
+        Assert.Single(h.Sim.TransactionsOf(f0.CbsLoanId!.Value), t => t.Type == SimTransactionType.Disbursement);
+    }
+
+    [Fact]
+    public async Task BI_06_A_failed_drawdown_is_not_sent_again_while_core_banking_cannot_be_read()
+    {
+        var h = await ProgressiveBookedAsync(nameof(BI_06_A_failed_drawdown_is_not_sent_again_while_core_banking_cannot_be_read));
+        var id = (await h.FacilityAsync())!.Id;
+        var asked = await AskAsync(h, id, 350_000_000m);
+        await DecideAsync(h, id, asked.Data!.Id, approve: true);
+        h.Sim.RejectNext("disburse", System.Net.HttpStatusCode.BadRequest, "The parameter `transactionAmount` is mandatory.");
+        await SendAsync(h, id, asked.Data.Id);
+        h.Sim.RejectNext("read", System.Net.HttpStatusCode.ServiceUnavailable, "Core banking is unavailable.");
+
+        var again = await SendAsync(h, id, asked.Data.Id);
+
+        Assert.False(again.IsSuccess);
+        Assert.Single(h.Sim.Calls, c => c.Method == "POST" && c.Path.Contains("command=disburse"));
+    }
+
     [Fact]
     public async Task BK_14_BI_09_BI_10_AC_11_Supplier_commitments_and_unassigned_inputs_create_no_principal()
     {

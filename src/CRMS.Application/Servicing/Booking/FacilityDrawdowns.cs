@@ -270,6 +270,22 @@ public class FacilityDrawdownExecution :
         if (d.Amount > facility.UndrawnAmount - (facility.CommittedDrawdowns - (d.IsOpen ? d.Amount : 0m)))
             return Fail("The drawdown is more than is left to draw on the limit.");
 
+        // A drawdown marked failed is sent again only once a read-back shows its money is not on the loan.
+        if (d.Status == FacilityDrawdownStatus.Failed)
+        {
+            var before = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
+            if (before.IsFailure)
+                return Fail($"Core banking could not be read to check the earlier attempt is not on the loan, so nothing was sent: {before.Error}");
+            if (Disbursement(before.Value, d) is { } landed)
+            {
+                var counted = facility.ConfirmDrawdown(d.Id, landed.Id, landed.Date, landed.Amount, DateTime.UtcNow);
+                await _uow.SaveChangesAsync(ct);
+                if (counted && _events is not null)
+                    await _events.RaiseAsync(facility, RhshfCallbackEventType.DrawdownConfirmed, null, drawdown: d, ct: ct);
+                return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
+            }
+        }
+
         if (d.ApprovalRequestId is not { } approvalId)
             return Fail("The drawdown has no approval.");
         var approval = await _approvals.ReadRequestAsync(approvalId, ct);
@@ -310,8 +326,13 @@ public class FacilityDrawdownExecution :
             await _uow.SaveChangesAsync(ct);
             return Fail($"Core banking did not disburse the drawdown: {a.Error}");
         }
-        return await SettleAsync(facility, d, a.AwaitingCoreBankingApproval ? a.Error : a.OutcomeUnknown ? "Core banking did not answer." : null, ct);
+        return await SettleAsync(facility, d,
+            a.AwaitingCoreBankingApproval || a.OutcomeUnknown ? a.Error ?? "Core banking did not answer." : null, ct);
     }
+
+    /// <summary>The disbursement core banking holds under the drawdown's own reference, if any.</summary>
+    private static FineractLoanTransaction? Disbursement(FineractLoanWithTransactions loan, FacilityDrawdown d) =>
+        loan.Transactions.FirstOrDefault(t => t.ExternalId == d.ExternalId && t.TypeId == FineractLoanTransaction.Disbursement && !t.ManuallyReversed);
 
     public async Task<ApplicationResult<FacilityDrawdownDto>> Handle(ResolveFacilityDrawdownCommand request, CancellationToken ct = default)
     {
@@ -335,9 +356,7 @@ public class FacilityDrawdownExecution :
         CancellationToken ct, bool resolving = false)
     {
         var loan = await _cbs.GetLoanWithTransactionsAsync(facility.CbsLoanId!.Value, ct);
-        var tx = loan.IsSuccess
-            ? loan.Value.Transactions.FirstOrDefault(t => t.ExternalId == d.ExternalId && t.TypeId == FineractLoanTransaction.Disbursement && !t.ManuallyReversed)
-            : null;
+        var tx = loan.IsSuccess ? Disbursement(loan.Value, d) : null;
         var now = DateTime.UtcNow;
         if (tx is not null)
         {

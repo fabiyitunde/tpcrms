@@ -86,7 +86,17 @@ public partial class FineractDirectService
 
         var text = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
-            return Result.Success(new FineractTrancheResult(false, false, false, CoreBankingErrorText.Describe(response.StatusCode, text)));
+        {
+            // Sorted as postings are: only a clear refusal (validation, a business rule, not found, not authorised) is
+            // definite. A server or gateway error, a timeout, a conflict, a data-integrity error or a duplicate
+            // reference may mean the disbursement landed, so it is read back, never treated as refused.
+            var (outcome, _, error) = FineractPostingMapper.Classify(response.StatusCode, text);
+            _logger.LogWarning("Fineract: drawdown {ExternalId} answered {Status} ({Outcome}): {Body}",
+                request.ExternalId, (int)response.StatusCode, outcome, text);
+            return Result.Success(outcome == FineractWriteOutcome.Rejected
+                ? new FineractTrancheResult(false, false, false, error)
+                : new FineractTrancheResult(false, true, false, error));
+        }
         if (PendingCommandId(text) is { } commandId)
             return Result.Success(new FineractTrancheResult(false, false, true,
                 $"Core banking is holding the drawdown for approval by a second user there (request {commandId})."));
