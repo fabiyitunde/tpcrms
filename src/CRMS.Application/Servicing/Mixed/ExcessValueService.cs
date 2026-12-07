@@ -111,15 +111,22 @@ public class ExcessValueService
         var open = cases.FirstOrDefault(c => c.ExcessType == ExcessValueType.Overpayment && c.IsOpen);
         if (overpaid <= 0)
         {
+            var lapsed = 0;
             // Core banking no longer holds it and nothing was sent for it (a reversal took it off): closed with the reason.
             if (open is { Status: ExcessCaseStatus.Open or ExcessCaseStatus.TreatmentProposed } && open.PostingInstructionId is null)
             {
                 var was = open.Status;
                 open.Lapse("Core banking no longer holds an overpayment on the loan; nothing was refunded.", now);
                 await AuditAsync(open, "Lapsed", was, null, null, now, open.ResolutionNote, ct);
-                return 1;
+                lapsed = 1;
             }
-            return 0;
+            // Core banking holds the loan active again (the borrower owes money once more): the facility follows it back.
+            if (loan.Loan.StatusCode == ServicingReconciliationRules.CbsActive && facility.MarkActiveFromCoreBanking())
+            {
+                _logger.LogInformation("Facility {Reference} is no longer overpaid in core banking; back to Active", facility.FacilityReference);
+                return lapsed + 1;
+            }
+            return lapsed;
         }
 
         // Dec 2: the excess is the repayment(s) that took the loan over, newest first, by their channel.

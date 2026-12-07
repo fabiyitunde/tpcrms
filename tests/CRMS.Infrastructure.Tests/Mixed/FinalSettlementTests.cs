@@ -173,4 +173,60 @@ public class FinalSettlementTests
         Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
         Assert.Empty(await h.CasesAsync());
     }
+
+    [Fact]
+    public async Task MX_OVERPAID_a_reversed_overpayment_returns_the_facility_to_active_and_it_takes_repayments_again()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+
+        // The teller payment is reversed in core banking: the loan is active again and owes money.
+        var teller = h.Sim.TransactionsOf(h.P.Loan.Id).Last(t => t.Type == SimTransactionType.Repayment);
+        Assert.True(h.Sim.Undo(h.P.Loan.Id, teller.Id).IsSuccess);
+        Assert.Equal(SimLoanStatus.Active, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+        Assert.Equal(ExcessCaseStatus.Resolved, Assert.Single(await h.CasesAsync()).Status);
+        var o = await h.ReserveAsync(ReservationChannel.Grain, "ALLOC-AFTER-REV", 100_000m);
+        Assert.Equal(ReservationDecision.Reserved, o.Decision);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_the_coordination_alone_returns_an_overpaid_facility_to_active()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+        var teller = h.Sim.TransactionsOf(h.P.Loan.Id).Last(t => t.Type == SimTransactionType.Repayment);
+        Assert.True(h.Sim.Undo(h.P.Loan.Id, teller.Id).IsSuccess);
+
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_an_overpaid_loan_still_settles_after_mixed_repayment_is_switched_off()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+
+        // The bank switches mixed repayment off (its rollback); the overpayment is refunded by another route.
+        h.Switches.On.Remove(FinancialSwitchNames.MixedRepaymentEnabled);
+        Assert.True(h.Sim.CreditBalanceRefund(h.P.Loan.Id, h.Sim.Today, 5_000m, "BRANCH-REFUND-1").IsSuccess);
+        Assert.Equal(SimLoanStatus.Closed, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        await h.ReconcileLoanAsync();
+        await h.ReconcileLoanAsync();
+
+        Assert.Equal(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
+    }
 }
