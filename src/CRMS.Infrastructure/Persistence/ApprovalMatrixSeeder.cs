@@ -1,0 +1,35 @@
+using CRMS.Domain.Aggregates.Approvals;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace CRMS.Infrastructure.Persistence;
+
+/// <summary>
+/// Puts in version 1 of the approval matrix (the starting matrix proposed on CRMSQA#16) when an
+/// environment has no matrix at all. Once any version exists it touches nothing: every later version
+/// is proposed by one person and approved by another on Admin > Approval Matrix. Safe on every start.
+/// </summary>
+public static class ApprovalMatrixSeeder
+{
+    public static async Task SeedAsync(CRMSDbContext context, ILogger logger, CancellationToken ct = default)
+    {
+        if (await context.ApprovalMatrixVersions.AnyAsync(ct))
+            return;
+
+        var v1 = ApprovalMatrixVersion.SeedStarting(DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc));
+        context.ApprovalMatrixVersions.Add(v1);
+        try
+        {
+            await context.SaveChangesAsync(ct);
+            logger.LogInformation("Seeded the starting approval matrix (v1).");
+        }
+        catch (DbUpdateException ex)
+        {
+            // The other host (intranet or API) put it in between this one's read and its save: the
+            // unique version number refused the second.
+            context.Entry(v1).State = EntityState.Detached;
+            logger.LogInformation("Approval matrix v1 was not added ({Error}); it is taken to be there already.",
+                ex.InnerException?.Message ?? ex.Message);
+        }
+    }
+}

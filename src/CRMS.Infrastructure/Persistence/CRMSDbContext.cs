@@ -228,6 +228,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     // A resolution step is appended to an exception already loaded, so it does need the flip below.
     public DbSet<SV.ServicingExceptionResolutionStep> ServicingExceptionResolutionSteps => Set<SV.ServicingExceptionResolutionStep>();
 
+    // Money approvals (CRMS-LR-012): requests with their sealed versions, decisions, evidence and trail
+    // (all four appended to a loaded request, so all four are in the flip below), the versioned matrix,
+    // and acting assignments.
+    public DbSet<Domain.Aggregates.Approvals.ApprovalRequest> ApprovalRequests => Set<Domain.Aggregates.Approvals.ApprovalRequest>();
+    public DbSet<Domain.Aggregates.Approvals.ApprovalRequestVersion> ApprovalRequestVersions => Set<Domain.Aggregates.Approvals.ApprovalRequestVersion>();
+    public DbSet<Domain.Aggregates.Approvals.ApprovalDecision> ApprovalDecisions => Set<Domain.Aggregates.Approvals.ApprovalDecision>();
+    public DbSet<Domain.Aggregates.Approvals.ApprovalEvidence> ApprovalEvidence => Set<Domain.Aggregates.Approvals.ApprovalEvidence>();
+    public DbSet<Domain.Aggregates.Approvals.ApprovalRequestEvent> ApprovalRequestEvents => Set<Domain.Aggregates.Approvals.ApprovalRequestEvent>();
+    public DbSet<Domain.Aggregates.Approvals.ApprovalMatrixVersion> ApprovalMatrixVersions => Set<Domain.Aggregates.Approvals.ApprovalMatrixVersion>();
+    public DbSet<Domain.Aggregates.Approvals.ApprovalDelegation> ApprovalDelegations => Set<Domain.Aggregates.Approvals.ApprovalDelegation>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -466,6 +477,29 @@ public class CRMSDbContext : DbContext, IUnitOfWork
 
         // Statement lines are written once, after the statement row already exists, and never edited.
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Billing.BillingStatementLine>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+
+        // An approval request's sealed versions, decisions, evidence and trail are appended to a loaded
+        // request and never edited afterwards.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Approvals.ApprovalRequestVersion>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Approvals.ApprovalDecision>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Approvals.ApprovalEvidence>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Approvals.ApprovalRequestEvent>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

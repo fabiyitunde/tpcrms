@@ -1,0 +1,263 @@
+@page "/admin/approval-matrix"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager,InternalControlMaker,InternalControlChecker,FinancialControlMaker,FinancialControlChecker,Auditor")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@using CRMS.Application.Approvals
+@using CRMS.Domain.Aggregates.Approvals
+
+<PageTitle>Approval Matrix - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Approval Matrix</h1>
+        <p class="page-subtitle">Which approval stages each money action needs, by programme and amount. One matrix for the CRMS and the Farmers Portal.</p>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div style="display: flex; justify-content: center; padding: var(--space-12);"><span class="material-symbols-outlined am-spin" style="font-size: 32px; color: var(--primary-500);">progress_activity</span></div>
+}
+else if (view is null)
+{
+    <div class="alert alert-danger">The approval matrix could not be loaded.</div>
+}
+else
+{
+    @if (!view.EngineOn)
+    {
+        <div class="alert alert-warning mb-4">The money approval engine is off. The matrix can be prepared here; it routes nothing until two people turn the engine on in Financial Controls.</div>
+    }
+    @if (message is { } m)
+    {
+        <div class="alert @(m.Ok ? "alert-success" : "alert-danger") mb-4">@m.Text</div>
+    }
+
+    <div class="card am-card">
+        <h3 class="am-title">Escalation and limits</h3>
+        <p class="am-muted">Set in Financial Controls &gt; Servicing policy, by one person and approved by another.</p>
+        <table class="am-table">
+            <tbody>
+                <tr>
+                    <td>@view.EscalationThreshold.Label</td>
+                    <td>@Amount(view.EscalationThreshold)</td>
+                    <td class="am-muted">Above this, any action with fewer than four stages needs all four.</td>
+                </tr>
+                @foreach (var l in view.Limits)
+                {
+                    <tr><td>@l.Label</td><td>@Amount(l)</td><td class="am-muted">Unset means no limit.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (view.InForce is { } inForce)
+    {
+        <h2 class="am-group">In force: version @inForce.Version</h2>
+        <p class="am-muted">Effective @Wat(inForce.EffectiveFrom), approved by @inForce.CheckerName. @inForce.Reason</p>
+        <RulesTable Rules="inForce.Rules" />
+    }
+    else
+    {
+        <div class="alert alert-danger">No matrix is in force, so no money action can be routed.</div>
+    }
+
+    @if (view.Open is { } open)
+    {
+        <h2 class="am-group">Waiting for approval: version @open.Version</h2>
+        <div class="card am-card am-pending">
+            <p>Proposed by @open.MakerName, to take effect @Wat(open.EffectiveFrom). @open.Reason</p>
+            <RulesTable Rules="open.Rules" />
+            @if (CanControl)
+            {
+                <div class="am-actions">
+                    @if (open.MakerUserId == CurrentUserId)
+                    {
+                        <span class="am-muted">A different person must approve this.</span>
+                        <input class="form-control form-control-sm am-note" placeholder="Reason, to withdraw" @bind="rejectReason" />
+                        <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => RejectAsync(open)">Withdraw</button>
+                    }
+                    else
+                    {
+                        <input class="form-control form-control-sm am-note" placeholder="Reason, to reject" @bind="rejectReason" />
+                        <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => RejectAsync(open)">Reject</button>
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ApproveAsync(open)">Approve</button>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (CanControl)
+    {
+        @if (editing is null)
+        {
+            <div class="am-actions"><button class="btn btn-ghost btn-sm" @onclick="StartEdit">Propose a new version</button></div>
+        }
+        else
+        {
+            <h2 class="am-group">New version</h2>
+            <div class="card am-card">
+                <p class="am-muted">
+                    Each action needs rules for any programme (leave the programme blank) covering every amount from zero, with no gaps:
+                    the last band of each has no upper limit. A programme's own rules, when it has any, replace the any-programme rules for it.
+                    Every manual action needs at least one stage; stages always run IC maker, IC checker, FC maker, FC checker.
+                </p>
+                <table class="am-table">
+                    <thead><tr><th>Action</th><th>Programme</th><th>From (NGN)</th><th>Below (NGN)</th><th>IC maker</th><th>IC checker</th><th>FC maker</th><th>FC checker</th><th>Evidence</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var row in editing)
+                    {
+                        <tr>
+                            <td>
+                                <select class="form-control form-control-sm" @bind="row.Action">
+                                    @foreach (var a in Enum.GetValues<ApprovalActionType>()) { <option value="@a">@ApprovalRoles.Label(a)</option> }
+                                </select>
+                            </td>
+                            <td><input class="form-control form-control-sm" placeholder="Any" @bind="row.Programme" /></td>
+                            <td><input type="number" min="0" step="0.01" class="form-control form-control-sm" @bind="row.Min" /></td>
+                            <td><input type="number" min="0" step="0.01" class="form-control form-control-sm" placeholder="No limit" @bind="row.Max" /></td>
+                            <td><input type="checkbox" @bind="row.IcMaker" /></td>
+                            <td><input type="checkbox" @bind="row.IcChecker" /></td>
+                            <td><input type="checkbox" @bind="row.FcMaker" /></td>
+                            <td><input type="checkbox" @bind="row.FcChecker" /></td>
+                            <td><input type="checkbox" @bind="row.Evidence" /></td>
+                            <td><button class="btn btn-ghost btn-sm" @onclick="() => editing.Remove(row)">Remove</button></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <div class="am-actions" style="justify-content: flex-start;"><button class="btn btn-ghost btn-sm" @onclick="() => editing.Add(new RuleRow())">Add a rule</button></div>
+                <div class="am-form">
+                    <label class="am-muted">Effective from (blank for now) <input type="date" class="form-control form-control-sm" @bind="effectiveFrom" /></label>
+                    <textarea class="form-control form-control-sm" rows="2" placeholder="Reason, e.g. the BOA memo reference (required)" @bind="proposeReason"></textarea>
+                </div>
+                <div class="am-actions">
+                    <button class="btn btn-ghost btn-sm" @onclick="() => editing = null">Cancel</button>
+                    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="ProposeAsync">Send for approval</button>
+                </div>
+            </div>
+        }
+    }
+
+    <details class="am-details">
+        <summary>All versions (@view.Versions.Count)</summary>
+        <table class="am-table">
+            <thead><tr><th>Version</th><th>Status</th><th>Effective</th><th>Proposed by</th><th>Decided by</th><th>Reason</th></tr></thead>
+            <tbody>
+            @foreach (var v in view.Versions)
+            {
+                <tr><td>v@(v.Version)</td><td>@v.Status</td><td>@Wat(v.EffectiveFrom)</td><td>@v.MakerName</td><td>@v.CheckerName</td><td>@(v.RejectionReason ?? v.Reason)</td></tr>
+            }
+            </tbody>
+        </table>
+    </details>
+}
+
+<style>
+    .am-spin { animation: am-spin 1s linear infinite; }
+    @@keyframes am-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .am-card { padding: var(--space-5) var(--space-6); margin-bottom: var(--space-4); overflow-x: auto; }
+    .am-pending { border: 1px solid #fcd34d; background: #fffbeb; }
+    .am-title { font-size: var(--text-lg); margin: 0 0 var(--space-2); }
+    .am-group { font-size: var(--text-base); font-weight: 600; color: var(--gray-600); margin: var(--space-6) 0 var(--space-3); text-transform: uppercase; letter-spacing: .04em; }
+    .am-table { width: 100%; font-size: var(--text-sm); border-collapse: collapse; }
+    .am-table th, .am-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--gray-100); vertical-align: middle; }
+    .am-muted { color: var(--gray-500); font-size: var(--text-xs); }
+    .am-unset { color: #92400e; font-weight: 600; }
+    .am-actions { display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; margin-top: var(--space-3); flex-wrap: wrap; }
+    .am-note { max-width: 320px; }
+    .am-form { display: grid; gap: var(--space-2); margin-top: var(--space-3); max-width: 640px; }
+    .am-details { margin-top: var(--space-4); font-size: var(--text-sm); }
+    .am-details summary { cursor: pointer; color: var(--gray-600); }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private ApprovalMatrixView? view;
+    private (bool Ok, string Text)? message;
+    private string? rejectReason;
+    private List<RuleRow>? editing;
+    private DateTime? effectiveFrom;
+    private string? proposeReason;
+
+    private Guid? CurrentUserId => AuthService.CurrentUser?.Id;
+    private bool CanControl => AuthService.CurrentUser?.HasAnyRole("SystemAdmin", "RiskManager") ?? false;
+
+    private sealed class RuleRow
+    {
+        public ApprovalActionType Action { get; set; } = ApprovalActionType.Refund;
+        public string? Programme { get; set; }
+        public decimal Min { get; set; }
+        public decimal? Max { get; set; }
+        public bool IcMaker { get; set; }
+        public bool IcChecker { get; set; }
+        public bool FcMaker { get; set; }
+        public bool FcChecker { get; set; }
+        public bool Evidence { get; set; } = true;
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        view = await AppService.GetApprovalMatrixAsync();
+        loading = false;
+    }
+
+    private void StartEdit()
+    {
+        message = null;
+        editing = (view?.InForce?.Rules ?? []).Select(r => new RuleRow
+        {
+            Action = Enum.Parse<ApprovalActionType>(r.Action),
+            Programme = r.Programme,
+            Min = r.MinAmount,
+            Max = r.MaxAmount,
+            IcMaker = r.Stages.Contains(nameof(ApprovalStage.InternalControlMaker)),
+            IcChecker = r.Stages.Contains(nameof(ApprovalStage.InternalControlChecker)),
+            FcMaker = r.Stages.Contains(nameof(ApprovalStage.FinancialControlMaker)),
+            FcChecker = r.Stages.Contains(nameof(ApprovalStage.FinancialControlChecker)),
+            Evidence = r.EvidenceRequired,
+        }).ToList();
+    }
+
+    private async Task ProposeAsync()
+    {
+        var rules = editing!.Select(r => new ApprovalMatrixRule(r.Action, r.Programme, r.Min, r.Max,
+            new[]
+            {
+                (r.IcMaker, ApprovalStage.InternalControlMaker), (r.IcChecker, ApprovalStage.InternalControlChecker),
+                (r.FcMaker, ApprovalStage.FinancialControlMaker), (r.FcChecker, ApprovalStage.FinancialControlChecker),
+            }.Where(x => x.Item1).Select(x => x.Item2).ToList(), r.Evidence)).ToList();
+        DateTime? effective = effectiveFrom is { } d ? DateTime.SpecifyKind(d.Date, DateTimeKind.Utc) : null;
+        await ActAsync(() => AppService.ProposeApprovalMatrixAsync(rules, effective, proposeReason ?? ""), "Sent for approval.");
+        if (message is { Ok: true }) editing = null;
+    }
+
+    private Task ApproveAsync(ApprovalMatrixVersionDto v) => ActAsync(() => AppService.ApproveApprovalMatrixAsync(v.Id, v.Revision), "Approved.");
+
+    private Task RejectAsync(ApprovalMatrixVersionDto v) => ActAsync(() => AppService.RejectApprovalMatrixAsync(v.Id, rejectReason ?? ""), "Rejected.");
+
+    private async Task ActAsync(Func<Task<ApiResponse>> action, string done)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            await LoadAsync();
+            message = result.Success ? (true, done) : (false, result.Error ?? "Could not save.");
+            if (result.Success) rejectReason = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static MarkupString Amount(ApprovalPolicySettingDto s) => s.Value is { } v
+        ? new MarkupString($"NGN {v:N2} <span class=\"am-muted\">(v{s.Version})</span>")
+        : new MarkupString("<span class=\"am-unset\">Not yet set by BOA</span>");
+
+    private static string Wat(DateTime? utc) => utc is { } at ? (at + TimeSpan.FromHours(1)).ToString("dd MMM yyyy HH:mm") : "";
+}

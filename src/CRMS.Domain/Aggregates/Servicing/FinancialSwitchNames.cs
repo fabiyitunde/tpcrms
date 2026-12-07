@@ -42,6 +42,9 @@ public static class FinancialSwitchNames
     public const string ExposureOverdueFromCoreBanking = nameof(ExposureOverdueFromCoreBanking);
     public const string RhshfCoreBankingDisbursementDate = nameof(RhshfCoreBankingDisbursementDate);
 
+    // Money approvals (CRMSQA#16).
+    public const string ApprovalEngineEnabled = nameof(ApprovalEngineEnabled);
+
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
     {
@@ -50,6 +53,7 @@ public static class FinancialSwitchNames
         public const string BookingCorrections = "Booking corrections";
         public const string EstimateCorrections = "Estimate corrections";
         public const string CoreBankingFacts = "Core banking facts";
+        public const string MoneyApprovals = "Money approvals";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -171,6 +175,14 @@ public static class FinancialSwitchNames
         new(RhshfCoreBankingDisbursementDate, "RH-SHF: core banking's disbursement date",
             "An RH-SHF loan's disbursement date shown is core banking's, not the moment the officer pressed the button. The date is captured either way.",
             StandardDeactivation, Groups.CoreBankingFacts),
+
+        new(ApprovalEngineEnabled, "Money approval engine",
+            "Money actions (refunds, reversals, adjustments, suspense allocation, settlement corrections, manual matching, grain offsets, exception resolution) " +
+            "are raised and approved through the IC/FC approval matrix in the CRMS, the portal can read which stages an action needs, and a posting can " +
+            "only use an approval this engine has completed. Off, no request can be raised or decided, the portal's read answers not enabled, and every " +
+            "approval check fails, so nothing that depends on an approval can post.",
+            StandardDeactivation + " Requests already raised stay as they are, with their decisions, until the switch is on again.",
+            Groups.MoneyApprovals),
     ];
 
     public static Definition? Find(string name) =>

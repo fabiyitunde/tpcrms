@@ -58,6 +58,18 @@ public static class SeedData
             context.ChangeTracker.Clear();
         }
 
+        // Money approvals (CRMS-LR-012): the starting approval matrix, once. Same failure tolerance: with
+        // no matrix nothing can be routed, which is what the engine does while its switch is off anyway.
+        try
+        {
+            await ApprovalMatrixSeeder.SeedAsync(context, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The approval matrix could not be seeded; start-up continues and no money action can be routed until it is.");
+            context.ChangeTracker.Clear();
+        }
+
         // Loan products and committees are configured by the admin via the UI in production.
         // In development they are seeded with mock data for testing convenience.
         if (isDevelopment)

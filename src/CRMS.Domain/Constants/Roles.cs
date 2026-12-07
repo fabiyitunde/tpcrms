@@ -37,6 +37,14 @@ public static class Roles
     public const string RegionalRiskOfficer = "RegionalRiskOfficer";         // Reviews Regional-tier NAMP applications before committee
     public const string HORiskOfficer       = "HORiskOfficer";               // Reviews HO-tier NAMP applications before committee
 
+    // ── Money approvals (CRMS-LR-012) ────────────────────────────────────
+    // The four stages of the approval matrix. A system administrator holds none of them by being one:
+    // the approval engine checks these roles themselves, with no administrator exception.
+    public const string InternalControlMaker    = "InternalControlMaker";    // Reviews evidence and recommends; cannot approve
+    public const string InternalControlChecker  = "InternalControlChecker";  // Independently approves, rejects or returns the IC stage
+    public const string FinancialControlMaker   = "FinancialControlMaker";   // Checks amount, loan, reconciliation and readiness
+    public const string FinancialControlChecker = "FinancialControlChecker"; // Confirms limits and gives final financial approval
+
     // ── Vendor roles ─────────────────────────────────────────────────────
     // Held by the platform vendor, not the bank. Never offered in Admin > Users and refused by the
     // user handlers if sent anyway; only a current holder can grant it, from Billing > Access.
@@ -72,6 +80,10 @@ public static class Roles
         ZonalRiskOfficer,
         RegionalRiskOfficer,
         HORiskOfficer,
+        InternalControlMaker,
+        InternalControlChecker,
+        FinancialControlMaker,
+        FinancialControlChecker,
         BillingManager,
     ];
 
@@ -105,6 +117,10 @@ public static class Roles
         { ZonalRiskOfficer,    "Reviews Zonal-tier NAMP applications before committee circulation" },
         { RegionalRiskOfficer, "Reviews Regional-tier NAMP applications before committee circulation" },
         { HORiskOfficer,       "Reviews HO-tier NAMP applications before committee circulation" },
+        { InternalControlMaker,    "Money approvals: reviews evidence and recommends (Internal Control maker)" },
+        { InternalControlChecker,  "Money approvals: approves, rejects or returns the Internal Control stage" },
+        { FinancialControlMaker,   "Money approvals: checks amount, loan, reconciliation and readiness (Financial Control maker)" },
+        { FinancialControlChecker, "Money approvals: gives final financial approval (Financial Control checker)" },
         { BillingManager,      "Vendor: sets billing prices and reads what is due from the bank" },
     };
 
@@ -143,6 +159,10 @@ public static class Roles
         { ZonalRiskOfficer,     VisibilityScope.Global },
         { RegionalRiskOfficer,  VisibilityScope.Global },
         { HORiskOfficer,        VisibilityScope.Global },
+        { InternalControlMaker,    VisibilityScope.Global },
+        { InternalControlChecker,  VisibilityScope.Global },
+        { FinancialControlMaker,   VisibilityScope.Global },
+        { FinancialControlChecker, VisibilityScope.Global },
         { BillingManager,       VisibilityScope.Global },
     };
 

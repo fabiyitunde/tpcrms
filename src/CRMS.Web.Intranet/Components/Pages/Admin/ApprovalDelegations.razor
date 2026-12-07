@@ -1,0 +1,223 @@
+@page "/admin/approval-delegations"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager,InternalControlMaker,InternalControlChecker,FinancialControlMaker,FinancialControlChecker,Auditor")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@using CRMS.Application.Approvals
+@using CRMS.Domain.Aggregates.Approvals
+
+<PageTitle>Acting Assignments - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Acting Assignments</h1>
+        <p class="page-subtitle">Who stands in for an approval role holder who is away, for how long. Recorded by one person, approved by another.</p>
+    </div>
+</div>
+
+<div class="alert alert-info mb-4" style="display: flex; gap: 8px; align-items: flex-start;">
+    <span class="material-symbols-outlined" style="font-size: 20px;">info</span>
+    <span>
+        A stand-in acts in one role only, between the start and end times, and only once a second person has approved the assignment.
+        They are still bound by the separate-people rule: they cannot decide a request they raised, one they signed at another stage,
+        or one the person they stand in for has already signed. An assignment that has ended is refused.
+    </span>
+</div>
+
+@if (message is { } m)
+{
+    <div class="alert @(m.Ok ? "alert-success" : "alert-danger") mb-4">@m.Text</div>
+}
+
+@if (CanControl)
+{
+    <div class="card ag-card">
+        <h3 class="ag-title">Record an assignment</h3>
+        <div class="ag-form">
+            <label>Role
+                <select class="form-control form-control-sm" @bind="draft.Role">
+                    @foreach (var stage in ApprovalRoles.AllStages)
+                    {
+                        <option value="@ApprovalRoles.RoleFor(stage)">@ApprovalRoles.Label(stage)</option>
+                    }
+                </select>
+            </label>
+            <label>Who is away
+                <select class="form-control form-control-sm" @bind="draft.DelegatorId">
+                    <option value="">Choose</option>
+                    @foreach (var u in users.Where(u => u.IsActive && u.Roles.Contains(draft.Role)))
+                    {
+                        <option value="@u.Id">@u.FullName</option>
+                    }
+                </select>
+            </label>
+            <label>Stand-in
+                <select class="form-control form-control-sm" @bind="draft.DelegateId">
+                    <option value="">Choose</option>
+                    @foreach (var u in users.Where(u => u.IsActive && u.Id.ToString() != draft.DelegatorId))
+                    {
+                        <option value="@u.Id">@u.FullName</option>
+                    }
+                </select>
+            </label>
+            <label>Programmes (blank for all)
+                <input class="form-control form-control-sm" placeholder="e.g. RH-SHF-DRY-2026, NAMP" @bind="draft.Programmes" />
+            </label>
+            <label>From (WAT)
+                <input type="datetime-local" class="form-control form-control-sm" @bind="draft.StartsAt" />
+            </label>
+            <label>Until (WAT)
+                <input type="datetime-local" class="form-control form-control-sm" @bind="draft.EndsAt" />
+            </label>
+            <label class="ag-wide">Reason
+                <input class="form-control form-control-sm" placeholder="e.g. Annual leave, memo reference" @bind="draft.Reason" />
+            </label>
+        </div>
+        <div class="ag-actions"><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RecordAsync">Send for approval</button></div>
+    </div>
+}
+
+@if (loading)
+{
+    <div style="display: flex; justify-content: center; padding: var(--space-12);"><span class="material-symbols-outlined ag-spin" style="font-size: 32px; color: var(--primary-500);">progress_activity</span></div>
+}
+else if (list.Count == 0)
+{
+    <p class="ag-muted">No acting assignments have been recorded.</p>
+}
+else
+{
+    <div class="card" style="overflow-x: auto;">
+        <table class="ag-table">
+            <thead><tr><th>Role</th><th>Away</th><th>Stand-in</th><th>Programmes</th><th>From</th><th>Until</th><th>State</th><th>Recorded by</th><th>Decided by</th><th>Reason</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var x in list)
+            {
+                <tr>
+                    <td>@RoleLabel(x.Role)</td>
+                    <td>@x.DelegatorName</td>
+                    <td>@x.DelegateName</td>
+                    <td>@(x.ProgrammeScope ?? "All")</td>
+                    <td>@Wat(x.StartsAt)</td>
+                    <td>@Wat(x.EndsAt)</td>
+                    <td>@x.State</td>
+                    <td>@x.RequestedByName, @Wat(x.RequestedAt)</td>
+                    <td>@x.ApprovedByName @(x.RevokedByName is null ? "" : $"(revoked by {x.RevokedByName})")</td>
+                    <td>@(x.RejectionReason ?? x.Reason)</td>
+                    <td class="ag-buttons">
+                        @if (CanControl && x.State == "PendingApproval")
+                        {
+                            @if (x.RequestedByUserId == CurrentUserId)
+                            {
+                                <span class="ag-muted">A different person must approve this.</span>
+                                <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick='() => DecideAsync(x, ApprovalDelegationAction.Reject, "Withdrawn by the person who recorded it.")'>Withdraw</button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick='() => DecideAsync(x, ApprovalDelegationAction.Reject, "Rejected")'>Reject</button>
+                                <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(x, ApprovalDelegationAction.Approve, null)">Approve</button>
+                            }
+                        }
+                        else if ((CanControl || x.DelegatorUserId == CurrentUserId) && x.State is "Active" or "Approved, not started")
+                        {
+                            <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => DecideAsync(x, ApprovalDelegationAction.Revoke, null)">Revoke</button>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+<style>
+    .ag-spin { animation: ag-spin 1s linear infinite; }
+    @@keyframes ag-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .ag-card { padding: var(--space-5) var(--space-6); margin-bottom: var(--space-4); }
+    .ag-title { font-size: var(--text-lg); margin: 0 0 var(--space-3); }
+    .ag-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); font-size: var(--text-sm); }
+    .ag-form label { display: flex; flex-direction: column; gap: 4px; }
+    .ag-wide { grid-column: 1 / -1; }
+    .ag-actions { display: flex; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-3); }
+    .ag-table { width: 100%; font-size: var(--text-xs); border-collapse: collapse; }
+    .ag-table th, .ag-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--gray-100); vertical-align: top; }
+    .ag-buttons { white-space: nowrap; }
+    .ag-muted { color: var(--gray-500); font-size: var(--text-xs); }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private List<ApprovalDelegationDto> list = [];
+    private List<UserSummary> users = [];
+    private (bool Ok, string Text)? message;
+    private Draft draft = new();
+
+    private Guid? CurrentUserId => AuthService.CurrentUser?.Id;
+    private bool CanControl => AuthService.CurrentUser?.HasAnyRole("SystemAdmin", "RiskManager") ?? false;
+
+    private sealed class Draft
+    {
+        public string Role { get; set; } = CRMS.Domain.Constants.Roles.InternalControlMaker;
+        public string? DelegatorId { get; set; }
+        public string? DelegateId { get; set; }
+        public string? Programmes { get; set; }
+        public DateTime? StartsAt { get; set; }
+        public DateTime? EndsAt { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sequential: never two ApplicationService calls at once.
+        list = await AppService.GetApprovalDelegationsAsync();
+        if (CanControl) users = await AppService.GetUsersAsync();
+        loading = false;
+    }
+
+    private async Task RecordAsync()
+    {
+        if (!Guid.TryParse(draft.DelegatorId, out var away) || !Guid.TryParse(draft.DelegateId, out var standIn))
+        {
+            message = (false, "Choose both the person who is away and the stand-in.");
+            return;
+        }
+        if (draft.StartsAt is null || draft.EndsAt is null)
+        {
+            message = (false, "Give the start and end of the assignment.");
+            return;
+        }
+        // Entered in West Africa Time, stored in UTC.
+        var starts = DateTime.SpecifyKind(draft.StartsAt.Value.AddHours(-1), DateTimeKind.Utc);
+        var ends = DateTime.SpecifyKind(draft.EndsAt.Value.AddHours(-1), DateTimeKind.Utc);
+        await ActAsync(() => AppService.RequestApprovalDelegationAsync(away, standIn, draft.Role, draft.Programmes, starts, ends, draft.Reason ?? ""),
+            "Recorded. A different person must approve it before it gives the stand-in anything.");
+        if (message is { Ok: true }) draft = new Draft();
+    }
+
+    private Task DecideAsync(ApprovalDelegationDto x, ApprovalDelegationAction action, string? reason) =>
+        ActAsync(() => AppService.DecideApprovalDelegationAsync(x.Id, action, reason, x.Revision), action switch
+        {
+            ApprovalDelegationAction.Approve => "Approved.",
+            ApprovalDelegationAction.Reject => "Rejected.",
+            _ => "Revoked.",
+        });
+
+    private async Task ActAsync(Func<Task<ApiResponse>> action, string done)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            list = await AppService.GetApprovalDelegationsAsync();
+            message = result.Success ? (true, done) : (false, result.Error ?? "Could not save.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string RoleLabel(string role) => ApprovalRoles.StageFor(role) is { } s ? ApprovalRoles.Label(s) : role;
+
+    private static string Wat(DateTime? utc) => utc is { } at ? (at + TimeSpan.FromHours(1)).ToString("dd MMM yyyy HH:mm") : "";
+}

@@ -374,3 +374,55 @@ HAVING COUNT(*) > 1;
 ```
 
 Expected: no rows.
+
+## H. Money approvals: one decision per stage, one request per key, one posting per approval (CRMS-LR-012 MC-018, MC-029, MC-030, DOD-11)
+
+These stand in for `ApprovalEngineRealDbTests` (CRMSQA#16).
+
+**Set-up.** Turn on `ApprovalEngineEnabled` in **Administration > Financial Controls** (one person asks,
+another approves), limited to the RH-SHF programme if you like. Give five TEST logins one role each in
+**Administration > Users**: a requester (any staff role), IC Maker, two IC Checkers (B and C), FC Maker
+and FC Checker. Use a booked RH-SHF loan's facility reference.
+
+**Click-through**
+
+1. Requester: **My approvals > Raise a request**, action Refund, the loan, an amount, a description,
+   **Save draft**; on the request page upload a file and **Submit for approval**.
+2. IC Maker: **My approvals**, open it, **Recommend**.
+3. IC Checkers B and C, each in their own browser, open the request, then press **Approve** (B) and
+   **Reject** (C, with a reason) at the same moment.
+4. Restart the intranet container (`docker compose restart crms-intranet` on the box), sign in again as
+   the FC Maker and carry on: the request is still waiting at the FC maker step (MC-029).
+5. FC Maker **Recommend**, FC Checker **Approve**.
+
+**Expected on screen.** In step 3 one of B and C sees their decision recorded; the other sees "Someone
+else decided this request a moment ago". The request then shows one IC checker decision.
+
+**SQL**
+
+```sql
+-- One decision per request, version and stage (MC-018, MC-030).
+SELECT ApprovalRequestId, RequestVersion, Stage, COUNT(*) AS Copies
+FROM ApprovalDecisions
+GROUP BY ApprovalRequestId, RequestVersion, Stage
+HAVING COUNT(*) > 1;
+
+-- One request per originating key, and one posting per approval (MC-019, MC-030).
+SELECT IdempotencyKey, COUNT(*) FROM ApprovalRequests GROUP BY IdempotencyKey HAVING COUNT(*) > 1;
+SELECT ExecutionClaimKey, COUNT(*) FROM ApprovalRequests
+WHERE ExecutionClaimKey IS NOT NULL GROUP BY ExecutionClaimKey HAVING COUNT(*) > 1;
+
+-- The guards themselves.
+SHOW INDEX FROM ApprovalDecisions WHERE Key_name LIKE '%RequestVersion_Stage%';
+SHOW INDEX FROM ApprovalRequests WHERE Non_unique = 0;
+
+-- The request's trail in order.
+SELECT e.Sequence, e.EventType, e.FromStatus, e.ToStatus, e.RequestVersion, e.ActorName, e.Detail
+FROM ApprovalRequestEvents e JOIN ApprovalRequests r ON r.Id = e.ApprovalRequestId
+WHERE r.Reference = 'APR-...' ORDER BY e.Sequence;
+```
+
+Expected: no rows from the three duplicate queries; the unique indexes on
+`(ApprovalRequestId, RequestVersion, Stage)`, `IdempotencyKey`, `ExecutionClaimKey` and `Reference`
+are present; the trail reads Created, EvidenceAdded, Submitted, then one Decided per stage and Approved.
+Turn `ApprovalEngineEnabled` back off afterwards the same way.

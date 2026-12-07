@@ -85,6 +85,8 @@ public class ServicingPolicyVersionTests
             "CapBasis", "BackdatingAllowed", "ReservationPriority", "RhshfDebitWindow", "ExcessGrain", "BalanceFreshnessHours",
             "ArrearsBuckets", "ParThresholds", "UnknownOutcomeResolution", "ReversedGrainReallocation", "ExceptionRegister",
             "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate",
+            "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",
+            "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker",
         ];
         Assert.Equal(expected, ServicingPolicyKeys.All.Select(d => d.Key));
     }

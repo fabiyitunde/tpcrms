@@ -194,9 +194,9 @@ public class FinancialSwitchTests
     {
         // The twelve repayment-module and servicing switches, the eleven booking, estimate and core
         // banking fact corrections that were configuration flags before (CRMSQA#6-#9), and the Farmer 360
-        // check at booking.
-        Assert.Equal(24, FinancialSwitchNames.All.Count);
-        Assert.Equal(24, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
+        // check at booking, and the money approval engine (CRMSQA#16).
+        Assert.Equal(25, FinancialSwitchNames.All.Count);
+        Assert.Equal(25, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
         Assert.All(FinancialSwitchNames.All, d =>
         {
             Assert.False(string.IsNullOrWhiteSpace(d.Label));

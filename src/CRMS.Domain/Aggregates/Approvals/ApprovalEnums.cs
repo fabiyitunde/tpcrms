@@ -1,0 +1,103 @@
+namespace CRMS.Domain.Aggregates.Approvals;
+
+/// <summary>
+/// The money actions the approval engine governs (CRMS-LR-012 §4). Persisted by name: never rename a
+/// member, only add.
+/// </summary>
+public enum ApprovalActionType
+{
+    /// <summary>A repayment core banking collected itself (nightly debit, overdue sweep, a teller posting
+    /// the CRMS picks up). No manual stage: reconciliation only.</summary>
+    AutomaticCollection,
+    /// <summary>The CRMS's money side of a grain (commodity) offset; the portal's chain covers the grain facts.</summary>
+    GrainOffset,
+    /// <summary>Manual matching of cash received in a collection account to a loan.</summary>
+    ManualCollectionMatch,
+    /// <summary>Resolving a posting whose outcome core banking never confirmed.</summary>
+    UnknownPostingResolution,
+    /// <summary>Resolving a reconciliation exception where no money moves.</summary>
+    NoMoneyExceptionResolution,
+    SuspenseAllocation,
+    Refund,
+    Reversal,
+    Adjustment,
+    SettlementCorrection,
+    /// <summary>What happens to value received above what the loan can take.</summary>
+    ExcessValueResolution,
+}
+
+/// <summary>
+/// The four approval stages, in the only order they may run: Internal Control before Financial Control,
+/// maker before checker. A request needs some or all of them, as the matrix says.
+/// </summary>
+public enum ApprovalStage
+{
+    InternalControlMaker = 1,
+    InternalControlChecker = 2,
+    FinancialControlMaker = 3,
+    FinancialControlChecker = 4,
+}
+
+/// <summary>
+/// Approval state only; posting state is the posting orchestrator's and is never kept here (§9).
+/// Submitted: waiting for its first stage. Pending: at least one stage done, waiting at
+/// <see cref="ApprovalRequest.CurrentStage"/>.
+/// </summary>
+public enum ApprovalRequestStatus
+{
+    Draft,
+    Submitted,
+    Pending,
+    Approved,
+    Returned,
+    Rejected,
+    Cancelled,
+}
+
+public enum ApprovalDecisionOutcome
+{
+    /// <summary>A maker's recommendation to approve. Never final.</summary>
+    Recommend,
+    /// <summary>A checker's approval of the stage.</summary>
+    Approve,
+    /// <summary>Back to the requester for correction; makes a new version.</summary>
+    Return,
+    /// <summary>A checker turns the request down for good.</summary>
+    Reject,
+    /// <summary>A maker sends a request that needs fewer stages through all four.</summary>
+    Escalate,
+}
+
+public enum ApprovalRequestEventType
+{
+    Created,
+    Amended,
+    EvidenceAdded,
+    Submitted,
+    Decided,
+    Returned,
+    Escalated,
+    Resubmitted,
+    Approved,
+    Rejected,
+    Cancelled,
+    ExecutionClaimed,
+}
+
+/// <summary>Where a matrix version is in its own two-person life.</summary>
+public enum ApprovalMatrixStatus
+{
+    Draft,
+    PendingApproval,
+    Active,
+    Superseded,
+    Rejected,
+}
+
+public enum ApprovalDelegationStatus
+{
+    PendingApproval,
+    Active,
+    Rejected,
+    Revoked,
+}
