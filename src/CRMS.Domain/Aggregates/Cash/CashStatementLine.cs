@@ -67,6 +67,9 @@ public class CashStatementLine : AggregateRoot
 
     public decimal? AppliedAmount { get; private set; }
     public decimal? UnappliedAmount { get; private set; }
+    /// <summary>The per-loan repayment reservation (CRMS-LR-011's ledger, shared by every channel) this bank credit backs.
+    /// Unique: one bank credit, one reservation.</summary>
+    public Guid? ReservationId { get; private set; }
     public Guid? ApprovalRequestId { get; private set; }
     public string? ApprovalReference { get; private set; }
     public Guid? PostingInstructionId { get; private set; }
@@ -165,21 +168,54 @@ public class CashStatementLine : AggregateRoot
 
     /// <summary>
     /// The match and the amount are put forward for the two-person approval. <paramref name="applied"/> is what the
-    /// loan can take now (read from core banking); the rest is not applied and is held in suspense.
+    /// loan's repayment reservation took (what core banking says it owes now, less what other repayments reserved
+    /// first); the rest is not applied and is held in suspense.
     /// </summary>
-    public Result PutForward(Guid approvalId, string approvalReference, decimal applied, DateTime at)
+    public Result PutForward(Guid approvalId, string approvalReference, Guid reservationId, decimal applied, DateTime at)
     {
-        if (Status != CashLineStatus.Matched)
-            return Result.Failure($"This receipt is {Status}; only a matched receipt can be put forward.");
-        if (applied <= 0) return Result.Failure("Nothing of this receipt can be applied to the loan.");
-        if (applied > Amount) return Result.Failure("More than the receipt cannot be applied.");
-        AppliedAmount = decimal.Round(applied, 2);
-        UnappliedAmount = Amount - AppliedAmount;
+        var split = Split(reservationId, applied);
+        if (split.IsFailure) return split;
         ApprovalRequestId = approvalId;
         ApprovalReference = approvalReference;
         Status = CashLineStatus.AwaitingApproval;
         Revision++;
         return Result.Success();
+    }
+
+    /// <summary>The credit is the cash component of a mixed repayment (CRMS-LR-011): reserved on the loan, then carried by
+    /// the mixed repayment's own approval and posting.</summary>
+    public Result ReserveForMixed(Guid reservationId, decimal applied, DateTime at)
+    {
+        var split = Split(reservationId, applied);
+        if (split.IsFailure) return split;
+        Status = CashLineStatus.ReservedForMixed;
+        Revision++;
+        return Result.Success();
+    }
+
+    /// <summary>Whether this is a matched credit no reservation holds yet: the only kind a repayment may be made from.</summary>
+    public bool IsMatchedAndUnreserved => IsCredit && Status == CashLineStatus.Matched && ReservationId is null;
+
+    private Result Split(Guid reservationId, decimal applied)
+    {
+        if (!IsMatchedAndUnreserved)
+            return Result.Failure($"This receipt is {Status}{(ReservationId is null ? "" : ", already reserved")}; only a matched, unreserved receipt can be applied.");
+        if (reservationId == Guid.Empty) return Result.Failure("The receipt must be reserved on the loan first.");
+        if (applied <= 0) return Result.Failure("Nothing of this receipt can be applied to the loan.");
+        if (applied > Amount) return Result.Failure("More than the receipt cannot be applied.");
+        ReservationId = reservationId;
+        AppliedAmount = decimal.Round(applied, 2);
+        UnappliedAmount = Amount - AppliedAmount;
+        return Result.Success();
+    }
+
+    /// <summary>The mixed repayment's posting that carries this credit, once the reservation names it.</summary>
+    public void LinkPosting(Guid instructionId, string externalId)
+    {
+        if (PostingInstructionId == instructionId) return;
+        PostingInstructionId ??= instructionId;
+        PostingReference ??= externalId;
+        Revision++;
     }
 
     public Result RaisePosting(Guid instructionId, string externalId, DateTime at)
@@ -203,7 +239,7 @@ public class CashStatementLine : AggregateRoot
     public Result ToSuspense(Guid suspenseItemId, DateTime at)
     {
         if (!IsCredit) return Result.Failure("Only money received is held in suspense.");
-        if (Status is not (CashLineStatus.Received or CashLineStatus.Matched or CashLineStatus.AwaitingApproval))
+        if (Status is not (CashLineStatus.Received or CashLineStatus.Matched or CashLineStatus.AwaitingApproval or CashLineStatus.ReservedForMixed))
             return Result.Failure($"This receipt is {Status}; it cannot go to suspense now.");
         SuspenseItemId = suspenseItemId;
         Status = CashLineStatus.Suspense;

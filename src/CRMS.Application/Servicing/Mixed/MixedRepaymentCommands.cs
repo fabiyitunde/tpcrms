@@ -53,8 +53,11 @@ public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainComma
 }
 
 /// <summary>
-/// A verified cash source registered by staff for a loan (a bank credit matched on the collection route, CRMS-LR-010):
-/// reserved on the loan like any other source, before the manual match is approved and posted.
+/// A verified cash source registered by staff for a loan: a real bank credit on the collection route (CRMS-LR-010), named
+/// by its matched bank statement line's id as <c>SourceKey</c>. It is refused unless the line is matched to this loan, not
+/// reserved by anything yet, carries the bank reference given and is reserved whole. It is reserved on the loan like any
+/// other source, keyed on the line, so one bank credit backs one reservation (unique in the database), before the
+/// component's approval and posting.
 /// </summary>
 public sealed record ReserveCashSourceCommand(Guid FacilityId, string SourceKey, decimal Amount, string Currency, string BankReference,
     string? BorrowerId, Guid UserId, string UserName) : IRequest<ApplicationResult<ReservationOutcomeDto>>;
@@ -64,12 +67,12 @@ public class ReserveCashSourceHandler : IRequestHandler<ReserveCashSourceCommand
     private static readonly string[] Allowed =
         [Domain.Constants.Roles.InternalControlMaker, Domain.Constants.Roles.FinancialControlMaker, Domain.Constants.Roles.DisbursementOfficer];
 
-    private readonly RepaymentReservationService _reservations;
+    private readonly CRMS.Application.Cash.CollectionRouteService _route;
     private readonly IRoleRepository _roles;
 
-    public ReserveCashSourceHandler(RepaymentReservationService reservations, IRoleRepository roles)
+    public ReserveCashSourceHandler(CRMS.Application.Cash.CollectionRouteService route, IRoleRepository roles)
     {
-        _reservations = reservations;
+        _route = route;
         _roles = roles;
     }
 
@@ -79,8 +82,6 @@ public class ReserveCashSourceHandler : IRequestHandler<ReserveCashSourceCommand
             return ApplicationResult<ReservationOutcomeDto>.Failure("You cannot register repayment sources.");
         if (string.IsNullOrWhiteSpace(c.BankReference))
             return ApplicationResult<ReservationOutcomeDto>.Failure("Give the bank credit's reference: a cash source is reserved only once the money is seen.");
-        var o = await _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Cash, c.SourceKey, c.FacilityId, null, c.BorrowerId, c.Amount,
-            c.Currency, c.BankReference, $"Bank credit {c.BankReference.Trim()} matched by {c.UserName}", AllowPartial: true), ct);
-        return ApplicationResult<ReservationOutcomeDto>.Success(ReservationOutcomeDto.From(o, c.SourceKey.Trim(), c.Amount));
+        return await _route.ReserveForMixedAsync(c.FacilityId, c.SourceKey, c.Amount, c.Currency, c.BankReference, c.BorrowerId, c.UserId, c.UserName, ct);
     }
 }

@@ -34,11 +34,14 @@ public class CashReconciliationService
     private readonly TimeProvider _clock;
     private readonly ILoanServicingSync? _sync;
     private readonly PostingExceptions _exceptions;
+    private readonly IRepaymentReservationRepository? _reservations;
 
     public CashReconciliationService(ICashRepaymentRepository cash, ICreditFacilityRepository facilities, IFinancialPostingRepository postings,
         ILoanServicingRepository servicing, IFinancialSwitches switches, IRoleRepository roles, CashRepaymentSettings settings,
-        ILogger<CashReconciliationService> logger, TimeProvider? clock = null, ILoanServicingSync? sync = null)
+        ILogger<CashReconciliationService> logger, TimeProvider? clock = null, ILoanServicingSync? sync = null,
+        IRepaymentReservationRepository? reservations = null)
     {
+        _reservations = reservations;
         _cash = cash;
         _facilities = facilities;
         _postings = postings;
@@ -171,9 +174,12 @@ public class CashReconciliationService
                     "Held in suspense or allocated through approved postings that core banking holds.", postedHere, inFlightHere, 0);
             }
 
-            case CashLineStatus.PostingRaised:
+            case CashLineStatus.PostingRaised or CashLineStatus.ReservedForMixed:
             {
-                var instruction = line.PostingInstructionId is { } pid ? await _postings.GetAsync(pid, ct) : null;
+                // A mixed repayment's cash component is carried by the posting its reservation names (CRMS-LR-011).
+                var postingId = line.PostingInstructionId ?? (line.Status == CashLineStatus.ReservedForMixed && line.ReservationId is { } rid && _reservations is not null
+                    ? (await _reservations.GetReservationAsync(rid, ct))?.PostingInstructionId : null);
+                var instruction = postingId is { } pid ? await _postings.GetAsync(pid, ct) : null;
                 if (instruction is null)
                     return Pending(line, money, pastGrace, line.AppliedAmount ?? 0, "the posting instruction could not be found");
                 if (duplicate)
@@ -266,7 +272,7 @@ public class CashReconciliationService
 
     /// <summary>Two different bank lines from the same payer, for the same amount on the same value date, both posted to the same loan.</summary>
     private static HashSet<Guid> DuplicatesSuspected(IReadOnlyList<CashStatementLine> credits) =>
-        credits.Where(l => l.Status is CashLineStatus.PostingRaised && l.PayerAccountNumber is not null)
+        credits.Where(l => l.Status is CashLineStatus.PostingRaised or CashLineStatus.ReservedForMixed && l.PayerAccountNumber is not null)
             .GroupBy(l => (l.FacilityId, l.PayerAccountNumber, l.Amount, l.ValueDate))
             .Where(g => g.Count() > 1)
             .SelectMany(g => g.OrderBy(l => l.ReceivedAt).ThenBy(l => l.Sequence).Skip(1))

@@ -104,12 +104,15 @@ public class CashStatementLineConfiguration : IEntityTypeConfiguration<CashState
         b.Ignore(x => x.IsCredit);
         b.Ignore(x => x.PayerAccountMasked);
         b.Ignore(x => x.AllocationAddsUp);
+        b.Ignore(x => x.IsMatchedAndUnreserved);
 
         // CS-IDEM, CT-07: the same bank line, read from any file, is one row.
         b.HasIndex(x => new { x.BankCode, x.AccountNumber, x.LineReference, x.ValueDate, x.Amount }).IsUnique();
         // One receipt per posting instruction and per approval (MySQL allows many NULLs).
         b.HasIndex(x => x.PostingInstructionId).IsUnique();
         b.HasIndex(x => x.ApprovalRequestId).IsUnique();
+        // One bank credit backs one repayment reservation (CRMS-LR-010 with LR-011), whichever path reserved it.
+        b.HasIndex(x => x.ReservationId).IsUnique();
         b.HasIndex(x => new { x.Status, x.ReceivedAt });
         b.HasIndex(x => new { x.FacilityId, x.Status });
         b.HasIndex(x => x.ImportId);

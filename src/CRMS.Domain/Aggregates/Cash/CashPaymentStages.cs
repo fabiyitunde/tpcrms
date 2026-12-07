@@ -30,7 +30,10 @@ public static class CashPaymentStages
                 return CashPaymentStage.Suspense;
             case CashLineStatus.Returned:
                 return posting is PostingStatus.Confirmed ? CashPaymentStage.ReversalPending : CashPaymentStage.Reversed;
+            case CashLineStatus.ReservedForMixed when posting is null:
+                return CashPaymentStage.MatchedPendingAllocation;
             case CashLineStatus.PostingRaised:
+            case CashLineStatus.ReservedForMixed:
                 return posting switch
                 {
                     PostingStatus.Unknown => CashPaymentStage.PostingUnknown,

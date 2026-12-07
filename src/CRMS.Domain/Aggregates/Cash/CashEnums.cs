@@ -68,6 +68,9 @@ public enum CashLineStatus
     NotARepayment,
     /// <summary>A debit that returns an earlier credit; linked to it.</summary>
     ReturnOfCredit,
+    /// <summary>Reserved on the loan as the cash component of a mixed repayment (CRMS-LR-011): the mixed repayment's own
+    /// approval and FT-004 posting carry it, never the collection route's.</summary>
+    ReservedForMixed,
 }
 
 /// <summary>How a line was attributed to a facility, strongest first (CS-MATCH). Never by name, amount or narration.</summary>

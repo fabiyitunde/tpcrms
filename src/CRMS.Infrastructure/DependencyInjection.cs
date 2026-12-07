@@ -1196,6 +1196,20 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.Mixed.ReserveCashSourceHandler>();
         services.AddHostedService<BackgroundServices.MixedRepaymentBackgroundService>();
 
+        // Cash repayment and bank reconciliation (CRMS-LR-010, CRMSQA#14): approved collection and virtual accounts, statement
+        // import and matching, the suspense queue, the two-person posting through the orchestrator (reserving through the
+        // shared reservation ledger above), three-way reconciliation, and the portal's how-to-pay read and payment notices.
+        // All inert until "Cash: collection-account route" (and, for the portal, its own switches) is on (off).
+        services.AddSingleton(configuration.GetSection(Application.Cash.CashRepaymentSettings.SectionName)
+            .Get<Application.Cash.CashRepaymentSettings>() ?? new Application.Cash.CashRepaymentSettings());
+        services.AddScoped<ICashRepaymentRepository, Persistence.Repositories.Servicing.CashRepaymentRepository>();
+        services.AddScoped<Application.Cash.CollectionRouteService>();
+        services.AddScoped<Application.Cash.CashReconciliationService>();
+        services.AddScoped<Application.Cash.CashAccountService>();
+        services.AddScoped<Application.Cash.CashQueryService>();
+        services.AddScoped<Application.Cash.CashPortalService>();
+        services.AddHostedService<BackgroundServices.CashRepaymentBackgroundService>();
+
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.
         // Everything users or the portal see is behind ScheduleVersionsEnabled and IndicativePreviewMarking (off).

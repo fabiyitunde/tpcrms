@@ -31,7 +31,13 @@ public sealed record ReservationRequest(
     bool AllowPartial = true,
     string? GroupReference = null,
     DateTime? ArrivedAt = null,
-    string? CorrelationId = null);
+    string? CorrelationId = null,
+    Guid? StatementLineId = null,
+    bool RecordExcess = true);
+// StatementLineId: for cash, the matched collection-account bank statement line the money is (CRMS-LR-010). Every cash
+// source names one: one bank credit backs one reservation (unique in the database).
+// RecordExcess: false when the caller holds the part that does not fit itself (the collection route holds it in its
+// suspense queue, as BOA decided on Dec 4), so the same money is never in two queues.
 
 public enum ReservationDecision
 {

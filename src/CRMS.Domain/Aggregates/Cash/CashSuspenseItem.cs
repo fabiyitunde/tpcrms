@@ -44,6 +44,8 @@ public class CashSuspenseItem : AggregateRoot
     /// <summary>The source id the open allocation's approval and posting carry: CASH-SUS-{item}-{n}.</summary>
     public string? PendingSourceId { get; private set; }
     public Guid? PendingInstructionId { get; private set; }
+    /// <summary>The repayment reservation (the per-loan ledger every channel shares) holding room on the loan for the open allocation.</summary>
+    public Guid? PendingReservationId { get; private set; }
     public Guid? ReleaseRequestedByUserId { get; private set; }
     public string? ReleaseRequestedBy { get; private set; }
     public string? ReleaseNote { get; private set; }
@@ -106,7 +108,6 @@ public class CashSuspenseItem : AggregateRoot
     {
         var refused = CheckRequest(amount, userId, note);
         if (refused is not null) return Result.Failure(refused);
-        AllocationCount++;
         PendingAmount = decimal.Round(amount, 2);
         PendingApprovalRequestId = approvalId;
         PendingApprovalReference = approvalReference;
@@ -119,14 +120,24 @@ public class CashSuspenseItem : AggregateRoot
         return Result.Success();
     }
 
+    /// <summary>Counts a new allocation attempt and gives the source id its reservation, approval and posting carry. Each attempt
+    /// has its own, so one that is refused or withdrawn never blocks the next.</summary>
+    public string BeginAllocation()
+    {
+        AllocationCount++;
+        Revision++;
+        return SourceIdOf(Id, AllocationCount);
+    }
+
     /// <summary>The source id the next allocation's approval and posting will carry.</summary>
     public string NextSourceId() => SourceIdOf(Id, AllocationCount + 1);
 
     public static string SourceIdOf(Guid itemId, int n) => $"CASH-SUS-{itemId:N}-{n}";
 
-    public void SetPendingSource(string sourceId)
+    public void SetPendingSource(string sourceId, Guid? reservationId = null)
     {
         PendingSourceId = sourceId;
+        PendingReservationId = reservationId;
     }
 
     /// <summary>The approved allocation was raised as a posting instruction. The money counts as allocated from here;
@@ -163,6 +174,7 @@ public class CashSuspenseItem : AggregateRoot
         PendingFacilityId = null;
         PendingFacilityReference = null;
         PendingSourceId = null;
+        PendingReservationId = null;
         Status = CashSuspenseStatus.Open;
         Revision++;
         return Result.Success();

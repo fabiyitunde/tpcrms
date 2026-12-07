@@ -141,7 +141,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
     public async Task<CoordinationCounts> CoordinateAsync(Guid facilityId, ExcessValueService? excess = null, CancellationToken ct = default)
     {
         var facility = await _facilities.GetByIdAsync(facilityId, ct);
-        if (facility is null || !await EnabledAsync(facility, ct)) return CoordinationCounts.None;
+        if (facility is null || !await RepaymentReservationService.LedgerOnAsync(_switches, facility, ct)) return CoordinationCounts.None;
         var now = Now;
         int consumed = 0, released = 0, reversed = 0, raised = 0, cleared = 0, moved = 0;
 
@@ -282,7 +282,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
 
     public async Task<decimal> ReservedAheadAsync(FinancialPostingInstruction instruction, CreditFacility facility, CancellationToken ct = default)
     {
-        if (!await EnabledAsync(facility, ct)) return 0m;
+        if (!await RepaymentReservationService.LedgerOnAsync(_switches, facility, ct)) return 0m;
         var reservations = await _repo.GetReservationsAsync(facility.Id, ct);
         var own = reservations.FirstOrDefault(r => r.PostingInstructionId == instruction.Id);
         var ahead = 0m;
@@ -315,7 +315,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
 
     public async Task<SettlementGateResult> CheckAsync(CreditFacility facility, CancellationToken ct = default)
     {
-        if (!await EnabledAsync(facility, ct)) return SettlementGateResult.NotApplicable;
+        if (!await RepaymentReservationService.LedgerOnAsync(_switches, facility, ct)) return SettlementGateResult.NotApplicable;
         var blockers = new List<string>();
         var active = (await _repo.GetReservationsAsync(facility.Id, ct)).Where(r => r.IsActive).ToList();
         if (active.Count > 0)

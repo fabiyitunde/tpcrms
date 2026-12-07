@@ -83,14 +83,21 @@ public class RepaymentReservation
     /// recreated: a new repayment needs a new source and its own approval (MX-REV).</summary>
     public DateTime? ReversedAt { get; private set; }
     public string? CorrelationId { get; private set; }
+    /// <summary>
+    /// For a cash source: the matched collection-account bank statement line (CRMS-LR-010) the money is. Unique in the
+    /// database, so one bank credit backs one reservation, whichever path (the collection route or a mixed repayment)
+    /// asked for it. Null for grain.
+    /// </summary>
+    public Guid? StatementLineId { get; private set; }
 
     private RepaymentReservation() { }
 
     public static RepaymentReservation Make(Guid facilityId, ReservationChannel channel, string sourceKey, decimal amount, string currency,
         string priorityRule, int priorityRuleVersion, string capBasis, decimal outstanding, decimal reservedBefore, DateTime at,
         string? borrowerId = null, string? sourceReference = null, string? verificationReference = null, decimal? requestedAmount = null,
-        string? groupReference = null, string? correlationId = null) => new()
+        string? groupReference = null, string? correlationId = null, Guid? statementLineId = null) => new()
     {
+        StatementLineId = channel == ReservationChannel.Cash ? statementLineId : null,
         FacilityId = facilityId,
         Channel = channel,
         SourceKey = sourceKey.Trim(),

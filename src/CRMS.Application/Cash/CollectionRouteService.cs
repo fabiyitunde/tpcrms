@@ -5,6 +5,7 @@ using CRMS.Application.Approvals;
 using CRMS.Application.Common;
 using CRMS.Application.Posting;
 using CRMS.Application.Servicing;
+using CRMS.Application.Servicing.Mixed;
 using CRMS.Domain.Aggregates.Approvals;
 using CRMS.Domain.Aggregates.Cash;
 using CRMS.Domain.Aggregates.Posting;
@@ -48,7 +49,9 @@ public class CollectionRouteService
     private readonly SubmitApprovalRequestHandler _submit;
     private readonly IFinancialSwitches _switches;
     private readonly IServicingPolicy _policy;
-    private readonly IFineractDirectService _cbs;
+    private readonly RepaymentReservationService _reservations;
+    private readonly MixedRepaymentCoordinator _coordination;
+    private readonly IRepaymentReservationRepository _reservationRepo;
     private readonly FinancialPostingOrchestrator _orchestrator;
     private readonly IFinancialPostingRepository _postings;
     private readonly IRoleRepository _roles;
@@ -59,10 +62,14 @@ public class CollectionRouteService
 
     public CollectionRouteService(ICashRepaymentRepository cash, ICreditFacilityRepository facilities, IApprovalRepository approvals,
         CreateApprovalRequestHandler create, AddApprovalEvidenceHandler evidence, SubmitApprovalRequestHandler submit, IFinancialSwitches switches,
-        IServicingPolicy policy, IFineractDirectService cbs, FinancialPostingOrchestrator orchestrator, IFinancialPostingRepository postings,
+        IServicingPolicy policy, RepaymentReservationService reservations, MixedRepaymentCoordinator coordination,
+        IRepaymentReservationRepository reservationRepo, FinancialPostingOrchestrator orchestrator, IFinancialPostingRepository postings,
         IRoleRepository roles, IFileStorageService storage, CashRepaymentSettings settings, ILogger<CollectionRouteService> logger,
         TimeProvider? clock = null)
     {
+        _reservations = reservations;
+        _coordination = coordination;
+        _reservationRepo = reservationRepo;
         _cash = cash;
         _facilities = facilities;
         _approvals = approvals;
@@ -71,7 +78,6 @@ public class CollectionRouteService
         _submit = submit;
         _switches = switches;
         _policy = policy;
-        _cbs = cbs;
         _orchestrator = orchestrator;
         _postings = postings;
         _roles = roles;
@@ -179,12 +185,13 @@ public class CollectionRouteService
             import.Reference, CashStatementLine.Mask(account.AccountNumber), added.Count, already);
 
         // Matching runs after the import is safe: a failure here leaves the lines Received for the next pass.
-        var canRequest = await MayAsync(userId, CashPermissions.Request, ct);
+        // Only matching runs here. Putting a matched receipt forward (the collection route) or naming it as a mixed repayment's cash
+        // component is a person's choice in the match queue.
         foreach (var line in added.OrderBy(l => l.Sequence))
         {
             try
             {
-                await ProcessLineAsync(line.Id, account, canRequest ? userId : null, userName, ct);
+                await ProcessLineAsync(line.Id, account, null, userName, ct);
             }
             catch (Exception ex)
             {
@@ -385,8 +392,10 @@ public class CollectionRouteService
 
     /// <summary>
     /// Puts a matched receipt forward for the two-person approval (ManualCollectionMatch: IC maker and IC checker; the
-    /// person who puts it forward can decide neither stage). What the loan can take is read from core banking now and capped
-    /// by the bank's cap basis (the full live outstanding by default); anything above it is held in suspense (CT-06).
+    /// person who puts it forward can decide neither stage). The receipt first reserves room on the loan through the one
+    /// per-loan reservation ledger every channel shares (<see cref="RepaymentReservationService"/>): what core banking says
+    /// the loan owes now, less what other repayments (grain, cash, a mixed repayment) already reserved or have on their way.
+    /// What does not fit is held in suspense (CT-06, BOA Dec 4); nothing of it is ever a negative balance or a fee.
     /// </summary>
     public async Task<ApplicationResult<CashLineDto>> PutForwardAsync(Guid lineId, Guid userId, string userName, CancellationToken ct = default)
     {
@@ -395,78 +404,142 @@ public class CollectionRouteService
         if (!await RouteOnAsync(ct)) return ApplicationResult<CashLineDto>.Failure(RouteOff);
         var line = await _cash.GetLineAsync(lineId, ct);
         if (line is null) return ApplicationResult<CashLineDto>.Failure("There is no receipt with that id.");
-        if (line.Status != CashLineStatus.Matched)
-            return ApplicationResult<CashLineDto>.Failure($"This receipt is {line.Status}; only a matched receipt is put forward.");
+        if (!line.IsMatchedAndUnreserved)
+            return ApplicationResult<CashLineDto>.Failure($"This receipt is {line.Status}; only a matched, unreserved receipt is put forward.");
         var facility = await _facilities.GetByIdAsync(line.FacilityId!.Value, ct);
         if (facility is null) return ApplicationResult<CashLineDto>.Failure("The receipt's facility was not found.");
 
-        var takes = await WhatTheLoanTakesAsync(facility, ct);
-        if (takes.IsFailure)
-            return ApplicationResult<CashLineDto>.Failure(takes.Error);
+        var o = await ReserveLineAsync(line, facility, null, ct);
         var now = Now;
-        if (takes.Value <= 0)
+        line = await _cash.GetLineAsync(lineId, ct) ?? line;
+        if (o.Reservation is not { } reservation || !reservation.IsActive || reservation.StatementLineId != line.Id)
         {
-            await HoldAsync(line, line.Amount, CashSuspenseReason.LoanIneligible,
-                $"Core banking shows {facility.FacilityReference} owes nothing that this receipt can pay.", facility, now, ct);
-            await _cash.TrySaveAsync(ct);
-            return ApplicationResult<CashLineDto>.Success(CashLineDto.From(line, null));
+            // Nothing of it fits (the loan owes nothing more, or other repayments reserved it all), or the loan takes no
+            // repayments: the money waits in suspense for a person. Anything else (core banking unreadable, an open
+            // difference on the loan, a race) leaves the receipt matched for the next try: nothing is assumed (CT-13).
+            if (o.Reservation is null && (o.ExcessAmount > 0 || o.Decision == ReservationDecision.Refused))
+            {
+                await HoldAsync(line, line.Amount, CashSuspenseReason.LoanIneligible,
+                    $"{facility.FacilityReference} cannot take it now: {o.Message}", facility, now, ct);
+                await _cash.TrySaveAsync(ct);
+                return ApplicationResult<CashLineDto>.Success(CashLineDto.From(line, null));
+            }
+            return ApplicationResult<CashLineDto>.Failure($"Nothing was reserved on {facility.FacilityReference}, so the receipt stays matched. {o.Message}");
         }
-        var applied = Math.Min(line.Amount, takes.Value);
+        var applied = reservation.Amount;
         var excess = line.Amount - applied;
 
         var raised = await RaiseApprovalAsync(ApprovalActionType.ManualCollectionMatch, facility, applied, CashSources.OfLine(line.Id), null, line.LineReference,
             $"Collection-account receipt {line.LineReference} of {line.Currency} {line.Amount:N2} on {line.ValueDate:dd MMM yyyy}" +
             $"{(line.PayerAccountMasked is null ? "" : $" from account {line.PayerAccountMasked}")}, matched by {line.MatchMethod} ({line.MatchDetail}) " +
-            $"to {facility.FacilityReference}: {line.Currency} {applied:N2} to the loan" +
+            $"to {facility.FacilityReference}: {line.Currency} {applied:N2} to the loan (reservation #{reservation.Sequence})" +
             (excess > 0 ? $", {line.Currency} {excess:N2} held in suspense as excess." : "."),
             CashSources.OfLine(line.Id), line, userId, userName, ct);
-        if (raised.IsFailure)
-            return ApplicationResult<CashLineDto>.Failure(raised.Error);
+        // The reservation is kept: it is keyed on the line, so the next try finds and uses it rather than reserving twice.
+        if (raised.IsFailure) return ApplicationResult<CashLineDto>.Failure(raised.Error);
 
         line = await _cash.GetLineAsync(lineId, ct) ?? line;
-        var put = line.PutForward(raised.Value.Id, raised.Value.Reference, applied, now);
+        var put = line.PutForward(raised.Value.Id, raised.Value.Reference, reservation.Id, applied, now);
         if (put.IsFailure) return ApplicationResult<CashLineDto>.Failure(put.Error);
         if (excess > 0)
             await HoldAsync(line, excess, CashSuspenseReason.Excess,
                 $"{line.Currency} {line.Amount:N2} received against {line.Currency} {applied:N2} {facility.FacilityReference} can take; the rest is held pending BOA's treatment.",
                 facility, now, ct);
         await Audit("StatementLine", line.Id, "PutForward", null,
-            $"Approval {raised.Value.Reference}: {line.Currency} {applied:N2} applied, {excess:N2} not applied.", userId, userName, line.CorrelationId, ct);
+            $"Reservation #{reservation.Sequence}, approval {raised.Value.Reference}: {line.Currency} {applied:N2} applied, {excess:N2} not applied.",
+            userId, userName, line.CorrelationId, ct);
         if (!await _cash.TrySaveAsync(ct))
             return ApplicationResult<CashLineDto>.Failure("Someone else changed this receipt a moment ago. Reload it and check it again.");
         return ApplicationResult<CashLineDto>.Success(CashLineDto.From(line, null));
     }
 
-    /// <summary>What the loan can take now: core banking's live figure on the bank's cap basis, less what CRMS postings already on their
-    /// way claim. Core banking unreadable means nothing is assumed (CT-13).</summary>
-    public async Task<Result<decimal>> WhatTheLoanTakesAsync(CreditFacility facility, CancellationToken ct)
+    /// <summary>Reserves a matched bank credit on its loan through the shared ledger, keyed on the line: the same line again
+    /// is the same reservation, and the line's id is unique on the reservation, so one bank credit backs one reservation.</summary>
+    private Task<ReservationOutcome> ReserveLineAsync(CashStatementLine line, CreditFacility facility, string? group, CancellationToken ct) =>
+        _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Cash, CashSources.OfLine(line.Id), facility.Id, facility.FacilityReference,
+            null, line.Amount, line.Currency, line.LineReference,
+            $"Bank line {line.LineReference} of {line.ValueDate:yyyy-MM-dd} on {line.BankCode} {CashStatementLine.Mask(line.AccountNumber)}, matched by {line.MatchMethod}",
+            AllowPartial: true, GroupReference: group, ArrivedAt: line.ReceivedAt, CorrelationId: line.CorrelationId, StatementLineId: line.Id,
+            RecordExcess: false), ct);
+
+    /// <summary>
+    /// The cash component of a mixed repayment (CRMS-LR-011) must be a real bank credit: a matched collection-account
+    /// statement line, named by its id (or its CASH-LINE- key), on the same loan, with the bank's reference and the full
+    /// amount it carries, and not yet reserved by anything. It is reserved through the same ledger, keyed on the line, so
+    /// one bank credit backs one reservation whichever path asks. What does not fit is held in the cash suspense queue.
+    /// </summary>
+    public async Task<ApplicationResult<ReservationOutcomeDto>> ReserveForMixedAsync(Guid facilityId, string sourceKey, decimal amount, string currency,
+        string bankReference, string? borrowerId, Guid userId, string userName, CancellationToken ct = default)
     {
-        if (facility.CbsLoanId is not { } loanId)
-            return Result.Failure<decimal>($"{facility.FacilityReference} has no core banking loan.");
-        var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
-        if (read.IsFailure)
-            return Result.Failure<decimal>("Core banking could not be read, so what the loan owes is not known. Nothing was assumed; try again when it answers.");
-        var loan = read.Value.Loan;
-        if (!loan.SummaryReported)
-            return Result.Failure<decimal>("Core banking gave no summary for the loan, so what it owes is not known.");
-        var basis = await _policy.GetAsync<string>(ServicingPolicyKeys.CapBasis, ct);
-        var today = CreditFacility.BankDate(Now);
-        var cap = string.Equals(basis, "DueAndOverdue", StringComparison.Ordinal)
-            ? loan.RepaymentSchedule.Where(p => DateOnly.FromDateTime(p.DueDate) <= today).Sum(p => p.TotalOutstanding)
-            : loan.Summary.TotalOutstanding;
-        var claims = (await _postings.GetForFacilityAsync(facility.Id, ct))
-            .Where(i => i.Rule.ReducesObligation && i.Status is PostingStatus.Approved or PostingStatus.Queued or PostingStatus.Sending
-                or PostingStatus.Sent or PostingStatus.Unknown)
-            .Sum(i => i.Amount);
-        return Result.Success(Math.Max(0m, cap - claims));
+        var key = sourceKey?.Trim() ?? "";
+        if (LineIdOf(key) is not { } lineId)
+            return ApplicationResult<ReservationOutcomeDto>.Failure(
+                "A cash source is a matched bank statement line: send the line's id (from the match queue) as sourceKey.");
+        var line = await _cash.GetLineAsync(lineId, ct);
+        if (line is null || !line.IsCredit)
+            return ApplicationResult<ReservationOutcomeDto>.Failure("No bank credit on a collection-account statement has that id.");
+        var facility = await _facilities.GetByIdAsync(facilityId, ct);
+        if (facility is null) return ApplicationResult<ReservationOutcomeDto>.Failure("No loan matches that facility.");
+        if (line.FacilityId != facility.Id)
+            return ApplicationResult<ReservationOutcomeDto>.Failure($"Bank line {line.LineReference} is not matched to {facility.FacilityReference}.");
+        // The same request again answers with the first reservation (MIX-011).
+        if (line.Status == CashLineStatus.ReservedForMixed && line.ReservationId is { } held
+            && await _reservationRepo.GetReservationAsync(held, ct) is { } first)
+            return ApplicationResult<ReservationOutcomeDto>.Success(ReservationOutcomeDto.From(
+                new ReservationOutcome(ReservationDecision.Duplicate, first, null, first.Amount, first.CutAmount,
+                    $"Bank line {line.LineReference} already backs reservation #{first.Sequence}. Nothing new was reserved."), CashSources.OfLine(line.Id), amount));
+        if (!line.IsMatchedAndUnreserved)
+            return ApplicationResult<ReservationOutcomeDto>.Failure(
+                $"Bank line {line.LineReference} is {line.Status}{(line.ReservationId is null ? "" : " and already reserved")}; only a matched, unreserved bank credit can be a cash source.");
+        var bank = bankReference?.Trim() ?? "";
+        if (!string.Equals(bank, line.LineReference, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(bank, line.PaymentReference, StringComparison.OrdinalIgnoreCase))
+            return ApplicationResult<ReservationOutcomeDto>.Failure($"The bank reference does not match bank line {line.LineReference}.");
+        if (amount != line.Amount || !string.Equals(currency?.Trim(), line.Currency, StringComparison.OrdinalIgnoreCase))
+            return ApplicationResult<ReservationOutcomeDto>.Failure(
+                $"Bank line {line.LineReference} is for {line.Currency} {line.Amount:N2}; a bank credit is reserved whole, for what it carries.");
+        if (!await _reservations.EnabledAsync(facility, ct))
+            return ApplicationResult<ReservationOutcomeDto>.Failure("Mixed cash and grain repayment is not switched on for this loan's programme.");
+
+        var o = await _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Cash, CashSources.OfLine(line.Id), facility.Id,
+            facility.FacilityReference, borrowerId, line.Amount, line.Currency, line.LineReference,
+            $"Bank line {line.LineReference} of {line.ValueDate:yyyy-MM-dd}, matched by {line.MatchMethod}, put to a mixed repayment by {userName}",
+            AllowPartial: true, ArrivedAt: line.ReceivedAt, CorrelationId: line.CorrelationId, StatementLineId: line.Id, RecordExcess: false), ct);
+        if (o.Reservation is { IsActive: true } r && r.StatementLineId == line.Id)
+        {
+            line = await _cash.GetLineAsync(lineId, ct) ?? line;
+            var now = Now;
+            if (line.ReserveForMixed(r.Id, r.Amount, now).IsSuccess)
+            {
+                var excess = line.Amount - r.Amount;
+                if (excess > 0)
+                    await HoldAsync(line, excess, CashSuspenseReason.Excess,
+                        $"{line.Currency} {line.Amount:N2} received against {line.Currency} {r.Amount:N2} {facility.FacilityReference} can take; the rest is held pending BOA's treatment.",
+                        facility, now, ct);
+                await Audit("StatementLine", line.Id, "ReservedForMixed", CashLineStatus.Matched.ToString(),
+                    $"Reservation #{r.Sequence}: {line.Currency} {r.Amount:N2} as the cash component of a mixed repayment, {excess:N2} held.", userId, userName,
+                    line.CorrelationId, ct);
+                // On a lost race the reservation is kept: it is keyed on the line, so the next try finds and uses it.
+                if (!await _cash.TrySaveAsync(ct))
+                    return ApplicationResult<ReservationOutcomeDto>.Failure("Someone else changed this bank line a moment ago. Reload it and try again.");
+            }
+        }
+        return ApplicationResult<ReservationOutcomeDto>.Success(ReservationOutcomeDto.From(o, CashSources.OfLine(line.Id), amount));
+    }
+
+    /// <summary>A statement line's id, as a bare id or its CASH-LINE- key.</summary>
+    public static Guid? LineIdOf(string key)
+    {
+        var k = key.StartsWith(CashSources.LinePrefix, StringComparison.OrdinalIgnoreCase) ? key[CashSources.LinePrefix.Length..] : key;
+        return Guid.TryParse(k, out var id) && id != Guid.Empty ? id : null;
     }
 
     // ── Suspense ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// Asks for suspense money to go to a loan. Identifying the borrower of unidentified or ambiguous money is a manual
-    /// match (IC maker and IC checker); every other move is a suspense allocation (all four stages). Capped at what the
-    /// loan takes now; the rest stays held.
+    /// match (IC maker and IC checker); every other move is a suspense allocation (all four stages). The amount is reserved
+    /// on the loan first through the shared ledger, and must fit whole; the rest stays held.
     /// </summary>
     public async Task<ApplicationResult<CashSuspenseItemDto>> RequestAllocationAsync(Guid itemId, string facilityReference, decimal amount, bool manualMatch,
         string note, Guid userId, string userName, CancellationToken ct = default)
@@ -474,8 +547,11 @@ public class CollectionRouteService
         if (!await MayAsync(userId, CashPermissions.Request, ct))
             return ApplicationResult<CashSuspenseItemDto>.Failure("Only Financial Control, GM Finance or a disbursement officer can ask for suspense money to be applied.");
         if (!await RouteOnAsync(ct)) return ApplicationResult<CashSuspenseItemDto>.Failure(RouteOff);
+        if (string.IsNullOrWhiteSpace(note)) return ApplicationResult<CashSuspenseItemDto>.Failure("Say why; the note is kept with the item.");
         var item = await _cash.GetSuspenseAsync(itemId, ct);
         if (item is null) return ApplicationResult<CashSuspenseItemDto>.Failure("There is no suspense item with that id.");
+        if (item.Status != CashSuspenseStatus.Open)
+            return ApplicationResult<CashSuspenseItemDto>.Failure($"This item is {item.Status}; finish the open request first.");
         if (manualMatch && !item.NeedsIdentification)
             return ApplicationResult<CashSuspenseItemDto>.Failure("A manual match identifies unidentified or ambiguous money. This item is held for another reason; ask for a suspense allocation.");
         var line = await _cash.GetLineAsync(item.LineId, ct);
@@ -483,6 +559,8 @@ public class CollectionRouteService
             return ApplicationResult<CashSuspenseItemDto>.Failure("The bank took this money back; it can only be released.");
         if (item.Reason == CashSuspenseReason.CurrencyMismatch)
             return ApplicationResult<CashSuspenseItemDto>.Failure("Money in another currency cannot be applied to a loan; release it to BOA operations.");
+        if (item.Reason == CashSuspenseReason.Disputed)
+            return ApplicationResult<CashSuspenseItemDto>.Failure("Disputed money is not applied to a loan until the dispute is settled; release it, or settle the dispute first.");
         var facility = await _facilities.GetByReferenceAsync(facilityReference?.Trim() ?? "", ct);
         if (facility is null) return ApplicationResult<CashSuspenseItemDto>.Failure("No loan was found with that reference.");
         if (!string.Equals(facility.Currency, item.Currency, StringComparison.OrdinalIgnoreCase))
@@ -492,26 +570,41 @@ public class CollectionRouteService
         if (await _cash.GetAccountAsync(line?.CollectionAccountId ?? Guid.Empty, ct) is { Programme: { } prog }
             && SwitchProgrammes.Canonical(prog) != SwitchProgrammes.Of(facility))
             return ApplicationResult<CashSuspenseItemDto>.Failure($"The account collects for {prog}; {facility.FacilityReference} is a {facility.Programme} loan.");
-        if (amount <= 0 || amount > item.Remaining)
-            return ApplicationResult<CashSuspenseItemDto>.Failure($"Give an amount above zero and no more than the {item.Currency} {item.Remaining:N2} held.");
-        var takes = await WhatTheLoanTakesAsync(facility, ct);
-        if (takes.IsFailure) return ApplicationResult<CashSuspenseItemDto>.Failure(takes.Error);
-        if (amount > takes.Value)
-            return ApplicationResult<CashSuspenseItemDto>.Failure(
-                $"{facility.FacilityReference} can take {item.Currency} {takes.Value:N2} now; ask for no more than that. The rest stays held.");
+        if (amount <= 0 || decimal.Round(amount, 2) != amount || amount > item.Remaining)
+            return ApplicationResult<CashSuspenseItemDto>.Failure($"Give an amount above zero, in at most two decimal places, and no more than the {item.Currency} {item.Remaining:N2} held.");
+
+        // Each attempt carries its own source id (counted and saved first), so a refused or withdrawn attempt never blocks the next.
+        var source = item.BeginAllocation();
+        if (!await _cash.TrySaveAsync(ct))
+            return ApplicationResult<CashSuspenseItemDto>.Failure("Someone else changed this item a moment ago. Reload it and check it again.");
+
+        // Room on the loan first, through the one ledger: whole or nothing.
+        var o = await _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Cash, source, facility.Id, facility.FacilityReference, null,
+            amount, item.Currency, item.BankReference, $"Suspense {item.Reference} (bank line {item.BankReference}), {item.Reason}",
+            AllowPartial: false, CorrelationId: line?.CorrelationId, RecordExcess: false), ct);
+        if (o.Reservation is not { IsActive: true } reservation)
+            return ApplicationResult<CashSuspenseItemDto>.Failure($"Nothing was reserved on {facility.FacilityReference}: {o.Message} The money stays held.");
 
         var action = manualMatch ? ApprovalActionType.ManualCollectionMatch : ApprovalActionType.SuspenseAllocation;
-        var source = item.NextSourceId();
-        var raised = await RaiseApprovalAsync(action, facility, decimal.Round(amount, 2), source, null, item.BankReference,
+        var raised = await RaiseApprovalAsync(action, facility, amount, source, null, item.BankReference,
             $"{(manualMatch ? "Manual match" : "Suspense allocation")} of {item.Currency} {amount:N2} from {item.Reference} (bank line {item.BankReference}, {item.Reason}) " +
-            $"to {facility.FacilityReference}. {note.Trim()}", source, line, userId, userName, ct);
-        if (raised.IsFailure) return ApplicationResult<CashSuspenseItemDto>.Failure(raised.Error);
+            $"to {facility.FacilityReference} (reservation #{reservation.Sequence}). {note.Trim()}", source, line, userId, userName, ct);
+        if (raised.IsFailure)
+        {
+            await _reservations.ReleaseAsync(reservation.Id, $"The approval could not be raised: {raised.Error}", SystemActor, userId, ct);
+            return ApplicationResult<CashSuspenseItemDto>.Failure(raised.Error);
+        }
         item = await _cash.GetSuspenseAsync(itemId, ct) ?? item;
         var requested = item.RequestAllocation(facility.Id, facility.FacilityReference, amount, raised.Value.Id, raised.Value.Reference, userId, userName, note, Now);
-        if (requested.IsFailure) return ApplicationResult<CashSuspenseItemDto>.Failure(requested.Error);
-        item.SetPendingSource(source);
+        if (requested.IsFailure)
+        {
+            await _reservations.ReleaseAsync(reservation.Id, requested.Error, SystemActor, userId, ct);
+            return ApplicationResult<CashSuspenseItemDto>.Failure(requested.Error);
+        }
+        item.SetPendingSource(source, reservation.Id);
         await Audit("SuspenseItem", item.Id, manualMatch ? "ManualMatchRequested" : "AllocationRequested", null,
-            $"{item.Currency} {amount:N2} to {facility.FacilityReference}, approval {raised.Value.Reference}", userId, userName, line?.CorrelationId, ct);
+            $"{item.Currency} {amount:N2} to {facility.FacilityReference}, reservation #{reservation.Sequence}, approval {raised.Value.Reference}", userId, userName,
+            line?.CorrelationId, ct);
         if (!await _cash.TrySaveAsync(ct))
             return ApplicationResult<CashSuspenseItemDto>.Failure("Someone else changed this item a moment ago. Reload it and check it again.");
         return ApplicationResult<CashSuspenseItemDto>.Success(CashSuspenseItemDto.From(item));
@@ -581,6 +674,15 @@ public class CollectionRouteService
             if (approval is null) continue;
             if (approval.Status is ApprovalRequestStatus.Rejected or ApprovalRequestStatus.Cancelled)
             {
+                // The room it held on the loan is let go first; a reservation is never left behind a turned-down match.
+                if (line.ReservationId is { } rid)
+                {
+                    var released = await _reservations.ReleaseAsync(rid, $"Approval {approval.Reference} was {approval.Status.ToString().ToLowerInvariant()}.",
+                        SystemActor, null, ct);
+                    if (!released.Ok) continue;
+                    line = await _cash.GetLineAsync(lineId, ct);
+                    if (line is null) continue;
+                }
                 var facility = line.FacilityId is { } fid ? await _facilities.GetByIdAsync(fid, ct) : null;
                 await HoldAsync(line, line.AppliedAmount ?? line.Amount, CashSuspenseReason.MatchRejected,
                     $"Approval {approval.Reference} was {approval.Status.ToString().ToLowerInvariant()}; the money waits for a person.", facility, Now, ct);
@@ -601,6 +703,14 @@ public class CollectionRouteService
             if (approval is null) continue;
             if (approval.Status is ApprovalRequestStatus.Rejected or ApprovalRequestStatus.Cancelled)
             {
+                if (tracked.PendingReservationId is { } rid)
+                {
+                    var released = await _reservations.ReleaseAsync(rid, $"Approval {approval.Reference} was {approval.Status.ToString().ToLowerInvariant()}.",
+                        SystemActor, null, ct);
+                    if (!released.Ok) continue;
+                    tracked = await _cash.GetSuspenseAsync(item.Id, ct);
+                    if (tracked is null) continue;
+                }
                 tracked.WithdrawAllocation($"Approval {approval.Reference} was {approval.Status.ToString().ToLowerInvariant()}.", SystemActor, Now);
                 if (await _cash.TrySaveAsync(ct)) allocWithdrawn++;
                 continue;
@@ -624,6 +734,9 @@ public class CollectionRouteService
             if (approval.Status != ApprovalRequestStatus.Approved) continue;
             if (await RaiseReversalPostingAsync(tracked, approval, ct)) reversals++;
         }
+
+        var (_, backFromMixed) = await FollowMixedAsync(ct);
+        toSuspense += backFromMixed;
 
         return new CashWorkCounts(raised, toSuspense, allocRaised, allocWithdrawn, reversals);
     }
@@ -658,6 +771,19 @@ public class CollectionRouteService
         if (line.RaisePosting(instruction.Id, instruction.IdempotencyKey, Now).IsFailure) return false;
         await Audit("StatementLine", line.Id, "PostingRaised", null, $"Posting {instruction.Reference} ({instruction.IdempotencyKey}) for {line.Currency} {instruction.Amount:N2}",
             null, SystemActor, line.CorrelationId, ct);
+        return await AttachAndSaveAsync(line.ReservationId, instruction, ct);
+    }
+
+    /// <summary>Ties the reservation to the posting that carries it, in the same save as the receipt's own change, so the
+    /// shared ledger lets the room go only when core banking applied it (or the posting failed for good).</summary>
+    private async Task<bool> AttachAndSaveAsync(Guid? reservationId, FinancialPostingInstruction instruction, CancellationToken ct)
+    {
+        if (reservationId is { } rid)
+        {
+            var attached = await _coordination.AttachPostingAsync(rid, instruction.Id, SystemActor, ct);
+            if (attached.IsSuccess) return true;
+            _logger.LogWarning("Cash posting {Posting}: reservation {Reservation} not tied to it: {Error}", instruction.Reference, rid, attached.Error);
+        }
         return await _cash.TrySaveAsync(ct);
     }
 
@@ -684,10 +810,42 @@ public class CollectionRouteService
             instruction = submitted.Value;
         }
         item = await _cash.GetSuspenseAsync(item.Id, ct) ?? item;
+        var reservationId = item.PendingReservationId;
         if (item.AllocationRaised(instruction.Id, instruction.IdempotencyKey, SystemActor, Now).IsFailure) return false;
         await Audit("SuspenseItem", item.Id, "AllocationRaised", null, $"Posting {instruction.Reference} for {item.Currency} {instruction.Amount:N2}", null,
             SystemActor, null, ct);
-        return await _cash.TrySaveAsync(ct);
+        return await AttachAndSaveAsync(reservationId, instruction, ct);
+    }
+
+    /// <summary>
+    /// A bank credit reserved as a mixed repayment's cash component: it follows that reservation. Once the mixed posting
+    /// carries it the receipt names that posting (for the three-way reconciliation); if the reservation was let go without
+    /// core banking applying anything, the money is back with a person in suspense.
+    /// </summary>
+    private async Task<(int Linked, int ToSuspense)> FollowMixedAsync(CancellationToken ct)
+    {
+        int linked = 0, back = 0;
+        foreach (var listed in await _cash.GetLinesByStatusAsync([CashLineStatus.ReservedForMixed], 200, ct))
+        {
+            if (listed.ReservationId is not { } rid || await _reservationRepo.GetReservationAsync(rid, ct) is not { } r) continue;
+            var line = await _cash.GetLineAsync(listed.Id, ct);
+            if (line is null) continue;
+            if (r.PostingInstructionId is { } pid && line.PostingInstructionId != pid && await _postings.GetAsync(pid, ct) is { } i)
+            {
+                line.LinkPosting(i.Id, i.IdempotencyKey);
+                await Audit("StatementLine", line.Id, "MixedPostingLinked", null, $"Carried by mixed posting {i.Reference} ({i.IdempotencyKey}).", null,
+                    SystemActor, line.CorrelationId, ct);
+                if (await _cash.TrySaveAsync(ct)) linked++;
+            }
+            else if (r.Status == RepaymentReservationStatus.Released)
+            {
+                var facility = line.FacilityId is { } fid ? await _facilities.GetByIdAsync(fid, ct) : null;
+                await HoldAsync(line, line.AppliedAmount ?? line.Amount, CashSuspenseReason.PostingNotMade,
+                    $"Its mixed-repayment reservation #{r.Sequence} was let go ({r.CloseReason}); nothing reached the loan.", facility, Now, ct);
+                if (await _cash.TrySaveAsync(ct)) back++;
+            }
+        }
+        return (linked, back);
     }
 
     private async Task<bool> RaiseReversalPostingAsync(CashStatementLine line, ApprovalRequest approval, CancellationToken ct)
