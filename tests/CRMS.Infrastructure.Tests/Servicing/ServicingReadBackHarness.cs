@@ -45,6 +45,15 @@ internal sealed class UnreachableCoreBanking(IFineractDirectService inner) : IFi
     public Task<Result<FineractBookingResult>> BookApprovedLoanAsync(FineractLoanBookingRequest r, CancellationToken ct = default) => inner.BookApprovedLoanAsync(r, ct);
     public Task<Result<NampBoaAccountInfo>> GetNampBoaAccountAsync(string a, CancellationToken ct = default) => inner.GetNampBoaAccountAsync(a, ct);
     public Task<Result<IReadOnlyList<FineractClientMatch>>> FindClientsAsync(FineractClientSearch s, bool includeAccounts = true, CancellationToken ct = default) => inner.FindClientsAsync(s, includeAccounts, ct);
+    public Task<Result<ProposedRepaymentSchedule>> PreviewBookingScheduleAsync(LoanSchedulePreviewRequest r, CancellationToken ct = default) => inner.PreviewBookingScheduleAsync(r, ct);
+
+    // Reschedule passes through unless core banking is down.
+    public Task<Result<long>> CreateRescheduleRequestAsync(FineractRescheduleRequest r, CancellationToken ct = default) =>
+        Down ? Task.FromResult(Result.Failure<long>("Core banking did not answer in time.")) : inner.CreateRescheduleRequestAsync(r, ct);
+    public Task<Result> ApproveRescheduleRequestAsync(long id, DateOnly on, CancellationToken ct = default) =>
+        Down ? Task.FromResult(Result.Failure("Core banking did not answer in time.")) : inner.ApproveRescheduleRequestAsync(id, on, ct);
+    public Task<Result<FineractRescheduleRequestState>> GetRescheduleRequestAsync(long id, CancellationToken ct = default) => inner.GetRescheduleRequestAsync(id, ct);
+    public Task<Result<IReadOnlyList<FineractRescheduleRequestState>>> GetRescheduleRequestsAsync(CancellationToken ct = default) => inner.GetRescheduleRequestsAsync(ct);
 }
 
 /// <summary>

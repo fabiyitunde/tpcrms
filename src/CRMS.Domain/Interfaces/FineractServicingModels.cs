@@ -16,7 +16,31 @@ public record FineractLoanWithTransactions(
     string? CurrencyCode,
     decimal TotalOverpaid,
     IReadOnlyList<FineractLoanTransaction> Transactions,
-    DateTime ReadAtUtc);
+    DateTime ReadAtUtc,
+    FineractLoanTerms? Terms = null);
+
+/// <summary>
+/// The terms core banking built the loan's schedule from: the loan's own copy of its product's settings
+/// (CRMS-LR-004 BR-004). Text values are core banking's own labels ("Declining Balance", "Actual"); null
+/// where core banking did not say.
+/// </summary>
+public record FineractLoanTerms(
+    int? ProductId,
+    decimal? InterestRatePerPeriod,
+    string? InterestRateFrequency,
+    int? RepaymentEvery,
+    string? RepaymentFrequency,
+    int? TermFrequency,
+    string? InterestType,
+    string? AmortizationType,
+    string? InterestCalculationPeriod,
+    string? DaysInYear,
+    string? DaysInMonth,
+    int? GraceOnPrincipal,
+    int? GraceOnInterestPayment,
+    int? GraceOnInterestCharged,
+    decimal? FixedPrincipalPercentagePerInstallment,
+    int? InstallmentAmountInMultiplesOf);
 
 /// <summary>
 /// One loan transaction. Core banking never deletes one: an undo marks it
@@ -121,3 +145,47 @@ public record FineractJournalEntry(
     string? TransactionId,
     long? EntityId,
     bool Reversed);
+
+// ── Reschedule (CRMS-LR-004 schedule amendments) ─────────────────────────────────────────────────
+
+/// <summary>
+/// A reschedule request for core banking (POST /rescheduleloans). Core banking changes the schedule only
+/// when the request is approved, from the instalment due on <paramref name="RescheduleFromDate"/>.
+/// <paramref name="ReasonComment"/> carries the CRMS's amendment reference: core banking has no external id
+/// on a reschedule request, so the comment is how a request whose answer was lost is found again.
+/// </summary>
+public record FineractRescheduleRequest(
+    long LoanId,
+    DateOnly RescheduleFromDate,
+    DateOnly SubmittedOn,
+    long ReasonCodeId,
+    string ReasonComment,
+    int? GraceOnPrincipal = null,
+    int? GraceOnInterest = null,
+    int? ExtraTerms = null,
+    decimal? NewInterestRate = null,
+    DateOnly? AdjustedDueDate = null);
+
+/// <summary>A reschedule request as core banking holds it. Status 100 submitted, 200 approved, 300 rejected.</summary>
+public record FineractRescheduleRequestState(
+    long Id,
+    long LoanId,
+    int StatusId,
+    DateOnly? RescheduleFromDate,
+    string? ReasonComment,
+    DateOnly? SubmittedOn,
+    DateOnly? ApprovedOn)
+{
+    public const int Submitted = 100;
+    public const int Approved = 200;
+    public const int Rejected = 300;
+}
+
+/// <summary>How a reschedule write that never got an answer is reported: the caller cannot tell whether core
+/// banking applied it, so it must look (GET /rescheduleloans) before trying again.</summary>
+public static class FineractRescheduleOutcome
+{
+    public const string UnknownPrefix = "Core banking did not answer; the request may or may not have been applied. ";
+
+    public static bool IsUnknown(string? error) => error?.StartsWith(UnknownPrefix, StringComparison.Ordinal) == true;
+}

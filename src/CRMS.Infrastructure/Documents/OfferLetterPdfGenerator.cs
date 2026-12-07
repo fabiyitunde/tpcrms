@@ -92,6 +92,7 @@ public class OfferLetterPdfGenerator : IOfferLetterPdfGenerator
     {
         container.PaddingTop(14).Column(col =>
         {
+            IndicativeBanner.Add(col, data.IndicativeNotice);
             ComposeAddressee(col, data);
             ComposeOpeningParagraph(col, data);
             ComposeFacilityDetails(col, data);

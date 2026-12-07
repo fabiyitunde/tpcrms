@@ -1,0 +1,204 @@
+@using CRMS.Application.Servicing
+@using CRMS.Domain.Aggregates.Servicing
+@using CRMS.Domain.Enums
+@inject ApplicationService AppService
+
+@* Schedule versions and schedule changes (CRMS-LR-004), on the Repayments tab. Shown only while the
+   ScheduleVersionsEnabled switch is on for the loan. Core banking computes every schedule; this shows the
+   versions the CRMS recorded from it and the two-person requests that change it. Loads itself once; one
+   call at a time; every action re-reads the panel afterwards. *@
+
+@if (panel is { Enabled: true })
+{
+    <div class="card rp-card">
+        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+            <h3 class="card-title" style="margin: 0;">Schedule versions</h3>
+            <button class="btn btn-outline btn-sm" @onclick="CaptureAsync" disabled="@busy">Read schedule from core banking</button>
+        </div>
+        <div class="card-body">
+            @if (!string.IsNullOrEmpty(message))
+            {
+                <div class="alert @(messageOk ? "alert-info" : "alert-danger")" style="margin-bottom: var(--space-3);">@message</div>
+            }
+            @if (panel.Versions.Count == 0)
+            {
+                <div class="rp-muted">No schedule version has been recorded yet.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table rp-table">
+                        <thead><tr><th>Version</th><th>Status</th><th>How</th><th>Recorded</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Total due</th><th>Maturity</th><th>Fingerprint</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var v in panel.Versions.OrderByDescending(v => v.VersionNumber))
+                            {
+                                <tr>
+                                    <td>@v.VersionNumber</td>
+                                    <td><span class="badge @(v.Status == nameof(ScheduleVersionStatus.Active) ? "badge-success" : v.Status == nameof(ScheduleVersionStatus.Held) ? "badge-danger" : "badge-secondary")">@v.Status</span></td>
+                                    <td title="@v.Reason">@v.Source</td>
+                                    <td>@v.RecordedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                    <td class="r">@v.TotalPrincipal.ToString("N2")</td>
+                                    <td class="r">@v.TotalInterest.ToString("N2")</td>
+                                    <td class="r">@v.TotalDue.ToString("N2")</td>
+                                    <td>@v.MaturityDate?.ToString("dd MMM yyyy")</td>
+                                    <td class="rp-mono" title="@v.Fingerprint">@v.Fingerprint[..12]</td>
+                                    <td><button class="btn btn-ghost btn-sm" @onclick="() => ShowAsync(v.Id)">Lines</button></td>
+                                </tr>
+                                @if (v.HeldReason is not null)
+                                {
+                                    <tr class="rp-derived"><td></td><td colspan="9">Held: @v.HeldReason</td></tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (shown is not null)
+            {
+                <h4 style="margin-top: var(--space-3);">Version @shown.Version.VersionNumber lines</h4>
+                <div class="table-wrapper">
+                    <table class="table rp-table">
+                        <thead><tr><th>#</th><th>Due</th><th class="r">Opening principal</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Fees</th><th class="r">Penalties</th><th class="r">Total</th><th class="r">Closing principal</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in shown.Lines)
+                            {
+                                <tr>
+                                    <td>@l.Period</td>
+                                    <td>@l.DueDate.ToString("dd MMM yyyy")</td>
+                                    <td class="r">@l.OpeningPrincipal.ToString("N2")</td>
+                                    <td class="r">@l.PrincipalDue.ToString("N2")</td>
+                                    <td class="r">@l.InterestDue.ToString("N2")</td>
+                                    <td class="r">@l.FeesDue.ToString("N2")</td>
+                                    <td class="r">@l.PenaltiesDue.ToString("N2")</td>
+                                    <td class="r">@l.TotalDue.ToString("N2")</td>
+                                    <td class="r">@l.ClosingPrincipal.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Schedule changes</h3></div>
+        <div class="card-body">
+            @foreach (var a in panel.Amendments)
+            {
+                <div class="rp-amendment">
+                    <div><strong>@a.Reference</strong> · @a.Kind · <span class="badge badge-secondary">@a.Status</span></div>
+                    <div class="rp-muted">Asked by @a.RequestedByName on @a.RequestedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") · approval ref @a.ApprovalReference</div>
+                    <div>@a.Reason</div>
+                    @if (a.DecidedByName is not null) { <div class="rp-muted">Decided by @a.DecidedByName @(a.DecisionNote is null ? "" : $": {a.DecisionNote}")</div> }
+                    @if (a.LastError is not null) { <div class="alert alert-danger" style="margin: 4px 0;">@a.LastError</div> }
+                    @if (a.Status == nameof(ScheduleAmendmentStatus.PendingApproval))
+                    {
+                        <div style="display: flex; gap: 6px; margin-top: 4px;">
+                            <input class="form-control form-control-sm" placeholder="Note or reason" @bind="decisionNote" style="max-width: 260px;" />
+                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ApproveAsync(a)">Approve</button>
+                            <button class="btn btn-outline btn-sm" disabled="@busy" @onclick="() => RejectAsync(a)">Reject</button>
+                            <button class="btn btn-ghost btn-sm" disabled="@busy" @onclick="() => WithdrawAsync(a)">Withdraw</button>
+                        </div>
+                    }
+                    else if (a.Status is nameof(ScheduleAmendmentStatus.CreatedInCoreBanking) or nameof(ScheduleAmendmentStatus.OutcomeUnknown) or nameof(ScheduleAmendmentStatus.Approved))
+                    {
+                        <button class="btn btn-outline btn-sm" disabled="@busy" @onclick="() => RetryAsync(a)">Finish in core banking</button>
+                    }
+                </div>
+            }
+
+            @if (panel.Active is { } active)
+            {
+                <h4 style="margin-top: var(--space-3);">Ask for a change</h4>
+                <div class="rp-form">
+                    <select class="form-select form-select-sm" @bind="kind">
+                        <option value="@ScheduleAmendmentKind.RateChange">Rate change</option>
+                        <option value="@ScheduleAmendmentKind.TenorChange">Extra instalments</option>
+                        <option value="@ScheduleAmendmentKind.Reschedule">Grace (reschedule)</option>
+                        <option value="@ScheduleAmendmentKind.DueDateChange">Move a due date</option>
+                    </select>
+                    <select class="form-select form-select-sm" @bind="fromDate">
+                        <option value="">From instalment…</option>
+                        @foreach (var l in active.Lines) { <option value="@l.DueDate.ToString("yyyy-MM-dd")">#@l.Period due @l.DueDate.ToString("dd MMM yyyy")</option> }
+                    </select>
+                    <input class="form-control form-control-sm" type="number" step="0.01" placeholder="New rate % a year" @bind="newRate" />
+                    <input class="form-control form-control-sm" type="number" placeholder="Extra instalments" @bind="extraTerms" />
+                    <input class="form-control form-control-sm" type="number" placeholder="Grace on principal" @bind="graceOnPrincipal" />
+                    <input class="form-control form-control-sm" type="number" placeholder="Grace on interest" @bind="graceOnInterest" />
+                    <input class="form-control form-control-sm" type="date" @bind="adjustedDueDate" />
+                    <input class="form-control form-control-sm" placeholder="Reason" @bind="reason" />
+                    <input class="form-control form-control-sm" placeholder="Bank approval reference" @bind="approvalReference" />
+                    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RequestAsync">Ask for approval</button>
+                </div>
+            }
+            @foreach (var held in panel.Versions.Where(v => v.Status == nameof(ScheduleVersionStatus.Held) && v.InvariantsPassed))
+            {
+                <div style="margin-top: var(--space-2);">
+                    <button class="btn btn-outline btn-sm" disabled="@busy" @onclick="() => AdoptAsync(held)">Ask to adopt held version @held.VersionNumber</button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .rp-amendment { border-bottom: 1px solid var(--border-color, #e5e7eb); padding: 6px 0; }
+    .rp-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public Guid FacilityId { get; set; }
+
+    private SchedulePanelDto? panel;
+    private ScheduleVersionDetailDto? shown;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? decisionNote;
+    private ScheduleAmendmentKind kind = ScheduleAmendmentKind.RateChange;
+    private string? fromDate;
+    private decimal? newRate;
+    private int? extraTerms;
+    private int? graceOnPrincipal;
+    private int? graceOnInterest;
+    private DateOnly? adjustedDueDate;
+    private string? reason;
+    private string? approvalReference;
+
+    protected override async Task OnInitializedAsync() => panel = await AppService.GetSchedulePanelAsync(FacilityId);
+
+    private async Task ReloadAsync()
+    {
+        panel = await AppService.GetSchedulePanelAsync(FacilityId);
+        shown = null;
+    }
+
+    private async Task ShowAsync(Guid versionId) => shown = await AppService.GetScheduleVersionAsync(FacilityId, versionId);
+
+    private async Task Act(Func<Task<CRMS.Web.Intranet.Models.ApiResponse>> action)
+    {
+        busy = true;
+        message = null;
+        var r = await action();
+        messageOk = r.Success;
+        message = r.Success ? r.Message : r.Error;
+        await ReloadAsync();
+        busy = false;
+    }
+
+    private Task CaptureAsync() => Act(() => AppService.CaptureScheduleVersionAsync(FacilityId));
+
+    private Task RequestAsync() => Act(() => AppService.RequestScheduleChangeAsync(FacilityId, kind,
+        new ScheduleAmendmentTerms(DateOnly.TryParse(fromDate, out var d) ? d : null, graceOnPrincipal, graceOnInterest, extraTerms, newRate, adjustedDueDate),
+        reason ?? "", approvalReference ?? ""));
+
+    private Task AdoptAsync(ScheduleVersionSummaryDto held) => Act(() => AppService.RequestScheduleChangeAsync(FacilityId,
+        ScheduleAmendmentKind.AdoptCoreBankingSchedule, new ScheduleAmendmentTerms(null, HeldVersionId: held.Id), reason ?? "", approvalReference ?? ""));
+
+    private Task ApproveAsync(ScheduleAmendmentDto a) => Act(() => AppService.ApproveScheduleChangeAsync(a.Id, a.RowVersion, decisionNote));
+    private Task RejectAsync(ScheduleAmendmentDto a) => Act(() => AppService.RejectScheduleChangeAsync(a.Id, a.RowVersion, decisionNote ?? ""));
+    private Task WithdrawAsync(ScheduleAmendmentDto a) => Act(() => AppService.WithdrawScheduleChangeAsync(a.Id));
+    private Task RetryAsync(ScheduleAmendmentDto a) => Act(() => AppService.RetryScheduleChangeAsync(a.Id));
+}

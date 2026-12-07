@@ -44,6 +44,8 @@ public sealed class CoreBankingSimulator
     private readonly Dictionary<long, SimTransaction> _transactions = [];
     private readonly List<SimJournalEntry> _journal = [];
     private readonly List<SimStandingInstructionRun> _runs = [];
+    private readonly Dictionary<long, SimRescheduleRequest> _reschedules = [];
+    private long _nextRescheduleId = 40;
     private readonly List<SimulatedCall> _calls = [];
     private readonly Dictionary<string, int> _timeoutsAfterCommit = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Queue<(HttpStatusCode Status, string Message)>> _rejections = new(StringComparer.OrdinalIgnoreCase);
@@ -74,6 +76,13 @@ public sealed class CoreBankingSimulator
     public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
 
     public DateOnly Today => DateOnly.FromDateTime(UtcNow());
+
+    /// <summary>The organisation's working days and holidays. Every day is a working day unless a test says
+    /// otherwise, so no due date moves.</summary>
+    public SimCalendar Calendar { get; set; } = SimCalendar.AllDays;
+
+    /// <summary>The code value ids core banking accepts as a reschedule reason (LoanRescheduleReason codes).</summary>
+    public HashSet<long> RescheduleReasonIds { get; } = [1];
 
     /// <summary>How long after a transaction its GL journal entries become visible. Zero by default.</summary>
     public TimeSpan JournalEntryDelay { get; set; } = TimeSpan.Zero;
@@ -165,6 +174,16 @@ public sealed class CoreBankingSimulator
         }
     }
 
+    /// <summary>A product with every schedule setting core banking keeps on it (day count, rounding, grace).</summary>
+    public SimLoanProduct AddLoanProduct(SimLoanProduct product)
+    {
+        lock (_gate)
+        {
+            _products[product.Id] = product;
+            return product;
+        }
+    }
+
     public void CreditSavings(long savingsId, decimal amount)
     {
         lock (_gate) Savings(savingsId).Balance += amount;
@@ -229,7 +248,7 @@ public sealed class CoreBankingSimulator
 
     public SimResult<SimLoan> CreateLoan(long clientId, int productId, decimal principal, int numberOfRepayments, int repaymentEvery,
         decimal annualInterestRate, DateOnly expectedDisbursementDate, DateOnly submittedOn, string? externalId,
-        long? linkAccountId, bool createStandingInstruction)
+        long? linkAccountId, bool createStandingInstruction, Func<SimScheduleTerms, SimScheduleTerms>? overrideTerms = null)
     {
         lock (_gate)
         {
@@ -239,6 +258,8 @@ public sealed class CoreBankingSimulator
                 return SimResult<SimLoan>.NotFound("error.msg.loanproduct.id.invalid", $"Loan product with identifier {productId} does not exist");
             if (principal <= 0)
                 return SimResult<SimLoan>.Validation("principal", "The parameter `principal` must be greater than 0.");
+            if (annualInterestRate < 0)
+                return SimResult<SimLoan>.Validation("interestRatePerPeriod", "The parameter `interestRatePerPeriod` must be zero or greater.");
             if (!string.IsNullOrWhiteSpace(externalId) && _loans.Values.Any(l => l.ExternalId == externalId))
                 return SimResult<SimLoan>.DataIntegrity();
             if (linkAccountId is { } link && !_savings.ContainsKey(link))
@@ -261,8 +282,9 @@ public sealed class CoreBankingSimulator
                 LinkAccountId = linkAccountId,
                 CreateStandingInstruction = createStandingInstruction && linkAccountId is not null,
             };
-            loan.Schedule.AddRange(BuildSchedule(principal, loan.NumberOfRepayments, loan.RepaymentEvery, annualInterestRate,
-                expectedDisbursementDate, loan.EqualInstallments, loan.Flat));
+            var terms = product.TermsFor(principal, loan.NumberOfRepayments, loan.RepaymentEvery, annualInterestRate, expectedDisbursementDate);
+            loan.Terms = overrideTerms is null ? terms : overrideTerms(terms);
+            loan.Schedule.AddRange(SimScheduleEngine.Build(loan.Terms, Calendar));
             _loans[id] = loan;
             return SimResult<SimLoan>.Ok(loan);
         }
@@ -304,8 +326,8 @@ public sealed class CoreBankingSimulator
             loan.Principal = principal;
             loan.DisbursedOn = disbursedOn;
             loan.Schedule.Clear();
-            loan.Schedule.AddRange(BuildSchedule(principal, loan.NumberOfRepayments, loan.RepaymentEvery, loan.AnnualInterestRate,
-                disbursedOn, loan.EqualInstallments, loan.Flat));
+            loan.Terms = loan.Terms with { Principal = principal, ExpectedDisbursementDate = disbursedOn };
+            loan.Schedule.AddRange(SimScheduleEngine.Build(loan.Terms, Calendar));
             loan.Status = SimLoanStatus.Active;
             if (loan.CreateStandingInstruction)
                 loan.StandingInstructionId = _nextStandingInstructionId++;
@@ -506,37 +528,165 @@ public sealed class CoreBankingSimulator
     }
 
     /// <summary>
-    /// Monthly instalments. Equal principal unless the product is equal-instalment; interest on the
-    /// declining balance unless the product is flat. Rounded to kobo, with the last instalment taking
-    /// the rounding so principal adds up exactly.
+    /// Monthly instalments with the simple product settings (equal principal unless the product is equal
+    /// instalment, declining balance unless flat), through core banking's own generator
+    /// (<see cref="SimScheduleEngine"/>).
     /// </summary>
     internal static List<SimSchedulePeriod> BuildSchedule(decimal principal, int numberOfRepayments, int repaymentEvery,
-        decimal annualInterestRate, DateOnly start, bool equalInstallments, bool flat)
+        decimal annualInterestRate, DateOnly start, bool equalInstallments, bool flat) =>
+        SimScheduleEngine.Build(new SimScheduleTerms
+        {
+            Principal = principal,
+            NumberOfRepayments = numberOfRepayments,
+            RepaymentEvery = repaymentEvery,
+            AnnualInterestRate = annualInterestRate,
+            ExpectedDisbursementDate = start,
+            Amortisation = equalInstallments ? SimAmortisation.EqualInstallments : SimAmortisation.EqualPrincipal,
+            InterestMethod = flat ? SimInterestMethod.Flat : SimInterestMethod.DecliningBalance,
+        });
+
+    // ── Reschedule (POST /rescheduleloans, ?command=approve|reject) ─────────────────────────────────
+
+    /// <summary>
+    /// POST /rescheduleloans. As core banking: the loan must be active, the reschedule-from date must be the due
+    /// date of an instalment not yet met, the reason must be a reschedule-reason code, and at least one change
+    /// must be asked for. Nothing on the loan changes until the request is approved.
+    /// </summary>
+    public SimResult<SimRescheduleRequest> CreateReschedule(SimRescheduleInput input)
     {
-        var periods = new List<SimSchedulePeriod>();
-        var rate = annualInterestRate / 100m / 12m * repaymentEvery;
-        var balance = principal;
-        decimal? emi = null;
-        if (equalInstallments && !flat && rate > 0)
+        lock (_gate)
         {
-            var factor = (decimal)Math.Pow((double)(1 + rate), numberOfRepayments);
-            emi = Math.Round(principal * rate * factor / (factor - 1), 2, MidpointRounding.AwayFromZero);
+            if (!_loans.TryGetValue(input.LoanId, out var loan))
+                return SimResult<SimRescheduleRequest>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {input.LoanId} does not exist");
+            if (loan.Status != SimLoanStatus.Active)
+                return SimResult<SimRescheduleRequest>.Validation("loanId", "Loan is not active");
+            if (input.RescheduleFromDate is not { } from)
+                return SimResult<SimRescheduleRequest>.Validation("rescheduleFromDate", "The parameter `rescheduleFromDate` is mandatory.");
+            if (input.SubmittedOnDate is { } submitted && loan.DisbursedOn is { } disbursed && submitted < disbursed)
+                return SimResult<SimRescheduleRequest>.Validation("submittedOnDate", "Submission date cannot be before the loan disbursement date");
+            if (input.RescheduleReasonId is not { } reason || !RescheduleReasonIds.Contains(reason))
+                return SimResult<SimRescheduleRequest>.Validation("rescheduleReasonId", "The parameter `rescheduleReasonId` is mandatory.");
+            if (input.GraceOnPrincipal is null && input.GraceOnInterest is null && input.ExtraTerms is null
+                && input.NewInterestRate is null && input.AdjustedDueDate is null)
+                return SimResult<SimRescheduleRequest>.Validation("graceOnPrincipal", "The parameter `graceOnPrincipal` is mandatory.");
+            if (input.NewInterestRate is < 0)
+                return SimResult<SimRescheduleRequest>.Validation("newInterestRate", "The parameter `newInterestRate` must be zero or greater.");
+            if (input.AdjustedDueDate is { } adjusted && adjusted < from)
+                return SimResult<SimRescheduleRequest>.Validation("rescheduleFromDate", "Adjusted due date cannot be before the reschedule from date");
+            var instalment = loan.Schedule.FirstOrDefault(p => p.Due == from);
+            if (instalment is null)
+                return SimResult<SimRescheduleRequest>.Validation("rescheduleFromDate", "Repayment schedule installment does not exist");
+            if (instalment.Complete)
+                return SimResult<SimRescheduleRequest>.Validation("rescheduleFromDate", "Repayment schedule installment obligation met");
+
+            var request = new SimRescheduleRequest(_nextRescheduleId++, loan.Id, input) { Status = SimRescheduleStatus.Submitted };
+            _reschedules[request.Id] = request;
+            return SimResult<SimRescheduleRequest>.Ok(request);
         }
-        var from = start;
-        for (var n = 1; n <= numberOfRepayments; n++)
-        {
-            var due = start.AddMonths(n * repaymentEvery);
-            var interest = Math.Round((flat ? principal : balance) * rate, 2, MidpointRounding.AwayFromZero);
-            decimal principalDue = n == numberOfRepayments
-                ? balance
-                : emi is { } e ? e - interest : Math.Round(principal / numberOfRepayments, 2, MidpointRounding.AwayFromZero);
-            principalDue = Math.Min(principalDue, balance);
-            balance -= principalDue;
-            periods.Add(new SimSchedulePeriod(n, from, due, principalDue, interest, balance));
-            from = due;
-        }
-        return periods;
     }
+
+    /// <summary>POST /rescheduleloans/{id}?command=approve: the schedule is regenerated from the
+    /// reschedule-from instalment on the new terms; instalments before it are kept as they were.</summary>
+    public SimResult<SimRescheduleRequest> ApproveReschedule(long requestId, DateOnly approvedOn)
+    {
+        lock (_gate)
+        {
+            if (!_reschedules.TryGetValue(requestId, out var request))
+                return SimResult<SimRescheduleRequest>.NotFound("error.msg.loan.reschedule.request.id.invalid",
+                    $"Loan reschedule request with identifier {requestId} does not exist");
+            if (request.Status != SimRescheduleStatus.Submitted)
+                return SimResult<SimRescheduleRequest>.Validation("approvedOnDate", "Loan reschedule request is not in submitted and pending approval state");
+            var loan = _loans[request.LoanId];
+            if (loan.Status != SimLoanStatus.Active)
+                return SimResult<SimRescheduleRequest>.Validation("loanId", "Loan is not active");
+            var from = request.Input.RescheduleFromDate!.Value;
+            var at = loan.Schedule.FindIndex(p => p.Due == from);
+            if (at < 0)
+                return SimResult<SimRescheduleRequest>.Validation("rescheduleFromDate", "Repayment schedule installment does not exist");
+
+            var kept = loan.Schedule.Take(at).ToList();
+            var start = at == 0 ? loan.Terms.ExpectedDisbursementDate : kept[^1].Due;
+            var balance = at == 0 ? loan.Terms.Principal : kept[^1].BalanceAfter;
+            var remaining = loan.Schedule.Count - at + (request.Input.ExtraTerms ?? 0);
+            var rate = request.Input.NewInterestRate ?? loan.Terms.AnnualInterestRate;
+            var rest = loan.Terms with
+            {
+                Principal = balance,
+                NumberOfRepayments = remaining,
+                AnnualInterestRate = rate,
+                ExpectedDisbursementDate = start,
+                RepaymentsStartingFromDate = request.Input.AdjustedDueDate ?? (at == 0 ? loan.Terms.RepaymentsStartingFromDate : null),
+                GraceOnPrincipal = request.Input.GraceOnPrincipal ?? 0,
+                GraceOnInterestPayment = request.Input.GraceOnInterest ?? 0,
+                GraceOnInterestCharged = 0,
+                DueDateVariations = [],
+            };
+            var regenerated = SimScheduleEngine.Build(rest, Calendar)
+                .Select(p => new SimSchedulePeriod(p.Number + at, p.From, p.Due, p.PrincipalDue, p.InterestDue, p.BalanceAfter))
+                .ToList();
+
+            loan.Schedule.RemoveRange(at, loan.Schedule.Count - at);
+            loan.Schedule.AddRange(regenerated);
+            loan.AnnualInterestRate = rate;
+            loan.NumberOfRepayments = loan.Schedule.Count;
+            loan.Terms = loan.Terms with { AnnualInterestRate = rate, NumberOfRepayments = loan.Schedule.Count };
+            Recalculate(loan);
+
+            request.Status = SimRescheduleStatus.Approved;
+            request.ApprovedOn = approvedOn;
+            return SimResult<SimRescheduleRequest>.Ok(request);
+        }
+    }
+
+    /// <summary>POST /rescheduleloans/{id}?command=reject.</summary>
+    public SimResult<SimRescheduleRequest> RejectReschedule(long requestId, DateOnly rejectedOn)
+    {
+        lock (_gate)
+        {
+            if (!_reschedules.TryGetValue(requestId, out var request))
+                return SimResult<SimRescheduleRequest>.NotFound("error.msg.loan.reschedule.request.id.invalid",
+                    $"Loan reschedule request with identifier {requestId} does not exist");
+            if (request.Status != SimRescheduleStatus.Submitted)
+                return SimResult<SimRescheduleRequest>.Validation("rejectedOnDate", "Loan reschedule request is not in submitted and pending approval state");
+            request.Status = SimRescheduleStatus.Rejected;
+            request.RejectedOn = rejectedOn;
+            return SimResult<SimRescheduleRequest>.Ok(request);
+        }
+    }
+
+    public SimRescheduleRequest? FindReschedule(long id) { lock (_gate) return _reschedules.GetValueOrDefault(id); }
+
+    public IReadOnlyList<SimRescheduleRequest> Reschedules { get { lock (_gate) return _reschedules.Values.OrderBy(r => r.Id).ToList(); } }
+}
+
+/// <summary>What a reschedule request asks for (POST /rescheduleloans).</summary>
+public sealed record SimRescheduleInput(
+    long LoanId,
+    DateOnly? RescheduleFromDate,
+    DateOnly? SubmittedOnDate,
+    long? RescheduleReasonId,
+    string? RescheduleReasonComment,
+    int? GraceOnPrincipal = null,
+    int? GraceOnInterest = null,
+    int? ExtraTerms = null,
+    decimal? NewInterestRate = null,
+    DateOnly? AdjustedDueDate = null);
+
+public enum SimRescheduleStatus
+{
+    Submitted = 100,
+    Approved = 200,
+    Rejected = 300,
+}
+
+public sealed class SimRescheduleRequest(long id, long loanId, SimRescheduleInput input)
+{
+    public long Id { get; } = id;
+    public long LoanId { get; } = loanId;
+    public SimRescheduleInput Input { get; } = input;
+    public SimRescheduleStatus Status { get; set; }
+    public DateOnly? ApprovedOn { get; set; }
+    public DateOnly? RejectedOn { get; set; }
 }
 
 public enum SimLoanStatus
@@ -557,7 +707,42 @@ public enum SimTransactionType
 public sealed record SimClient(long Id, string DisplayName, int OfficeId, string OfficeName, string? ExternalId, string? MobileNo);
 
 public sealed record SimLoanProduct(int Id, string Name, string ShortName, decimal AnnualInterestRate, int DefaultNumberOfRepayments,
-    int RepaymentEvery, bool EqualInstallments, bool Flat, string CurrencyCode);
+    int RepaymentEvery, bool EqualInstallments, bool Flat, string CurrencyCode)
+{
+    public SimFrequency Frequency { get; init; } = SimFrequency.Months;
+    public SimInterestPeriod InterestPeriod { get; init; } = SimInterestPeriod.SameAsRepaymentPeriod;
+    /// <summary>1 = actual, or 360, 364, 365.</summary>
+    public int DaysInYear { get; init; } = 1;
+    /// <summary>1 = actual, or 30.</summary>
+    public int DaysInMonth { get; init; } = 1;
+    public int? InstallmentAmountInMultiplesOf { get; init; }
+    public int GraceOnPrincipal { get; init; }
+    public int GraceOnInterestPayment { get; init; }
+    public int GraceOnInterestCharged { get; init; }
+    public decimal? FixedPrincipalPercentagePerInstallment { get; init; }
+
+    /// <summary>The loan's own copy of the product's settings, as core banking makes it when the loan is created.</summary>
+    public SimScheduleTerms TermsFor(decimal principal, int numberOfRepayments, int repaymentEvery, decimal annualInterestRate,
+        DateOnly expectedDisbursementDate) => new()
+    {
+        Principal = principal,
+        NumberOfRepayments = numberOfRepayments,
+        RepaymentEvery = repaymentEvery,
+        Frequency = Frequency,
+        AnnualInterestRate = annualInterestRate,
+        InterestMethod = Flat ? SimInterestMethod.Flat : SimInterestMethod.DecliningBalance,
+        Amortisation = EqualInstallments ? SimAmortisation.EqualInstallments : SimAmortisation.EqualPrincipal,
+        InterestPeriod = InterestPeriod,
+        DaysInYear = DaysInYear,
+        DaysInMonth = DaysInMonth,
+        InstallmentAmountInMultiplesOf = InstallmentAmountInMultiplesOf,
+        GraceOnPrincipal = GraceOnPrincipal,
+        GraceOnInterestPayment = GraceOnInterestPayment,
+        GraceOnInterestCharged = GraceOnInterestCharged,
+        FixedPrincipalPercentagePerInstallment = FixedPrincipalPercentagePerInstallment,
+        ExpectedDisbursementDate = expectedDisbursementDate,
+    };
+}
 
 public sealed class SimSavingsAccount(long id, string accountNo, string externalId, long clientId)
 {
@@ -578,9 +763,11 @@ public sealed class SimLoan(long id, string accountNo, long clientId, int produc
     public string? ExternalId { get; init; }
     public decimal Principal { get; set; }
     public decimal ApprovedPrincipal { get; set; }
-    public decimal AnnualInterestRate { get; init; }
-    public int NumberOfRepayments { get; init; }
+    public decimal AnnualInterestRate { get; set; }
+    public int NumberOfRepayments { get; set; }
     public int RepaymentEvery { get; init; }
+    /// <summary>The terms the schedule is generated from; a reschedule changes them.</summary>
+    public SimScheduleTerms Terms { get; set; } = new();
     public bool EqualInstallments { get; init; }
     public bool Flat { get; init; }
     public SimLoanStatus Status { get; set; }

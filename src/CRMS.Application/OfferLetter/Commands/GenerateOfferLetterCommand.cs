@@ -108,6 +108,7 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
 
         var schedule = scheduleResult.Value;
         var methodWording = await _switches.SwitchedOnAsync(CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.ProductMethodWording, ct);
+        var indicative = await CRMS.Application.Common.IndicativePreview.NoticeAsync(_switches, ct);
         var wording = OfferScheduleWording.For(methodWording,
             methodWording ? await CoreBankingProductAsync(fineractProductId, ct) : null, schedule);
 
@@ -183,7 +184,8 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
                 BranchName: request.BranchName,
                 ScheduleSource: wording.ScheduleSource,
                 Version: nextVersion,
-                EstimateNotice: wording.EstimateNotice
+                EstimateNotice: wording.EstimateNotice,
+                IndicativeNotice: indicative
             );
 
             // Generate PDF
@@ -239,7 +241,8 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
                     BranchName: request.BranchName,
                     ComplaintChannel: "customercare@thebank.com | +234-800-000-0000",
                     RepaymentFrequency: wording.KfsRepaymentFrequency,
-                    AmortizationMethod: wording.KfsAmortizationMethod
+                    AmortizationMethod: wording.KfsAmortizationMethod,
+                    IndicativeNotice: indicative
                 );
                 var kfsBytes = await _kfsGenerator.GenerateAsync(kfsData, ct);
                 var kfsFileName = $"KFS_{loanApp.ApplicationNumber}_v{nextVersion}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.pdf";

@@ -89,7 +89,10 @@ public record RhshfOfferDocumentData(
 
     /// <summary>Describe interest as core banking charges it on every loan the CRMS books: per repayment
     /// period, not daily (the ProductMethodWording financial switch, CRMSQA#8). False keeps the old daily wording.</summary>
-    bool PerPeriodInterestWording = false);
+    bool PerPeriodInterestWording = false,
+
+    /// <summary>"Indicative / Not booked" (the IndicativePreviewMarking financial switch). Null prints nothing.</summary>
+    string? IndicativeNotice = null);
 
 /// <summary>One approved EOP's part of the facility.</summary>
 public record RhshfOfferEopSchedule(

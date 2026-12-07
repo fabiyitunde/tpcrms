@@ -57,6 +57,8 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.RepaymentDebitFailed => "REPAYMENT_DEBIT_FAILED",
         RhshfCallbackEventType.BalanceUpdated => "BALANCE_UPDATED",
         RhshfCallbackEventType.FacilitySettled => "FACILITY_SETTLED",
+        RhshfCallbackEventType.ScheduleActivated => "SCHEDULE_ACTIVATED",
+        RhshfCallbackEventType.ScheduleSuperseded => "SCHEDULE_SUPERSEDED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 

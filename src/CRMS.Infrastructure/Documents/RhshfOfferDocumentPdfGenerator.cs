@@ -105,6 +105,7 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
         {
             col.Spacing(12);
 
+            IndicativeBanner.Add(col, data.IndicativeNotice);
             Addressee(col, data);
             Subject(col, data);
             Opening(col, data);

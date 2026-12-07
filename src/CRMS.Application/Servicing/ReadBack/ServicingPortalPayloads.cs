@@ -35,7 +35,69 @@ public record ServicingPortalEnvelope(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalRepaymentReversalPayload? Reversal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalDebitFailurePayload? DebitFailure = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalancePayload? Balance = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalSettlementPayload? Settlement = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalSettlementPayload? Settlement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleVersionPayload? Schedule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleSupersededPayload? ScheduleSuperseded = null);
+
+/// <summary>
+/// SCHEDULE_ACTIVATED (CRMS-LR-004 EVT-SCH): the schedule core banking now holds for the loan, as the CRMS
+/// recorded it, with opening and closing principal per line. The portal shows it as given and never works a
+/// schedule out itself.
+/// </summary>
+public record PortalScheduleVersionPayload(
+    int ScheduleVersion,
+    string Fingerprint,
+    string Source,
+    DateTime AsOf,
+    int? SupersedesVersion,
+    decimal PrincipalBasis,
+    decimal TotalPrincipal,
+    decimal TotalInterest,
+    decimal TotalFees,
+    decimal TotalPenalties,
+    decimal TotalDue,
+    DateOnly? MaturityDate,
+    IReadOnlyList<PortalScheduleVersionLinePayload> Periods)
+{
+    public static PortalScheduleVersionPayload From(ScheduleVersion v, int? supersedes) => new(
+        v.VersionNumber, v.Fingerprint, ScheduleVersionVocabulary.Source(v.Source), v.AsOf, supersedes, v.PrincipalBasis,
+        v.TotalPrincipal, v.TotalInterest, v.TotalFees, v.TotalPenalties, v.TotalDue, v.MaturityDate,
+        v.Lines.OrderBy(l => l.Period).Select(l => new PortalScheduleVersionLinePayload(l.Period, l.FromDate, l.DueDate,
+            l.OpeningPrincipal, l.PrincipalDue, l.InterestDue, l.FeesDue, l.PenaltiesDue, l.TotalDue, l.ClosingPrincipal)).ToList());
+}
+
+public record PortalScheduleVersionLinePayload(
+    int Period,
+    DateOnly FromDate,
+    DateOnly DueDate,
+    decimal OpeningPrincipal,
+    decimal PrincipalDue,
+    decimal InterestDue,
+    decimal FeesDue,
+    decimal PenaltiesDue,
+    decimal TotalDue,
+    decimal ClosingPrincipal);
+
+/// <summary>SCHEDULE_SUPERSEDED: a version the portal was shown is now history only.</summary>
+public record PortalScheduleSupersededPayload(int ScheduleVersion, string Fingerprint, int SupersededByVersion, DateTime SupersededAt);
+
+public static class ScheduleVersionVocabulary
+{
+    public static string Source(ScheduleVersionSource source) => source switch
+    {
+        ScheduleVersionSource.Booking => "BOOKING",
+        ScheduleVersionSource.Reschedule => "RESCHEDULE",
+        ScheduleVersionSource.Adoption => "ADOPTED",
+        _ => "CORE_BANKING_READ",
+    };
+
+    public static string Status(ScheduleVersionStatus status) => status switch
+    {
+        ScheduleVersionStatus.Active => "ACTIVE",
+        ScheduleVersionStatus.Superseded => "SUPERSEDED",
+        _ => "HELD",
+    };
+}
 
 /// <summary>
 /// A repayment core banking has posted, after the CRMS reconciled the loan. Received is what came in,
@@ -121,6 +183,7 @@ public static class ServicingPortalVocabulary
         ServicingPortalEventFamily.Repayment => "REPAYMENT",
         ServicingPortalEventFamily.Balance => "BALANCE",
         ServicingPortalEventFamily.Facility => "FACILITY",
+        ServicingPortalEventFamily.Schedule => "SCHEDULE",
         _ => family.ToString().ToUpperInvariant(),
     };
 

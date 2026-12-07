@@ -102,7 +102,8 @@ public class RhshfOfferDocumentDataBuilder
             Schedules: profile.HasItemisedFinancing ? BuildSchedules(profile) : [],
             Summary: profile.HasItemisedFinancing ? BuildSummary(profile, approvedAmount) : [],
             PerPeriodInterestWording: await CRMS.Application.Servicing.FinancialSwitchesExtensions.SwitchedOnAsync(
-                _switches, CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.ProductMethodWording, ct));
+                _switches, CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.ProductMethodWording, ct),
+            IndicativeNotice: await CRMS.Application.Common.IndicativePreview.NoticeAsync(_switches, ct));
 
         return new RhshfOfferDocumentBuild(data, suppressed);
     }

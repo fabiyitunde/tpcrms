@@ -98,6 +98,7 @@ public class DownloadOfferScheduleHandler
         var schedule = scheduleResult.Value;
         FineractLoanProduct? coreProduct = null;
         var methodWording = await _switches.SwitchedOnAsync(FinancialSwitchNames.ProductMethodWording, ct);
+        var indicative = await IndicativePreview.NoticeAsync(_switches, ct);
         if (methodWording && productId > 0)
         {
             var read = await _fineract.GetLoanProductAsync(productId, ct);
@@ -131,7 +132,8 @@ public class DownloadOfferScheduleHandler
             BranchName: request.BranchName,
             ScheduleSource: source,
             Version: letter.Version,
-            EstimateNotice: schedule.FromCoreBanking ? null : RepaymentMethodWording.EstimateNotice);
+            EstimateNotice: schedule.FromCoreBanking ? null : RepaymentMethodWording.EstimateNotice,
+            IndicativeNotice: indicative);
 
         var bytes = await _generator.GenerateAsync(data, ct);
         return ApplicationResult<OfferDocumentFile>.Success(new OfferDocumentFile(bytes, fileName));

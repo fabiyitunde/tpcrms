@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Json;
 using System.Text.Json;
 using CRMS.Domain.Common;
 using CRMS.Domain.Interfaces;
@@ -107,6 +108,137 @@ public partial class FineractDirectService
     }
 }
 
+public partial class FineractDirectService
+{
+    // ── Reschedule (CRMS-LR-004). The one write the schedule work makes, and only after two people
+    // approved the amendment in the CRMS. Core banking regenerates the schedule; the CRMS reads it back.
+
+    public async Task<Result<long>> CreateRescheduleRequestAsync(FineractRescheduleRequest request, CancellationToken ct = default)
+    {
+        try
+        {
+            var body = new Dictionary<string, object>
+            {
+                ["dateFormat"] = "dd MMMM yyyy",
+                ["locale"] = "en",
+                ["loanId"] = request.LoanId,
+                ["rescheduleFromDate"] = Day(request.RescheduleFromDate),
+                ["submittedOnDate"] = Day(request.SubmittedOn),
+                ["rescheduleReasonId"] = request.ReasonCodeId,
+                ["rescheduleReasonComment"] = request.ReasonComment,
+            };
+            if (request.GraceOnPrincipal is { } gp) body["graceOnPrincipal"] = gp;
+            if (request.GraceOnInterest is { } gi) body["graceOnInterest"] = gi;
+            if (request.ExtraTerms is { } extra) body["extraTerms"] = extra;
+            if (request.NewInterestRate is { } rate) body["newInterestRate"] = rate;
+            if (request.AdjustedDueDate is { } adjusted) body["adjustedDueDate"] = Day(adjusted);
+
+            _logger.LogInformation("Fineract: POST rescheduleloans (loan {LoanId}, from {From}, ref {Ref})",
+                request.LoanId, request.RescheduleFromDate, request.ReasonComment);
+            var response = await _httpClient.PostAsJsonAsync("rescheduleloans", body, ct);
+            var text = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Fineract reschedule request failed ({Status}): {Body}", response.StatusCode, text);
+                return Result.Failure<long>(CoreBankingErrorText.Describe(response.StatusCode, text));
+            }
+            using var doc = JsonDocument.Parse(text);
+            var id = FineractServicingMapper.ResourceId(doc.RootElement);
+            return id is { } v ? Result.Success(v) : Result.Failure<long>("Core banking accepted the reschedule request but did not say its id.");
+        }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fineract reschedule request error for loanId={LoanId}", request.LoanId);
+            return Result.Failure<long>(RescheduleOutcomeUnknown + ex.Message);
+        }
+    }
+
+    public async Task<Result> ApproveRescheduleRequestAsync(long requestId, DateOnly approvedOn, CancellationToken ct = default)
+    {
+        try
+        {
+            var body = new Dictionary<string, object>
+            {
+                ["dateFormat"] = "dd MMMM yyyy",
+                ["locale"] = "en",
+                ["approvedOnDate"] = Day(approvedOn),
+            };
+            _logger.LogInformation("Fineract: POST rescheduleloans/{Id}?command=approve", requestId);
+            var response = await _httpClient.PostAsJsonAsync($"rescheduleloans/{requestId}?command=approve", body, ct);
+            if (response.IsSuccessStatusCode)
+                return Result.Success();
+            var text = await response.Content.ReadAsStringAsync(ct);
+            _logger.LogWarning("Fineract reschedule approval failed ({Status}): {Body}", response.StatusCode, text);
+            return Result.Failure(CoreBankingErrorText.Describe(response.StatusCode, text));
+        }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fineract reschedule approval error for request {Id}", requestId);
+            return Result.Failure(RescheduleOutcomeUnknown + ex.Message);
+        }
+    }
+
+    public async Task<Result<FineractRescheduleRequestState>> GetRescheduleRequestAsync(long requestId, CancellationToken ct = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync($"rescheduleloans/{requestId}", ct);
+            var text = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+                return Result.Failure<FineractRescheduleRequestState>(CoreBankingErrorText.Describe(response.StatusCode, text));
+            using var doc = JsonDocument.Parse(text);
+            var state = FineractServicingMapper.MapRescheduleRequest(doc.RootElement);
+            return state is null
+                ? Result.Failure<FineractRescheduleRequestState>("Core banking returned a reschedule request without an id.")
+                : Result.Success(state);
+        }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fineract reschedule read error for request {Id}", requestId);
+            return Result.Failure<FineractRescheduleRequestState>($"Core banking error: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<IReadOnlyList<FineractRescheduleRequestState>>> GetRescheduleRequestsAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var response = await _httpClient.GetAsync("rescheduleloans?command=all", ct);
+            var text = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+                return Result.Failure<IReadOnlyList<FineractRescheduleRequestState>>(CoreBankingErrorText.Describe(response.StatusCode, text));
+            return Result.Success(FineractServicingMapper.MapRescheduleRequests(text));
+        }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fineract reschedule list error");
+            return Result.Failure<IReadOnlyList<FineractRescheduleRequestState>>($"Core banking error: {ex.Message}");
+        }
+    }
+
+    /// <summary>The start of the error for a write whose answer never came back: it may or may not have been
+    /// applied, so the caller must look before trying again.</summary>
+    public const string RescheduleOutcomeUnknown = FineractRescheduleOutcome.UnknownPrefix;
+
+    private static string Day(DateOnly d) => d.ToString("dd MMMM yyyy", CultureInfo.InvariantCulture);
+}
+
 /// <summary>
 /// Reads core banking's servicing answers into the CRMS's records. Lenient on shape, strict on money:
 /// a date may come as [y, m, d] or as text, a page may be wrapped or bare, but a transaction without an
@@ -146,8 +278,57 @@ public static class FineractServicingMapper
             CurrencyCode: currency,
             TotalOverpaid: Dec(root, "totalOverpaid") ?? Dec(Obj(root, "summary"), "totalOverpaid") ?? 0m,
             Transactions: transactions.OrderBy(t => t.Id).ToList(),
-            ReadAtUtc: readAtUtc));
+            ReadAtUtc: readAtUtc,
+            Terms: MapTerms(root)));
     }
+
+    /// <summary>The loan's schedule terms as core banking returns them on the loan (CRMS-LR-004 BR-004).</summary>
+    public static FineractLoanTerms MapTerms(JsonElement root) => new(
+        ProductId: (int?)Long(root, "loanProductId"),
+        InterestRatePerPeriod: Dec(root, "interestRatePerPeriod"),
+        InterestRateFrequency: Label(root, "interestRateFrequencyType"),
+        RepaymentEvery: (int?)Long(root, "repaymentEvery"),
+        RepaymentFrequency: Label(root, "repaymentFrequencyType"),
+        TermFrequency: (int?)Long(root, "termFrequency"),
+        InterestType: Label(root, "interestType"),
+        AmortizationType: Label(root, "amortizationType"),
+        InterestCalculationPeriod: Label(root, "interestCalculationPeriodType"),
+        DaysInYear: Label(root, "daysInYearType"),
+        DaysInMonth: Label(root, "daysInMonthType"),
+        GraceOnPrincipal: (int?)Long(root, "graceOnPrincipalPayment"),
+        GraceOnInterestPayment: (int?)Long(root, "graceOnInterestPayment"),
+        GraceOnInterestCharged: (int?)Long(root, "graceOnInterestCharged"),
+        FixedPrincipalPercentagePerInstallment: Dec(root, "fixedPrincipalPercentagePerInstallment"),
+        InstallmentAmountInMultiplesOf: (int?)Long(root, "installmentAmountInMultiplesOf"));
+
+    /// <summary>An enum core banking writes as {id, code, value}: its value, else the bare text or number.</summary>
+    private static string? Label(JsonElement? e, string name) =>
+        Obj(e, name) is { } o ? Str(o, "value") ?? Str(o, "code") : Str(e, name);
+
+    public static IReadOnlyList<FineractRescheduleRequestState> MapRescheduleRequests(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return Items(doc.RootElement).Select(MapRescheduleRequest).Where(r => r is not null).Select(r => r!).ToList();
+    }
+
+    public static FineractRescheduleRequestState? MapRescheduleRequest(JsonElement r)
+    {
+        var id = Long(r, "id");
+        if (id is null)
+            return null;
+        var timeline = Obj(r, "timeline");
+        return new FineractRescheduleRequestState(
+            Id: id.Value,
+            LoanId: Long(r, "loanId") ?? 0,
+            StatusId: (int)(Long(Obj(r, "statusEnum"), "id") ?? 0),
+            RescheduleFromDate: Date(r, "rescheduleFromDate"),
+            ReasonComment: Str(r, "rescheduleReasonComment"),
+            SubmittedOn: Date(timeline, "submittedOnDate"),
+            ApprovedOn: Date(timeline, "approvedOnDate"));
+    }
+
+    /// <summary>The id a command answer names (resourceId).</summary>
+    public static long? ResourceId(JsonElement root) => Long(root, "resourceId");
 
     private static FineractLoanTransaction? MapTransaction(JsonElement t, string? loanCurrency)
     {

@@ -244,6 +244,12 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.ProductCatalog.ProgrammeProductMapping> ProgrammeProductMappings => Set<Domain.Aggregates.ProductCatalog.ProgrammeProductMapping>();
     public DbSet<Domain.Aggregates.ProductCatalog.ProductConfigurationChange> ProductConfigurationChanges => Set<Domain.Aggregates.ProductCatalog.ProductConfigurationChange>();
     public DbSet<Domain.Aggregates.ProductCatalog.ProductTermsException> ProductTermsExceptions => Set<Domain.Aggregates.ProductCatalog.ProductTermsException>();
+    // Schedule versions (CRMS-LR-004): core banking's schedule of each booked loan, one version per change, never
+    // edited, with its lines; and the two-person requests that change a schedule, with their steps.
+    public DbSet<SV.ScheduleVersion> ScheduleVersions => Set<SV.ScheduleVersion>();
+    public DbSet<SV.ScheduleVersionLine> ScheduleVersionLines => Set<SV.ScheduleVersionLine>();
+    public DbSet<SV.ScheduleAmendmentRequest> ScheduleAmendmentRequests => Set<SV.ScheduleAmendmentRequest>();
+    public DbSet<SV.ScheduleAmendmentStep> ScheduleAmendmentSteps => Set<SV.ScheduleAmendmentStep>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -534,6 +540,22 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;
+        }
+
+        // A schedule amendment's steps are appended to a loaded request and never edited afterwards.
+        foreach (var entry in ChangeTracker.Entries<SV.ScheduleAmendmentStep>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // Schedule version lines are written with their version and never changed. A line is only ever new
+        // when its version is, but it is listed here so a version built on a tracked graph is never updated.
+        foreach (var entry in ChangeTracker.Entries<SV.ScheduleVersionLine>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            var existsInDb = await ScheduleVersionLines.AnyAsync(l => l.Id == entry.Entity.Id, cancellationToken);
+            if (!existsInDb)
+                entry.State = EntityState.Added;
         }
 
         return await base.SaveChangesAsync(cancellationToken);

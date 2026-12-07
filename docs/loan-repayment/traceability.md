@@ -144,6 +144,15 @@ Things a passing test here does not cover: the portal endpoints are tested throu
 | LR-016 DOD-02 | the portal read for an unbooked case is not tested; portal half not evidenced |
 | LR-016 DOD-11 | as-of time and stale status are sent, no test forces a stale read; portal half not evidenced |
 
+### Wave B: LR-004 schedules (lr/schedules)
+
+Built 2026-12-07 on `lr/schedules` (0da824a to 3da15ce); design and the golden-master reconciliation in
+`docs/loan-repayment/lr-004-schedules.md`. Core banking stays the schedule engine: the CRMS records each schedule
+as a never-edited version, holds a change nobody approved, changes a schedule only through core banking's
+reschedule after two people approve, and serves the portal from the versions. Switches `ScheduleVersionsEnabled`
+and `IndicativePreviewMarking`, both off. The Wave A Partial rows SCOPE-4, BR-001, BR-002, BR-003 and BR-006 of
+LR-004 now pass. Not yet: the RealDb race (TEST check H) and the sandbox golden-master run (BOA's test products).
+
 ## How to read the tables
 
 **Architecture rule behind every row.** Core banking stays the official ledger, schedule engine and GL.
@@ -491,89 +500,89 @@ The issue's methods are numbered AM-001 to AM-007 and its tests AM-001 to AM-030
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| SCOPE-1 | Support approved amortisation methods | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| SCOPE-2 | Interest by approved rate, day count, accrual, rounding, dates | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| SCOPE-3 | Principal, interest-only and full grace with explicit accrued interest | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| SCOPE-4 | Schedule lines: dates, opening, principal, interest, charges, total, closing | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (`PortalScheduleRowDto`) | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Partial: dates, principal, interest, fees, penalties, total, paid and outstanding per line from core banking (test passes); no opening or closing principal per line |
-| SCOPE-5 | Rules from versioned approved product settings | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
-| SCOPE-6 | Original schedule kept; authorised revisions versioned | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| SCOPE-7 | Decimal, deterministic, no principal drift | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| SCOPE-8 | Schedules tied to confirmed facilities and exposed downstream | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| BR-001 | Final schedule only on a confirmed facility; previews marked Indicative / Not Booked | CRMS | B (A part) | `OfferScheduleWording`, `DownloadOfferScheduleHandler` | OfferWordingTests.On_AnEstimateSaysSo; OfferDocumentDownloadTests.Schedule_WhenCoreBankingCannotAnswer_IsLabelledAsTheEstimate_NotAsTheLetterSource | 71bf769 | Partial: Wave A only labels the CRMS estimate as an estimate (tests pass); the Indicative / Not Booked marking on previews is Wave B |
-| BR-002 | Legal borrower from the facility record | CRMS | A | `CreditFacility` (borrower), `PortalFacilityDto` | PortalServicingReadTests.The_FAC_reads_its_facility | 6abd33d, 9ca871b | Partial: the facility record holds the borrower and the portal facility read returns it; schedules and offer documents still take the borrower from the case |
-| BR-003 | Principal from authorised terms, never EOP, supply or farmer counts | CRMS | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
-| BR-004 | Facility references an immutable product calculation version | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| BR-005 | Same inputs give the same result (no locale, timezone or float) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| BR-006 | Decimal money with explicit precision and rounding | CRMS | A | `LoanServicingConfiguration`, `CreditFacilityConfiguration` (decimal with HasPrecision) | none | 64f639d, 89e7f8d | Partial: all servicing money is decimal with explicit column precision and rounding is core banking's; no test checks the precision |
-| BR-007 | Activated schedule never overwritten; new version per change | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| BR-008 | No silent interest capitalisation | BOA | — | `BOA` | GoldenMasterLiveIntegration | — | Not started |
+| SCOPE-1 | Support approved amortisation methods | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_M01_to_M07_every_method_has_a_golden_master and the AM_0xx tests | 0da824a, 5c4fb82 | Pass (test): on the simulator, which ports core banking's generator; the sandbox run (AmortisationGoldenMasterLiveIntegrationTests) waits for BOA's test products |
+| SCOPE-2 | Interest by approved rate, day count, accrual, rounding, dates | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_010_*, AM_011_*, AM_012_*, AM_016_*, Rates_are_held_to_eight_significant_digits_* | 0da824a, 5c4fb82 | Pass (test): rate, day count, accrual, rounding and dates are core banking's, pinned on the simulator |
+| SCOPE-3 | Principal, interest-only and full grace with explicit accrued interest | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_007_*, AM_008_*, AM_009_*, AM_015_* | 0da824a, 5c4fb82 | Pass (test) |
+| SCOPE-4 | Schedule lines: dates, opening, principal, interest, charges, total, closing | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (`PortalScheduleRowDto`) | ScheduleVersionTests.SCOPE_4_Every_line_carries_opening_and_closing_principal | d9bbfeb | Pass (test): opening and closing principal per line on every version and in the portal schedule (ScheduleVersionsEnabled) |
+| SCOPE-5 | Rules from versioned approved product settings | CRMS | B | `ProductVersions` | ScheduleVersionTests.AM_018_A_schedule_with_no_product_behind_it_is_held_not_activated | d9bbfeb | Partial: each version records the core banking product (the calculation policy) and the loan's own terms, and is held without one; the CRMS product register's approved versions are LR-002 (another Wave B branch) |
+| SCOPE-6 | Original schedule kept; authorised revisions versioned | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_023_*, ScheduleVersionDomainTests.BR_007_* | f911534, d9bbfeb | Pass (test) |
+| SCOPE-7 | Decimal, deterministic, no principal drift | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_1_* to INV_5_*, BR_006_* | d9bbfeb, 2480aa4 | Pass (test) |
+| SCOPE-8 | Schedules tied to confirmed facilities and exposed downstream | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.SCOPE_8_BR_001_*, FAC_009_* | d9bbfeb | Pass (test) |
+| BR-001 | Final schedule only on a confirmed facility; previews marked Indicative / Not Booked | CRMS | B (A part) | `OfferScheduleWording`, `DownloadOfferScheduleHandler` | ScheduleVersionTests.SCOPE_8_BR_001_*, BR_001_A_loan_core_banking_created_but_never_confirmed_is_held; OfferDocumentDownloadTests.BR_001_*; NampOfferFiguresTests.BR_001_* | 71bf769, d9bbfeb, 91eb66f | Pass (test): only a confirmed booking gets an active schedule; previews say Indicative / Not booked with IndicativePreviewMarking on |
+| BR-002 | Legal borrower from the facility record | CRMS | A | `CreditFacility` (borrower), `PortalFacilityDto` | ScheduleVersionTests.BR_002_The_borrower_on_a_version_is_the_facility_records | 6abd33d, d9bbfeb | Pass (test): booked schedules take the borrower from the facility record; an offer document is issued before any facility exists and is marked indicative |
+| BR-003 | Principal from authorised terms, never EOP, supply or farmer counts | CRMS | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | ScheduleVersionTests.BR_003_*, AM_025_* | 6abd33d, d9bbfeb | Pass (test): the schedule's principal basis is core banking's booked principal, never the EOP; RH-SHF ratification still requires approved = total EOP (unchanged) |
+| BR-004 | Facility references an immutable product calculation version | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_018_* | d9bbfeb | Partial: the version names core banking's product and terms and is held without them; LR-002 product versions are another branch |
+| BR-005 | Same inputs give the same result (no locale, timezone or float) | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.BR_005_* | 2480aa4 | Pass (test) |
+| BR-006 | Decimal money with explicit precision and rounding | CRMS | A | `LoanServicingConfiguration`, `CreditFacilityConfiguration` (decimal with HasPrecision) | ScheduleDatabaseModelTests.BR_006_Every_servicing_money_column_has_explicit_precision; ScheduleInvariantTests.BR_006_* | 2480aa4 | Pass (test) |
+| BR-007 | Activated schedule never overwritten; new version per change | CRMS | B | `ScheduleVersions` | ScheduleVersionDomainTests.BR_007_*; ScheduleVersionTests.AM_023_* | d9bbfeb | Pass (test) |
+| BR-008 | No silent interest capitalisation | BOA | — | `BOA` | AmortisationGoldenMasterTests.AM_008_*, AM_009_* | 0da824a, 5c4fb82 | Partial: core banking's generator has no capitalising grace and the tests pin it; BOA rule 1 (grace interest) is open |
 | BR-009 | Grace is not delinquency | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| BR-010 | Generating a schedule approves, books, posts nothing | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| AM-M01 | Method: equal principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-M02 | Method: equal instalment (annuity) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-M03 | Method: flat / add-on interest | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-M04 | Method: bullet principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-M05 | Method: balloon | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-M06 | Method: interest-only period | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-M07 | Method: custom agricultural (harvest dates) by configuration | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| INV-1 | Sum of principal repayments = authorised principal | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
-| INV-2 | Final scheduled principal balance = 0 (bullet/balloon: residual accounted) | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
-| INV-3 | Opening − principal due = closing, per instalment | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
-| INV-4 | Total due = principal + interest + approved charges | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
-| INV-5 | No negative amortisation unless the product allows it | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
-| DB-REQ | Unique schedule version per facility, one active schedule, FKs, concurrency token, no CBS balance stored as authority | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | — | Not started |
-| API-REQ | Preview, active, versions, detail, recalculation request/approve; previews never activate | CRMS | B | `ScheduleVersions` | OpenApiDocumentTests | — | Not started |
-| LIFE | Lifecycle Preview to Superseded; activation needs facility, approved policy, invariants, authority | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| GOV | Maker-checker on schedule activation, amendment and policy change; no admin bypass | CRMS | B | `ApprovalEngine`, `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| EVT-SCH | RepaymentScheduleGenerated/Activated/Superseded events through the outbox | CRMS | B | `Lr006Rest` | ScheduleEventTests | — | Not started |
-| PERF | p95 targets; no unbounded calculation job on the shared queue | CRMS | B | `ScheduleVersions` | Review | — | Not started |
+| BR-010 | Generating a schedule approves, books, posts nothing | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.BR_010_Recording_a_schedule_writes_nothing_to_core_banking | d9bbfeb | Pass (test) |
+| AM-M01 | Method: equal principal | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_003_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-M02 | Method: equal instalment (annuity) | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_002_*, AM_002K_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-M03 | Method: flat / add-on interest | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_004_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-M04 | Method: bullet principal | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_005_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-M05 | Method: balloon | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_006_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-M06 | Method: interest-only period | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_007_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-M07 | Method: custom agricultural (harvest dates) by configuration | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_015_* | 0da824a, 5c4fb82 | Pass (test): repaymentsStartingFromDate and grace by configuration; on a booked loan a DueDateChange amendment |
+| INV-1 | Sum of principal repayments = authorised principal | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_1_* | 2480aa4 | Pass (test) |
+| INV-2 | Final scheduled principal balance = 0 (bullet/balloon: residual accounted) | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_2_* | 2480aa4 | Pass (test) |
+| INV-3 | Opening − principal due = closing, per instalment | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_3_* | 2480aa4 | Pass (test) |
+| INV-4 | Total due = principal + interest + approved charges | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_4_* | 2480aa4 | Pass (test) |
+| INV-5 | No negative amortisation unless the product allows it | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_5_* | 2480aa4 | Pass (test) |
+| DB-REQ | Unique schedule version per facility, one active schedule, FKs, concurrency token, no CBS balance stored as authority | CRMS | B | `ScheduleVersions` | ScheduleDatabaseModelTests.DB_REQ_* | d9bbfeb, 2480aa4 | Built, needs TEST check: H in docs/loan-repayment/test-environment-checks.md (model test passes; the migration is the integrator's) |
+| API-REQ | Preview, active, versions, detail, recalculation request/approve; previews never activate | CRMS | B | `ScheduleVersions` | OpenApiDocumentTests; ScheduleVersionTests.API_REQ_A_preview_is_marked_indicative_and_stores_nothing | 83d8307 | Pass (test) |
+| LIFE | Lifecycle Preview to Superseded; activation needs facility, approved policy, invariants, authority | CRMS | B | `ScheduleVersions` | ScheduleVersionDomainTests.LIFE_*; ScheduleVersionTests.AM_018_*, BR_001_* | d9bbfeb | Pass (test) |
+| GOV | Maker-checker on schedule activation, amendment and policy change; no admin bypass | CRMS | B | `ApprovalEngine`, `ScheduleVersions` | ScheduleVersionTests.GOV_*; ScheduleVersionDomainTests.GOV_* | d9bbfeb, d0c9723 | Pass (test): ScheduleAmendmentApproval seam, maker-checker by user id, no administrator bypass |
+| EVT-SCH | RepaymentScheduleGenerated/Activated/Superseded events through the outbox | CRMS | B | `Lr006Rest` | ScheduleVersionTests.EVT_SCH_Activations_and_supersessions_are_told_to_the_portal_once | d9bbfeb | Pass (test) |
+| PERF | p95 targets; no unbounded calculation job on the shared queue | CRMS | B | `ScheduleVersions` | Review | d9bbfeb | Partial: targets in docs/loan-repayment/lr-004-schedules.md section 9; no new job; not measured until TEST |
 | FIX-05 | Quarterly fallback estimate shows about a third of the interest | CRMS | A | `MockFineractDirectService` estimate (switch PerPeriodEstimateRate, off) | EstimateScheduleTests.Quarterly_FlatInterest_ChargesAFullYearOfInterest, Quarterly_DecliningBalance_FirstQuarterIsThreeMonthsInterest, Quarterly_WithTheSwitchOff_KeepsTheOldFigures | 7ecb74c, bb56e87 | Pass (test) |
 | FIX-06 | Corporate schedule download always uses the CRMS estimate but can be labelled as core banking | CRMS | A | `DownloadOfferScheduleHandler` (switch CoreBankingScheduleDownload, off) | OfferDocumentDownloadTests.Schedule_* (5 tests) | 71bf769, bb56e87 | Pass (test) |
 | FIX-07 | Corporate KFS download recalculates fees and rate, can differ from the saved KFS | CRMS | A | `DownloadOfferKfsHandler` (switch StoredKfsDownload, off) | OfferDocumentDownloadTests.Kfs_* (3 tests) | 71bf769, bb56e87 | Pass (test) |
 | FIX-08 | NAMP: first instalment sent vs average shown; 9% assumed when no rate | CRMS | A | `NampOfferFigures` (switches NampPortalInstalmentAsLetter, NampRequireInterestRate, off) | NampOfferFiguresTests (6 tests) | f517457, bb56e87 | Pass (test) |
 | FIX-09 | Offer letters say "equal instalments" whatever the method; RH-SHF says daily accrual | CRMS | A | `RepaymentMethodWording`, `OfferScheduleWording`, `RhshfOfferDocumentPdfGenerator` (switch ProductMethodWording, off) | OfferWordingTests (6 tests); RhshfOfferDocumentPdfTests.InterestWording_* | 71bf769, cab69e5 | Pass (test) |
-| AM-001 | Zero-interest equal instalment | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-002 | Fixed-rate annuity (shown on test system) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-003 | Equal principal, declining instalments | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-004 | Flat-rate interest on original principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-005 | Bullet principal at maturity | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-006 | Balloon residual | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-007 | Interest-only grace keeps principal unchanged | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-008 | Full-payment grace, approved deferral | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-009 | Capitalised-interest grace only if authorised | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-010 | Actual/365 | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-011 | Actual/360 | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-012 | Leap year | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-013 | Month-end repayment rule | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-014 | Weekend/holiday due date | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-015 | Irregular harvest dates | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-016 | Final instalment rounding, no residual (shown on test system) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-017 | Negative rate rejected | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-018 | Missing policy version blocks activation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| AM-019 | Expired offer without facility: no schedule (passes today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-001 | Zero-interest equal instalment | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_001_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-002 | Fixed-rate annuity (shown on test system) | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_002_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-003 | Equal principal, declining instalments | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_003_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-004 | Flat-rate interest on original principal | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_004_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-005 | Bullet principal at maturity | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_005_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-006 | Balloon residual | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_006_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-007 | Interest-only grace keeps principal unchanged | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_007_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-008 | Full-payment grace, approved deferral | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_008_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-009 | Capitalised-interest grace only if authorised | BOA | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_009_* | 0da824a, 5c4fb82 | Pass (test): no capitalisation exists in core banking's generator; BOA rule 1 open |
+| AM-010 | Actual/365 | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_010_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-011 | Actual/360 | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_011_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-012 | Leap year | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_012_* | 0da824a, 5c4fb82 | Pass (test): core banking counts 365 in leap years (26.05 above Actual/Actual on the case); BOA rule 3 open |
+| AM-013 | Month-end repayment rule | BOA | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_013_* | 0da824a, 5c4fb82 | Pass (test): core banking's month-end dates pinned (drift to the 28th in common years); BOA rule 5 open |
+| AM-014 | Weekend/holiday due date | BOA | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_014_* | 0da824a, 5c4fb82 | Pass (test): next working day and holiday moves; BOA to load the calendar (rule 5) |
+| AM-015 | Irregular harvest dates | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_015_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-016 | Final instalment rounding, no residual (shown on test system) | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_016_* | 0da824a, 5c4fb82 | Pass (test) |
+| AM-017 | Negative rate rejected | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_017_*; ScheduleVersionDomainTests.AM_017_* | 0da824a, 5c4fb82, d9bbfeb | Pass (test) |
+| AM-018 | Missing policy version blocks activation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_018_* | d9bbfeb | Pass (test) |
+| AM-019 | Expired offer without facility: no schedule (passes today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_019_* | d9bbfeb | Pass (test) |
 | AM-020 | Wrong borrower/facility refused | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9ca871b | Pass (test) |
-| AM-021 | Concurrent activation: one active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | — | Not started |
-| AM-022 | Duplicate generate is idempotent (preview stores nothing today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| AM-023 | Approved rate amendment: new version, old kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| AM-024 | Unapproved amendment leaves the active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| AM-025 | Partial disbursement accrual basis | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-026 | Prepayment recalculation per policy | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| AM-027 | Existing repayment postings unchanged | CRMS | B | `ScheduleVersions` | RegressionBeforeAfterTests | — | Not started |
-| AM-028 | Cross-programme isolation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-021 | Concurrent activation: one active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_021_DOD_09_*; ScheduleDatabaseModelTests.DB_REQ_* | d9bbfeb | Built, needs TEST check: H (unique ActiveFacilityKey; the sequential case passes) |
+| AM-022 | Duplicate generate is idempotent (preview stores nothing today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_022_* | d9bbfeb | Pass (test) |
+| AM-023 | Approved rate amendment: new version, old kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_023_* | d9bbfeb | Pass (test) |
+| AM-024 | Unapproved amendment leaves the active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_024_*, A_refusal_from_core_banking_changes_nothing | d9bbfeb | Pass (test) |
+| AM-025 | Partial disbursement accrual basis | BOA | B | `ScheduleVersions` | ScheduleVersionTests.AM_025_* | d9bbfeb | Pass (test): core banking schedules the drawn principal; BOA decision 3 (LR-002) open |
+| AM-026 | Prepayment recalculation per policy | BOA | B | `ScheduleVersions` | ScheduleVersionTests.AM_026_* | d9bbfeb | Pass (test): core banking applies a prepayment to the oldest instalments and the schedule does not change; BOA rule 4 open |
+| AM-027 | Existing repayment postings unchanged | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_027_* | d9bbfeb | Pass (test) |
+| AM-028 | Cross-programme isolation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_028_* | d9bbfeb | Pass (test) |
 | AM-029 | Core banking unavailable: no assumed posting | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.When_core_banking_cannot_be_read_the_projection_is_unavailable_and_never_zero | 4d21518 | Pass (test) |
-| AM-030 | Audit replay reproduces any schedule from its approved terms | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| DOD-01 | Existing architecture assessed | CRMS | B | `Assessment` | Review | — | Not started |
-| DOD-02 | Methods documented | CRMS | B | `Assessment` | Review | — | Not started |
-| DOD-03 | Calculations independently verified | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| DOD-04 | Product rules versioned and approved | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
-| DOD-05 | Grace behaviour correct | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| DOD-06 | Rounding reconciles | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| DOD-07 | Historical schedules immutable | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| DOD-08 | Maker-checker enforced | CRMS | B | `ApprovalEngine` | ScheduleVersionTests | — | Not started |
-| DOD-09 | Duplicate activation prevented | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | — | Not started |
-| DOD-10 | Core banking authority preserved | CRMS | B | `ScheduleVersions` | Review | — | Not started |
-| DOD-11 | Cross-programme boundaries kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
-| DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | — | Not started |
+| AM-030 | Audit replay reproduces any schedule from its approved terms | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_030_* | d9bbfeb | Pass (test) |
+| DOD-01 | Existing architecture assessed | CRMS | B | `Assessment` | Review | — | Done (CRMSQA reply) |
+| DOD-02 | Methods documented | CRMS | B | `Assessment` | Review | 3da15ce | Done: docs/loan-repayment/lr-004-schedules.md sections 3 to 5 |
+| DOD-03 | Calculations independently verified | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests; AmortisationGoldenMasterLiveIntegrationTests | 0da824a, 5c4fb82 | Partial: verified on the simulator against independent references; the sandbox run waits for BOA's test products (doc section 6) |
+| DOD-04 | Product rules versioned and approved | CRMS | B | `ProductVersions` | ProductVersionTests | — | Partial: versions record core banking's product and terms; the product register's versions are LR-002 |
+| DOD-05 | Grace behaviour correct | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_007_*, AM_008_*, AM_009_*, AM_015_* | 0da824a, 5c4fb82 | Pass (test) |
+| DOD-06 | Rounding reconciles | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_016_* | 0da824a, 5c4fb82 | Pass (test) |
+| DOD-07 | Historical schedules immutable | CRMS | B | `ScheduleVersions` | ScheduleVersionDomainTests.BR_007_* | d9bbfeb | Pass (test) |
+| DOD-08 | Maker-checker enforced | CRMS | B | `ApprovalEngine` | ScheduleVersionTests.GOV_* | d9bbfeb | Pass (test) |
+| DOD-09 | Duplicate activation prevented | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_021_DOD_09_* | d9bbfeb | Built, needs TEST check: H |
+| DOD-10 | Core banking authority preserved | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.BR_010_* | d9bbfeb | Pass (test): the CRMS never computes a booked schedule and writes to core banking only an approved reschedule |
+| DOD-11 | Cross-programme boundaries kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_028_* | d9bbfeb | Pass (test) |
+| DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | 3da15ce | Partial: every default-filter LR-004 test passes; RealDb (check H) and the sandbox run wait |
 | DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
@@ -1518,7 +1527,7 @@ its tests FAC-001 to FAC-030; the rules carry an `R` here.
 | FAC-006 | Stale balance warning | Both | A | `RhshfServicingController`, `GetPortal*Handler` | none | 9ca871b | Partial: stale status built, no test forces it; portal half not evidenced |
 | FAC-007 | Core banking down: never zero | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.A_balance_core_banking_could_not_give_is_not_available_with_no_figures | 9ca871b | Partial: CRMS half passes (never zero); portal half not evidenced |
 | FAC-008 | Active schedule shown | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Partial: CRMS half passes (active schedule served); portal half not evidenced |
-| FAC-009 | Superseded schedule in history only | Both | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| FAC-009 | Superseded schedule in history only | Both | B | `ScheduleVersions` | ScheduleVersionTests.FAC_009_History_serves_active_and_superseded_versions_never_held_ones | d9bbfeb | Partial: CRMS half passes (history marks each version ACTIVE or SUPERSEDED and never serves a held one, ScheduleVersionsEnabled); portal half not evidenced |
 | FAC-010 | Cash shown once | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once, A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (recorded and sent once); portal half not evidenced |
 | FAC-011 | Grain shown once | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
 | FAC-012 | Mixed shown combined | Both | C | `Events` | RepaymentEventTests | — | Not started |

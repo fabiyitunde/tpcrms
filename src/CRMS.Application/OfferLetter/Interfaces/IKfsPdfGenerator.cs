@@ -30,5 +30,7 @@ public record KfsData(
     // The product's repayment frequency and method (the ProductMethodWording financial switch). Null prints the
     // old fixed "Monthly" and "Equal Monthly Installments (EMI)".
     string? RepaymentFrequency = null,
-    string? AmortizationMethod = null
+    string? AmortizationMethod = null,
+    // "Indicative / Not booked" (the IndicativePreviewMarking financial switch). Null prints nothing.
+    string? IndicativeNotice = null
 );
