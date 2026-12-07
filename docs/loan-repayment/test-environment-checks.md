@@ -825,6 +825,14 @@ track and basis as numbers: RH-SHF is `2`, Progressive is `1`.
    a "Resolving an unknown posting" request two other people approved with the drawdown's id as its subject, and only
    after `Posting:UnknownSettleMinutes`, marks it `Failed`. Signed in as a Loan Officer, `resolve` is refused (403).
 6. Repeat 3 and 4 for a second ₦1,000. Then ask for one above the undrawn limit: refused.
+7. Core banking's own maker-checker (BI-06 follow-up, CRMSQA#7). Needs BOA's core banking team to switch on maker-checker
+   for loan disbursement on TEST for a while, and the CRMS's core banking user to hold READ_AUDIT. Send a third ₦1,000
+   drawdown: it shows `AwaitingCoreBankingApproval`, and Admin > Booking Reconciliation lists it with a Waiting time.
+   In core banking, reject the held command (Checker Inbox). On the CRMS, `POST .../drawdowns/{drawdownId}/resolve`
+   (or wait for the nightly servicing reconciliation): it is `Failed`, its ₦1,000 is undrawn again, and the audit log has
+   a row for it. Repeat with a fourth drawdown, deleting the held command instead: also `Failed`. Repeat with a fifth,
+   approving it in core banking: the read-back counts it `Confirmed`. If `resolve` says the approval queue could not be
+   read, the user lacks READ_AUDIT and nothing was concluded; fix the permission and read it back again.
 
 ```sql
 SELECT FacilityReference, Status, ApprovedAmount, FacilityLimit, BookedPrincipal, DrawnPrincipal

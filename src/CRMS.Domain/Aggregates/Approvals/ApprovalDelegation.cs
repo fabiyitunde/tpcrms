@@ -153,8 +153,9 @@ public class ApprovalDelegation : AggregateRoot
     public bool CoversProgramme(string? programme)
     {
         if (ProgrammeScope is null) return true;
-        var code = ApprovalRoles.NormaliseProgramme(programme);
-        return code is not null && ProgrammeScope.Split(',').Contains(code, StringComparer.Ordinal);
+        // A scope of RHSHF covers an RH-SHF-DRY-2026 request; a scope of RH-SHF-DRY-2025 does not.
+        return ProgrammeScope.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(scope => Servicing.SwitchProgrammes.Covers(scope, programme));
     }
 
     /// <summary>What the page shows: Expired once an approved assignment has run out.</summary>

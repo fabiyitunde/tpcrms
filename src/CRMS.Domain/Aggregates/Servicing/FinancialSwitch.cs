@@ -339,6 +339,54 @@ public static class SwitchProgrammes
 
     /// <summary>A facility's canonical switch programme; null when there is no facility.</summary>
     public static string? Of(CreditFacility? facility) => facility is null ? null : Of(facility.Track, facility.Programme);
+
+    // ── Per-programme settings (CRMS-LR-013): posting account mappings, approval matrix rules, delegation scopes ──
+
+    /// <summary>
+    /// A programme code as a per-programme setting is keyed: trimmed and upper-cased, and a mere spelling of a generic
+    /// programme (rh-shf, Rh Shf, corporate) is its canonical code. A specific programme (RH-SHF-DRY-2026) keeps its own
+    /// code. Null for none.
+    /// </summary>
+    public static string? Specific(string? programme)
+    {
+        if (string.IsNullOrWhiteSpace(programme)) return null;
+        var code = programme.Trim().ToUpperInvariant();
+        var compact = new string(code.Where(char.IsLetterOrDigit).ToArray());
+        return compact is Rhshf or Namp or Corporate ? compact : code;
+    }
+
+    /// <summary>
+    /// The codes a per-programme setting is looked up under, most specific first: the programme's own code if it has
+    /// one (RH-SHF-DRY-2026), then its canonical code (RHSHF). The caller falls back to its all-programmes setting
+    /// after these. Empty for no programme.
+    /// </summary>
+    public static IReadOnlyList<string> LookupChain(string? programme)
+    {
+        var specific = Specific(programme);
+        if (specific is null) return [];
+        var canonical = Canonical(programme)!;
+        return specific == canonical ? [canonical] : [specific, canonical];
+    }
+
+    /// <summary>
+    /// How closely a setting keyed <paramref name="configured"/> fits this chain: 0 for the most specific code, 1 for
+    /// the canonical one; null when it is for another programme (or for all programmes, which the caller handles).
+    /// </summary>
+    public static int? Rank(string? configured, IReadOnlyList<string> chain)
+    {
+        var key = Specific(configured);
+        if (key is null) return null;
+        for (var i = 0; i < chain.Count; i++)
+            if (chain[i] == key) return i;
+        return null;
+    }
+
+    /// <summary>
+    /// Whether something raised for <paramref name="named"/> (an instruction, an approval, a delegation scope) belongs to
+    /// <paramref name="programme"/>: the same specific programme, or the generic programme it falls under. A different
+    /// specific programme of the same family (RH-SHF-DRY-2025 for RH-SHF-DRY-2026) does not.
+    /// </summary>
+    public static bool Covers(string? named, string? programme) => Rank(named, LookupChain(programme)) is not null;
 }
 
 /// <summary>

@@ -713,6 +713,18 @@ public partial class FineractDirectService : IFineractDirectService
                         request.ExternalId, existing.LoanId, existing.StatusCode, existing.Status);
                     return await ResumeExistingLoanAsync(existing, request, ct);
                 }
+
+                // No loan under the reference, but its creation may still be parked for core banking's own checker
+                // (CRMS-LR-003 BI-06): sending it again would park a second create. A log that cannot be read is not
+                // "nothing held"; the POST below then goes ahead as before, and core banking's unique externalId
+                // refuses a second loan.
+                var held = await GetLoanCommandLogAsync(null, "CREATE", DateTime.UtcNow.AddDays(-90), ct);
+                if (held.IsSuccess && FineractHeldCommands.Find(held.Value, request.ExternalId!).Outcome == FineractHeldCommandOutcome.StillHeld)
+                {
+                    _logger.LogWarning("Fineract: creation of the loan for externalId '{ExternalId}' is still held for core banking's checker; not sent again.",
+                        request.ExternalId);
+                    return Result.Success(CreationHeld());
+                }
             }
 
             // Step 1: Fetch the product to map settings. The single-product read, not the catalogue:
@@ -881,9 +893,7 @@ public partial class FineractDirectService : IFineractDirectService
                 _logger.LogWarning(
                     "Fineract: POST /loans for externalId '{ExternalId}' is awaiting a checker in core banking (command {CommandId}); no loan exists yet.",
                     request.ExternalId, createCommandId);
-                return Result.Failure<FineractBookingResult>(
-                    $"Core Banking is holding the new loan for approval by a second user there (request {createCommandId}), so nothing has been created yet. " +
-                    "Once it is approved in Core Banking, retry here: the loan will be picked up by its reference, not created twice.");
+                return Result.Success(CreationHeld());
             }
 
             var createResponse = string.IsNullOrWhiteSpace(createBody)
@@ -1298,6 +1308,16 @@ public partial class FineractDirectService : IFineractDirectService
         long ClientId = 0, int ProductId = 0);
 
     private const string AwaitingCheckerStatus = "Awaiting approval in Core Banking";
+
+    /// <summary>
+    /// The loan's creation waits for core banking's own checker (CRMS-LR-003 BI-06): not a refusal, so it is answered as
+    /// not booked and held, with no loan id. The facility then waits as pending (never "failed", which would invite a
+    /// second create) and the nightly read of core banking's approval queue settles it. Callers that keep a loan id
+    /// from every success go through <see cref="FineractBookingResult.NotBookedAsFailure"/>.
+    /// </summary>
+    private static FineractBookingResult CreationHeld() => new(
+        LoanId: 0, LoanAccountNumber: "", Booked: false, Approved: false, Disbursed: false, Status: AwaitingCheckerStatus,
+        Resumed: false, AwaitingCoreBankingApproval: true);
 
     private static bool IsEqualInstallments(FineractLoanProduct product) =>
         product.AmortizationType.Contains("installment", StringComparison.OrdinalIgnoreCase);

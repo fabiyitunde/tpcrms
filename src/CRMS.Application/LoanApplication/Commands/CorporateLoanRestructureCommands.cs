@@ -518,7 +518,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
                 origin, new FacilityBorrowerIdentifiers(null, null, [application.AccountNumber]), request.UserId, ct);
         var clientId = accountResult.Value.ClientId;
 
-        var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
+        var bookingResult = FineractBookingResult.NotBookedAsFailure(await _fineractService.BookApprovedLoanAsync(bookingRequest, ct));
         if (bookingResult.IsFailure)
         {
             // Core banking refused, and the booking service has already looked for a loan under this

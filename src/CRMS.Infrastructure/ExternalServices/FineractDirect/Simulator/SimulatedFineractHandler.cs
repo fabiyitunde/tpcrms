@@ -60,6 +60,10 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         // Reads that can be made to fail (RejectNext): "read" is GET loans/{id}, "lookup" is GET loans?externalId=.
         if (method == HttpMethod.Get && s.Length > 0 && s[0].Equals("loans", StringComparison.OrdinalIgnoreCase))
             return s.Length == 2 ? "read" : s.Length == 1 && q.ContainsKey("externalId") ? "lookup" : null;
+        // "commandlog" is GET audits or makercheckers: core banking's command log.
+        if (method == HttpMethod.Get && s.Length == 1 && (s[0].Equals("audits", StringComparison.OrdinalIgnoreCase)
+                                                          || s[0].Equals("makercheckers", StringComparison.OrdinalIgnoreCase)))
+            return "commandlog";
         if (method != HttpMethod.Post || s.Length == 0 || !s[0].Equals("loans", StringComparison.OrdinalIgnoreCase)) return null;
         if (s.Length == 1) return string.Equals(command, "calculateLoanSchedule", StringComparison.OrdinalIgnoreCase) ? null : "create";
         if (s.Length == 2) return command?.ToLowerInvariant() switch
@@ -121,6 +125,34 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
 
         if (root == "rescheduleloans") return RouteReschedules(method, s, q, body);
 
+        // Core banking's command log: /audits lists every processing result, /makercheckers only those still waiting.
+        if ((root == "audits" || root == "makercheckers") && method == HttpMethod.Get && s.Length == 1)
+        {
+            long? resourceId = q.TryGetValue("resourceId", out var rid) && long.TryParse(rid, out var rv) ? rv : null;
+            var includeJson = string.Equals(q.GetValueOrDefault("includeJson"), "true", StringComparison.OrdinalIgnoreCase);
+            var log = _sim.CommandLog(q.GetValueOrDefault("entityName"), resourceId,
+                root == "makercheckers" ? SimCommandStatus.AwaitingApproval : null, q.GetValueOrDefault("actionName"));
+            return Ok(new JsonArray(log.Select(c => (JsonNode)new JsonObject
+            {
+                ["id"] = c.Id,
+                ["actionName"] = c.ActionName,
+                ["entityName"] = c.EntityName,
+                ["resourceId"] = c.ResourceId,
+                ["maker"] = "maker",
+                ["madeOnDate"] = new DateTimeOffset(DateTime.SpecifyKind(c.MadeOn, DateTimeKind.Utc)).ToUnixTimeMilliseconds(),
+                ["checker"] = c.CheckedOn is null ? null : "checker",
+                ["checkedOnDate"] = c.CheckedOn is { } on ? new DateTimeOffset(DateTime.SpecifyKind(on, DateTimeKind.Utc)).ToUnixTimeMilliseconds() : null,
+                ["processingResult"] = c.Status switch
+                {
+                    SimCommandStatus.AwaitingApproval => "awaiting.approval",
+                    SimCommandStatus.Rejected => "rejected",
+                    _ => "processed",
+                },
+                ["commandAsJson"] = includeJson ? c.CommandJson : null,
+                ["loanId"] = c.EntityName == "LOAN" ? c.ResourceId : null,
+            }).ToArray()));
+        }
+
         if (root == "journalentries" && method == HttpMethod.Get)
         {
             long? loanId = q.TryGetValue("loanId", out var l) && long.TryParse(l, out var lid) ? lid : null;
@@ -178,6 +210,22 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 return Ok(ScheduleJson(principal, periods, includeTotals: true));
             }
 
+            if (_sim.IsHeldForChecker("create"))
+            {
+                // A parked create has no loan yet: the command log holds it with no resource, under the loan's externalId.
+                var snapshot = (JsonObject)body.DeepClone();
+                var parked = _sim.Park("CREATE", "LOAN", null, body.ToJsonString(), () =>
+                {
+                    var made = _sim.CreateLoan((long)Num(snapshot, "clientId"), productId, principal, repayments, every, annual, expected,
+                        ParseDate(Str(snapshot, "submittedOnDate"), format) ?? _sim.Today, Str(snapshot, "externalId"),
+                        snapshot.TryGetPropertyValue("linkAccountId", out var l2) && l2 is not null ? (long)Num(snapshot, "linkAccountId") : null,
+                        snapshot.TryGetPropertyValue("createStandingInstructionAtDisbursement", out var s2) && s2?.GetValue<bool>() == true,
+                        _ => TermsFromRequest(snapshot, _sim.FindProduct(productId)!, principal, Math.Max(1, repayments), every, annual, expected, format));
+                    return made.IsSuccess ? null : made.Message;
+                });
+                return Ok(new JsonObject { ["commandId"] = parked.Id, ["rollbackTransaction"] = false });
+            }
+
             var created = _sim.CreateLoan(
                 (long)Num(body, "clientId"), productId, principal, repayments, every, annual, expected,
                 ParseDate(Str(body, "submittedOnDate"), format) ?? _sim.Today,
@@ -185,6 +233,7 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 body.TryGetPropertyValue("linkAccountId", out var link) && link is not null ? (long)Num(body, "linkAccountId") : null,
                 body.TryGetPropertyValue("createStandingInstructionAtDisbursement", out var si) && si?.GetValue<bool>() == true,
                 _ => TermsFromRequest(body, _sim.FindProduct(productId)!, principal, Math.Max(1, repayments), every, annual, expected, format));
+            if (created.IsSuccess) _sim.LogProcessed("CREATE", "LOAN", created.Value!.Id, body.ToJsonString());
             return created.IsSuccess
                 ? Ok(new JsonObject { ["officeId"] = 1, ["clientId"] = created.Value!.ClientId, ["loanId"] = created.Value.Id, ["resourceId"] = created.Value.Id })
                 : Fail(created);
@@ -211,16 +260,37 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             {
                 case "approve":
                 {
+                    if (_sim.IsHeldForChecker("approve"))
+                    {
+                        var approvedOn = ParseDate(Str(body, "approvedOnDate"), format) ?? _sim.Today;
+                        decimal? approvedAmount = body?.ContainsKey("approvedLoanAmount") == true ? Num(body, "approvedLoanAmount") : null;
+                        var parked = _sim.Park("APPROVE", "LOAN", loanId, body?.ToJsonString(),
+                            () => _sim.Approve(loanId, approvedOn, approvedAmount) is { IsSuccess: false } failed ? failed.Message : null);
+                        return Ok(new JsonObject { ["commandId"] = parked.Id, ["rollbackTransaction"] = false });
+                    }
                     var r = _sim.Approve(loanId, ParseDate(Str(body, "approvedOnDate"), format) ?? _sim.Today,
                         body?.ContainsKey("approvedLoanAmount") == true ? Num(body, "approvedLoanAmount") : null);
+                    if (r.IsSuccess) _sim.LogProcessed("APPROVE", "LOAN", loanId, body?.ToJsonString());
                     return r.IsSuccess ? Ok(CommandJson(r.Value!.ClientId, loanId, loanId)) : Fail(r);
                 }
                 case "disburse":
                 case "disbursetosavings":
                 {
+                    if (_sim.IsHeldForChecker("disburse"))
+                    {
+                        // Core banking's maker-checker: parked for a second user, answered with only its commandId.
+                        var on = ParseDate(Str(body, "actualDisbursementDate"), format) ?? _sim.Today;
+                        decimal? amount = body?.ContainsKey("transactionAmount") == true ? Num(body, "transactionAmount") : null;
+                        var toSavings = command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase);
+                        var externalId = Str(body, "externalId");
+                        var parked = _sim.Park(toSavings ? "DISBURSETOSAVINGS" : "DISBURSE", "LOAN", loanId, body?.ToJsonString(),
+                            () => _sim.Disburse(loanId, on, amount, toSavings, externalId) is { IsSuccess: false } failed ? failed.Message : null);
+                        return Ok(new JsonObject { ["commandId"] = parked.Id, ["rollbackTransaction"] = false });
+                    }
                     var r = _sim.Disburse(loanId, ParseDate(Str(body, "actualDisbursementDate"), format) ?? _sim.Today,
                         body?.ContainsKey("transactionAmount") == true ? Num(body, "transactionAmount") : null,
                         toSavings: command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase), externalId: Str(body, "externalId"));
+                    if (r.IsSuccess) _sim.LogProcessed(command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase) ? "DISBURSETOSAVINGS" : "DISBURSE", "LOAN", loanId, body?.ToJsonString());
                     return r.IsSuccess ? Ok(CommandJson(_sim.FindLoan(loanId)!.ClientId, loanId, loanId)) : Fail(r);
                 }
                 default:

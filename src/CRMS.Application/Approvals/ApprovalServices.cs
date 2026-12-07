@@ -96,12 +96,9 @@ public class ApprovalAuthorityReader : IApprovalAuthorityReader
 public static class ApprovalProgrammes
 {
     public static string Of(CreditFacility facility) =>
-        ApprovalRoles.NormaliseProgramme(facility.Programme) ?? facility.Track switch
-        {
-            FacilityTrack.Namp => "NAMP",
-            FacilityTrack.Rhshf => "RHSHF",
-            _ => "CORPORATE",
-        };
+        // Its own programme code when it has one (RH-SHF-DRY-2026), else the track's canonical code; matched against
+        // rules, mappings and delegations through SwitchProgrammes.LookupChain (own code, canonical, then all).
+        SwitchProgrammes.Specific(facility.Programme) ?? SwitchProgrammes.Of(facility.Track);
 }
 
 // ── The approval gate: what posting asks before it moves money ─────────────────────────────────

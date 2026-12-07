@@ -243,10 +243,12 @@ public class FacilityDrawdownExecution :
     private readonly IFacilityBookingEvents? _events;
     private readonly PostingSettings _settings;
     private readonly TimeProvider? _clock;
+    private readonly CRMS.Domain.Services.AuditService? _audit;
 
     public FacilityDrawdownExecution(ICreditFacilityRepository facilities, IApprovalRepository approvals, IApprovalGate approvalGate,
         IFineractDirectService cbs, IFinancialSwitches switches, IRoleRepository roles, IUnitOfWork uow,
-        ILogger<FacilityDrawdownExecution> logger, IFacilityBookingEvents? events = null, PostingSettings? settings = null, TimeProvider? clock = null)
+        ILogger<FacilityDrawdownExecution> logger, IFacilityBookingEvents? events = null, PostingSettings? settings = null, TimeProvider? clock = null,
+        CRMS.Domain.Services.AuditService? audit = null)
     {
         _facilities = facilities;
         _approvals = approvals;
@@ -259,6 +261,7 @@ public class FacilityDrawdownExecution :
         _events = events;
         _settings = settings ?? new PostingSettings();
         _clock = clock;
+        _audit = audit;
     }
 
     public async Task<ApplicationResult<FacilityDrawdownDto>> Handle(ExecuteFacilityDrawdownCommand request, CancellationToken ct = default)
@@ -374,7 +377,7 @@ public class FacilityDrawdownExecution :
                 $"Only a {BookingRoles.MakerRole(facility.Track)}, Financial Control or GM Finance can read a drawdown back.");
         if (!d.AwaitsCoreBanking)
             return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
-        return await SettleAsync(facility, d, null, false, ct);
+        return await SettleAsync(facility, d, null, false, request.UserId, request.UserName, ct);
     }
 
     /// <summary>
@@ -465,8 +468,32 @@ public class FacilityDrawdownExecution :
     /// never concluded here: a drawdown just sent waits as pending reconciliation, or as awaiting core banking's own
     /// approval when core banking said so. Concluding that it was never disbursed takes two people (above).
     /// </summary>
+    private Task<ApplicationResult<FacilityDrawdownDto>> SettleAsync(CreditFacility facility, FacilityDrawdown d, string? unclear,
+        bool awaitingCoreBankingApproval, CancellationToken ct) =>
+        SettleAsync(facility, d, unclear, awaitingCoreBankingApproval, null, "CRMS", ct);
+
+    /// <summary>
+    /// The nightly reconciliation's pass over one facility's drawdowns waiting on core banking (sent, unclear, or held for
+    /// core banking's own approval): each is read back and, when not on the loan, checked against core banking's approval
+    /// queue. Sends nothing. Returns how many changed status.
+    /// </summary>
+    public async Task<int> SettleWaitingAsync(CreditFacility facility, CancellationToken ct = default)
+    {
+        if (facility.CbsLoanId is null || !await DrawdownSteps.OnAsync(_switches, facility, ct))
+            return 0;
+        var changed = 0;
+        foreach (var d in facility.Drawdowns.Where(x => x.Status is FacilityDrawdownStatus.AwaitingCoreBankingApproval
+                     or FacilityDrawdownStatus.PendingReconciliation).OrderBy(x => x.Sequence).ToList())
+        {
+            var before = d.Status;
+            await SettleAsync(facility, d, null, false, null, "Nightly reconciliation", ct);
+            if (d.Status != before) changed++;
+        }
+        return changed;
+    }
+
     private async Task<ApplicationResult<FacilityDrawdownDto>> SettleAsync(CreditFacility facility, FacilityDrawdown d, string? unclear,
-        bool awaitingCoreBankingApproval, CancellationToken ct)
+        bool awaitingCoreBankingApproval, Guid? actorUserId, string actorName, CancellationToken ct)
     {
         var loan = await _cbs.GetLoanWithTransactionsAsync(facility.CbsLoanId!.Value, ct);
         var tx = loan.IsSuccess ? Disbursement(loan.Value, d) : null;
@@ -485,6 +512,27 @@ public class FacilityDrawdownExecution :
             var note = unclear ?? (loan.IsFailure ? $"The loan could not be read back: {loan.Error}" : "Not yet shown by core banking.");
             facility.ChangeDrawdown(d.Id, x => awaitingCoreBankingApproval ? x.MarkAwaitingCoreBankingApproval(note) : x.MarkUnconfirmed(note));
         }
+        else if (loan.IsSuccess)
+        {
+            // Not on the loan, and not just sent: ask core banking's own approval queue whether it is still held there, or
+            // was rejected or deleted there (then it never ran, has failed, and frees its share of the limit).
+            var waitedAs = d.Status;
+            var (verdict, detail) = await CoreBankingHolds.SettleDrawdownAsync(_cbs, facility, d, ct);
+            if (verdict == CoreBankingHoldVerdict.Refused)
+            {
+                await _uow.SaveChangesAsync(ct);
+                await AuditRefusedAsync(facility, d, waitedAs, detail, actorUserId, actorName, ct);
+                _logger.LogWarning("Facility {Reference}: drawdown {Drawdown} refused in core banking; failed. {Detail}",
+                    facility.FacilityReference, d.ExternalId, detail);
+                return ApplicationResult<FacilityDrawdownDto>.Failure(detail);
+            }
+            if (verdict == CoreBankingHoldVerdict.StillHeld)
+            {
+                await _uow.SaveChangesAsync(ct);
+                return ApplicationResult<FacilityDrawdownDto>.Failure(
+                    $"{detail} Approve or reject it in core banking, then read it back; it is never sent twice.");
+            }
+        }
         await _uow.SaveChangesAsync(ct);
         _logger.LogWarning("Facility {Reference}: drawdown {Drawdown} not shown by core banking; {Status}.", facility.FacilityReference, d.ExternalId, d.Status);
         return d.Status == FacilityDrawdownStatus.AwaitingCoreBankingApproval
@@ -493,5 +541,25 @@ public class FacilityDrawdownExecution :
             : ApplicationResult<FacilityDrawdownDto>.Failure(
                 "Core banking did not confirm the drawdown. It is pending reconciliation: read it back later; it is never sent twice. " +
                 "Concluding that it was never disbursed needs a two-person approval.");
+    }
+
+    /// <summary>The audit row for a drawdown core banking's own checker refused: who saw it, and what the queue said.</summary>
+    private async Task AuditRefusedAsync(CreditFacility facility, FacilityDrawdown d, FacilityDrawdownStatus before, string detail,
+        Guid? actorUserId, string actorName,
+        CancellationToken ct)
+    {
+        if (_audit is null) return;
+        try
+        {
+            await _audit.LogAsync(AuditAction.StatusChange, AuditCategory.Integration,
+                $"Drawdown {d.ExternalId} on {facility.FacilityReference} failed: {detail}", "FacilityDrawdown", d.Id, d.ExternalId,
+                actorUserId, actorName,
+                oldValues: new { Status = before.ToString() },
+                newValues: new { Status = d.Status.ToString(), d.Amount, FacilityId = facility.Id }, ct: ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Facility {Reference}: the audit row for drawdown {Drawdown} could not be written.", facility.FacilityReference, d.ExternalId);
+        }
     }
 }

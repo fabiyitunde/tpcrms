@@ -328,7 +328,10 @@ public class CancelFacilityBookingRequestHandler : IRequestHandler<CancelFacilit
 /// as booked on that same loan; found and not disbursed, it waits on that loan; not found, it is safe to send the
 /// same instruction again. Nothing is ever booked from here. Needs FacilityBookingReconciliation on.
 /// </summary>
-public record ResolveFacilityBookingCommand(Guid FacilityId, Guid UserId, string UserName) : IRequest<ApplicationResult<FacilityBookingResolutionDto>>;
+/// <param name="OnlyWhenSettled">The nightly pass: records nothing while a step is still held in core banking's own approval queue,
+/// or while the loan is merely not disbursed; records what core banking's checker settled (rejected, deleted, or run).</param>
+public record ResolveFacilityBookingCommand(Guid FacilityId, Guid UserId, string UserName, bool OnlyWhenSettled = false)
+    : IRequest<ApplicationResult<FacilityBookingResolutionDto>>;
 
 public record FacilityBookingResolutionDto(string Outcome, string Detail, string FacilityStatus, long? CbsLoanId, string? NextAction);
 
@@ -341,9 +344,11 @@ public class ResolveFacilityBookingHandler : IRequestHandler<ResolveFacilityBook
     private readonly IUnitOfWork _uow;
     private readonly IFacilityBookingEvents? _events;
     private readonly ILogger<ResolveFacilityBookingHandler> _logger;
+    private readonly CRMS.Domain.Services.AuditService? _audit;
 
     public ResolveFacilityBookingHandler(ICreditFacilityRepository facilities, IFacilityBookingRequestRepository requests, IFineractDirectService cbs,
-        IFinancialSwitches switches, IUnitOfWork uow, ILogger<ResolveFacilityBookingHandler> logger, IFacilityBookingEvents? events = null)
+        IFinancialSwitches switches, IUnitOfWork uow, ILogger<ResolveFacilityBookingHandler> logger, IFacilityBookingEvents? events = null,
+        CRMS.Domain.Services.AuditService? audit = null)
     {
         _facilities = facilities;
         _requests = requests;
@@ -352,6 +357,7 @@ public class ResolveFacilityBookingHandler : IRequestHandler<ResolveFacilityBook
         _uow = uow;
         _logger = logger;
         _events = events;
+        _audit = audit;
     }
 
     public async Task<ApplicationResult<FacilityBookingResolutionDto>> Handle(ResolveFacilityBookingCommand request, CancellationToken ct = default)
@@ -373,13 +379,36 @@ public class ResolveFacilityBookingHandler : IRequestHandler<ResolveFacilityBook
         var now = DateTime.UtcNow;
         FacilityBookingAttemptDetails attempt;
         string outcome, detail, next;
+        string? refused = null;
         if (found.Value is not { } loanId)
         {
-            attempt = new FacilityBookingAttemptDetails(FacilityBookingOutcome.Failed, request.UserId, request.UserName,
-                ErrorText: $"Read back: core banking holds no loan under reference {facility.FacilityReference}.", AttemptedAt: now);
-            outcome = "NoLoan";
-            detail = $"Core banking holds no loan under {facility.FacilityReference}.";
-            next = "Book again from the case: the same instruction and reference are sent, and core banking refuses a second loan with it.";
+            // No loan yet may mean its creation is parked for core banking's own checker: never "no loan" while it waits.
+            var (verdict, held, since) = await CoreBankingHolds.ReadBookingAsync(_cbs, facility, null, ct);
+            if (verdict == CoreBankingHoldVerdict.StillHeld)
+            {
+                if (request.OnlyWhenSettled)
+                    return ApplicationResult<FacilityBookingResolutionDto>.Success(new("HeldInCoreBanking", held, facility.Status.ToString(), null,
+                        "Approve or reject it in core banking."));
+                attempt = new FacilityBookingAttemptDetails(FacilityBookingOutcome.AwaitingCoreBankingApproval, request.UserId, request.UserName,
+                    ErrorText: $"Read back: {held}", AttemptedAt: now);
+                outcome = "HeldInCoreBanking";
+                detail = held + (since is { } s ? $" Waiting {CoreBankingHolds.Age(s, now)}." : "");
+                next = "Have core banking's checker approve or reject it, then read it back here. Do not book again.";
+            }
+            else if (verdict == CoreBankingHoldVerdict.LogUnavailable && request.OnlyWhenSettled)
+            {
+                return Fail(held);
+            }
+            else
+            {
+                if (verdict == CoreBankingHoldVerdict.Refused) refused = held;
+                attempt = new FacilityBookingAttemptDetails(FacilityBookingOutcome.Failed, request.UserId, request.UserName,
+                    ErrorText: $"Read back: core banking holds no loan under reference {facility.FacilityReference}." + (refused is null ? "" : $" {refused}"),
+                    AttemptedAt: now);
+                outcome = refused is null ? "NoLoan" : "RefusedInCoreBanking";
+                detail = $"Core banking holds no loan under {facility.FacilityReference}." + (refused is null ? "" : $" {refused}");
+                next = "Book again from the case: the same instruction and reference are sent, and core banking refuses a second loan with it.";
+            }
         }
         else
         {
@@ -402,6 +431,34 @@ public class ResolveFacilityBookingHandler : IRequestHandler<ResolveFacilityBook
             next = disbursed
                 ? "Record it on the case: press Book on the case; core banking's loan is picked up, never created again."
                 : "Continue the same loan: press Book on the case to approve or disburse it in core banking.";
+            if (!disbursed)
+            {
+                // Not disbursed: is a step still parked for core banking's own checker, or did that checker refuse it?
+                var (verdict, held, since) = await CoreBankingHolds.ReadBookingAsync(_cbs, facility, loanId, ct);
+                if (verdict == CoreBankingHoldVerdict.StillHeld)
+                {
+                    if (request.OnlyWhenSettled)
+                        return ApplicationResult<FacilityBookingResolutionDto>.Success(new("HeldInCoreBanking", held, facility.Status.ToString(),
+                            facility.CbsLoanId, "Approve or reject it in core banking."));
+                    attempt = attempt with { Outcome = FacilityBookingOutcome.AwaitingCoreBankingApproval, ErrorText = $"Read back: {held}" };
+                    outcome = "HeldInCoreBanking";
+                    detail = held + (since is { } s ? $" Waiting {CoreBankingHolds.Age(s, now)}." : "");
+                    next = "Have core banking's checker approve or reject it, then read it back here. Do not book again.";
+                }
+                else if (verdict == CoreBankingHoldVerdict.Refused)
+                {
+                    refused = held;
+                    attempt = attempt with { ErrorText = $"{attempt.ErrorText} {held}" };
+                    outcome = "RefusedInCoreBanking";
+                    detail = $"{detail} {held}";
+                    next = "Book again from the case to continue the same loan: the refused step is sent again, never a second loan.";
+                }
+                else if (request.OnlyWhenSettled)
+                {
+                    // The nightly pass records only what core banking's checker settled.
+                    return ApplicationResult<FacilityBookingResolutionDto>.Success(new(outcome, detail, facility.Status.ToString(), facility.CbsLoanId, next));
+                }
+            }
         }
 
         facility.RecordAttempt(attempt);
@@ -415,6 +472,20 @@ public class ResolveFacilityBookingHandler : IRequestHandler<ResolveFacilityBook
         {
             _logger.LogError(ex, "Facility {Reference}: the read-back could not be recorded.", facility.FacilityReference);
             return Fail("The read-back could not be recorded; someone may have changed the facility a moment ago. Reload it.");
+        }
+        if (refused is not null && _audit is not null)
+        {
+            try
+            {
+                await _audit.LogAsync(AuditAction.StatusChange, AuditCategory.Integration,
+                    $"Booking of {facility.FacilityReference} refused in core banking: {refused}", "CreditFacility", facility.Id,
+                    facility.FacilityReference, request.UserId == Guid.Empty ? null : request.UserId, request.UserName,
+                    newValues: new { Status = facility.Status.ToString(), facility.CbsLoanId }, ct: ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Facility {Reference}: the audit row for the refused booking could not be written.", facility.FacilityReference);
+            }
         }
         if (_events is not null && facility.IsLive)
             await _events.RaiseAsync(facility, RhshfCallbackEventType.FacilityReconciled, booking, detail, ct: ct);

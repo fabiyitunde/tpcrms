@@ -24,7 +24,8 @@ public record BookingDashboardRow(
     DateTime? Since,
     Guid? BookingRequestId = null,
     Guid? DrawdownId = null,
-    Guid? SourceId = null);
+    Guid? SourceId = null,
+    string? Waiting = null);
 
 /// <summary>The ten views FR-017 names, each a list of rows.</summary>
 public record BookingReconciliationDashboard(

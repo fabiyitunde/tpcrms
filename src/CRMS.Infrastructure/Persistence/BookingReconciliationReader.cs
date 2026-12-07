@@ -23,8 +23,22 @@ public class BookingReconciliationReader : IBookingReconciliationReader
 
     public BookingReconciliationReader(CRMSDbContext db) => _db = db;
 
+    /// <summary>When core banking began holding a pending booking for its own checker: the first of the latest unbroken run
+    /// of attempts it answered that way. Null when the last attempt was not held.</summary>
+    internal static DateTime? HeldSince(CreditFacility f)
+    {
+        DateTime? since = null;
+        foreach (var a in f.Attempts.OrderByDescending(a => a.AttemptNumber))
+        {
+            if (a.Outcome != FacilityBookingOutcome.AwaitingCoreBankingApproval) break;
+            since = a.AttemptedAt;
+        }
+        return since;
+    }
+
     public async Task<BookingReconciliationDashboard> ReadAsync(int take, CancellationToken ct = default)
     {
+        var now = DateTime.UtcNow;
         var facilities = await _db.CreditFacilities.AsNoTracking().Include(f => f.Attempts).Include(f => f.Drawdowns).AsSplitQuery()
             .Where(f => f.Status != CreditFacilityStatus.Settled && f.Status != CreditFacilityStatus.Cancelled)
             .OrderByDescending(f => f.UpdatedAt).Take(take * 4).ToListAsync(ct);
@@ -96,7 +110,14 @@ public class BookingReconciliationReader : IBookingReconciliationReader
                     r.LastOutcomeText ?? "Sent to core banking; waiting for the loan to be confirmed.",
                     "If it stays here, read the loan back (Resolve); never book again."))
             .Concat(facilities.Where(f => f.Status == CreditFacilityStatus.BookingPending)
-                .Select(f => { var t = BookingDashboardText.ForFacility(f); return Fac(f, "Booking pending", t.System, t.Owner, t.Reason, t.Next); }))
+                .Select(f =>
+                {
+                    var t = BookingDashboardText.ForFacility(f);
+                    var since = HeldSince(f);
+                    return Fac(f, since is null ? "Booking pending" : "Booking held in core banking", t.System, t.Owner,
+                            f.Attempts.OrderByDescending(a => a.AttemptNumber).FirstOrDefault()?.ErrorText ?? t.Reason, t.Next)
+                        with { Since = since ?? f.UpdatedAt, Waiting = CoreBankingHolds.Age(since ?? f.UpdatedAt, now) };
+                }))
             .Take(take).ToList();
 
         // 4. Confirmed booked facilities.
@@ -117,8 +138,19 @@ public class BookingReconciliationReader : IBookingReconciliationReader
                 .Select(d => Fac(f, $"Drawdown {d.Sequence} {d.Status}",
                     d.Status == FacilityDrawdownStatus.Approved ? BookingDashboardText.Crms : BookingDashboardText.CoreBanking, BookingDashboardText.BookingOfficer,
                     d.Status == FacilityDrawdownStatus.Approved ? $"Drawdown {d.ExternalId} approved, not yet sent." : d.Note ?? $"Drawdown {d.ExternalId} not yet confirmed by core banking.",
-                    d.Status == FacilityDrawdownStatus.Approved ? "Send it to core banking." : "Read it back (Resolve); never send it twice.", d.Amount)
-                    with { DrawdownId = d.Id }))
+                    d.Status switch
+                    {
+                        FacilityDrawdownStatus.Approved => "Send it to core banking.",
+                        FacilityDrawdownStatus.AwaitingCoreBankingApproval =>
+                            "Have core banking's checker approve or reject it, then read it back (Resolve); the nightly run also reads it. Never send it twice.",
+                        _ => "Read it back (Resolve); never send it twice.",
+                    }, d.Amount)
+                    with
+                    {
+                        DrawdownId = d.Id,
+                        Since = d.SubmittedAt ?? d.DecidedAt ?? d.RequestedAt,
+                        Waiting = CoreBankingHolds.Age(d.SubmittedAt ?? d.DecidedAt ?? d.RequestedAt, now),
+                    }))
             .Take(take).ToList();
 
         // 7. Duplicate booking exceptions: core banking answered with a loan other than the one the facility holds.

@@ -22,8 +22,8 @@ sandbox.
 
 **Wave C is only partly on this branch.** Of the five Wave C issues, only LR-011 (#15, mixed repayment, lr/mixed,
 6aaa55e5 to 22d3fdd5) is merged. The builds for LR-007 (#11, GMP batches, lr/gmpbatch), LR-008 (#12, e-WR and
-valuation, lr/ewr) and LR-010 (#14, cash and the collection-account route, lr/cash), and the Wave B follow-ups
-(lr/followups), have no commits: their work sits uncommitted in their worktrees and is not reviewed, merged or
+valuation, lr/ewr) and LR-010 (#14, cash and the collection-account route, lr/cash) have no commits (the Wave B
+follow-ups are on lr/followups, see "Wave C: Wave B follow-ups"; LR-003 BI-06 moved from Pass to Built, needs TEST check): their work sits uncommitted in their worktrees and is not reviewed, merged or
 tested here. LR-009 (#13, grain posting) was not started, because it is written on top of #11 and #12. Their Wave C
 rows are therefore **Not done** with that reason, or **Partial** where a piece already on the branch (the LR-011
 reservation, the LR-012 approval engine, the LR-013 posting orchestrator, the Wave A read-back and reconciliation)
@@ -43,10 +43,10 @@ Wave B, and the two rows marked "A, B" and "B (A part)" count in Wave B.
 
 | Status | Wave A rows | Wave B rows | Wave C rows |
 |---|---|---|---|
-| Pass (test) | 111 | 260 | 49 |
+| Pass (test) | 111 | 259 | 49 |
 | Done (CRMSQA reply) | 31 | 2 | 0 |
 | Done (document) | 11 | 6 | 0 |
-| Built, needs TEST check | 15 | 55 | 20 |
+| Built, needs TEST check | 15 | 56 | 20 |
 | Partial | 59 | 34 | 68 |
 | Not done | 2 | 0 | 87 |
 | **Total** | **229** | **357** | **224** |
@@ -198,6 +198,7 @@ those are merged; each check says which steps wait.
 | LR-002 AC-13 | migration LoanRepaymentWaveB1 written (not yet applied); checks A, I and M and a browser pass of Admin > Product Versions |
 | LR-003 FR-011 | check K |
 | LR-003 FR-012 | check K |
+| LR-003 BI-06 | check Q step 7: core banking's real command log (GET /audits) for a rejected, a deleted and an approved held drawdown; the CRMS's handling passes against the simulator (CoreBankingHoldTests) |
 | LR-003 BI-04 | check K |
 | LR-003 BI-05 | check K (unit test passes) |
 | LR-003 BK-07 | checks B and K |
@@ -371,9 +372,34 @@ without Docker (TEST checks MX and W). Open: no staff screen; the grain and cash
 use the single FT-004 account mapping's payment type, so the "GMP offset" payment type needs a component dimension on
 the mapping or grain posted as FT-003.
 
+#### Wave C: Wave B follow-ups (lr/followups)
+
+- LR-003 (BI-06, CRMSQA#7): a drawdown or booking core banking parks for its own checker is settled from core banking's
+  command log. Core banking source (tpbackend, read only): `/makercheckers` lists only commands still waiting
+  (`processing_result_enum` 2); a rejected one stays in `m_portfolio_command_source` with result 3 ("rejected"); a deleted
+  one is removed. So the CRMS reads GET `/audits?entityName=LOAN&resourceId={loan}&includeJson=true` (every result, with
+  the command body and so the externalId the CRMS sent) through `IFineractDirectService.GetLoanCommandLogAsync`. A
+  drawdown not on the loan and rejected there, or parked (core banking answered with a commandId) and no longer in the
+  log, is Failed: its share of the limit is free and an audit row records it; approved there, the loan read-back counts
+  it; still held, it waits, and the booking reconciliation dashboard shows how long (new Waiting column). An unclear
+  drawdown with nothing in the log is never concluded failed by the log (two people still conclude it). A booking whose
+  approval or disbursement is held reads back as held with its age; rejected there, it is recorded as refused (audit
+  row) and booking again continues the same loan. A loan whose creation is held is now answered as held, not failed
+  (RH-SHF; Corporate and NAMP keep the failure they always got via `FineractBookingResult.NotBookedAsFailure`), the
+  facility waits as pending, and booking again does not send a second create while the first is still parked. The
+  nightly `ServicingReconciliationJob` settles these first, under FacilityBookingReconciliation and
+  FacilityPartialDrawdowns, recording only what core banking's checker settled. Simulator: `HoldForChecker`,
+  `CheckerApprove`, `CheckerReject`, `CheckerDelete`, GET /audits and /makercheckers. No schema change. TEST check
+  Q step 7: the CRMS's core banking user needs READ_AUDIT; without it the log cannot be read and nothing is concluded.
+- LR-013 (CRMSQA#17): posting account mappings, approval matrix rules, acting-assignment scopes and the posting
+  readiness programme checks match a facility's programme as the switches do (`SwitchProgrammes.LookupChain`): its
+  specific code if configured (RH-SHF-DRY-2026), then its canonical code (RHSHF), then all programmes. A mapping, rule or
+  scope for another dry season (RH-SHF-DRY-2025) never applies. Mapping keys are stored through
+  `SwitchProgrammes.Specific` (a mere spelling such as "rh-shf" is RHSHF). No schema change.
+
 #### Wave C: what is not on this branch
 
-lr/gmpbatch (#11), lr/ewr (#12), lr/cash (#14) and lr/followups (Wave B follow-ups) all point at 3705467a with no
+lr/gmpbatch (#11), lr/ewr (#12) and lr/cash (#14) all point at 3705467a with no
 commits; lr/grainpost (#13) was not started. When they are committed and merged: their migration comes after WaveC2;
 gmpbatch's own reservation classes and DbSets must give way to the LR-011 ones already here; gmpbatch's `Gmp*`
 exception types must not break the numeric range its quantity scope relies on now that `Mixed*` members exist; and #13
@@ -437,8 +463,7 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
   raiser) whose subject is the drawdown; it is refused before `Posting:UnknownSettleMinutes` has passed since the send,
   refused while core banking holds the drawdown for its own approval (new drawdown status
   `AwaitingCoreBankingApproval`, stored by name, no migration), and a fresh read-back that finds it counts it instead.
-  Open: core banking's pending-command list (`/makercheckers`) is not read, so a drawdown core banking's own checker
-  rejected stays `AwaitingCoreBankingApproval` in the CRMS, holding its share of the limit, with no way out yet.
+  Closed by the Wave B follow-up (lr/followups, bbc8f1f7 and 2f588aed): see "Wave C: Wave B follow-ups" below.
 - LR-013 (CBS-008, CBS-R008): resolving an unknown posting as not posted is refused for an instruction still being
   sent, before `Posting:UnknownSettleMinutes` has passed since it became unsettled, when its own open difference
   (PostingOutcomeUnknown for a lost answer, PostingMissingFromCoreBanking for a send core banking said it committed) has
@@ -452,10 +477,8 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
   `SwitchProgrammes.Of(facility)`, never the portal's programme code. Before, the booking switch read "RHSHF" before a
   facility existed and "RH-SHF-DRY-2026" after, so scoping it to RHSHF let an RH-SHF loan book without approval once a
   facility was recorded. A first booking (no facility yet) now reads the case's own programme and product, so a product
-  scope holds too. The test switches honour the product argument with the production matching rule. Not changed:
-  approval programmes (the matrix, delegations, posting account mappings) still use the case's own programme code, so a
-  posting account mapping entered for RHSHF does not match an RH-SHF facility whose programme is RH-SHF-DRY-2026 (it
-  falls back to the all-programmes mapping); left for a decision.
+  scope holds too. The test switches honour the product argument with the production matching rule. Approval
+  programmes (the matrix, delegations, posting account mappings) now follow too: see "Wave C: Wave B follow-ups" below.
 - LR-012 (A2) / LR-003 (AC-17): the approval matrix seeder puts in version 1 only when the table is empty and never
   writes a version afterwards. Before, on a start with an existing matrix it wrote a "System Seeder" version for any
   action the version in force lacked and superseded the approved one, with no second person and colliding with an
@@ -778,7 +801,7 @@ Wave B (branch lr/products, 2026-12-07): product versions, programme mappings, r
 | BI-03 | Booked principal follows recognition rules | CRMS | B | `CreditFacility.ConfirmDrawdown` (BD-01: owed from core banking's confirmed disbursement) | DrawdownTests.BK_13_*, BI_03_BI_05_* | ace51c9, 18ab112 | Pass (test) |
 | BI-04 | One offer cannot book two facilities | CRMS | B | Unique OpenSlot on `FacilityBookingRequests`; unique facility per case and cycle | BookingRealDbTests.BI_04_BK_07_AC_06_*; BookingMakerCheckerTests.BK_06_BK_28_* | ace51c9, 735ad50 | Built, needs TEST check: check K |
 | BI-05 | Duplicate callback cannot duplicate principal | CRMS | B | `CreditFacility.ConfirmDrawdown` (once per drawdown and per CBS transaction), unique `CbsTransactionId` | DrawdownTests.BI_03_BI_05_*; BookingRealDbTests.BI_05_* | ace51c9, 18ab112, 735ad50 | Built, needs TEST check: check K (unit test passes) |
-| BI-06 | Timeout never triggers a second booking | CRMS | B | `FacilityBookingGate` (retry continues the same instruction), `ResolveFacilityBookingHandler`, `FacilityDrawdownExecution` | BookingPendingReconciliationSimTests.BI_06_AC_09_*; DrawdownTests.BI_06_* | ebceeef, 18ab112 | Pass (test, simulator) |
+| BI-06 | Timeout never triggers a second booking | CRMS | B | `FacilityBookingGate` (retry continues the same instruction), `ResolveFacilityBookingHandler`, `FacilityDrawdownExecution`; core banking's own maker-checker read from its command log (`IFineractDirectService.GetLoanCommandLogAsync`, GET /audits; `CoreBankingHolds`) by the staff read-back and the nightly `ServicingReconciliationJob.SettleCoreBankingHoldsAsync` | BookingPendingReconciliationSimTests.BI_06_AC_09_*; DrawdownTests.BI_06_*; CoreBankingHoldTests.* (rejected or deleted there: drawdown Failed, limit freed, audit row; approved: counted by the loan read-back; still held: waits with its age on the booking reconciliation dashboard; a held loan creation is never "no loan" and is not sent twice); FineractBookingResumeTests.CreateHeldForAChecker_IsHeldWithoutRecordingALoan, CreateStillHeldForAChecker_IsNotSentASecondTime | ebceeef, 18ab112, bbc8f1f7, 2f588aed | Built, needs TEST check: the CRMS's handling passes against the simulator; core banking's real command log is proven by check Q step 7 (the CRMS's core banking user needs READ_AUDIT) |
 | BI-07 | Withdrawn or superseded offer cannot book | CRMS | B | readiness OFFER_CURRENT | BookingReadinessTests.BK_09_BI_07_* | ebceeef, 735ad50 | Pass (test) |
 | BI-08 | Booking cannot bypass maker-checker | CRMS | B | `FacilityBookingGate` on the RH-SHF, corporate and NAMP (deployment and retry) booking paths | BookingMakerCheckerTests.BI_08_*; CorporateAndNampBookingOrderTests.BK_30_BI_08_* | ebceeef, 18ab112, 735ad50 | Pass (test) |
 | BI-09 | Supplier commitments are not drawdowns | Both | B | `FacilityDrawdown` (a supplier reference is evidence only) | DrawdownTests.BK_14_BI_09_BI_10_AC_11_* | ace51c9, 18ab112 | Pass (test): CRMS half; portal half not evidenced |
@@ -1490,7 +1513,7 @@ the orchestrator's own calling of it is LR-013's.
 | ROLE-FCC | FC checker confirms limits and gives final approval | CRMS | B | `ApprovalEngine` (limit checked at decision) | ApprovalEngineTests.MC_007_valid_FC_checker_approval_is_financially_approved, MC_014_and_SOD_005 | 21c60b24 | Pass (test) |
 | COVER | Policies for grain posting, matching, suspense, excess, refund, adjustment, reversal, settlement correction, exceptions | CRMS | B | `ApprovalMatrixVersion.StartingRules`, `ApprovalActionType` | ApprovalMatrixTests.COVER_every_action_has_a_route_and_DOD_09_reversals_and_adjustments_need_all_four | 21c60b24 | Pass (test); excess-value resolution put at all four stages pending BOA (A2) |
 | ROUTINE | Automated core banking collections: no manual stage, reconciliation only | CRMS | B | `ApprovalMatrixVersion` (AutomaticCollection, no stages) | ApprovalMatrixTests.MC_026_and_ROUTINE_routine_automated_repayment_needs_no_manual_stage | 21c60b24 | Pass (test) |
-| MATRIX | Versioned matrix (action, programme, amount band, stages, effective date), changed with maker-checker | CRMS | B | `ApprovalMatrixVersion`, `ProposeApprovalMatrixHandler`, `ApproveApprovalMatrixHandler`, Admin > Approval Matrix | ApprovalMatrixTests.MATRIX_and_DOD_02_a_new_version_needs_a_second_person_and_takes_effect_on_its_date, MATRIX_a_matrix_with_a_gap_an_overlap_or_a_manual_action_without_stages_is_refused | 21c60b24, 4552e4eb | Pass (test); page not opened in a browser |
+| MATRIX | Versioned matrix (action, programme, amount band, stages, effective date), changed with maker-checker | CRMS | B | `ApprovalMatrixVersion` (a programme's rules: its specific code, then its canonical code, then any programme), `ProposeApprovalMatrixHandler`, `ApproveApprovalMatrixHandler`, Admin > Approval Matrix | ApprovalMatrixTests.MATRIX_and_DOD_02_a_new_version_needs_a_second_person_and_takes_effect_on_its_date, MATRIX_a_matrix_with_a_gap_an_overlap_or_a_manual_action_without_stages_is_refused; ProgrammeLookupTests.The_approval_matrix_*; ProgrammeMappingTests.An_RH_SHF_facility_is_routed_by_the_canonical_programme_rule_when_it_has_no_rule_of_its_own | 21c60b24, 4552e4eb, cdc0ce27 | Pass (test); page not opened in a browser |
 | STG-1 | Stage 1: request created with type, source, borrower, facility, amount, evidence, policy version | CRMS | B | `ApprovalRequest.Create`, `CreateApprovalRequestHandler` | ApprovalEngineTests.STG_1_a_request_records_what_it_is_for_who_raised_it_and_the_matrix_version | 21c60b24 | Pass (test) |
 | STG-2 | Stage 2: IC maker recommends, returns or escalates | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.STG_2_IC_maker_may_return_or_escalate_instead_of_recommending, MC_001 | 21c60b24 | Pass (test) |
 | STG-3 | Stage 3: IC checker; FC cannot start before IC completes | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.MC_003, MC_004_FC_maker_before_IC_approval_is_blocked | 21c60b24 | Pass (test) |
@@ -1636,7 +1659,7 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | CBS-012 | Missing GL: hold | CRMS | B | `GlReconciliationService` | GL.CBS_012_a_gl_journal_still_missing_is_delayed_then_missing_and_holds_the_posting | ce4f7ac4 | Pass (test) |
 | CBS-013 | Duplicate journal: exception | CRMS | B | `GlJournalCheck` | GL.CBS_013_a_duplicated_gl_journal_is_a_reconciliation_exception | ce4f7ac4 | Pass (test) |
 | CBS-014 | Unbalanced journal: exception | CRMS | B | `GlJournalCheck` | GL.CBS_014_and_GL_BAL_an_unbalanced_gl_journal_is_a_reconciliation_exception | ce4f7ac4 | Pass (test) |
-| CBS-015 | Wrong mapping blocked | CRMS | B | `PostingReadiness` (mapping in force, version recorded) | PO.CBS_015_a_posting_with_no_approved_account_mapping_or_a_changed_one_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-015 | Wrong mapping blocked | CRMS | B | `PostingReadiness` (mapping in force, version recorded); `FinancialPostingRepository.GetActiveMappingAsync` looks up the facility's specific programme code, then its canonical code, then all programmes (`SwitchProgrammes.LookupChain`) | PO.CBS_015_a_posting_with_no_approved_account_mapping_or_a_changed_one_is_blocked; ProgrammeMappingTests.* (an RH-SHF facility with ProgrammeCode RH-SHF-DRY-2026); ProgrammeLookupTests.* | ce4f7ac4, cdc0ce27 | Pass (test) |
 | CBS-016 | Wrong currency blocked | CRMS | B | `PostingReadiness` | PO.CBS_016_and_CBS_R005_a_posting_in_the_wrong_currency_is_blocked | ce4f7ac4 | Pass (test) |
 | CBS-017 | Amount mismatch: hold | CRMS | B | `ResolveAsync`, `ReconcileAsync` | PO.CBS_017_core_banking_posting_a_different_amount_holds_the_reconciliation | ce4f7ac4 | Pass (test) |
 | CBS-018 | GL delayed: pending, not reconciled | CRMS | B | `GlPostingReconciliation.Record` (grace) | GL.CBS_018_and_CBS_R009_a_late_gl_journal_is_pending_not_reconciled_until_it_appears | ce4f7ac4 | Pass (test) |

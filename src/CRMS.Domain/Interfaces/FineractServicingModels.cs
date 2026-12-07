@@ -199,3 +199,58 @@ public record FineractTrancheRequest(long LoanId, decimal Amount, DateOnly Disbu
 /// second user there. Otherwise refused, with core banking's sentence in <see cref="Error"/>.
 /// </summary>
 public record FineractTrancheResult(bool Accepted, bool OutcomeUnknown, bool AwaitingCoreBankingApproval, string? Error);
+
+/// <summary>Where a command core banking recorded for its own maker-checker stands (its processing result).</summary>
+public enum FineractCommandState
+{
+    /// <summary>Parked for a second user in core banking: nothing applied yet.</summary>
+    AwaitingApproval,
+    /// <summary>Run: approved by core banking's checker (or never held). Read the loan back to see its effect.</summary>
+    Processed,
+    /// <summary>Core banking's checker rejected it: it never ran and never will.</summary>
+    Rejected,
+    /// <summary>Core banking marked it invalid, or answered a result the CRMS does not know.</summary>
+    Other,
+}
+
+/// <summary>
+/// One command from core banking's command log (GET /audits, the same rows /makercheckers lists while they wait), with
+/// the externalId its body carried. A command a checker deleted is gone from the log, so it is simply not listed.
+/// </summary>
+public record FineractLoggedCommand(
+    long Id, string ActionName, string EntityName, long? ResourceId, FineractCommandState State, string? ProcessingResult,
+    DateTime? MadeOnUtc, string? Maker, DateTime? CheckedOnUtc, string? Checker, string? ExternalId);
+
+/// <summary>What core banking's command log says about one write the CRMS sent under its own externalId.</summary>
+public enum FineractHeldCommandOutcome
+{
+    /// <summary>The log holds a command under the reference still waiting for core banking's checker.</summary>
+    StillHeld,
+    /// <summary>Core banking's checker approved it (it ran): the loan read-back is what counts it.</summary>
+    Approved,
+    /// <summary>Core banking's checker rejected it: it never ran.</summary>
+    Rejected,
+    /// <summary>The log holds no command under the reference: a parked one was deleted by core banking's checker.</summary>
+    NotInLog,
+}
+
+public static class FineractHeldCommands
+{
+    /// <summary>
+    /// The newest command the log holds under this externalId and what it means. Null command and
+    /// <see cref="FineractHeldCommandOutcome.NotInLog"/> when none carries it.
+    /// </summary>
+    public static (FineractHeldCommandOutcome Outcome, FineractLoggedCommand? Command) Find(IEnumerable<FineractLoggedCommand> log, string externalId)
+    {
+        var mine = log.Where(c => string.Equals(c.ExternalId?.Trim(), externalId.Trim(), StringComparison.Ordinal))
+            .OrderByDescending(c => c.Id).ToList();
+        // One still waiting wins over an older rejected one: a send after a rejection is parked again under the same reference.
+        var held = mine.FirstOrDefault(c => c.State == FineractCommandState.AwaitingApproval);
+        if (held is not null) return (FineractHeldCommandOutcome.StillHeld, held);
+        var ran = mine.FirstOrDefault(c => c.State == FineractCommandState.Processed);
+        if (ran is not null) return (FineractHeldCommandOutcome.Approved, ran);
+        var rejected = mine.FirstOrDefault(c => c.State == FineractCommandState.Rejected);
+        if (rejected is not null) return (FineractHeldCommandOutcome.Rejected, rejected);
+        return (FineractHeldCommandOutcome.NotInLog, mine.FirstOrDefault());
+    }
+}

@@ -332,14 +332,20 @@ public class ApprovalMatrixVersion : AggregateRoot
         return Result.Success();
     }
 
-    /// <summary>The rule for this action, programme and amount: the programme's own rules when it has
-    /// any, otherwise the rules for any programme. Null when none covers the amount.</summary>
+    /// <summary>The rule for this action, programme and amount: the programme's own rules when it has any (its
+    /// specific code first, such as RH-SHF-DRY-2026, then its canonical code, RHSHF), otherwise the rules for any
+    /// programme. Null when none covers the amount.</summary>
     public ApprovalMatrixRule? Find(ApprovalActionType action, string? programme, decimal amount)
     {
         var rules = Rules.Where(r => r.Action == action).ToList();
-        var code = ApprovalRoles.NormaliseProgramme(programme);
-        var own = code is null ? [] : rules.Where(r => ApprovalRoles.NormaliseProgramme(r.Programme) == code).ToList();
-        var pool = own.Count > 0 ? own : rules.Where(r => ApprovalRoles.NormaliseProgramme(r.Programme) is null).ToList();
+        var pool = rules.Where(r => ApprovalRoles.NormaliseProgramme(r.Programme) is null).ToList();
+        foreach (var code in Servicing.SwitchProgrammes.LookupChain(programme))
+        {
+            var own = rules.Where(r => Servicing.SwitchProgrammes.Specific(r.Programme) == code).ToList();
+            if (own.Count == 0) continue;
+            pool = own;
+            break;
+        }
         return pool.FirstOrDefault(r => r.Covers(amount));
     }
 
