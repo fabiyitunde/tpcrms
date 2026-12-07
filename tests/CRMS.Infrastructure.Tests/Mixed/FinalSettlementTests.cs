@@ -4,7 +4,9 @@ using CRMS.Domain.Aggregates.Posting;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
 using CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
+using CRMS.Domain.Interfaces;
 using CRMS.Infrastructure.Tests.Approvals;
+using CRMS.Infrastructure.Tests.Posting;
 
 namespace CRMS.Infrastructure.Tests.Mixed;
 
@@ -160,6 +162,59 @@ public class FinalSettlementTests
         Assert.DoesNotContain(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
         Assert.NotEqual(ExcessCaseStatus.Resolved, (await h.CasesAsync()).Single().Status);
         Assert.NotEqual(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_a_refund_core_banking_refused_can_be_retried_under_a_fresh_approval_and_posting()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 60_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var x = Assert.Single(await h.CasesAsync());
+        var proposed = await h.ProposeAsync(x.Id, ExcessTreatment.Refund);
+        Assert.True(proposed.IsSuccess, proposed.Error);
+        var firstApproval = proposed.Value.ApprovalRequestId!.Value;
+        await h.ApproveAsync(firstApproval);
+
+        // Core banking refuses the refund: nothing reaches the borrower.
+        var real = h.Sim.CreateFineractDirectService();
+        var refusing = new ScriptedCoreBanking(real)
+        {
+            OnPost = r => r.Command == "creditBalanceRefund"
+                ? Task.FromResult(new FineractWriteResult(FineractWriteOutcome.Rejected, null, 400, "{}",
+                    "{\"defaultUserMessage\":\"Payment type is not allowed\"}", "Payment type is not allowed", DateTime.UtcNow, DateTime.UtcNow, r.Command))
+                : real.PostLoanTransactionAsync(r),
+        };
+        await h.ExecuteAsync(x.Id, cbs: refusing);
+        await h.PostingWorkAsync();
+        await h.CoordinateAsync();
+        var failedPosting = (await h.AuditAsync()).Single(a => a.EntityId == x.Id && a.Action == "RefundSent");
+        Assert.DoesNotContain(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
+
+        // The case is open again, with nothing tying it to the used approval or the failed posting.
+        var reopened = (await h.CasesAsync()).Single();
+        Assert.Equal(ExcessCaseStatus.Open, reopened.Status);
+        Assert.Null(reopened.ApprovalRequestId);
+        Assert.Null(reopened.PostingInstructionId);
+        Assert.Single(await h.AuditAsync(), a => a.EntityId == x.Id && a.Action == "RefundFailed");
+
+        // A fresh proposal, a fresh approval and a fresh posting refund it.
+        var again = await h.ProposeAsync(x.Id, ExcessTreatment.Refund);
+        Assert.True(again.IsSuccess, again.Error);
+        Assert.NotEqual(firstApproval, again.Value.ApprovalRequestId);
+        await h.ApproveAsync(again.Value.ApprovalRequestId!.Value);
+        var done = await h.ExecuteAsync(x.Id);
+        Assert.True(done.IsSuccess, done.Error);
+
+        var refund = Assert.Single(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
+        Assert.Equal(60_000m, refund.Amount);
+        var final = (await h.CasesAsync()).Single();
+        Assert.Equal(ExcessCaseStatus.Resolved, final.Status);
+        var retryPosting = await h.PostingAsync(final.PostingInstructionId!.Value);
+        Assert.Equal($"{x.Reference}-R2", retryPosting.SourceTransactionId);
+        Assert.Equal(PostingStatus.Confirmed, retryPosting.Status);
+        Assert.NotNull(failedPosting);
     }
 
     [Fact]

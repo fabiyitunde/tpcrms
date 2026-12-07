@@ -21,6 +21,7 @@ namespace CRMS.Application.Servicing.Mixed;
 public class ExcessValueService
 {
     public const string Actor = "Excess value";
+    public const string RefundFailedAction = "RefundFailed";
 
     private readonly IRepaymentReservationRepository _repo;
     private readonly ICreditFacilityRepository _facilities;
@@ -195,8 +196,8 @@ public class ExcessValueService
         }
         if (i.Status is PostingStatus.Failed || i.Status == PostingStatus.Rejected && !i.IsInFlight)
         {
-            c.ExecutionFailed($"Refund posting {i.Reference} is {i.Status}: {i.StatusReason}. Retry it under the same reference.", now);
-            await AuditAsync(c, "RefundFailed", ExcessCaseStatus.Executing, null, null, now, c.ResolutionNote, ct);
+            c.ExecutionFailed($"Refund posting {i.Reference} is {i.Status}: {i.StatusReason}. Nothing was refunded; propose the refund again for a fresh approval and posting.", now);
+            await AuditAsync(c, RefundFailedAction, ExcessCaseStatus.Executing, null, null, now, c.ResolutionNote, ct);
             return true;
         }
         return false;
@@ -236,10 +237,17 @@ public class ExcessValueService
         // Check the treatment fits the case before anything is raised.
         var fits = c.CheckTreatment(treatment);
         if (fits.IsFailure) return Result.Failure<ExcessValueCase>(fits.Error);
+        // A refund that failed before is retried under a fresh source, so its new approval carries a new posting.
+        var source = c.Reference;
+        if (treatment == ExcessTreatment.Refund && c.ExcessType == ExcessValueType.Overpayment)
+        {
+            var failed = (await _repo.GetAuditAsync(c.FacilityId, ct)).Count(a => a.EntityId == c.Id && a.Action == RefundFailedAction);
+            source = c.RefundSourceKey(failed);
+        }
 
-        var raised = await _raise.Handle(new CreateApprovalRequestCommand(ActionFor(treatment), c.FacilityId, null, c.Amount,
+        var raised =await _raise.Handle(new CreateApprovalRequestCommand(ActionFor(treatment), c.FacilityId, null, c.Amount,
             $"{treatment} of {c.ExcessType.ToString().ToLowerInvariant()} excess {c.Reference} ({c.Amount:N2} {c.Currency}). {note}".Trim(),
-            userId, userName, null, c.Reference, null, subject, c.CorrelationId, $"XS-{c.Id:N}-{c.Version}"), ct);
+            userId, userName, null, source, null, subject, c.CorrelationId, $"XS-{c.Id:N}-{c.Version}"), ct);
         if (!raised.IsSuccess) return Result.Failure<ExcessValueCase>(raised.Error ?? "The approval request could not be raised.");
 
         // The approval handler saved its own row; read the case again in case that save reset what this context tracked.
@@ -283,8 +291,15 @@ public class ExcessValueService
         if (treatment == ExcessTreatment.Refund && c.ExcessType == ExcessValueType.Overpayment)
         {
             if (c.PostingInstructionId is { } existingId && await _postings.GetAsync(existingId, ct) is { } existing)
-                return Result.Success(c);
-            var draft = new PostingInstructionDraft(FinancialTransactionType.RefundOrExcess, PostingSourceSystem.Crms, c.Reference, facility.Id,
+            {
+                // Already with the orchestrator: follow it. A refund that failed for good reopens the case for a fresh try.
+                if (c.Status == ExcessCaseStatus.Executing && await FollowRefundAsync(facility, c, existing, Now, ct))
+                    await _repo.TrySaveAsync(ct);
+                return c.Status == ExcessCaseStatus.Open
+                    ? Result.Failure<ExcessValueCase>(c.ResolutionNote ?? $"Refund posting {existing.Reference} failed; propose the refund again.")
+                    : Result.Success(c);
+            }
+            var draft = new PostingInstructionDraft(FinancialTransactionType.RefundOrExcess, PostingSourceSystem.Crms, approval.SourceTransactionId ?? c.Reference, facility.Id,
                 facility.FacilityReference, ApprovalProgrammes.Of(facility), facility.BorrowerPartyId, c.Amount, c.Currency, CreditFacility.BankDate(Now),
                 approvalId, approval.Version, Narrative: $"Refund of overpayment {c.Reference}");
             await _repo.TrySaveAsync(ct);
