@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CRMS.Application.Commodity;
 
-internal static class CommodityGate
+public static class CommodityGate
 {
     public static string ProgrammeOf(string? programme) => SwitchProgrammes.Canonical(programme) ?? SwitchProgrammes.Rhshf;
 
