@@ -73,7 +73,7 @@ public class LoanApplication : AggregateRoot
     /// When an officer started booking this application in core banking, null when no booking is
     /// under way. Set before anything is sent and cleared once the disbursement is recorded (or core
     /// banking refused without creating a loan), so a loan core banking creates always finds the
-    /// application still at Disbursement. Only set with Servicing:ClaimStageBeforeBooking on.
+    /// application still at Disbursement. Only set with the ClaimStageBeforeBooking financial switch on.
     /// </summary>
     public DateTime? CoreBankingBookingClaimedAt { get; private set; }
     public Guid? CoreBankingBookingClaimedByUserId { get; private set; }

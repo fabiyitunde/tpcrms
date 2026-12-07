@@ -17,14 +17,13 @@ namespace CRMS.Infrastructure.Tests.Servicing;
 
 /// <summary>
 /// FACILITY_BOOKED on the RH-SHF outbox (CRMS-LR-003, CRMSQA#10 and #14), and the loan number on the
-/// final outcome: both behind Servicing:PortalEventsEnabled, which is off unless the bank turns it on.
+/// final outcome: both behind the ServicingPortalEventsEnabled financial switch, which is off unless two
+/// people turn it on. The one switch also holds servicing updates in the outbox while it is off.
 /// </summary>
 public class FacilityPortalEventTests
 {
-    private sealed class Switches(bool on) : IServicingSwitches
-    {
-        public bool PortalEventsEnabled => on;
-    }
+    private static TestSwitches Switches(bool on) =>
+        on ? new TestSwitches(FinancialSwitchNames.ServicingPortalEventsEnabled) : new TestSwitches();
 
     private sealed class CapturingCallback : IRhshfCallbackService
     {
@@ -51,12 +50,13 @@ public class FacilityPortalEventTests
     }
 
     private static FacilityBookedCallbackHandler Handler(CRMSDbContext db, bool on) =>
-        new(new RhshfCallbackAttemptRepository(db), new Switches(on), db, NullLogger<FacilityBookedCallbackHandler>.Instance);
+        new(new RhshfCallbackAttemptRepository(db), Switches(on), new CreditFacilityRepository(db), db,
+            NullLogger<FacilityBookedCallbackHandler>.Instance);
 
     private static RhshfCallbackDispatcher Dispatcher(CRMSDbContext db, CapturingCallback callback, bool on) =>
         new(db, new RhshfCreditProfileRepository(db), new RhshfCallbackAttemptRepository(db), new RhshfOfferRepository(db),
             callback, db, new FakeRhshfPublicUrlProvider(), NullLogger<RhshfCallbackDispatcher>.Instance,
-            new CreditFacilityRepository(db), new Switches(on));
+            new CreditFacilityRepository(db), Switches(on));
 
     [Fact]
     public async Task SwitchOff_NothingIsQueued()

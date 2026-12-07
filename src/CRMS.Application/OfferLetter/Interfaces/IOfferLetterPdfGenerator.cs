@@ -37,7 +37,7 @@ public record OfferLetterData(
     string ScheduleSource,
     int Version,
     // Printed under the repayment summary when the schedule is the CRMS's estimate rather than core
-    // banking's (Servicing:ProductMethodWording). Null prints nothing.
+    // banking's (the ProductMethodWording financial switch). Null prints nothing.
     string? EstimateNotice = null
 );
 

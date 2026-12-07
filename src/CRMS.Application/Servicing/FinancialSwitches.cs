@@ -17,6 +17,14 @@ public interface IFinancialSwitches
     Task<bool> IsOnAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default);
 }
 
+public static class FinancialSwitchesExtensions
+{
+    /// <summary>Whether an environment-wide switch is on; a handler built without the registry (an older
+    /// test, a tool) reads every switch as off, the behaviour before the switch.</summary>
+    public static Task<bool> SwitchedOnAsync(this IFinancialSwitches? switches, string name, CancellationToken ct = default) =>
+        switches is null ? Task.FromResult(false) : switches.IsOnAsync(name, null, null, ct);
+}
+
 /// <summary>The name of the environment this host runs in, as switches are approved for it
 /// (configuration Servicing:EnvironmentName, else the host environment).</summary>
 public interface IServicingEnvironment
@@ -82,7 +90,9 @@ public record FinancialSwitchDto(
     string? PendingRequestedByName,
     DateTime? PendingRequestedAt,
     int Revision,
-    List<FinancialSwitchChangeDto> History);
+    List<FinancialSwitchChangeDto> History,
+    /// <summary>The heading Admin > Financial Controls lists it under.</summary>
+    string Group = FinancialSwitchNames.Groups.RepaymentModule);
 
 public record FinancialSwitchesView(string EnvironmentName, List<FinancialSwitchDto> Switches);
 
@@ -121,7 +131,7 @@ internal static class FinancialSwitchMapper
     {
         var def = FinancialSwitchNames.Find(s.Name);
         return new FinancialSwitchDto(
-            s.Name, def?.Label ?? s.Name, s.Description,
+            s.Name, def?.Label ?? s.Name, def?.Description ?? s.Description,
             s.IsOn, s.IsOn && string.Equals(s.Environment, env, StringComparison.OrdinalIgnoreCase),
             s.Environment, s.ProgrammeScope, s.ProductScope, s.ApprovalReference, s.DeactivationProcedure,
             s.ActivatedAt, s.ActivatedByName, s.DeactivatedAt, s.DeactivatedByName,
@@ -130,7 +140,8 @@ internal static class FinancialSwitchMapper
             s.Revision,
             history.Select(h => new FinancialSwitchChangeDto(
                 h.Action.ToString(), h.IsOnBefore, h.IsOnAfter, h.Environment, h.ProgrammeScope, h.ProductScope,
-                h.ApprovalReference, h.Reason, h.ActorName, h.OccurredAt, h.Revision)).ToList());
+                h.ApprovalReference, h.Reason, h.ActorName, h.OccurredAt, h.Revision)).ToList(),
+            def?.Group ?? FinancialSwitchNames.Groups.RepaymentModule);
     }
 }
 

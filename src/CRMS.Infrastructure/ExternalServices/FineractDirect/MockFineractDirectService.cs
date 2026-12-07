@@ -1,4 +1,6 @@
 using CRMS.Application.Common;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Common;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -12,17 +14,25 @@ namespace CRMS.Infrastructure.ExternalServices.FineractDirect;
 public class MockFineractDirectService : IFineractDirectService
 {
     private readonly ILogger _logger;
-    private readonly bool _perPeriodRate;
+    private readonly bool? _perPeriodRate;
+    private readonly IFinancialSwitches? _switches;
 
     /// <summary>Stands in for core banking's externalId uniqueness index (process-lifetime only).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> BookedLoansByExternalId = new();
 
-    public MockFineractDirectService(ILogger<MockFineractDirectService> logger, ServicingEstimateSettings? servicing = null)
-        : this((ILogger)logger, servicing?.PerPeriodEstimateRate ?? false) { }
+    public MockFineractDirectService(ILogger<MockFineractDirectService> logger, IFinancialSwitches? switches = null)
+        : this((ILogger)logger, switches) { }
 
-    /// <param name="perPeriodRate">Charge interest for the whole repayment period
-    /// (<see cref="ServicingEstimateSettings.PerPeriodEstimateRate"/>); off charges one month's.</param>
-    public MockFineractDirectService(ILogger logger, bool perPeriodRate = false)
+    /// <param name="switches">Read on each estimate for the PerPeriodEstimateRate switch: on charges
+    /// interest for the whole repayment period; off, or without a registry, one month's.</param>
+    public MockFineractDirectService(ILogger logger, IFinancialSwitches? switches)
+    {
+        _logger = logger;
+        _switches = switches;
+    }
+
+    /// <param name="perPeriodRate">Fixes the reading of the PerPeriodEstimateRate switch, for tests.</param>
+    public MockFineractDirectService(ILogger logger, bool perPeriodRate)
     {
         _logger = logger;
         _perPeriodRate = perPeriodRate;
@@ -69,8 +79,14 @@ public class MockFineractDirectService : IFineractDirectService
         };
     }
 
-    public Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(
+    public async Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(
         ScheduleCalculationRequest request, CancellationToken ct = default)
+    {
+        var perPeriod = _perPeriodRate ?? await _switches.SwitchedOnAsync(FinancialSwitchNames.PerPeriodEstimateRate, ct);
+        return Calculate(request, perPeriod);
+    }
+
+    private Result<ProposedRepaymentSchedule> Calculate(ScheduleCalculationRequest request, bool perPeriod)
     {
         _logger.LogInformation("MockFineract: Calculating schedule (principal={Principal}, repayments={N}, rate={Rate})",
             request.Principal, request.NumberOfRepayments, request.InterestRatePerPeriod);
@@ -79,7 +95,7 @@ public class MockFineractDirectService : IFineractDirectService
         var principal = request.Principal;
         var numRepayments = request.NumberOfRepayments;
 
-        var periodicRate = PeriodicRate(request, _perPeriodRate);
+        var periodicRate = PeriodicRate(request, perPeriod);
 
         decimal totalInterest = 0;
         decimal totalFees = 0;
@@ -93,8 +109,8 @@ public class MockFineractDirectService : IFineractDirectService
 
             for (int i = 1; i <= numRepayments; i++)
             {
-                var fromDate = DueDate(request, i - 1, _perPeriodRate);
-                var dueDate = DueDate(request, i, _perPeriodRate);
+                var fromDate = DueDate(request, i - 1, perPeriod);
+                var dueDate = DueDate(request, i, perPeriod);
 
                 var principalDue = i == numRepayments ? outstanding : principalPerPeriod;
                 outstanding -= principalDue;
@@ -122,8 +138,8 @@ public class MockFineractDirectService : IFineractDirectService
 
                 for (int i = 1; i <= numRepayments; i++)
                 {
-                    var fromDate = DueDate(request, i - 1, _perPeriodRate);
-                    var dueDate = DueDate(request, i, _perPeriodRate);
+                    var fromDate = DueDate(request, i - 1, perPeriod);
+                    var dueDate = DueDate(request, i, perPeriod);
 
                     var interestDue = Math.Round(outstanding * periodicRate, 2);
                     var principalDue = i == numRepayments ? outstanding : Math.Round(emi - interestDue, 2);
@@ -150,8 +166,8 @@ public class MockFineractDirectService : IFineractDirectService
 
                 for (int i = 1; i <= numRepayments; i++)
                 {
-                    var fromDate = DueDate(request, i - 1, _perPeriodRate);
-                    var dueDate = DueDate(request, i, _perPeriodRate);
+                    var fromDate = DueDate(request, i - 1, perPeriod);
+                    var dueDate = DueDate(request, i, perPeriod);
 
                     var interestDue = Math.Round(outstanding * periodicRate, 2);
                     var principalDue = i == numRepayments ? outstanding : principalPerPeriod;
@@ -181,7 +197,7 @@ public class MockFineractDirectService : IFineractDirectService
             Installments: installments
         );
 
-        return Task.FromResult(Result.Success(result));
+        return Result.Success(result);
     }
 
     public Task<Result<ClientAccountSummary>> GetClientAccountsAsync(long clientId, CancellationToken ct = default)

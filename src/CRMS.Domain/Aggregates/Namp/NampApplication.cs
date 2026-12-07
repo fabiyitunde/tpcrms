@@ -676,6 +676,20 @@ public class NampApplication : AggregateRoot
         return Result.Success();
     }
 
+    /// <summary>
+    /// The stage check for retrying a core banking booking (CRMSQA#7, FIX-04): the deploy path's check,
+    /// widened to applications already Active, since those deployed before booking was required can
+    /// still have their loan booked from the Loan Account tab. Any other stage (cancelled, closed,
+    /// declined, still in appraisal) refuses before anything is sent.
+    /// </summary>
+    public Result CheckReadyForCoreBankingRetry()
+    {
+        if (Status is not (NampApplicationStatus.Deployment or NampApplicationStatus.Active))
+            return Result.Failure(
+                $"The application is at {Status}, not Deployment or Active, so nothing has been sent to the Core Banking System.");
+        return Result.Success();
+    }
+
     public Result ConfirmDeployment(Guid userId, bool gpsActivated, string? note)
     {
         if (Status != NampApplicationStatus.Deployment)

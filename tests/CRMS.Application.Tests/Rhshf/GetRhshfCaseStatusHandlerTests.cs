@@ -250,6 +250,8 @@ public class GetRhshfCaseStatusHandlerTests
         public Task<IReadOnlyList<RhshfCallbackAttempt>> GetByProfileAsync(Guid rhshfCreditProfileId, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<RhshfCallbackAttempt>>(_sent.Where(a => a.RhshfCreditProfileId == rhshfCreditProfileId).ToList());
         public Task AddAsync(RhshfCallbackAttempt attempt, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> FacilityBookedRaisedAsync(Guid rhshfCreditProfileId, Guid creditFacilityId, DateTime since, CancellationToken ct = default)
+            => Task.FromResult(false);
     }
 
     // ── eventType, actionDeadline, schemaVersion (CRMSQA#3 Slice A, CRMSQA#1) ─────────────────────

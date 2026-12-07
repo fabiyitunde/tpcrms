@@ -320,7 +320,7 @@ public enum RhshfCallbackEventType
     CorrectionSubmitted,
     OfferAccepted,
     /// <summary>The loan was booked and disbursed in core banking (CRMS-LR-003). Sent only while
-    /// Servicing:PortalEventsEnabled is on.</summary>
+    /// the ServicingPortalEventsEnabled financial switch is on.</summary>
     FacilityBooked,
     /// <summary>Servicing updates (CRMS-LR-006, LR-010). Each has a payload of its own, frozen when it
     /// was raised (ServicingPortalEvent), and is sent only while the ServicingPortalEventsEnabled

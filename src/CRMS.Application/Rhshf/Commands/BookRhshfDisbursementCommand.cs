@@ -5,7 +5,6 @@ using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
-using Microsoft.Extensions.Options;
 
 namespace CRMS.Application.Rhshf.Commands;
 
@@ -21,7 +20,7 @@ namespace CRMS.Application.Rhshf.Commands;
 /// and the bank pays each supplier from there itself, outside the CRMS. The FAC's BoaAccountNumber
 /// is only ever used for repayment collection.
 /// <para>
-/// With Servicing:RhshfBookOnAcceptedOfferTerms on (CRMSQA#6, #7), the rate and tenor booked are the
+/// With the RhshfBookOnAcceptedOfferTerms financial switch on (CRMSQA#6, #7), the rate and tenor booked are the
 /// ones recorded on the offer the FAC accepted, and the booking is refused when the product no longer
 /// carries them. One booked loan per case and cycle is held by a unique index; an officer who loses
 /// the race to book is shown the booking the other made.
@@ -37,7 +36,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     private readonly IUnitOfWork _uow;
     private readonly IRhshfOfferRepository _offerRepo;
     private readonly IRhshfDisbursementLookup _bookings;
-    private readonly ServicingOptions _servicing;
+    private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
 
     // The facility record is kept beside the booking, never instead of it; without a recorder (older
@@ -47,7 +46,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
 
     public BookRhshfDisbursementHandler(
         IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow,
-        IRhshfOfferRepository offerRepo, IRhshfDisbursementLookup bookings, IOptions<ServicingOptions> servicing,
+        IRhshfOfferRepository offerRepo, IRhshfDisbursementLookup bookings, IFinancialSwitches switches,
         IFacilityBookingRecorder? facilities = null)
     {
         _repo = repo;
@@ -56,7 +55,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         _uow = uow;
         _offerRepo = offerRepo;
         _bookings = bookings;
-        _servicing = servicing.Value;
+        _switches = switches;
         _facilities = facilities;
     }
 
@@ -111,7 +110,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
 
         var tenorMonths = terms.Value.TenorMonths;
         var annualRate = fineractProduct.AnnualInterestRate;
-        if (_servicing.RhshfBookOnAcceptedOfferTerms)
+        if (await _switches.IsOnAsync(FinancialSwitchNames.RhshfBookOnAcceptedOfferTerms, ct: ct))
         {
             // The accepted offer is the FAC's agreement; the product is only where core banking keeps
             // the terms. Book on the offer's, and refuse outright when the product has moved, rather

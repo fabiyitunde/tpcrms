@@ -2290,7 +2290,8 @@ public partial class ApplicationService
         try
         {
             // CRMSQA#8: the schedule issued with the letter, or core banking's, labelled honestly.
-            if (_sp.GetRequiredService<CRMS.Application.Common.ServicingEstimateSettings>().CoreBankingScheduleDownload)
+            if (await _sp.GetRequiredService<CRMS.Application.Servicing.IFinancialSwitches>()
+                    .IsOnAsync(CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.CoreBankingScheduleDownload))
             {
                 var handler = _sp.GetRequiredService<CRMS.Application.OfferLetter.Queries.DownloadOfferScheduleHandler>();
                 var result = await handler.Handle(new CRMS.Application.OfferLetter.Queries.DownloadOfferScheduleQuery(
@@ -2374,7 +2375,8 @@ public partial class ApplicationService
         try
         {
             // CRMSQA#8: the KFS issued with the offer, never a rebuilt one.
-            if (_sp.GetRequiredService<CRMS.Application.Common.ServicingEstimateSettings>().StoredKfsDownload)
+            if (await _sp.GetRequiredService<CRMS.Application.Servicing.IFinancialSwitches>()
+                    .IsOnAsync(CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.StoredKfsDownload))
             {
                 var handler = _sp.GetRequiredService<CRMS.Application.OfferLetter.Queries.DownloadOfferKfsHandler>();
                 var result = await handler.Handle(new CRMS.Application.OfferLetter.Queries.DownloadOfferKfsQuery(offerLetterId));

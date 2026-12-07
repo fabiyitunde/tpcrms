@@ -1,6 +1,7 @@
 using CRMS.Application.Rhshf.Interfaces;
 using CRMS.Application.Rhshf.Webhooks;
 using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using CRMS.Infrastructure.Persistence;
@@ -39,7 +40,7 @@ public class RhshfCallbackDispatcher
     private readonly IRhshfPublicUrlProvider _urls;
     private readonly ILogger<RhshfCallbackDispatcher> _logger;
     private readonly ICreditFacilityRepository? _facilities;
-    private readonly IServicingSwitches? _switches;
+    private readonly IFinancialSwitches? _switches;
 
     public RhshfCallbackDispatcher(
         CRMSDbContext db,
@@ -51,7 +52,7 @@ public class RhshfCallbackDispatcher
         IRhshfPublicUrlProvider urls,
         ILogger<RhshfCallbackDispatcher> logger,
         ICreditFacilityRepository? facilities = null,
-        IServicingSwitches? switches = null)
+        IFinancialSwitches? switches = null)
     {
         _facilities = facilities;
         _switches = switches;
@@ -65,20 +66,47 @@ public class RhshfCallbackDispatcher
         _logger = logger;
     }
 
+    /// <returns>How many due attempts were sent or given up on; one held by its switch is not counted.</returns>
     public async Task<int> ProcessDueAttemptsAsync(CancellationToken ct = default)
     {
         var due = await _attemptRepo.GetDueAsync(DateTime.UtcNow, ct);
+        var processed = 0;
         foreach (var attempt in due)
-            await ProcessAttemptAsync(attempt.Id, ct);
+            if (await ProcessAttemptAsync(attempt.Id, ct))
+                processed++;
 
-        return due.Count;
+        return processed;
     }
 
-    public async Task ProcessAttemptAsync(Guid attemptId, CancellationToken ct = default)
+    /// <returns>False when the attempt was held back (its switch is off) or no longer exists.</returns>
+    public async Task<bool> ProcessAttemptAsync(Guid attemptId, CancellationToken ct = default)
     {
         var attempt = await _db.RhshfCallbackAttempts.FindAsync([attemptId], ct);
         if (attempt is null)
-            return;
+            return false;
+
+        // A servicing update is sent only while ServicingPortalEventsEnabled is on now, not just when it
+        // was raised: switched off since, it waits untouched, keeps its place and its attempt count, and
+        // goes when the switch is on again (CRMS-LR-006). Case-status updates are never held.
+        if (attempt.IsServicingUpdate && !await PortalEventsOnAsync(attempt, ct))
+        {
+            _logger.LogDebug("RH-SHF callback {EventId} ({EventType}) held: servicing portal events are switched off",
+                attempt.EventId, attempt.EventType);
+            return false;
+        }
+
+        // L6-ORDER at send time too: a repayment, balance or settlement update waits while the case's
+        // FACILITY_BOOKED is still waiting to go (or to be retried), so the portal hears of the loan first.
+        if (attempt.ServicingPortalEventId is not null
+            && await _db.RhshfCallbackAttempts.AsNoTracking().AnyAsync(x =>
+                x.RhshfCreditProfileId == attempt.RhshfCreditProfileId
+                && x.EventType == RhshfCallbackEventType.FacilityBooked
+                && !x.Succeeded && x.NextRetryAt != null, ct))
+        {
+            _logger.LogDebug("RH-SHF callback {EventId} ({EventType}) held: FACILITY_BOOKED for the case has not gone yet",
+                attempt.EventId, attempt.EventType);
+            return false;
+        }
 
         var profile = await _profileRepo.GetByIdAsync(attempt.RhshfCreditProfileId, ct);
         if (profile is null)
@@ -88,7 +116,7 @@ public class RhshfCallbackDispatcher
                 attemptId, attempt.RhshfCreditProfileId);
             attempt.RecordResult(succeeded: false, responseStatusCode: null);
             await _uow.SaveChangesAsync(ct);
-            return;
+            return true;
         }
 
         var payload = attempt.ServicingPortalEventId is { } servicingEventId
@@ -100,7 +128,7 @@ public class RhshfCallbackDispatcher
                 attemptId, attempt.ServicingPortalEventId);
             attempt.RecordResult(succeeded: false, responseStatusCode: null);
             await _uow.SaveChangesAsync(ct);
-            return;
+            return true;
         }
         var result = await _callbackService.SendAsync(profile.CallbackUrl, payload, ct);
 
@@ -127,6 +155,37 @@ public class RhshfCallbackDispatcher
         }
 
         await _uow.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>The facility a servicing update is about: the stored event's, or for FACILITY_BOOKED the one
+    /// its event id names, else the case's current cycle (an attempt raised before the id named it).</summary>
+    private async Task<CreditFacility?> FacilityOfAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt, int? currentCycle, CancellationToken ct)
+    {
+        if (_facilities is null)
+            return null;
+        if (attempt.ServicingPortalEventId is { } servicingEventId)
+        {
+            var facilityId = await _db.ServicingPortalEvents.AsNoTracking()
+                .Where(e => e.Id == servicingEventId).Select(e => (Guid?)e.FacilityId).FirstOrDefaultAsync(ct);
+            return facilityId is { } id ? await _facilities.GetByIdAsync(id, ct) : null;
+        }
+        if (attempt.FacilityBookedFacilityId is { } named && await _facilities.GetByIdAsync(named, ct) is { } facility)
+            return facility;
+        return currentCycle is { } cycle
+            ? await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, attempt.RhshfCreditProfileId, cycle, ct)
+            : null;
+    }
+
+    private async Task<bool> PortalEventsOnAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt, CancellationToken ct)
+    {
+        if (_switches is null)
+            return false;
+        var cycle = attempt.FacilityBookedFacilityId is null && attempt.ServicingPortalEventId is null
+            ? (await _profileRepo.GetByIdAsync(attempt.RhshfCreditProfileId, ct))?.CurrentCycleNumber
+            : null;
+        var facility = await FacilityOfAsync(attempt, cycle, ct);
+        return await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility?.Programme, facility?.ProductCode, ct);
     }
 
     /// <summary>A servicing update (repayment, balance, settlement) sends exactly what was raised: it
@@ -147,14 +206,21 @@ public class RhshfCallbackDispatcher
         // configuration, and the builder lives in Application.
         var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
 
-        // The facility rides on FACILITY_BOOKED, which is only ever queued while the switch was on, and
-        // gives the final outcome its loan number while the switch is on now.
-        var loanDetails = _switches?.PortalEventsEnabled == true;
-        var facility = _facilities is not null
-                       && (attempt.EventType == RhshfCallbackEventType.FacilityBooked
-                           || (loanDetails && attempt.EventType == RhshfCallbackEventType.Decided))
-            ? await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, ct)
-            : null;
+        // The facility rides on FACILITY_BOOKED, which is only ever sent while the switch is on, and gives
+        // the final outcome its loan number while the switch is on for it now.
+        Domain.Aggregates.Servicing.CreditFacility? facility = null;
+        var loanDetails = false;
+        if (_facilities is not null && attempt.EventType == RhshfCallbackEventType.FacilityBooked)
+        {
+            facility = await FacilityOfAsync(attempt, profile.CurrentCycleNumber, ct);
+            loanDetails = true;
+        }
+        else if (_facilities is not null && _switches is not null && attempt.EventType == RhshfCallbackEventType.Decided)
+        {
+            var current = await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, ct);
+            loanDetails = await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, current?.Programme, current?.ProductCode, ct);
+            facility = loanDetails ? current : null;
+        }
 
         return RhshfWebhookPayloadBuilder.Build(
             profile, attempt.EventType, attempt.EventId, attempt.EventOccurredAt, offer,

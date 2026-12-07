@@ -5,7 +5,7 @@ namespace CRMS.Application.OfferLetter.Services;
 
 /// <summary>
 /// What a corporate offer letter, its schedule and its KFS say about how the loan is repaid and where
-/// the schedule came from. With <see cref="ServicingEstimateSettings.ProductMethodWording"/> off it is
+/// the schedule came from. With the ProductMethodWording financial switch off it is
 /// the old fixed wording; on, it follows the core banking product and says plainly when the schedule
 /// is the CRMS's estimate (CRMSQA#8).
 /// </summary>
@@ -19,9 +19,9 @@ public sealed record OfferScheduleWording(
     string? KfsAmortizationMethod)
 {
     public static OfferScheduleWording For(
-        ServicingEstimateSettings settings, FineractLoanProduct? product, ProposedRepaymentSchedule schedule)
+        bool productMethodWording, FineractLoanProduct? product, ProposedRepaymentSchedule schedule)
     {
-        if (!settings.ProductMethodWording)
+        if (!productMethodWording)
             return new("Monthly", "Equal Installments (EMI)", schedule.SourceLabel, null, null, null);
 
         // The estimate follows the product's repayment pattern too, so the product describes either.

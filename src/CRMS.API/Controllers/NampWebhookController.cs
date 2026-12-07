@@ -30,7 +30,7 @@ public class NampWebhookController : ControllerBase
     private readonly ILocationRepository _locationRepo;
     private readonly NampSettings _settings;
     private readonly ILogger<NampWebhookController> _logger;
-    private readonly ServicingEstimateSettings _servicing;
+    private readonly CRMS.Application.Servicing.IFinancialSwitches? _switches;
 
     public NampWebhookController(
         INampStagingRepository stagingRepo,
@@ -41,7 +41,7 @@ public class NampWebhookController : ControllerBase
         ILocationRepository locationRepo,
         IOptions<NampSettings> settings,
         ILogger<NampWebhookController> logger,
-        ServicingEstimateSettings? servicing = null)
+        CRMS.Application.Servicing.IFinancialSwitches? switches = null)
     {
         _stagingRepo = stagingRepo;
         _nampAppRepo = nampAppRepo;
@@ -51,7 +51,7 @@ public class NampWebhookController : ControllerBase
         _locationRepo = locationRepo;
         _settings = settings.Value;
         _logger = logger;
-        _servicing = servicing ?? new ServicingEstimateSettings();
+        _switches = switches;
     }
 
     /// <summary>
@@ -307,7 +307,7 @@ public class NampWebhookController : ControllerBase
     private async Task<NampPortalOfferDetails> BuildOfferDetailsAsync(NampApplication app, CancellationToken ct)
     {
         // Shared with the tests; the instalment and the missing-rate rule follow the Servicing switches.
-        var figures = await NampOfferFigures.BuildAsync(app, _fineract, _servicing, _logger, ct);
+        var figures = await NampOfferFigures.BuildAsync(app, _fineract, _switches, _logger, ct);
 
         return new NampPortalOfferDetails
         {
@@ -779,10 +779,10 @@ public sealed class NampPortalOfferDetails
     public decimal? ApprovedAmount { get; set; }
     public int? ApprovedTenorMonths { get; set; }
     /// <summary>The annual rate core banking set for the loan. Null when none has been read yet (only
-    /// with Servicing:NampRequireInterestRate on; before, 9% was assumed), and then no figures are sent.</summary>
+    /// with the NampRequireInterestRate financial switch on; before, 9% was assumed), and then no figures are sent.</summary>
     public decimal? InterestRatePerAnnum { get; set; }
     /// <summary>The instalment the offer letter prints: the schedule's average instalment with
-    /// Servicing:NampPortalInstalmentAsLetter on, the first instalment with it off.</summary>
+    /// the NampPortalInstalmentAsLetter financial switch on, the first instalment with it off.</summary>
     public decimal? MonthlyInstallment { get; set; }
     public decimal? TotalInterest { get; set; }
     public decimal? TotalRepayable { get; set; }

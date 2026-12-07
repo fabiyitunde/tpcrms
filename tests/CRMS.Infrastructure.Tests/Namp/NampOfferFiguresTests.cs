@@ -1,3 +1,5 @@
+using CRMS.Infrastructure.Tests.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Application.Common;
 using CRMS.Application.Namp.Services;
 using CRMS.Domain.Aggregates.Namp;
@@ -60,13 +62,13 @@ public class NampOfferFiguresTests
         return app;
     }
 
-    private Task<NampOfferFigures> Build(NampApplication app, ServicingEstimateSettings settings) =>
+    private Task<NampOfferFigures> Build(NampApplication app, CRMS.Application.Servicing.IFinancialSwitches settings) =>
         NampOfferFigures.BuildAsync(app, _fineract.Object, settings, NullLogger.Instance, CancellationToken.None);
 
     [Fact]
     public async Task Instalment_IsTheLettersAverage_WithTheSwitchOn()
     {
-        var figures = await Build(App(12m), new ServicingEstimateSettings { NampPortalInstalmentAsLetter = true });
+        var figures = await Build(App(12m), new TestSwitches(FinancialSwitchNames.NampPortalInstalmentAsLetter));
 
         Assert.Equal(319_500m, figures.Instalment); // (336,000 + 327,000 + 309,000 + 306,000) / 4
         Assert.Equal(78_000m, figures.TotalInterest);
@@ -77,7 +79,7 @@ public class NampOfferFiguresTests
     [Fact]
     public async Task Instalment_IsTheFirst_WithTheSwitchOff()
     {
-        var figures = await Build(App(12m), new ServicingEstimateSettings());
+        var figures = await Build(App(12m), new TestSwitches());
 
         Assert.Equal(336_000m, figures.Instalment);
     }
@@ -98,7 +100,7 @@ public class NampOfferFiguresTests
     [Fact]
     public async Task UsesTheProductRate_AndTheBookingsTerms()
     {
-        await Build(App(14m), new ServicingEstimateSettings { NampRequireInterestRate = true });
+        await Build(App(14m), new TestSwitches(FinancialSwitchNames.NampRequireInterestRate));
 
         Assert.Equal(14m, _asked!.InterestRatePerAnnum);
         Assert.Equal(7, _asked.ProductId);
@@ -110,7 +112,7 @@ public class NampOfferFiguresTests
     [Fact]
     public async Task MissingRate_WithTheSwitchOn_SendsNoFigures_AndAssumesNothing()
     {
-        var figures = await Build(App(productRate: null), new ServicingEstimateSettings { NampRequireInterestRate = true });
+        var figures = await Build(App(productRate: null), new TestSwitches(FinancialSwitchNames.NampRequireInterestRate));
 
         Assert.Null(figures.InterestRatePerAnnum);
         Assert.Null(figures.Instalment);
@@ -122,7 +124,7 @@ public class NampOfferFiguresTests
     [Fact]
     public async Task MissingRate_WithTheSwitchOff_StillAssumesNinePercent()
     {
-        var figures = await Build(App(productRate: null), new ServicingEstimateSettings());
+        var figures = await Build(App(productRate: null), new TestSwitches());
 
         Assert.Equal(9m, figures.InterestRatePerAnnum);
         Assert.Equal(9m, _asked!.InterestRatePerAnnum);

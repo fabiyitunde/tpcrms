@@ -1,6 +1,7 @@
 using CRMS.Application.Common;
 using CRMS.Application.OfferLetter.Interfaces;
 using CRMS.Application.OfferLetter.Services;
+using CRMS.Application.Servicing;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using OL = CRMS.Domain.Aggregates.OfferLetter;
@@ -37,7 +38,7 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
     private readonly IKfsPdfGenerator _kfsGenerator;
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly ServicingEstimateSettings _servicing;
+    private readonly CRMS.Application.Servicing.IFinancialSwitches? _switches;
 
     public GenerateOfferLetterHandler(
         ILoanApplicationRepository loanAppRepository,
@@ -50,9 +51,9 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
         IKfsPdfGenerator kfsGenerator,
         IFileStorageService fileStorage,
         IUnitOfWork unitOfWork,
-        ServicingEstimateSettings? servicing = null)
+        CRMS.Application.Servicing.IFinancialSwitches? switches = null)
     {
-        _servicing = servicing ?? new ServicingEstimateSettings();
+        _switches = switches;
         _loanAppRepository = loanAppRepository;
         _productRepository = productRepository;
         _committeeRepository = committeeRepository;
@@ -106,7 +107,9 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
             return ApplicationResult<OfferLetterResultDto>.Failure($"Failed to calculate repayment schedule: {scheduleResult.Error}");
 
         var schedule = scheduleResult.Value;
-        var wording = OfferScheduleWording.For(_servicing, await CoreBankingProductAsync(fineractProductId, ct), schedule);
+        var methodWording = await _switches.SwitchedOnAsync(CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.ProductMethodWording, ct);
+        var wording = OfferScheduleWording.For(methodWording,
+            methodWording ? await CoreBankingProductAsync(fineractProductId, ct) : null, schedule);
 
         // Get committee conditions
         var committeeReview = await _committeeRepository.GetByLoanApplicationIdAsync(request.LoanApplicationId, ct);
@@ -291,7 +294,7 @@ public class GenerateOfferLetterHandler : IRequestHandler<GenerateOfferLetterCom
     /// is switched on. Null when there is none or core banking does not answer.</summary>
     private async Task<FineractLoanProduct?> CoreBankingProductAsync(int fineractProductId, CancellationToken ct)
     {
-        if (!_servicing.ProductMethodWording || fineractProductId <= 0)
+        if (fineractProductId <= 0)
             return null;
         var product = await _fineractService.GetLoanProductAsync(fineractProductId, ct);
         return product.IsSuccess ? product.Value : null;

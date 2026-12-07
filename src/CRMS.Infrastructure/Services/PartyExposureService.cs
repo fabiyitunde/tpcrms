@@ -2,6 +2,8 @@ using System.Reflection;
 using CRMS.Application.Common;
 using CRMS.Application.PartyExposure;
 using CRMS.Application.Rhshf.Webhooks;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Aggregates.PartyExposure;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
@@ -37,7 +39,7 @@ public class PartyExposureService : IPartyExposureService
     private readonly IRhshfOfferRepository _rhshfOffers;
     private readonly IFineractDirectService _coreBanking;
     private readonly PartyExposureSettings _settings;
-    private readonly CoreBankingFactSettings _facts;
+    private readonly IFinancialSwitches? _switches;
     private readonly string _hashKey;
     private readonly ILogger<PartyExposureService> _logger;
 
@@ -49,14 +51,14 @@ public class PartyExposureService : IPartyExposureService
         IOptions<PartyExposureSettings> settings,
         IOptions<RhshfSettings> rhshfSettings,
         ILogger<PartyExposureService> logger,
-        CoreBankingFactSettings? facts = null)
+        IFinancialSwitches? switches = null)
     {
         _db = db;
         _rhshfProfiles = rhshfProfiles;
         _rhshfOffers = rhshfOffers;
         _coreBanking = coreBanking;
         _settings = settings.Value;
-        _facts = facts ?? new CoreBankingFactSettings();
+        _switches = switches;
         _hashKey = ResolveHashKey(_settings, rhshfSettings.Value);
         _logger = logger;
     }
@@ -352,6 +354,7 @@ public class PartyExposureService : IPartyExposureService
             var offer = await _rhshfOffers.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
             creditStatus[id] = RhshfPortalStateBuilder.Build(profile, offer, null, null).CreditStatus;
         }
+        var coreBankingDate = await _switches.SwitchedOnAsync(FinancialSwitchNames.RhshfCoreBankingDisbursementDate, ct);
 
         return Merge(found.Select(f => (Key: (f.CaseId, f.Type, f.Role, f.Bvn, f.Nin, f.Nuban), f.Matched, f.Guarantee, f.Since, f.Ended)))
             .Where(m => cases.ContainsKey(m.Key.CaseId))
@@ -365,7 +368,7 @@ public class PartyExposureService : IPartyExposureService
                     PartyExposureRules.RhshfStatus(c.Status, c.InternalStage),
                     creditStatus.GetValueOrDefault(c.Id),
                     c.ApprovedAmount, loan?.DisbursedAmount, m.Guarantee,
-                    c.CreatedAt, c.DecidedAt, loan is null ? null : RhshfDisbursedAt(loan.BookedAt, loan.CoreBankingDisbursedOn), c.UpdatedAt,
+                    c.CreatedAt, c.DecidedAt, loan is null ? null : RhshfDisbursedAt(coreBankingDate, loan.BookedAt, loan.CoreBankingDisbursedOn), c.UpdatedAt,
                     loan?.FineractLoanId, loan?.FineractLoanAccountNumber,
                     m.Key.Bvn, m.Key.Nin, m.Key.Nuban ?? (m.Key.Type == RelationshipTypes.Borrower ? c.BoaAccountNumber : null),
                     m.Matched, m.Since, m.Ended);
@@ -376,8 +379,8 @@ public class PartyExposureService : IPartyExposureService
     /// <summary>An RH-SHF loan's disbursement date: core banking's once that is switched on and known
     /// (CRMSQA#9), otherwise when the officer booked it, as before. Core banking's is a calendar date,
     /// sent as midnight UTC.</summary>
-    private DateTime? RhshfDisbursedAt(DateTime bookedAt, DateOnly? coreBankingDisbursedOn)
-        => _facts.RhshfCoreBankingDisbursementDate && coreBankingDisbursedOn is { } on
+    private static DateTime? RhshfDisbursedAt(bool coreBankingDate, DateTime bookedAt, DateOnly? coreBankingDisbursedOn)
+        => coreBankingDate && coreBankingDisbursedOn is { } on
             ? on.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
             : bookedAt;
 
@@ -419,6 +422,10 @@ public class PartyExposureService : IPartyExposureService
         if (loanIds.Count == 0)
             return result;
 
+        // Read once, before the reads below run side by side: the switch lives in the same database
+        // context, which must not be used concurrently.
+        var overdueFromCoreBanking = await _switches.SwitchedOnAsync(FinancialSwitchNames.ExposureOverdueFromCoreBanking, ct);
+
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(_settings.LiveBalanceBudgetMs);
 
@@ -432,7 +439,7 @@ public class PartyExposureService : IPartyExposureService
                 var d = detail.Value;
                 // Core banking's arrears figures, so Farmer 360 agrees with what the NAMP partner is
                 // sent (CRMSQA#9); the CRMS's own sum of the schedule until that is switched on.
-                if (_facts.ExposureOverdueFromCoreBanking)
+                if (overdueFromCoreBanking)
                     return (id, (LiveBalance?)PartyExposureRules.BalanceFromCoreBanking(d, DateTime.UtcNow));
                 return (id, (LiveBalance?)PartyExposureRules.BalanceFrom(
                     d.Summary.PrincipalDisbursed, d.Summary.TotalOutstanding, d.MaturityDate,

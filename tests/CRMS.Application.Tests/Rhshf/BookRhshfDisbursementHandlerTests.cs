@@ -353,7 +353,9 @@ public class BookRhshfDisbursementHandlerTests
             .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
         var history = await new CRMS.Application.Rhshf.Queries.GetRhshfDisbursementHistoryHandler(
-                repo, new FakeNames(), new CRMS.Application.Common.CoreBankingFactSettings { RhshfCoreBankingDisbursementDate = switchedOn })
+                repo, new FakeNames(), switchedOn
+                    ? new CRMS.Application.Tests.Common.TestFinancialSwitches(FinancialSwitchNames.RhshfCoreBankingDisbursementDate)
+                    : new CRMS.Application.Tests.Common.TestFinancialSwitches())
             .Handle(new CRMS.Application.Rhshf.Queries.GetRhshfDisbursementHistoryQuery(profile.Reference));
 
         var row = Assert.Single(history.Data!);
@@ -370,8 +372,10 @@ public class BookRhshfDisbursementHandlerTests
 
     // ── Booking on the accepted offer's terms (CRMSQA#6, #7) ─────────────────────────────────────
 
-    private static IOptions<ServicingOptions> Switches(bool bookOnAcceptedOfferTerms = false)
-        => Options.Create(new ServicingOptions { RhshfBookOnAcceptedOfferTerms = bookOnAcceptedOfferTerms });
+    private static CRMS.Application.Servicing.IFinancialSwitches Switches(bool bookOnAcceptedOfferTerms = false)
+        => bookOnAcceptedOfferTerms
+            ? new CRMS.Application.Tests.Common.TestFinancialSwitches(FinancialSwitchNames.RhshfBookOnAcceptedOfferTerms)
+            : new CRMS.Application.Tests.Common.TestFinancialSwitches();
 
     private static FakeFineractDirectService BookingFineract(decimal productRate, int repaymentEvery = 9) => new()
     {

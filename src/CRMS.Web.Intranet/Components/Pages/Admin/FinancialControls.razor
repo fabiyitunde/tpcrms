@@ -62,7 +62,10 @@ else if (tab == "switches")
     }
     else
     {
-        @foreach (var s in view.Switches)
+        @foreach (var group in view.Switches.GroupBy(s => s.Group))
+        {
+        <h2 class="fc-group">@group.Key</h2>
+        @foreach (var s in group)
         {
             var mine = s.PendingRequestedByUserId == CurrentUserId;
             <div class="card fc-card">
@@ -183,6 +186,7 @@ else if (tab == "switches")
                 </details>
             </div>
         }
+        }
     }
 }
 else
@@ -289,6 +293,8 @@ else
     .fc-tab.on { border-color: var(--primary-600); background: var(--primary-50); color: var(--primary-700); font-weight: 500; }
     .fc-card { padding: var(--space-5) var(--space-6); margin-bottom: var(--space-4); }
     .fc-head { display: flex; justify-content: space-between; gap: var(--space-4); }
+    .fc-group { font-size: var(--text-base); font-weight: 600; color: var(--gray-600); margin: var(--space-6) 0 var(--space-3); text-transform: uppercase; letter-spacing: .04em; }
+    .fc-group:first-child { margin-top: 0; }
     .fc-title { font-size: var(--text-lg); margin: 0; }
     .fc-code { font-size: var(--text-xs); color: var(--gray-500); }
     .fc-desc { color: var(--gray-500); font-size: var(--text-sm); margin: 4px 0 0; max-width: 760px; }

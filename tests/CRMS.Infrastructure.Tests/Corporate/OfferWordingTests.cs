@@ -27,7 +27,7 @@ public class OfferWordingTests
     [Fact]
     public void Off_KeepsTheOldFixedWording()
     {
-        var wording = OfferScheduleWording.For(new ServicingEstimateSettings(), Product(every: 3, interest: "Flat"), Schedule(false));
+        var wording = OfferScheduleWording.For(false, Product(every: 3, interest: "Flat"), Schedule(false));
 
         Assert.Equal("Monthly", wording.RepaymentFrequency);
         Assert.Equal("Equal Installments (EMI)", wording.AmortizationMethod);
@@ -39,7 +39,7 @@ public class OfferWordingTests
     [Fact]
     public void On_FollowsTheProduct()
     {
-        var on = new ServicingEstimateSettings { ProductMethodWording = true };
+        const bool on = true;
         var wording = OfferScheduleWording.For(on, Product(every: 3, amortization: "Equal principal payments", interest: "Flat"), Schedule(true));
 
         Assert.Equal("Quarterly", wording.RepaymentFrequency);
@@ -52,7 +52,7 @@ public class OfferWordingTests
     [Fact]
     public void On_AnEstimateSaysSo()
     {
-        var wording = OfferScheduleWording.For(new ServicingEstimateSettings { ProductMethodWording = true }, null, Schedule(false));
+        var wording = OfferScheduleWording.For(true, null, Schedule(false));
 
         Assert.Equal("CRMS estimate", wording.ScheduleSource);
         Assert.Equal(RepaymentMethodWording.EstimateNotice, wording.EstimateNotice);

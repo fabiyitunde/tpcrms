@@ -12,7 +12,7 @@ using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using CRMS.Domain.Aggregates.Servicing;
 
 namespace CRMS.Application.Namp.Commands;
 
@@ -550,7 +550,7 @@ public class RatifyNampDecisionHandler
     private readonly INampDocumentTemplateRepository _templateRepo;
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _uow;
-    private readonly ServicingEstimateSettings _servicing;
+    private readonly IFinancialSwitches? _switches;
 
     public RatifyNampDecisionHandler(
         INampApplicationRepository repo,
@@ -563,9 +563,9 @@ public class RatifyNampDecisionHandler
         IFileStorageService fileStorage,
         INampStageAuthorizer auth,
         IUnitOfWork uow,
-        ServicingEstimateSettings? servicing = null)
+        IFinancialSwitches? switches = null)
     {
-        _servicing = servicing ?? new ServicingEstimateSettings();
+        _switches = switches;
         _repo = repo;
         _productRepo = productRepo;
         _fineractService = fineractService;
@@ -636,7 +636,8 @@ public class RatifyNampDecisionHandler
                 $"Failed to calculate repayment schedule: {scheduleResult.Error}");
 
         var schedule = scheduleResult.Value;
-        var scheduleSource = _servicing.ProductMethodWording
+        var methodWording = await _switches.SwitchedOnAsync(FinancialSwitchNames.ProductMethodWording, ct);
+        var scheduleSource = methodWording
             ? RepaymentMethodWording.Source(schedule.FromCoreBanking)
             : schedule.SourceLabel;
         // The same figure the portal is sent (NampOfferFigures), so letter and portal agree.
@@ -697,9 +698,9 @@ public class RatifyNampDecisionHandler
             ScheduleSource: scheduleSource,
             RenderedIntro: offerTemplate?.RenderBody(tokenVars),
             RenderedConditions: offerTemplate?.RenderConditions(tokenVars),
-            RepaymentFrequency: _servicing.ProductMethodWording ? RepaymentMethodWording.Frequency(fineractProduct) : null,
-            AmortizationMethod: _servicing.ProductMethodWording ? RepaymentMethodWording.Method(fineractProduct) : null,
-            EstimateNotice: _servicing.ProductMethodWording && !schedule.FromCoreBanking ? RepaymentMethodWording.EstimateNotice : null
+            RepaymentFrequency: methodWording ? RepaymentMethodWording.Frequency(fineractProduct) : null,
+            AmortizationMethod: methodWording ? RepaymentMethodWording.Method(fineractProduct) : null,
+            EstimateNotice: methodWording && !schedule.FromCoreBanking ? RepaymentMethodWording.EstimateNotice : null
         );
 
         var pdfBytes = await _pdfGenerator.GenerateAsync(offerData, ct);
@@ -1181,7 +1182,7 @@ public class ConfirmNampDeploymentHandler
     private readonly IFineractDirectService _fineractService;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<ConfirmNampDeploymentHandler> _logger;
-    private readonly ServicingOptions _servicing;
+    private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
 
     public ConfirmNampDeploymentHandler(
@@ -1191,7 +1192,7 @@ public class ConfirmNampDeploymentHandler
         IFineractDirectService fineractService,
         IUnitOfWork uow,
         ILogger<ConfirmNampDeploymentHandler> logger,
-        IOptions<ServicingOptions> servicing,
+        IFinancialSwitches switches,
         IFacilityBookingRecorder? facilities = null)
     {
         _repo           = repo;
@@ -1200,7 +1201,7 @@ public class ConfirmNampDeploymentHandler
         _fineractService = fineractService;
         _uow            = uow;
         _logger         = logger;
-        _servicing      = servicing.Value;
+        _switches       = switches;
         _facilities     = facilities;
     }
 
@@ -1215,7 +1216,8 @@ public class ConfirmNampDeploymentHandler
 
         // The stage check ConfirmDeployment makes, made before booking rather than after (CRMSQA#7): a
         // loan booked for an application that then cannot be deployed was left with nothing recording it.
-        if (_servicing.ClaimStageBeforeBooking)
+        var claimStage = await _switches.IsOnAsync(FinancialSwitchNames.ClaimStageBeforeBooking, ct: ct);
+        if (claimStage)
         {
             var ready = app.CheckReadyForCoreBankingBooking();
             if (ready.IsFailure) return ApplicationResult<NampApplicationDto>.Failure(ready.Error);
@@ -1314,7 +1316,7 @@ public class ConfirmNampDeploymentHandler
         var result = app.ConfirmDeployment(request.UserId, request.GpsActivated, request.Note);
         if (result.IsFailure)
         {
-            if (!_servicing.ClaimStageBeforeBooking)
+            if (!claimStage)
                 return ApplicationResult<NampApplicationDto>.Failure(result.Error);
 
             // The loan is booked and disbursed whatever happens to the deployment step, so keep its
@@ -1361,6 +1363,7 @@ public class RetryNampFineractBookingHandler
     private readonly IUnitOfWork _uow;
     private readonly ILogger<RetryNampFineractBookingHandler> _logger;
     private readonly IFacilityBookingRecorder? _facilities;
+    private readonly IFinancialSwitches? _switches;
 
     public RetryNampFineractBookingHandler(
         INampApplicationRepository repo,
@@ -1369,8 +1372,10 @@ public class RetryNampFineractBookingHandler
         IFineractDirectService fineractService,
         IUnitOfWork uow,
         ILogger<RetryNampFineractBookingHandler> logger,
-        IFacilityBookingRecorder? facilities = null)
+        IFacilityBookingRecorder? facilities = null,
+        IFinancialSwitches? switches = null)
     {
+        _switches        = switches;
         _repo            = repo;
         _auth            = auth;
         _productRepo     = productRepo;
@@ -1394,6 +1399,14 @@ public class RetryNampFineractBookingHandler
         if (app.FineractDisbursedOn.HasValue)
             return ApplicationResult<NampApplicationDto>.Failure(
                 "This loan has already been disbursed in the Core Banking System.");
+
+        // The deploy path's stage check, made here too before anything goes to core banking (CRMSQA#7,
+        // FIX-04): a retry must not book a loan for an application that was since cancelled or closed.
+        if (await _switches.SwitchedOnAsync(FinancialSwitchNames.ClaimStageBeforeBooking, ct))
+        {
+            var ready = app.CheckReadyForCoreBankingRetry();
+            if (ready.IsFailure) return ApplicationResult<NampApplicationDto>.Failure(ready.Error);
+        }
 
         // Re-try resolving FineractClientId if it was never set
         if (app.FineractClientId is null)

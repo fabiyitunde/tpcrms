@@ -93,9 +93,8 @@ public static class DependencyInjection
         services.AddScoped<IRoleRepository, RoleRepository>();
         services.AddScoped<IPermissionRepository, PermissionRepository>();
         services.Configure<Identity.JwtSettings>(configuration.GetSection("JwtSettings"));
-        // Loan-servicing corrections (CRMSQA#6, #7). Every switch defaults off; see ServicingOptions.
-        services.Configure<Application.Common.ServicingOptions>(
-            configuration.GetSection(Application.Common.ServicingOptions.SectionName));
+        // The loan-servicing corrections (CRMSQA#6-#9) are financial switches (FinancialSwitchNames), read
+        // from the database where they are used, not configuration: two people turn each one on.
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IAuthService, AuthService>();
@@ -104,10 +103,6 @@ public static class DependencyInjection
         // bodies, status, timing — at Information (secrets redacted, headers never logged).
         // Toggle with ThirdPartyApi:LogPayloads (default on).
         services.AddTransient<ThirdPartyApiLoggingHandler>();
-
-        // Estimate fixes from CRMSQA#8, each off until turned on (Servicing__<Name>=true).
-        services.AddSingleton(configuration.GetSection(Application.Common.ServicingEstimateSettings.SectionName).Get<Application.Common.ServicingEstimateSettings>()
-            ?? new Application.Common.ServicingEstimateSettings());
 
         // Core Banking — real CBS API or mock based on config
         var cbsSection = configuration.GetSection(CoreBankingSettings.SectionName);
@@ -391,9 +386,6 @@ public static class DependencyInjection
         
         // Reporting
         services.AddScoped<IReportingService, ReportingService>();
-
-        // Core banking's own figures in place of the CRMS's (CRMSQA#9), each off until switched on.
-        services.AddSingleton(configuration.GetSection(Application.Common.CoreBankingFactSettings.SectionName).Get<Application.Common.CoreBankingFactSettings>() ?? new Application.Common.CoreBankingFactSettings());
 
         // Party-exposure lookup for the portal's Farmer 360 (CRMSQA#4) — read-only, all three tracks
         services.Configure<Application.PartyExposure.PartyExposureSettings>(
@@ -1047,9 +1039,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Queries.GetRhshfCaseStatusHandler>();
 
         // Loan servicing (CRMS-LR-003): the facility record every booking path keeps, its readiness
-        // check, and FACILITY_BOOKED on the RH-SHF outbox. Switches under "Servicing", all off by default.
-        // ServicingOptions itself is bound once, with the booking corrections above.
-        services.AddSingleton<Application.Servicing.IServicingSwitches, Services.Servicing.ServicingSwitches>();
+        // check, and FACILITY_BOOKED on the RH-SHF outbox, behind the ServicingPortalEventsEnabled switch.
         services.AddScoped<ICreditFacilityRepository, Persistence.Repositories.Servicing.CreditFacilityRepository>();
         services.AddScoped<Application.Servicing.IFacilityBookingRecorder, Application.Servicing.FacilityBookingRecorder>();
         services.AddScoped<Application.Servicing.GetFacilityByTrackSourceHandler>();

@@ -1,4 +1,6 @@
 using CRMS.Application.Common;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Aggregates.Namp;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -10,7 +12,7 @@ namespace CRMS.Application.Namp.Services;
 /// interest and total repayable, from the schedule of the loan deployment will book.
 /// </summary>
 /// <param name="InterestRatePerAnnum">Null only when no rate is known and
-/// <see cref="ServicingEstimateSettings.NampRequireInterestRate"/> is on.</param>
+/// the <see cref="FinancialSwitchNames.NampRequireInterestRate"/> switch is on.</param>
 /// <param name="Available">True when a schedule was calculated. Still true for the CRMS's estimate,
 /// as the portal has always read it; whether to tell the portal which kind it got is the portal
 /// team's call.</param>
@@ -34,13 +36,13 @@ public sealed record NampOfferFigures(
     public const decimal LegacyAssumedRate = 9m;
 
     public static async Task<NampOfferFigures> BuildAsync(
-        NampApplication app, IFineractDirectService fineract, ServicingEstimateSettings settings,
+        NampApplication app, IFineractDirectService fineract, IFinancialSwitches? switches,
         ILogger logger, CancellationToken ct)
     {
         decimal? rate = app.ApprovedInterestRate ?? app.FineractNominalInterestRate;
         if (rate is null)
         {
-            if (settings.NampRequireInterestRate)
+            if (await switches.SwitchedOnAsync(FinancialSwitchNames.NampRequireInterestRate, ct))
             {
                 // No rate has been read from core banking, so there is nothing true to show: say so
                 // rather than quote 9%.
@@ -68,7 +70,7 @@ public sealed record NampOfferFigures(
                 if (result.IsSuccess)
                 {
                     var schedule = result.Value;
-                    instalment = settings.NampPortalInstalmentAsLetter
+                    instalment = await switches.SwitchedOnAsync(FinancialSwitchNames.NampPortalInstalmentAsLetter, ct)
                         ? LetterInstalment(schedule)
                         : schedule.Installments.FirstOrDefault(i => i.PeriodNumber == 1)?.TotalDue;
                     totalInterest = schedule.TotalInterest;
