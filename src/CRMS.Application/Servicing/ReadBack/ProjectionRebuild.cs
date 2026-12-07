@@ -219,7 +219,7 @@ public class RequestProjectionRebuildHandler : IRequestHandler<RequestProjection
         if (facility is null)
             return ApplicationResult<ProjectionRebuildDto>.Failure("That facility was not found.");
         // Part of reconciling the CRMS's record, so it goes with that switch.
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return ApplicationResult<ProjectionRebuildDto>.Failure("Servicing reconciliation is switched off, so balances are not rebuilt.");
         var latest = await _repo.GetLatestProjectionAsync(facility.Id, ct);
         if (latest is null)
@@ -308,10 +308,10 @@ public class ConfirmProjectionRebuildHandler : IRequestHandler<ConfirmProjection
         await _repo.AddProjectionAsync(added, ct);
 
         if (facility.Track == FacilityTrack.Rhshf
-            && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
+            && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
         {
             PortalBalanceTotals? totals = null;
-            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, facility.Programme, facility.ProductCode, ct))
+            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
                 totals = ServicingPortalVocabulary.Totals(facility, added,
                     status == ServicingReconciliationStatus.Clean ? added.AsOf : await _repo.GetLastReconciledAtAsync(facility.Id, ct));
             await _portal.RaiseAsync(facility, RhshfCallbackEventType.BalanceUpdated,

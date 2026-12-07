@@ -174,7 +174,7 @@ public class ScheduleVersionRecorder : IScheduleVersionRecorder
         string? correlationId, CancellationToken ct)
     {
         if (facility.Track != FacilityTrack.Rhshf
-            || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
+            || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return;
         var known = new HashSet<string>(StringComparer.Ordinal);
         if (superseded is not null)

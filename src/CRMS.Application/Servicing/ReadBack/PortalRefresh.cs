@@ -69,7 +69,7 @@ public class RequestPortalRefreshHandler : IRequestHandler<RequestPortalRefreshC
                 $"Read from core banking at {latest.AsOf:HH:mm} UTC; it is read again at most every {(int)interval.TotalMinutes} minutes.",
                 latest.AsOf + interval));
 
-        var reconcile = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, f.Programme, f.ProductCode, ct);
+        var reconcile = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
         try
         {
             var counts = await _sync.SyncAsync(f, new ServicingSyncContext(null, $"portal_refresh_{requestId ?? Guid.NewGuid().ToString("N")}", reconcile), ct);

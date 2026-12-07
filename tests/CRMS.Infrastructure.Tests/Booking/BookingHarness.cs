@@ -144,7 +144,7 @@ internal sealed class BookingHarness
         new NampApplicationRepository(db), new LoanApplicationRepository(db), new LoanProductRepository(db), new OfferLetterRepository(db));
 
     public FacilityBookingGate Gate(CRMSDbContext db) => new(new CreditFacilityRepository(db), new FacilityBookingRequestRepository(db), Switches,
-        RoleRepo(), Readiness(db), ApprovalGate(db), new ApprovalRepository(db), NullLogger<FacilityBookingGate>.Instance, Events(db));
+        RoleRepo(), Readiness(db), ApprovalGate(db), new ApprovalRepository(db), NullLogger<FacilityBookingGate>.Instance, Events(db), Origins(db));
 
     public FacilityBookingRecorder Recorder(CRMSDbContext db, IFineractDirectService cbs) => new(new CreditFacilityRepository(db), db,
         NullLogger<FacilityBookingRecorder>.Instance, null, cbs, Switches, new FacilityBookingRequestRepository(db), Events(db));

@@ -22,6 +22,56 @@ public class BookingMakerCheckerTests
     }
 
     [Fact]
+    public async Task BK_25_A_switch_scoped_to_RHSHF_holds_once_the_facility_carries_the_portal_programme_code()
+    {
+        // As Financial Controls offers it: the booking switch limited to the RHSHF programme. The facility the raise
+        // records carries the portal's programme code (RH-SHF-DRY-2026); the switch must read the same for it.
+        var h = new BookingHarness(nameof(BK_25_A_switch_scoped_to_RHSHF_holds_once_the_facility_carries_the_portal_programme_code));
+        await h.SeedAsync();
+        h.Switches.On[FinancialSwitchNames.FacilityBookingMakerChecker] = [SwitchProgrammes.Rhshf];
+
+        var raised = await h.RaiseAsync();
+        Assert.True(raised.IsSuccess, raised.Error);
+        Assert.Equal("RH-SHF-DRY-2026", (await h.FacilityAsync())!.Programme);
+
+        var booked = await h.BookAsync();
+
+        Assert.False(booked.IsSuccess);
+        Assert.Contains("independent approval", booked.Error);
+        Assert.Equal(0, h.LoanCreates);
+    }
+
+    [Fact]
+    public async Task BK_25_A_switch_scoped_to_the_product_holds_a_first_booking_before_any_facility_exists()
+    {
+        var h = new BookingHarness(nameof(BK_25_A_switch_scoped_to_the_product_holds_a_first_booking_before_any_facility_exists));
+        await h.SeedAsync();
+        h.Switches.On[FinancialSwitchNames.FacilityBookingMakerChecker] = [SwitchProgrammes.Rhshf];
+        h.Switches.Products[FinancialSwitchNames.FacilityBookingMakerChecker] = [Servicing.FacilityTestCases.RhshfProduct(BookingHarness.CbsProductId).Code];
+        Assert.Null(await h.FacilityAsync());
+
+        var booked = await h.BookAsync();
+
+        Assert.False(booked.IsSuccess);
+        Assert.Contains("approved by a second person", booked.Error);
+        Assert.Equal(0, h.LoanCreates);
+    }
+
+    [Fact]
+    public async Task BK_25_A_switch_scoped_to_another_programme_or_product_lets_the_old_booking_run()
+    {
+        var h = new BookingHarness(nameof(BK_25_A_switch_scoped_to_another_programme_or_product_lets_the_old_booking_run));
+        await h.SeedAsync();
+        h.Switches.On[FinancialSwitchNames.FacilityBookingMakerChecker] = [SwitchProgrammes.Rhshf];
+        h.Switches.Products[FinancialSwitchNames.FacilityBookingMakerChecker] = ["SOME-OTHER-PRODUCT"];
+
+        var booked = await h.BookAsync();
+
+        Assert.True(booked.IsSuccess, booked.Error);
+        Assert.Equal(1, h.LoanCreates);
+    }
+
+    [Fact]
     public async Task FR_005_FR_018_A_booking_request_carries_its_offer_amount_evidence_correlation_and_key()
     {
         var h = await OnAsync(nameof(FR_005_FR_018_A_booking_request_carries_its_offer_amount_evidence_correlation_and_key));

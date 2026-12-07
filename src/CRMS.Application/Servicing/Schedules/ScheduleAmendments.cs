@@ -141,7 +141,7 @@ public class RequestScheduleAmendmentHandler : IRequestHandler<RequestScheduleAm
         var facility = await _facilities.GetByIdAsync(request.FacilityId, ct);
         if (facility is null)
             return ApplicationResult<ScheduleAmendmentDto>.Failure("Facility not found.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return ApplicationResult<ScheduleAmendmentDto>.Failure("Schedule versions are not switched on for this loan, so its schedule cannot be changed from the CRMS.");
 
         var (allowed, roles, refusal) = await _approval.CanRequestAsync(request.UserId, ct);
@@ -550,7 +550,7 @@ public class ScheduleAmendmentExecutor
             x.Clear(null, now);
 
         if (facility.Track == FacilityTrack.Rhshf
-            && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
+            && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
         {
             var known = new HashSet<string>(StringComparer.Ordinal);
             if (active is not null)

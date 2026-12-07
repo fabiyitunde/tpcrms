@@ -1,5 +1,6 @@
 using CRMS.Domain.Common;
 using CRMS.Domain.Constants;
+using CRMS.Domain.Enums;
 
 namespace CRMS.Domain.Aggregates.Servicing;
 
@@ -111,7 +112,7 @@ public class FinancialSwitch : AggregateRoot
         if (turnOn && string.IsNullOrWhiteSpace(approvalReference))
             return Result.Failure("Turning a financial switch on needs the bank's approval reference.");
 
-        var programmes = NormaliseScope(programmeScope);
+        var programmes = NormaliseProgrammeScope(programmeScope);
         var products = NormaliseScope(productScope);
         var env = environment.Trim();
 
@@ -237,8 +238,24 @@ public class FinancialSwitch : AggregateRoot
     public bool AppliesTo(string environment, string? programme, string? product) =>
         IsOn
         && string.Equals(Environment, environment?.Trim(), StringComparison.OrdinalIgnoreCase)
-        && ScopeAllows(ProgrammeScope, programme)
-        && ScopeAllows(ProductScope, product);
+        && ScopesAllow(ProgrammeScope, ProductScope, programme, product);
+
+    /// <summary>
+    /// Whether a switch limited to <paramref name="programmeScope"/> and <paramref name="productScope"/> (null for no
+    /// limit) applies to this programme and product. Programmes are compared by their canonical switch code
+    /// (<see cref="SwitchProgrammes.Canonical"/>), so a scope of RHSHF covers an RH-SHF case whose portal programme code
+    /// is RH-SHF-DRY-2026. A limited scope is off for a caller that names no programme (or product).
+    /// </summary>
+    public static bool ScopesAllow(string? programmeScope, string? productScope, string? programme, string? product)
+    {
+        if (programmeScope is not null)
+        {
+            var wanted = SwitchProgrammes.Canonical(programme);
+            if (wanted is null || !SplitScope(programmeScope).Any(s => SwitchProgrammes.Canonical(s) == wanted))
+                return false;
+        }
+        return ScopeAllows(productScope, product);
+    }
 
     public IReadOnlyList<string> ProgrammeScopeList => SplitScope(ProgrammeScope);
     public IReadOnlyList<string> ProductScopeList => SplitScope(ProductScope);
@@ -277,6 +294,51 @@ public class FinancialSwitch : AggregateRoot
             .ToList();
         return codes.Count == 0 ? null : string.Join(",", codes);
     }
+
+    /// <summary>As <see cref="NormaliseScope"/>, with each programme stored as its canonical switch code:
+    /// "RH-SHF-DRY-2026, namp" becomes "NAMP,RHSHF".</summary>
+    public static string? NormaliseProgrammeScope(string? scope) =>
+        NormaliseScope(scope is null ? null : string.Join(",",
+            scope.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(SwitchProgrammes.Canonical)));
+}
+
+/// <summary>
+/// The one programme code a financial switch is scoped by, on every track: RHSHF, NAMP or CORPORATE, as Admin >
+/// Financial Controls shows them (a later programme such as CPF keeps its own code). A switch is always read through
+/// this, never through a programme code as a case or the portal spells it (an RH-SHF case carries the portal's
+/// programme code, such as RH-SHF-DRY-2026), so a switch scoped before a facility exists reads the same after.
+/// </summary>
+public static class SwitchProgrammes
+{
+    public const string Rhshf = "RHSHF";
+    public const string Namp = "NAMP";
+    public const string Corporate = "CORPORATE";
+
+    /// <summary>The canonical code for a programme as written anywhere; null for none.</summary>
+    public static string? Canonical(string? programme)
+    {
+        if (string.IsNullOrWhiteSpace(programme)) return null;
+        var code = programme.Trim().ToUpperInvariant();
+        var compact = new string(code.Where(char.IsLetterOrDigit).ToArray());
+        if (compact.StartsWith(Rhshf, StringComparison.Ordinal)) return Rhshf;
+        if (compact.StartsWith(Namp, StringComparison.Ordinal)) return Namp;
+        if (compact == Corporate) return Corporate;
+        return code;
+    }
+
+    /// <summary>The track's own programme, for a case whose facility does not yet say otherwise.</summary>
+    public static string Of(FacilityTrack track) => track switch
+    {
+        FacilityTrack.Rhshf => Rhshf,
+        FacilityTrack.Namp => Namp,
+        _ => Corporate,
+    };
+
+    /// <summary>The programme a case or facility of this track carries, as its canonical switch code.</summary>
+    public static string Of(FacilityTrack track, string? programme) => Canonical(programme) ?? Of(track);
+
+    /// <summary>A facility's canonical switch programme; null when there is no facility.</summary>
+    public static string? Of(CreditFacility? facility) => facility is null ? null : Of(facility.Track, facility.Programme);
 }
 
 /// <summary>

@@ -38,7 +38,7 @@ public class ScheduleVersionAtBookingHandler : IDomainEventHandler<CreditFacilit
         var facility = await _facilities.GetByIdAsync(domainEvent.CreditFacilityId, ct);
         if (facility?.CbsLoanId is not { } loanId)
             return;
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return;
 
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);

@@ -203,7 +203,7 @@ public class PortalFacilityResolver
 
     /// <summary>Whether a portal-contract switch is on for this facility's programme and product.</summary>
     public Task<bool> SwitchOnAsync(string name, CreditFacility facility, CancellationToken ct) =>
-        _switches.IsOnAsync(name, facility.Programme, facility.ProductCode, ct);
+        _switches.IsOnAsync(name, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
 
     public async Task<(CreditFacility? Facility, PortalServicingRefusal? Refusal, string? Message)> ResolveAsync(
         PortalServicingRequest request, CancellationToken ct)
@@ -222,7 +222,7 @@ public class PortalFacilityResolver
             || !string.Equals(facility.BorrowerPartyId.Trim(), request.FacId.Trim(), StringComparison.OrdinalIgnoreCase))
             return (null, PortalServicingRefusal.NotFound, NotFoundMessage);
 
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility.Programme, facility.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return (null, PortalServicingRefusal.NotEnabled, NotEnabledMessage);
 
         return (facility, null, null);
@@ -484,7 +484,7 @@ public static class PortalScheduleVersions
 
     /// <summary>Whether the portal's schedule reads are served from recorded schedule versions.</summary>
     public static async Task<bool> ServedFromVersionsAsync(IFinancialSwitches? switches, CreditFacility f, CancellationToken ct) =>
-        switches is not null && await switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, f.Programme, f.ProductCode, ct);
+        switches is not null && await switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     /// <summary>A version's lines, with what core banking last reported paid against each (matched on period
     /// and due date) when a read is given; unpaid otherwise.</summary>

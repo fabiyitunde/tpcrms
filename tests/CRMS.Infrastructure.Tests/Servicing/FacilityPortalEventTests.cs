@@ -145,7 +145,7 @@ public class FacilityPortalEventTests
     private sealed class ProgrammeSwitches(string programme) : IFinancialSwitches
     {
         public Task<bool> IsOnAsync(string name, string? p = null, string? product = null, CancellationToken ct = default) =>
-            Task.FromResult(name == FinancialSwitchNames.ServicingPortalEventsEnabled && p == programme);
+            Task.FromResult(name == FinancialSwitchNames.ServicingPortalEventsEnabled && SwitchProgrammes.Canonical(p) == SwitchProgrammes.Canonical(programme));
     }
 
     [Fact]

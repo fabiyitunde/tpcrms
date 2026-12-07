@@ -186,11 +186,11 @@ public class GetRepaymentsViewHandler : IRequestHandler<GetRepaymentsViewQuery, 
     {
         var facility = await LatestFacilityAsync(_facilities, request.Track, request.SourceId, request.SourceReference, ct);
         var hours = await FreshnessHoursAsync(_policy, ct);
-        var enabled = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility?.Programme, facility?.ProductCode, ct);
+        var enabled = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, SwitchProgrammes.Of(facility), facility?.ProductCode, ct);
         if (!enabled)
             return ApplicationResult<RepaymentsViewDto>.Success(new RepaymentsViewDto(false, false, hours, null, null, null, false, [], [], [], []));
 
-        var reconcile = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, facility?.Programme, facility?.ProductCode, ct);
+        var reconcile = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, SwitchProgrammes.Of(facility), facility?.ProductCode, ct);
         if (facility is null)
             return ApplicationResult<RepaymentsViewDto>.Success(new RepaymentsViewDto(true, reconcile, hours, null, null, null, false, [], [], [], []));
 
@@ -271,12 +271,12 @@ public class RefreshFacilityFromCoreBankingHandler : IRequestHandler<RefreshFaci
         var facility = await GetRepaymentsViewHandler.LatestFacilityAsync(_facilities, request.Track, request.SourceId, request.SourceReference, ct);
         if (facility is null)
             return ApplicationResult<ServicingFacilitySyncCounts>.Failure("This case has no booked loan to read back.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility.Programme, facility.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return ApplicationResult<ServicingFacilitySyncCounts>.Failure("Reading loans back from core banking is switched off.");
         if (facility.CbsLoanId is null)
             return ApplicationResult<ServicingFacilitySyncCounts>.Failure("Core banking holds no loan for this facility yet.");
 
-        var reconcile = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, facility.Programme, facility.ProductCode, ct);
+        var reconcile = await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
         try
         {
             var counts = await _sync.SyncAsync(facility,

@@ -41,7 +41,7 @@ public class FacilityBookedCallbackHandler : IDomainEventHandler<CreditFacilityB
         if (domainEvent.Track != FacilityTrack.Rhshf)
             return;
         var facility = await _facilities.GetByIdAsync(domainEvent.CreditFacilityId, ct);
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility?.Programme, facility?.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility?.ProductCode, ct))
             return;
         // LR-006 L6-BOOKVAL: a booking that does not match its case is held for a person, not announced.
         if (facility is not null && _bookingCheck is not null && await _bookingCheck.HoldAsync(facility, null, DateTime.UtcNow, ct))

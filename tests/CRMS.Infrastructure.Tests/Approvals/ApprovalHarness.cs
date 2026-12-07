@@ -55,14 +55,22 @@ internal sealed class MemoryFileStorage : IFileStorageService
     public void Tamper(string path) => Files[path] = [.. Files[path], 0x00];
 }
 
-/// <summary>Switches for these tests: on for the programmes named (or every programme), off otherwise.</summary>
+/// <summary>
+/// Switches for these tests: on for the programmes named (or every programme), and for the products named in
+/// <see cref="Products"/> (or every product), off otherwise. Scopes are matched by the production rule
+/// (<see cref="FinancialSwitch.ScopesAllow"/>), so programmes compare by their canonical switch code.
+/// </summary>
 internal sealed class ProgrammeSwitches : IFinancialSwitches
 {
     public Dictionary<string, string[]?> On { get; } = [];
+    public Dictionary<string, string[]> Products { get; } = [];
 
     public Task<bool> IsOnAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default) =>
         Task.FromResult(On.TryGetValue(name, out var scope)
-            && (scope is null || (programme is not null && scope.Contains(programme.ToUpperInvariant()))));
+            && FinancialSwitch.ScopesAllow(
+                scope is null ? null : FinancialSwitch.NormaliseProgrammeScope(string.Join(",", scope)),
+                Products.TryGetValue(name, out var products) ? FinancialSwitch.NormaliseScope(string.Join(",", products)) : null,
+                programme, product));
 }
 
 /// <summary>

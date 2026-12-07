@@ -33,7 +33,7 @@ public static class DrawdownSteps
     public const string Off = "Partial drawdowns are switched off (Admin > Financial Controls, BOA decision BD-04).";
 
     public static Task<bool> OnAsync(IFinancialSwitches switches, CreditFacility facility, CancellationToken ct) =>
-        switches.IsOnAsync(FinancialSwitchNames.FacilityPartialDrawdowns, ApprovalProgrammes.Of(facility), facility.ProductCode, ct);
+        switches.IsOnAsync(FinancialSwitchNames.FacilityPartialDrawdowns, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
 
     public static FacilityDrawdownsView View(CreditFacility f) => new(f.Id, f.FacilityReference, f.Currency, f.RequestedAmount,
         f.ApprovedEopAmount, f.ApprovedAmount, f.FacilityLimit, f.BookedPrincipal, f.DrawnPrincipal, f.UndrawnAmount, f.CommittedDrawdowns,

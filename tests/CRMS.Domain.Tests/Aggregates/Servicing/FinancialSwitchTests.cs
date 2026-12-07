@@ -127,6 +127,23 @@ public class FinancialSwitchTests
     }
 
     [Fact]
+    public void A_programme_scope_matches_by_the_canonical_switch_code_however_the_case_spells_it()
+    {
+        var sw = RequestedOn(programmes: "RH-SHF-DRY-2026, namp");
+        sw.Approve(Checker, "Checker", Risk);
+
+        Assert.Equal("NAMP,RHSHF", sw.ProgrammeScope);
+        Assert.True(sw.AppliesTo("UAT", "RH-SHF-DRY-2026", null));
+        Assert.True(sw.AppliesTo("UAT", "RHSHF", null));
+        Assert.True(sw.AppliesTo("UAT", "rh-shf-wet-2027", null));
+        Assert.True(sw.AppliesTo("UAT", "NAMP", null));
+        Assert.False(sw.AppliesTo("UAT", "CORPORATE", null));
+        Assert.Equal("RHSHF", SwitchProgrammes.Of(CRMS.Domain.Enums.FacilityTrack.Rhshf, "RH-SHF-DRY-2026"));
+        Assert.Equal("CORPORATE", SwitchProgrammes.Of(CRMS.Domain.Enums.FacilityTrack.Corporate, null));
+        Assert.Equal("CPF", SwitchProgrammes.Canonical("cpf"));
+    }
+
+    [Fact]
     public void Product_scope_limits_within_the_programme()
     {
         var sw = RequestedOn(programmes: "RHSHF", products: "12, 7,12");

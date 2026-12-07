@@ -53,11 +53,13 @@ public class FacilityBookingGate : IFacilityBookingGate
     private readonly IApprovalRepository _approvals;
     private readonly IFacilityBookingEvents? _events;
     private readonly ILogger<FacilityBookingGate> _logger;
+    private readonly IFacilityCaseOrigins? _origins;
 
     public FacilityBookingGate(ICreditFacilityRepository facilities, IFacilityBookingRequestRepository requests, IFinancialSwitches switches,
         IRoleRepository roles, GetFacilityBookingReadinessHandler readiness, IApprovalGate approvalGate, IApprovalRepository approvals,
-        ILogger<FacilityBookingGate> logger, IFacilityBookingEvents? events = null)
+        ILogger<FacilityBookingGate> logger, IFacilityBookingEvents? events = null, IFacilityCaseOrigins? origins = null)
     {
+        _origins = origins;
         _facilities = facilities;
         _requests = requests;
         _switches = switches;
@@ -69,13 +71,10 @@ public class FacilityBookingGate : IFacilityBookingGate
         _events = events;
     }
 
-    public static string ProgrammeOf(FacilityTrack track, CreditFacility? facility) =>
-        facility is not null ? ApprovalProgrammes.Of(facility) : track switch
-        {
-            FacilityTrack.Namp => "NAMP",
-            FacilityTrack.Rhshf => "RHSHF",
-            _ => "CORPORATE",
-        };
+    /// <summary>The canonical switch programme (<see cref="SwitchProgrammes"/>): the facility's when it exists, else the
+    /// case's own programme, else the track's. The same before a facility exists as after.</summary>
+    public static string ProgrammeOf(FacilityTrack track, CreditFacility? facility, string? caseProgramme = null) =>
+        SwitchProgrammes.Of(facility) ?? SwitchProgrammes.Of(track, caseProgramme);
 
     public async Task<FacilityBookingGateResult> CheckAsync(FacilityBookingGateRequest request, CancellationToken ct = default)
     {
@@ -99,8 +98,14 @@ public class FacilityBookingGate : IFacilityBookingGate
                     ". Nothing has been sent to Core Banking.");
         }
 
-        var programme = ProgrammeOf(request.Track, facility);
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.FacilityBookingMakerChecker, programme, facility?.ProductCode, ct))
+        // Before a facility exists (a first booking), the case's own programme and product stand in, so a switch scoped
+        // to a programme or product is read the same as once the facility exists.
+        var origin = facility is null && _origins is not null
+            ? await _origins.BuildAsync(request.Track, request.SourceId, request.Cycle, ct: ct)
+            : null;
+        var caseOrigin = origin is { IsSuccess: true } ? origin.Value : null;
+        var programme = ProgrammeOf(request.Track, facility, caseOrigin?.Programme);
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.FacilityBookingMakerChecker, programme, facility?.ProductCode ?? caseOrigin?.ProductCode, ct))
             return FacilityBookingGateResult.Allow;
 
         // BK-30: checked here, on the server, the same way on all three tracks.

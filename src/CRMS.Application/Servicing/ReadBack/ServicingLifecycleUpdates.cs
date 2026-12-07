@@ -171,7 +171,7 @@ public class FacilityBookingCheck
     }
 
     public Task<bool> EnabledAsync(CreditFacility facility, CancellationToken ct) =>
-        _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, facility.Programme, facility.ProductCode, ct);
+        _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
 
     /// <summary>The differences between the facility and its case. Empty for a facility on another track.</summary>
     public async Task<List<ServicingFinding>> FindingsAsync(CreditFacility facility, CancellationToken ct)
@@ -306,7 +306,7 @@ public class ServicingLifecycleUpdates
     }
 
     public Task<bool> EnabledAsync(CreditFacility facility, CancellationToken ct) =>
-        _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, facility.Programme, facility.ProductCode, ct);
+        _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
 
     public static string FacilityAmendedKey(Guid facilityId, string snapshotHash) => $"FA:{facilityId:N}:{snapshotHash[..32]}";
     public static string FacilityClosedKey(Guid facilityId) => $"FC:{facilityId:N}";
@@ -351,7 +351,7 @@ public class ServicingLifecycleUpdates
         // recorder sends SCHEDULE_ACTIVATED and SCHEDULE_SUPERSEDED, and the portal's schedule reads are
         // numbered by those versions. Sending SCHEDULE_ISSUED/AMENDED as well would give the portal a second,
         // differently numbered schedule stream, so they are sent only while schedule versions are off.
-        if (await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode, ct))
+        if (await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return;
         var versions = PortalScheduleVersions.Build(projections);
         if (versions.Count == 0)

@@ -50,8 +50,8 @@ public class ServicingReconciliationJob
         {
             var facility = await _facilities.GetByIdAsync(id, ct);
             if (facility is null) continue;
-            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility.Programme, facility.ProductCode, ct)
-                && await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
+            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct)
+                && await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
                 eligible.Add(id);
             else
                 skipped++;
@@ -126,7 +126,7 @@ public class ServicingReconciliationJob
         if (_posting is not null)
             await _posting.ConsumeCoreBankingPostingsAsync(facility, ct);
         if (_gl is not null
-            && await _switches.IsOnAsync(FinancialSwitchNames.GlReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
+            && await _switches.IsOnAsync(FinancialSwitchNames.GlReconciliationEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
         {
             var differences = await _gl.CheckMirroredAsync(facility, _gl.Now, ct);
             await _uow.SaveChangesAsync(ct);

@@ -45,8 +45,8 @@ public class FacilityBookingEvents : IFacilityBookingEvents
             return;
         try
         {
-            if (!await _switches.IsOnAsync(FinancialSwitchNames.FacilityBookingEvents, facility.Programme, facility.ProductCode, ct)
-                || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
+            if (!await _switches.IsOnAsync(FinancialSwitchNames.FacilityBookingEvents, SwitchProgrammes.Of(facility), facility.ProductCode, ct)
+                || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
                 return;
 
             var payload = new PortalBookingPayload(

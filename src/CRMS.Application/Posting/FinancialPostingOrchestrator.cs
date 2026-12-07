@@ -458,7 +458,7 @@ public class FinancialPostingOrchestrator
     private async Task TellPortalAsync(FinancialPostingInstruction i, CreditFacility facility, CancellationToken ct)
     {
         if (_portal is null || facility.Track != FacilityTrack.Rhshf
-            || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
+            || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return;
         var stage = i.LifecycleStage();
         if (stage is PostingLifecycleStage.Draft or PostingLifecycleStage.PendingApproval or PostingLifecycleStage.ApprovedForPosting)
@@ -564,7 +564,7 @@ public class FinancialPostingOrchestrator
     public async Task<int> ConsumeCoreBankingPostingsAsync(CreditFacility facility, CancellationToken ct = default)
     {
         if (facility.CbsLoanId is not { } loanId
-            || !await _switches.IsOnAsync(FinancialSwitchNames.PostingOrchestratorEnabled, facility.Programme, facility.ProductCode, ct))
+            || !await _switches.IsOnAsync(FinancialSwitchNames.PostingOrchestratorEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return 0;
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
         if (read.IsFailure) return 0;
@@ -650,7 +650,7 @@ public class FinancialPostingOrchestrator
     {
         var off = new List<string>();
         foreach (var name in FinancialTransactionTypes.SwitchesFor(i.TransactionType, i.Component))
-            if (!await _switches.IsOnAsync(name, facility.Programme, facility.ProductCode, ct))
+            if (!await _switches.IsOnAsync(name, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
                 off.Add(FinancialSwitchNames.Find(name)?.Label ?? name);
         return off;
     }

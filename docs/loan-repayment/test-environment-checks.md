@@ -646,7 +646,10 @@ Turn them all back off the same way at the end and record it in the QA issue.
 Money approvals, Product configuration, Schedules, Portal contract and webhook security, Loan booking and Core
 banking posting, every switch reads Off. The environment-wide ones (Previews marked Indicative / Not booked, the
 four portal and webhook security switches, RH-SHF: approved amount may be below the EOP total, Booking
-reconciliation dashboard, Booking: readiness checked before booking) offer no programme or product field.
+reconciliation dashboard, Booking: readiness checked before booking) offer no programme or product field. A programme
+scope is stored as RHSHF, NAMP or CORPORATE whatever is typed (asking for "RH-SHF-DRY-2026" stores RHSHF). With
+`FacilityBookingMakerChecker` scoped to RHSHF, **Book Disbursement** on an RH-SHF case whose booking request is not
+yet approved is refused both before and after the request has recorded the facility.
 
 **SQL**
 

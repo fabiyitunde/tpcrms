@@ -13,8 +13,12 @@ public static class BookingSteps
     public const string MakerCheckerOff =
         "Booking requests are switched off (Admin > Financial Controls, \"Booking: request and independent approval\"). Book from the case as before.";
 
-    public static Task<bool> MakerCheckerOnAsync(IFinancialSwitches switches, FacilityTrack track, CreditFacility? facility, CancellationToken ct) =>
-        switches.IsOnAsync(FinancialSwitchNames.FacilityBookingMakerChecker, FacilityBookingGate.ProgrammeOf(track, facility), facility?.ProductCode, ct);
+    /// <summary>The booking switch, read through the canonical switch programme. Before a facility exists the case's own
+    /// programme and product stand in, so a switch scoped to a programme or product reads the same before and after.</summary>
+    public static Task<bool> MakerCheckerOnAsync(IFinancialSwitches switches, FacilityTrack track, CreditFacility? facility, CancellationToken ct,
+        CreditFacilityOrigin? origin = null) =>
+        switches.IsOnAsync(FinancialSwitchNames.FacilityBookingMakerChecker, FacilityBookingGate.ProgrammeOf(track, facility, origin?.Programme),
+            facility?.ProductCode ?? origin?.ProductCode, ct);
 }
 
 // ── Raise ──────────────────────────────────────────────────────────────────────────────────────
@@ -82,9 +86,9 @@ public class RaiseFacilityBookingRequestHandler : IRequestHandler<RaiseFacilityB
         var facility = await _facilities.GetBySourceAsync(origin.Value.Track, origin.Value.SourceId, origin.Value.Cycle, ct);
 
         // BK-25: the new path is refused while its switch is off.
-        if (!await BookingSteps.MakerCheckerOnAsync(_switches, request.Track, facility, ct))
+        if (!await BookingSteps.MakerCheckerOnAsync(_switches, request.Track, facility, ct, origin.Value))
             return Fail(BookingSteps.MakerCheckerOff);
-        var programme = FacilityBookingGate.ProgrammeOf(request.Track, facility);
+        var programme = FacilityBookingGate.ProgrammeOf(request.Track, facility, origin.Value.Programme);
         if (!await ApprovalHandlerSteps.EngineOnAsync(_switches, programme, ct))
             return Fail(ApprovalHandlerSteps.EngineOff);
         // BK-30: the maker's role is read from the database here; an administrator has no booking role by being one.
@@ -101,7 +105,7 @@ public class RaiseFacilityBookingRequestHandler : IRequestHandler<RaiseFacilityB
         {
             if (request.Track != FacilityTrack.Rhshf)
                 return Fail("Progressive drawdowns are offered on RH-SHF facilities only; corporate and NAMP loans are drawn in full at booking.");
-            if (!await _switches.IsOnAsync(FinancialSwitchNames.FacilityPartialDrawdowns, programme, facility?.ProductCode, ct))
+            if (!await _switches.IsOnAsync(FinancialSwitchNames.FacilityPartialDrawdowns, programme, facility?.ProductCode ?? origin.Value.ProductCode, ct))
                 return Fail("Partial drawdowns are switched off (BOA decision BD-04). Book the facility in full.");
         }
 

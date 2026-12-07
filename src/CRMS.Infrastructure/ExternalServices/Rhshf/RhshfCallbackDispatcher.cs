@@ -191,7 +191,7 @@ public class RhshfCallbackDispatcher
 
     private async Task<bool> LifecycleOnAsync(Domain.Aggregates.Servicing.CreditFacility? facility, CancellationToken ct) =>
         facility is not null && _switches is not null
-        && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, facility.Programme, facility.ProductCode, ct);
+        && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
 
     private async Task<bool> BookingHeldAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt, CancellationToken ct)
     {
@@ -223,7 +223,7 @@ public class RhshfCallbackDispatcher
         // A FACILITY_BOOKED from before its id named the facility finds the facility through the case's
         // cycle, so a switch turned on for that programme or product reaches it and it is not held for ever.
         var facility = await FacilityOfAsync(attempt, null, ct);
-        return await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility?.Programme, facility?.ProductCode, ct);
+        return await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility?.ProductCode, ct);
     }
 
     /// <summary>A servicing update (repayment, balance, settlement) sends exactly what was raised: it
@@ -256,7 +256,7 @@ public class RhshfCallbackDispatcher
         else if (_facilities is not null && _switches is not null && attempt.EventType == RhshfCallbackEventType.Decided)
         {
             var current = await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, ct);
-            loanDetails = await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, current?.Programme, current?.ProductCode, ct);
+            loanDetails = await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(current), current?.ProductCode, ct);
             facility = loanDetails ? current : null;
         }
 

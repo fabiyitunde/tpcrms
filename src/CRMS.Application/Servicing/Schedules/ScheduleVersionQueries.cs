@@ -169,7 +169,7 @@ public class CaptureScheduleVersionHandler : IRequestHandler<CaptureScheduleVers
         var facility = await _facilities.GetByIdAsync(request.FacilityId, ct);
         if (facility?.CbsLoanId is not { } loanId)
             return ApplicationResult<ScheduleVersionSummaryDto>.Failure("This facility has no loan in core banking, so it has no schedule yet.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode, ct))
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return ApplicationResult<ScheduleVersionSummaryDto>.Failure("Schedule versions are not switched on for this loan.");
 
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);

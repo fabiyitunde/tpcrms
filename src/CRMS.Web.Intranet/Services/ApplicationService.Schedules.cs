@@ -31,7 +31,7 @@ public partial class ApplicationService
             if (facility is null)
                 return null;
             var on = await sp.GetRequiredService<IFinancialSwitches>()
-                .IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode);
+                .IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode);
             if (!on)
                 return new SchedulePanelDto(false, [], null, []);
             var versions = (await sp.GetRequiredService<GetScheduleVersionsHandler>().Handle(new GetScheduleVersionsQuery(facilityId))).Data ?? [];

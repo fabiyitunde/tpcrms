@@ -90,7 +90,7 @@ public class LoanServicingSync : ILoanServicingSync
         //     approved in the CRMS is held, and becomes a finding like any other difference.
         ServicingFinding? scheduleFinding = null;
         if (_schedules is not null
-            && await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode, ct))
+            && await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
         {
             var captured = await _schedules.CaptureAsync(facility, loan,
                 new ScheduleCaptureRequest(ScheduleVersionSource.ReadBack, "Read back from core banking.", context.CorrelationId, RaiseExceptions: false), ct);
@@ -140,7 +140,7 @@ public class LoanServicingSync : ILoanServicingSync
         // 6. What the portal is told, only once each, only while the switch is on.
         //    A booking that does not match its case tells the portal nothing until a person resolves it.
         if (facility.Track == FacilityTrack.Rhshf && !bookingHeld
-            && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
+            && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             await RaisePortalEventsAsync(facility, events, newFailures, added, current, status, loan.Loan.StatusCode, loan.Loan.Status,
                 settled, now, context, ct);
 
@@ -429,7 +429,7 @@ public class LoanServicingSync : ILoanServicingSync
         {
             // The totals block only while its own switch is on (CRMS-LR-006 §7): the portal sees nothing new before.
             PortalBalanceTotals? totals = null;
-            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, facility.Programme, facility.ProductCode, ct))
+            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
                 totals = ServicingPortalVocabulary.Totals(facility, newProjection,
                     newProjection.ReconciliationStatus == ServicingReconciliationStatus.Clean
                         ? newProjection.AsOf

@@ -275,6 +275,16 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
 - LR-013 (CBS-009): a refused posting whose read-back failed kept its loan's posting lock, and the worker never looked
   at a Rejected instruction again, so the loan was blocked for good. The worker now reads back every Rejected
   instruction that still holds a lock; the read-back that does not find it releases the lock.
+- LR-020 / LR-003 (BK-25): a switch's programme scope is now one canonical code on every track, RHSHF, NAMP or
+  CORPORATE as Financial Controls shows them (`SwitchProgrammes`); a later programme such as CPF keeps its own code.
+  Scopes are stored that way ("RH-SHF-DRY-2026" is stored as RHSHF) and every switch read through a facility passes
+  `SwitchProgrammes.Of(facility)`, never the portal's programme code. Before, the booking switch read "RHSHF" before a
+  facility existed and "RH-SHF-DRY-2026" after, so scoping it to RHSHF let an RH-SHF loan book without approval once a
+  facility was recorded. A first booking (no facility yet) now reads the case's own programme and product, so a product
+  scope holds too. The test switches honour the product argument with the production matching rule. Not changed:
+  approval programmes (the matrix, delegations, posting account mappings) still use the case's own programme code, so a
+  posting account mapping entered for RHSHF does not match an RH-SHF facility whose programme is RH-SHF-DRY-2026 (it
+  falls back to the all-programmes mapping); left for a decision.
 
 #### Wave B: LR-004 schedules (lr/schedules)
 
@@ -627,7 +637,7 @@ Wave B (branch lr/products, 2026-12-07): product versions, programme mappings, r
 | BK-22 | Repeated confirmation: no second schedule activation | CRMS | B | `ScheduleVersionRecorder` (LR-004), read-back idempotence | ScheduleVersionTests.AM_021_DOD_09_*, AM_022_Reading_the_same_schedule_again_records_nothing_new; BookingPendingReconciliationSimTests.BK_12_BK_22_* | d9bbfeb, 18ab112 | Pass (test) |
 | BK-23 | Portal update failure: safe retry; NAMP partner update retried too | CRMS | B | RH-SHF outbox (`RhshfCallbackAttempt`, retried by the dispatcher); `NampCallbackService` bounded retry (switch FacilityBookingEvents) | FacilityEventTests.EVT_BK_AC_14_*, BK_23_* | ebceeef, 735ad50 | Pass (test) |
 | BK-24 | Core banking/GL amount mismatch: exception and hold | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `GlReconciliationService`; `ApprovalGate` ReconciliationHold refuses a booking or posting while a difference is open | LoanServicingSyncTests.A_difference_from_core_banking_*, A_repayment_is_held_back_*; GlReadbackTests.CBS_013_*, CBS_014_and_GL_BAL_*, REC4_*; ApprovalGateTests.MC_024_reconciliation_mismatch_holds_the_posting; BookingLifecycleTests.FR_010_An_amendment_after_booking_* | 4d21518, ebceeef, ce4f7ac4, 7979bee3 | Pass (test): core banking and GL differences are exceptions and hold the loan (GL check behind GlReconciliationEnabled) |
-| BK-25 | Switch off: new booking path refused | CRMS | B | `FinancialSwitch` (FacilityBookingMakerChecker and the booking corrections) | BookingMakerCheckerTests.BK_25_*; BookRhshfDisbursementHandlerTests.OfferTerms_Off_*; CorporateAndNampBookingOrderTests.*Off_* | bb56e87, 18ab112 | Pass (test) |
+| BK-25 | Switch off: new booking path refused | CRMS | B | `FinancialSwitch` (FacilityBookingMakerChecker and the booking corrections) | BookingMakerCheckerTests.BK_25_* (incl. a switch scoped to RHSHF or to the product, read the same before and after the facility exists); FinancialSwitchTests.A_programme_scope_matches_by_the_canonical_switch_code_however_the_case_spells_it; BookRhshfDisbursementHandlerTests.OfferTerms_Off_*; CorporateAndNampBookingOrderTests.*Off_* | bb56e87, 18ab112 | Pass (test) |
 | BK-26 | Existing EOP and supplier records not mutated | Both | B | booking and drawdown handlers write only facility, request and approval rows | RegressionBeforeAfterTests.BK_26_BK_27_*; DrawdownTests.BK_14_* | 735ad50 | Pass (test): CRMS half |
 | BK-27 | Before/after integrity of existing financial records | CRMS | B | as BK-26 | RegressionBeforeAfterTests.BK_26_BK_27_* | 735ad50 | Pass (test) |
 | BK-28 | Replay after restart is idempotent | CRMS | B | unique `IdempotencyKey`; same key returns the first request | BookingMakerCheckerTests.BK_06_BK_28_*; BookingRealDbTests.BK_28_FR_011_* | ace51c9, 18ab112 | Built, needs TEST check: check K (unit test passes) |
