@@ -60,7 +60,7 @@ public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainComma
         if (_evidence is not null && _reservationRepo is not null && key.Length > 0
             && await _reservationRepo.FindReservationAsync(ReservationChannel.Grain, key, ct) is null)
         {
-            var e = await _evidence.CheckPortalOffsetAsync(key, f.Id, SwitchProgrammes.Of(f), c.Body.Amount, ct);
+            var e = await _evidence.CheckPortalOffsetAsync(key, f.Id, SwitchProgrammes.Of(f.Track, f.Programme), c.Body.Amount, ct);
             if (e.Outcome == Commodity.CommodityOffsetEvidence.EvidenceOutcome.Refused)
                 return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(
                     ReservationOutcome.No(ReservationDecision.Held, $"{e.Message} Nothing was reserved."), key, c.Body.Amount));
