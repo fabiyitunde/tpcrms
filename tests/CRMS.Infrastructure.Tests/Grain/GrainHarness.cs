@@ -1,4 +1,5 @@
 using CRMS.Application.Approvals;
+using CRMS.Application.Commodity;
 using CRMS.Application.Grain;
 using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Grain;
@@ -47,13 +48,29 @@ internal sealed class GrainHarness
     public CRMSDbContext Ctx() => M.Ctx();
     public decimal Owed => M.Owed;
 
+    /// <summary>The e-WR side (CRMS-LR-008) as the host wires it, over the same context: it asks for nothing while
+    /// CommodityValuationEnabled is off, as it is unless a test turns it on.</summary>
+    public CommodityOffsetEvidence Evidence(CRMSDbContext db) =>
+        new(new CommodityRepository(db), Switches, Approvals.Policy(db), new CommodityExceptionWriter(new LoanServicingRepository(db)), Clock);
+
+    /// <summary>The CRMS-LR-009 check just before posting, as the host wires it.</summary>
+    public GrainOffsetPostingGate Gate(CRMSDbContext db, IFineractDirectService? cbs = null)
+    {
+        var core = cbs ?? Sim.CreateFineractDirectService();
+        return new GrainOffsetPostingGate(new GrainAllocationRepository(db), new CreditFacilityRepository(db), new RepaymentReservationRepository(db),
+            new FinancialPostingRepository(db), new LoanServicingRepository(db), Approvals.Repo(db), Approvals.Gate(db), Switches, Approvals.Policy(db), core,
+            M.Reservations(db, core), Evidence(db), Clock);
+    }
+
     public GrainOffsetService Service(CRMSDbContext db, IFineractDirectService? cbs = null)
     {
         var core = cbs ?? Sim.CreateFineractDirectService();
         return new GrainOffsetService(new GrainAllocationRepository(db), new CreditFacilityRepository(db), Switches, Approvals.Policy(db), core,
             new LoanServicingRepository(db), Approvals.Repo(db), new FinancialPostingRepository(db), M.Orchestrator(db, core),
-            M.Reservations(db, core), M.Coordinator(db, core), NullLogger<GrainOffsetService>.Instance, Clock,
-            new ServicingPortalEventWriter(new LoanServicingRepository(db), new RhshfCallbackAttemptRepository(db)));
+            M.Reservations(db, core), M.Coordinator(db, core), Gate(db, core), Approvals.Gate(db), NullLogger<GrainOffsetService>.Instance, Clock,
+            new ServicingPortalEventWriter(new LoanServicingRepository(db), new RhshfCallbackAttemptRepository(db),
+                new GrainRepaymentEventEnricher(new GrainAllocationRepository(db))),
+            Evidence(db));
     }
 
     // ── The portal's messages ────────────────────────────────────────────────────────────────────

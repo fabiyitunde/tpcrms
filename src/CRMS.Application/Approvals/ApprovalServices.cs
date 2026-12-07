@@ -229,7 +229,9 @@ public class ApprovalGate : IApprovalGate
         // A loan whose CRMS record and core banking disagree is held, whatever the approval (MC-024),
         // except for the difference this request itself resolves.
         // Releasing an unposted repayment reservation moves no money and is how an over-cap difference is cured: never held.
-        if (r.ActionType is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.ReservationRelease))
+        // Giving a reversed grain offset's tonnes back to the batch moves no money either (CRMS-LR-009).
+        if (r.ActionType is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.ReservationRelease
+            or ApprovalActionType.ReversedGrainRelease))
         {
             var open = (await _servicing.GetExceptionsAsync(r.FacilityId, ct))
                 .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference

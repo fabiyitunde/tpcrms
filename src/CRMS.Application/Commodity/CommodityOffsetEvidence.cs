@@ -94,6 +94,25 @@ public class CommodityOffsetEvidence
             new CommodityEvidence(r!.Id, r.VerificationFingerprint!, v.Id, v.Fingerprint!, v.NetValue, v.Tonnes, r.ReceiptKey), null);
     }
 
+    /// <summary>Whether the e-WR side asks for evidence for this programme (CommodityValuationEnabled).</summary>
+    public Task<bool> RequiredAsync(string programme, CancellationToken ct = default) =>
+        _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, SwitchProgrammes.Canonical(programme), null, ct);
+
+    /// <summary>
+    /// The CRMS-LR-009 check just before a grain offset is posted: <see cref="RecheckAsync"/>, and the valuation not yet used.
+    /// A valuation already settled was used by a confirmed settlement; the same grain value is never applied twice.
+    /// </summary>
+    public async Task<Result> RecheckForPostingAsync(Guid verificationId, string verificationFingerprint, Guid valuationId, string valuationFingerprint,
+        CancellationToken ct = default)
+    {
+        var still = await RecheckAsync(verificationId, verificationFingerprint, valuationId, valuationFingerprint, ct);
+        if (still.IsFailure) return still;
+        var v = await _repo.GetValuationAsync(valuationId, ct);
+        return v!.Status == CommodityValuationStatus.Settled
+            ? Result.Failure($"The valuation the offset rests on was already used by settlement {v.SettlementReference}.")
+            : Result.Success();
+    }
+
     /// <summary>
     /// Just before posting: the evidence the offset was reserved on is unchanged. A receipt re-verified, reversed, held
     /// or pledged since, a verification gone stale, or a valuation released or changed stops the posting.

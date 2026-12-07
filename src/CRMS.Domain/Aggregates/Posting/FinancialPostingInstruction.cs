@@ -20,7 +20,8 @@ public sealed record PostingInstructionDraft(
     string? GroupReference = null,
     Guid? ReversesInstructionId = null,
     long? ReversesCbsTransactionId = null,
-    string? Narrative = null);
+    string? Narrative = null,
+    string? ExternalId = null);
 
 /// <summary>
 /// One money posting the CRMS asks core banking to make, or one core banking made itself that the CRMS consumes
@@ -118,6 +119,15 @@ public class FinancialPostingInstruction : AggregateRoot
     /// <summary>The CRMS's externalId for an instruction: short, unique, and only letters, digits and dashes.</summary>
     public static string NewKey(Guid id) => $"CRMS-PI-{id:N}";
 
+    /// <summary>
+    /// An externalId the source fixes itself from its own durable identity (a grain offset's allocation, CRMS-LR-009 §8):
+    /// "CRMS-", then letters, digits and hyphens, at most <see cref="MaxKeyLength"/> characters. The same source can then
+    /// never reach core banking under two identities, even if its instruction row were lost.
+    /// </summary>
+    public static bool IsValidExternalId(string? key) =>
+        key is { Length: > 5 and <= MaxKeyLength } && key.StartsWith("CRMS-", StringComparison.Ordinal)
+        && key.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+
     public static Result<FinancialPostingInstruction> Create(PostingInstructionDraft d, Guid userId, string userName, DateTime nowUtc,
         string? correlationId = null)
     {
@@ -146,6 +156,9 @@ public class FinancialPostingInstruction : AggregateRoot
             return Result.Failure<FinancialPostingInstruction>("A reversal names the core banking transaction it undoes.");
         if (d.Type != FinancialTransactionType.RepaymentReversal && (d.ReversesCbsTransactionId is not null || d.ReversesInstructionId is not null))
             return Result.Failure<FinancialPostingInstruction>("Only a reversal names a transaction it undoes.");
+        if (d.ExternalId is not null && !IsValidExternalId(d.ExternalId))
+            return Result.Failure<FinancialPostingInstruction>(
+                $"An externalId starts with CRMS-, holds only letters, digits and hyphens, and is at most {MaxKeyLength} characters.");
 
         var i = new FinancialPostingInstruction();
         i.Fill(d, rule, userId, userName, nowUtc, correlationId);
@@ -203,7 +216,7 @@ public class FinancialPostingInstruction : AggregateRoot
         ApprovalVersion = d.ApprovalVersion;
         ReversesInstructionId = d.ReversesInstructionId;
         ReversesCbsTransactionId = d.ReversesCbsTransactionId;
-        IdempotencyKey = NewKey(Id);
+        IdempotencyKey = d.ExternalId ?? NewKey(Id);
         CorrelationId = string.IsNullOrWhiteSpace(correlationId) ? Guid.NewGuid().ToString("N") : correlationId.Trim();
         CreatedByUserId = userId;
         CreatedByName = userName;

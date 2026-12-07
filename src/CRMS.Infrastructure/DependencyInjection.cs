@@ -1211,6 +1211,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Grain.GetGrainAllocationDetailHandler>();
         services.AddScoped<Application.Grain.GetGrainBatchHandler>();
         services.AddScoped<Application.Grain.ActOnGrainAllocationHandler>();
+        // Grain repayment approval and posting (CRMS-LR-009, CRMSQA#13): the check just before posting, the readiness and
+        // history reads, and the allocation block on REPAYMENT_CONFIRMED / REPAYMENT_REVERSED (picked up by the portal writer).
+        services.AddScoped<Application.Grain.GrainOffsetPostingGate>();
+        services.AddScoped<Application.Grain.GetGrainPostingReadinessHandler>();
+        services.AddScoped<Application.Grain.GetGrainRepaymentHistoryHandler>();
+        services.AddScoped<Application.Servicing.IServicingPortalEventEnricher, Application.Grain.GrainRepaymentEventEnricher>();
         services.AddHostedService<BackgroundServices.GrainOffsetBackgroundService>();
         // Exchange and e-WR verification, commodity valuation and receipt pledges (CRMS-LR-008, CRMSQA#12). No exchange
         // offers a receipt interface yet, so the only adapter is the manual fallback; an exchange adapter is one more

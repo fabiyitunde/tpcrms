@@ -88,6 +88,7 @@ public static class ApprovalRoles
         ApprovalActionType.FacilityDrawdown => "Facility drawdown",
         ApprovalActionType.HistoricalFacilityLink => "Linking an existing core banking loan",
         ApprovalActionType.ReservationRelease => "Releasing a repayment reservation",
+        ApprovalActionType.ReversedGrainRelease => "Releasing a reversed grain offset's tonnes",
         _ => action.ToString(),
     };
 
@@ -168,7 +169,8 @@ public class ApprovalMatrixVersion : AggregateRoot
     /// exception need the FC maker and FC checker; manual matching of collection-account cash needs the
     /// IC maker and IC checker; suspense allocation, refund, reversal, adjustment, settlement correction
     /// and excess-value resolution need all four in order; releasing an unposted repayment reservation (CRMS-LR-011) needs
-    /// the FC maker and FC checker. Any amount, any programme.
+    /// the FC maker and FC checker, as does releasing a reversed grain offset's held tonnes (CRMS-LR-009). Any amount, any
+    /// programme.
     /// </summary>
     public static IReadOnlyList<ApprovalMatrixRule> StartingRules()
     {
@@ -191,6 +193,9 @@ public class ApprovalMatrixVersion : AggregateRoot
             // CRMS-LR-011: freeing the room an unposted repayment reservation holds. No money moves; Financial Control, who
             // post the reservations, release them, the requester never being one of the two (default until BOA confirms).
             new(ApprovalActionType.ReservationRelease, null, 0m, null, fc, EvidenceRequired: false),
+            // CRMS-LR-009: a reversed grain offset's tonnes are held until Financial Control's maker and checker release them
+            // for reallocation. No money moves (default until BOA confirms).
+            new(ApprovalActionType.ReversedGrainRelease, null, 0m, null, fc, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

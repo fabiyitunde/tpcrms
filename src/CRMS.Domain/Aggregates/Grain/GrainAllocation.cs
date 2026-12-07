@@ -247,6 +247,65 @@ public class GrainAllocation : AggregateRoot
     public bool IsFinal => Status is GrainAllocationStatus.Reconciled or GrainAllocationStatus.Cancelled or GrainAllocationStatus.Reversed
         or GrainAllocationStatus.CashSettled;
 
+    // ── Posting identity (CRMS-LR-009 §8, §10) ──────────────────────────────────────────────────
+
+    public const string ExternalIdPrefix = "CRMS-GO-";
+
+    /// <summary>
+    /// The externalId core banking stores on the offset's repayment, fixed by the allocation itself: one allocation can only
+    /// ever reach core banking under this one identity (core banking refuses a second transaction with it), whatever
+    /// happens to the CRMS's own instruction row, worker or retry.
+    /// </summary>
+    public string PostingExternalId => ExternalIdFor(Id);
+
+    public static string ExternalIdFor(Guid allocationId) => $"{ExternalIdPrefix}{allocationId:N}";
+
+    /// <summary>The allocation a grain offset's externalId names, or null for any other externalId.</summary>
+    public static Guid? AllocationIdFromExternalId(string? externalId) =>
+        externalId is { } e && e.StartsWith(ExternalIdPrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(e[ExternalIdPrefix.Length..], "N", out var id) ? id : null;
+
+    /// <summary>
+    /// The check just before posting found a material change, so the approval it was given no longer covers it: a new money
+    /// approval replaces it (CRMS-LR-009 Stage C, GR-011). Only an approved offset held by that check, with nothing posted.
+    /// </summary>
+    public Result RenewApproval(Guid approvalRequestId, string approvalReference, string actor, DateTime at)
+    {
+        if (Status != GrainAllocationStatus.Approved || HoldReason != GrainHoldReason.PostingGate || HasPosting)
+            return Result.Failure($"Allocation {PortalAllocationId} is {Status} ({HoldReason}); only an approved offset held by the check before posting " +
+                                  "is sent for a new approval.");
+        if (approvalRequestId == ApprovalRequestId)
+            return Result.Failure("The new approval must be a different request from the one it replaces.");
+        var old = ApprovalReference;
+        ApprovalRequestId = approvalRequestId;
+        ApprovalReference = approvalReference;
+        HoldReason = GrainHoldReason.None;
+        StatusReason = null;
+        Status = GrainAllocationStatus.AwaitingApproval;
+        Log("ApprovalRenewed", old, approvalReference, actor, at, "The approval was replaced after the check before posting found a change.");
+        Touch(at);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The tonnes of a reversed offset are held, never put back on their own (LR-014 X2). Two people approve their release
+    /// (a ReversedGrainRelease approval); only then are they given back to the batch for the portal to reallocate.
+    /// Returns the tonnes released.
+    /// </summary>
+    public Result<decimal> ReleaseReversedTonnes(string approvalReference, string actor, DateTime at)
+    {
+        if (Status != GrainAllocationStatus.Reversed)
+            return Result.Failure<decimal>($"Allocation {PortalAllocationId} is {Status}; only a reversed offset's held tonnes are released this way.");
+        if (HeldQuantityMt <= 0)
+            return Result.Failure<decimal>($"Allocation {PortalAllocationId} holds no tonnes; they were already released.");
+        var mt = HeldQuantityMt;
+        HeldQuantityMt = 0;
+        HeldAmount = 0;
+        Log("ReversedTonnesReleased", $"{mt:N3} MT held", "0 MT held", actor, at, $"Released for reallocation under approval {approvalReference}.");
+        Touch(at);
+        return Result.Success(mt);
+    }
+
     // ── Messages ─────────────────────────────────────────────────────────────────────────────────
 
     public GrainAllocationMessage? MessageFor(int revision) => _messages.FirstOrDefault(m => m.Revision == revision);
