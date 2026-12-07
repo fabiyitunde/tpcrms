@@ -60,6 +60,20 @@
                 @if (!Collapsed) { <span class="nav-item-text">Acting Assignments</span> }
             </NavLink>
         }
+        @if (CanViewPostings)
+        {
+            <NavLink href="/servicing/postings" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">account_balance</span>
+                @if (!Collapsed) { <span class="nav-item-text">Posting queue</span> }
+            </NavLink>
+        }
+        @if (CanViewPostingMappings)
+        {
+            <NavLink href="/admin/posting-mappings" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">account_tree</span>
+                @if (!Collapsed) { <span class="nav-item-text">Posting Account Mappings</span> }
+            </NavLink>
+        }
         @if (CanViewRoleQueues)
         {
             <NavLink href="/queues/all" class="nav-item">
@@ -371,6 +385,10 @@
     // The IC/FC approval role holders and auditors read the approval matrix and acting assignments.
     private bool CanViewApprovalMatrix => User?.HasAnyRole("InternalControlMaker", "InternalControlChecker", "FinancialControlMaker", "FinancialControlChecker", "Auditor") ?? false;
     private bool IsBillingManager => User?.HasRole("BillingManager") ?? false;
+    // Postings to core banking (CRMS-LR-013): the roles that may read the queue, and those who keep the account mappings.
+    private bool CanViewPostings => User?.HasAnyRole("FinancialControlMaker", "FinancialControlChecker", "InternalControlMaker", "InternalControlChecker",
+        "GMFinance", "RiskManager", "Auditor", "DisbursementOfficer") ?? false;
+    private bool CanViewPostingMappings => User?.HasAnyRole("FinancialControlMaker", "FinancialControlChecker", "GMFinance", "RiskManager", "Auditor", "SystemAdmin") ?? false;
     private bool CanViewBilling => User?.HasAnyRole("SystemAdmin", "BillingManager") ?? false;
     private bool CanViewNamp => User?.HasAnyRole("SystemAdmin", "LoanOfficer", "CreditOfficer",
         "CommitteeMember", "BranchCommitteeMember", "ZonalCommitteeMember", "RegionalCommitteeMember", "HOCommitteeMember",

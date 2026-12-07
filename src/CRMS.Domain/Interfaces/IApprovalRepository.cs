@@ -15,6 +15,8 @@ public interface IApprovalRepository
     Task<List<ApprovalRequest>> GetAwaitingAsync(IReadOnlyCollection<ApprovalStage> stages, CancellationToken ct = default);
     /// <summary>Requests this person raised or has decided on, newest first, untracked.</summary>
     Task<List<ApprovalRequest>> GetInvolvingAsync(Guid userId, int take, CancellationToken ct = default);
+    /// <summary>Approved requests no posting has used yet (CRMS-LR-013).</summary>
+    Task<List<ApprovalRequest>> GetApprovedUnexecutedAsync(int take, CancellationToken ct = default);
     Task<ApprovalEvidence?> GetEvidenceAsync(Guid evidenceId, CancellationToken ct = default);
     Task AddRequestAsync(ApprovalRequest request, CancellationToken ct = default);
 

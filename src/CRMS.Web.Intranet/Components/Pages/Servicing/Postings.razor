@@ -1,0 +1,232 @@
+@page "/servicing/postings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@inject NavigationManager Nav
+@using CRMS.Application.Posting
+@using CRMS.Domain.Aggregates.Posting
+
+<PageTitle>Posting queue - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Posting queue</h1>
+        <p class="page-subtitle">
+            Money postings to core banking, each from a completed two-person approval. Core banking keeps the ledger and writes the GL:
+            a posting counts as done only when the loan read back shows it, its GL journal matches and the CRMS's record holds it.
+            One whose answer was lost is never sent again under a new reference.
+        </p>
+    </div>
+    <div>
+        <button class="btn btn-primary btn-sm" disabled="@(view is null || view.Postable.Count == 0)" @onclick="() => { raising = !raising; message = null; }">
+            <span class="material-symbols-outlined" style="font-size: 18px;">add</span> Raise a posting
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (view is null)
+{
+    <div class="alert alert-danger">@(error ?? "The postings could not be loaded.")</div>
+}
+else
+{
+    @if (!view.OrchestratorOn)
+    {
+        <div class="alert alert-warning mb-4">
+            Posting to core banking is switched off for this environment (Admin &gt; Financial Controls, "Posting to core banking").
+            Nothing is sent until two people turn it on. Postings already in flight are still read back.
+        </div>
+    }
+
+    @if (raising)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Raise a posting from an approval</h3></div>
+            <div class="card-body pq-form">
+                <label>Approval
+                    <select class="form-control form-control-sm" @bind="selectedApprovalId">
+                        <option value="">Choose an approved request</option>
+                        @foreach (var a in view.Postable)
+                        {
+                            <option value="@a.Id">@a.Reference · @a.ActionType · @a.FacilityReference · @a.Currency @a.Amount.ToString("N2")</option>
+                        }
+                    </select>
+                </label>
+                @if (Selected is { } sel)
+                {
+                    <label>Transaction type
+                        <select class="form-control form-control-sm" @bind="type">
+                            @foreach (var t in sel.PostableAs)
+                            {
+                                <option value="@t">@FinancialTransactionTypes.Code(t) @FinancialTransactionTypes.Of(t).Label</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Value date <input type="date" class="form-control form-control-sm" @bind="valueDate" /></label>
+                    @if (type == FinancialTransactionType.MixedRepayment)
+                    {
+                        <label>Component
+                            <select class="form-control form-control-sm" @bind="component">
+                                <option value="@PostingComponent.Cash">Cash</option>
+                                <option value="@PostingComponent.Grain">Grain</option>
+                            </select>
+                        </label>
+                        <label>Mixed repayment reference <input class="form-control form-control-sm" @bind="groupReference" /></label>
+                    }
+                    @if (type == FinancialTransactionType.RepaymentReversal)
+                    {
+                        <label>Core banking transaction to reverse <input type="number" class="form-control form-control-sm" @bind="reverses" /></label>
+                    }
+                    <label class="pq-check"><input type="checkbox" @bind="sendNow" /> Send now (otherwise the worker sends it)</label>
+                    <div class="pq-muted">Amount @sel.Currency @sel.Amount.ToString("N2"), source @(sel.SourceTransactionId ?? sel.Reference), as approved.</div>
+                    <div>
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RaiseAsync">Raise</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => raising = false">Cancel</button>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="pq-filters mb-4">
+        @foreach (var f in Filters)
+        {
+            <button class="btn btn-sm @(filter == f.Key ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(f.Key)">@f.Key</button>
+        }
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            @if (view.Postings.Count == 0)
+            {
+                <div class="pq-muted">No postings here.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Reference</th><th>Type</th><th>Facility</th><th class="text-right">Amount</th><th>Stage</th><th>Approval</th><th>Core banking</th><th>GL</th><th>Reconciliation</th><th>Raised</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in view.Postings)
+                            {
+                                <tr style="cursor: pointer;" @onclick="@(() => Nav.NavigateTo($"/servicing/postings/{p.Id}"))" title="@p.StatusReason">
+                                    <td class="pq-mono">@p.Reference</td>
+                                    <td>@p.TransactionTypeCode</td>
+                                    <td class="pq-mono">@p.FacilityReference</td>
+                                    <td class="text-right">@p.Currency @p.Amount.ToString("N2")</td>
+                                    <td><span class="badge @StageBadge(p.Stage)">@p.Stage</span></td>
+                                    <td>@p.ApprovalStatus</td>
+                                    <td>@p.Status @(p.CbsReference is { } r ? $"({r})" : "")</td>
+                                    <td>@p.GlStatus</td>
+                                    <td>@p.ReconciliationStatus</td>
+                                    <td>@p.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .pq-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+    .pq-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .pq-form .pq-check { flex-direction: row; align-items: center; gap: 8px; }
+    .pq-muted { color: var(--gray-500); font-size: 13px; }
+    .pq-mono { font-family: monospace; font-size: 12px; }
+    .pq-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+</style>
+
+@code {
+    private static readonly Dictionary<string, PostingStatus[]?> Filters = new()
+    {
+        ["All"] = null,
+        ["Waiting"] = [PostingStatus.Queued],
+        ["In flight"] = [PostingStatus.Sending, PostingStatus.Sent],
+        ["Unknown"] = [PostingStatus.Unknown],
+        ["Confirmed"] = [PostingStatus.Confirmed],
+        ["Rejected or stopped"] = [PostingStatus.Rejected, PostingStatus.Failed],
+        ["Reversed"] = [PostingStatus.Reversed],
+    };
+
+    private bool loading = true;
+    private bool busy;
+    private bool raising;
+    private bool sendNow;
+    private string filter = "All";
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private PostingQueueView? view;
+    private string selectedApprovalId = "";
+    private FinancialTransactionType type;
+    private DateTime valueDate = DateTime.Today;
+    private PostingComponent component = PostingComponent.Cash;
+    private string? groupReference;
+    private long? reverses;
+
+    private PostableApprovalDto? Selected => Guid.TryParse(selectedApprovalId, out var id) ? view?.Postable.FirstOrDefault(a => a.Id == id) : null;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPostingQueueAsync(Filters[filter]);
+        view = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task FilterAsync(string key)
+    {
+        filter = key;
+        await LoadAsync();
+    }
+
+    private async Task RaiseAsync()
+    {
+        if (Selected is not { } sel) return;
+        if (!sel.PostableAs.Contains(type)) type = sel.PostableAs[0];
+        busy = true;
+        message = null;
+        try
+        {
+            var r = await AppService.RaisePostingAsync(sel, type, DateOnly.FromDateTime(valueDate),
+                type == FinancialTransactionType.MixedRepayment ? component : null,
+                type == FinancialTransactionType.MixedRepayment ? groupReference : null,
+                type == FinancialTransactionType.RepaymentReversal ? reverses : null, sendNow);
+            if (r.Success)
+            {
+                Nav.NavigateTo($"/servicing/postings/{r.Data!.Id}");
+                return;
+            }
+            message = r.Error;
+            messageOk = false;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    internal static string StageBadge(string stage) => stage switch
+    {
+        nameof(PostingLifecycleStage.Reconciled) => "badge-success",
+        nameof(PostingLifecycleStage.PostingUnknown) or nameof(PostingLifecycleStage.ReconciliationHold) => "badge-danger",
+        nameof(PostingLifecycleStage.PostingRejected) or nameof(PostingLifecycleStage.NotPosted) => "badge-warning",
+        _ => "badge-gray",
+    };
+}

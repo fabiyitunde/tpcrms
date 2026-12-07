@@ -1,0 +1,245 @@
+@page "/servicing/postings/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@using CRMS.Application.Posting
+@using CRMS.Domain.Aggregates.Posting
+
+<PageTitle>Posting - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <a href="/servicing/postings" class="pd-back">&larr; Posting queue</a>
+        <h1 class="page-title">@(detail?.Instruction.Reference ?? "Posting")</h1>
+        @if (detail is { } d)
+        {
+            <p class="page-subtitle">@d.Instruction.TransactionTypeCode @FinancialTransactionTypes.Of(Enum.Parse<FinancialTransactionType>(d.Instruction.TransactionType)).Label
+                on @d.Instruction.FacilityReference: @d.Instruction.Currency @d.Instruction.Amount.ToString("N2")</p>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (detail is null)
+{
+    <div class="alert alert-danger">@(error ?? "The posting could not be loaded.")</div>
+}
+else
+{
+    var i = detail.Instruction;
+    <div class="pd-statuses mb-4">
+        <div class="card pd-stat"><div class="pd-label">Stage</div><span class="badge @Postings.StageBadge(i.Stage)">@i.Stage</span></div>
+        <div class="card pd-stat"><div class="pd-label">Approval</div>@i.ApprovalStatus</div>
+        <div class="card pd-stat"><div class="pd-label">Core banking</div>@i.Status</div>
+        <div class="card pd-stat"><div class="pd-label">GL</div>@i.GlStatus</div>
+        <div class="card pd-stat"><div class="pd-label">Reconciliation</div>@i.ReconciliationStatus</div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(i.StatusReason))
+    {
+        <div class="alert alert-warning mb-4">@i.StatusReason</div>
+    }
+
+    <div class="pd-actions mb-4">
+        @if (i.Status == nameof(PostingStatus.Queued))
+        {
+            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ActAsync(PostingAction.Send)">Send now</button>
+        }
+        @if (i.Status is nameof(PostingStatus.Sending) or nameof(PostingStatus.Sent) or nameof(PostingStatus.Unknown)
+             || (i.Status is nameof(PostingStatus.Confirmed) or nameof(PostingStatus.Reversed) && i.ReconciliationStatus != nameof(PostingReconciliationStatus.Reconciled)))
+        {
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ActAsync(PostingAction.ReadBack)">Read back from core banking</button>
+        }
+        @if (i.Status is nameof(PostingStatus.Rejected) or nameof(PostingStatus.Failed))
+        {
+            <input class="form-control form-control-sm pd-input" placeholder="Why it is retried" @bind="reason" />
+            <button class="btn btn-secondary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reason))" @onclick="() => ActAsync(PostingAction.Retry)">
+                Retry under the same reference
+            </button>
+        }
+        @if (i.Status is nameof(PostingStatus.Unknown) or nameof(PostingStatus.Sent))
+        {
+            <input class="form-control form-control-sm pd-input" placeholder="Approved resolution request id" @bind="resolutionId" />
+            <input type="number" class="form-control form-control-sm pd-small" placeholder="Version" @bind="resolutionVersion" />
+            <button class="btn btn-danger btn-sm" disabled="@(busy || !Guid.TryParse(resolutionId, out _))" @onclick="ResolveAsync">Resolve as never posted</button>
+        }
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Instruction</h3></div>
+        <div class="card-body pd-grid">
+            <div><span class="pd-label">Source</span>@i.SourceSystem @i.SourceTransactionId</div>
+            <div><span class="pd-label">CRMS reference sent to core banking</span><span class="pd-mono">@i.IdempotencyKey</span></div>
+            <div><span class="pd-label">Approval</span><a href="/approvals/@i.ApprovalRequestId">@i.ApprovalRequestId</a> v@(i.ApprovalVersion) (matrix v@(i.ApprovalPolicyVersion))</div>
+            <div><span class="pd-label">Account mapping</span>v@(i.AccountMappingVersion)</div>
+            <div><span class="pd-label">Borrower</span>@(i.BorrowerId ?? "the facility's")</div>
+            <div><span class="pd-label">Repayment account</span>@(detail.RepaymentAccountMasked ?? "none")</div>
+            <div><span class="pd-label">Value date</span>@i.ValueDate.ToString("dd MMM yyyy")</div>
+            <div><span class="pd-label">Posting date</span>@(i.PostingDate?.ToString("dd MMM yyyy") ?? "not yet")</div>
+            <div><span class="pd-label">Core banking reference</span>@(i.CbsReference ?? "none yet")</div>
+            <div><span class="pd-label">GL journal</span>@(i.GlReference ?? "none yet")</div>
+            @if (i.ReversesCbsTransactionId is { } rev)
+            {
+                <div><span class="pd-label">Reverses</span>core banking transaction @rev</div>
+            }
+            @if (i.Component is { } comp)
+            {
+                <div><span class="pd-label">Mixed repayment</span>@comp of @i.GroupReference</div>
+            }
+            <div><span class="pd-label">Raised by</span>@i.CreatedByName, @i.CreatedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</div>
+            <div><span class="pd-label">Correlation</span><span class="pd-mono">@i.CorrelationId</span></div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Attempts (@detail.Attempts.Count)</h3></div>
+        <div class="card-body">
+            @if (detail.Attempts.Count == 0) { <div class="pd-muted">Not sent.</div> }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>#</th><th>Call</th><th>Answer</th><th>Outcome</th><th>Resource</th><th>Took</th><th>Note</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in detail.Attempts)
+                        {
+                            <tr title="@a.ResponseBody">
+                                <td>@a.AttemptNumber</td><td>@a.Operation</td><td>@(a.ResponseStatus?.ToString() ?? "no answer")</td><td>@a.Outcome</td>
+                                <td>@a.ExternalReference</td><td>@a.DurationMs ms</td><td>@a.Error</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Core banking confirmation and GL</h3></div>
+        <div class="card-body">
+            @foreach (var c in detail.Confirmations)
+            {
+                <div>@c.ConfirmationStatus as <strong>@c.CbsReference</strong>: @c.Currency @c.ConfirmedAmount.ToString("N2"), value @c.ValueDate.ToString("dd MMM yyyy"), from the @c.Source, @c.ConfirmedAt.ToLocalTime().ToString("dd MMM HH:mm")</div>
+            }
+            @if (detail.Confirmations.Count == 0) { <div class="pd-muted">Core banking has not shown it.</div> }
+            @foreach (var g in detail.GlChecks)
+            {
+                <div class="mt-2">GL @g.Kind @g.GlJournalReference: <strong>@g.Status</strong>. Expected @g.ExpectedDebit.ToString("N2") each way; core banking holds debits @g.ActualDebit.ToString("N2"), credits @g.ActualCredit.ToString("N2") in @g.EntryCount lines. @g.Detail</div>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Exceptions (@detail.Exceptions.Count)</h3></div>
+        <div class="card-body">
+            @if (detail.Exceptions.Count == 0) { <div class="pd-muted">None.</div> }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Difference</th><th>Severity</th><th>Owner</th><th>Status</th><th>Expected</th><th>Actual</th></tr></thead>
+                    <tbody>
+                        @foreach (var x in detail.Exceptions)
+                        {
+                            <tr title="@x.Detail"><td>@x.ExceptionType</td><td>@x.Severity</td><td>@x.Owner</td><td>@x.Status</td><td>@x.Expected</td><td>@x.Actual</td></tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="pd-muted">Closed by two people in Admin &gt; Servicing Reconciliation.</div>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Audit trail</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>#</th><th>When</th><th>Who</th><th>Step</th><th>From</th><th>To</th><th>Note</th></tr></thead>
+                <tbody>
+                    @foreach (var a in detail.Audit)
+                    {
+                        <tr><td>@a.Sequence</td><td>@a.At.ToLocalTime().ToString("dd MMM HH:mm:ss")</td><td>@a.Actor</td><td>@a.Action</td><td>@a.OldValue</td><td>@a.NewValue</td><td>@a.Note</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<style>
+    .pd-back { font-size: 13px; }
+    .pd-statuses { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .pd-stat { padding: 10px 14px; }
+    .pd-label { display: block; color: var(--gray-500); font-size: 12px; }
+    .pd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .pd-mono { font-family: monospace; font-size: 12px; }
+    .pd-muted { color: var(--gray-500); font-size: 13px; }
+    .pd-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pd-input { max-width: 300px; }
+    .pd-small { max-width: 90px; }
+</style>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private string? reason;
+    private string? resolutionId;
+    private int resolutionVersion = 1;
+    private PostingInstructionDetailDto? detail;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPostingAsync(Id);
+        detail = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task ActAsync(PostingAction action)
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            var r = await AppService.ActOnPostingAsync(Id, action, reason);
+            messageOk = r.Success;
+            message = r.Success ? $"Done: the posting is now {r.Data!.Stage}." : r.Error;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ResolveAsync()
+    {
+        if (!Guid.TryParse(resolutionId, out var approvalId)) return;
+        busy = true;
+        message = null;
+        try
+        {
+            var r = await AppService.ActOnPostingAsync(Id, PostingAction.ResolveUnknownAsNotPosted, null, approvalId, resolutionVersion);
+            messageOk = r.Success;
+            message = r.Success ? $"Done: the posting is now {r.Data!.Stage}." : r.Error;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

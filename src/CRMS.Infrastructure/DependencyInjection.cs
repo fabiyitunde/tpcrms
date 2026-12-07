@@ -1144,6 +1144,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Posting.ProposePostingAccountMappingHandler>();
         services.AddScoped<Application.Posting.DecidePostingAccountMappingHandler>();
         services.AddScoped<Application.Posting.GetPostingAccountMappingsHandler>();
+        services.AddScoped<Application.Posting.GetPostableApprovalsHandler>();
         services.AddHostedService<BackgroundServices.PostingWorkerBackgroundService>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;

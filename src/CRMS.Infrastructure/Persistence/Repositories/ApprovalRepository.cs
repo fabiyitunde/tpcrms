@@ -49,6 +49,14 @@ public class ApprovalRepository : IApprovalRepository
             .Take(Math.Clamp(take, 1, 500))
             .ToListAsync(ct);
 
+    /// <summary>Approved requests no posting has used yet: what a posting can be raised from (CRMS-LR-013).</summary>
+    public Task<List<ApprovalRequest>> GetApprovedUnexecutedAsync(int take, CancellationToken ct = default)
+        => _context.ApprovalRequests.AsNoTracking()
+            .Where(r => r.Status == ApprovalRequestStatus.Approved && r.ExecutionClaimKey == null)
+            .OrderByDescending(r => r.ApprovedAt)
+            .Take(Math.Clamp(take, 1, 500))
+            .ToListAsync(ct);
+
     public Task<ApprovalEvidence?> GetEvidenceAsync(Guid evidenceId, CancellationToken ct = default)
         => _context.ApprovalEvidence.AsNoTracking().FirstOrDefaultAsync(e => e.Id == evidenceId, ct);
 

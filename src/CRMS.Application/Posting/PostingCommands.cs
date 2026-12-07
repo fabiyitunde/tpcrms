@@ -375,3 +375,35 @@ public class GetPostingAccountMappingsHandler : IRequestHandler<GetPostingAccoun
     public async Task<ApplicationResult<IReadOnlyList<PostingAccountMappingDto>>> Handle(GetPostingAccountMappingsQuery q, CancellationToken ct = default) =>
         ApplicationResult<IReadOnlyList<PostingAccountMappingDto>>.Success((await _postings.GetMappingsAsync(ct)).Select(PostingAccountMappingDto.From).ToList());
 }
+
+/// <summary>An approved request no posting has used yet, with the transaction types it can authorise.</summary>
+public sealed record PostableApprovalDto(Guid Id, string Reference, int Version, string ActionType, Guid FacilityId, string FacilityReference,
+    decimal Amount, string Currency, string? SourceTransactionId, string? OriginalTransactionReference, DateTime? ApprovedAt,
+    IReadOnlyList<FinancialTransactionType> PostableAs);
+
+public sealed record GetPostableApprovalsQuery(Guid UserId, int Take = 100) : IRequest<ApplicationResult<IReadOnlyList<PostableApprovalDto>>>;
+
+public class GetPostableApprovalsHandler : IRequestHandler<GetPostableApprovalsQuery, ApplicationResult<IReadOnlyList<PostableApprovalDto>>>
+{
+    private readonly IApprovalRepository _approvals;
+    private readonly IRoleRepository _roles;
+
+    public GetPostableApprovalsHandler(IApprovalRepository approvals, IRoleRepository roles)
+    {
+        _approvals = approvals;
+        _roles = roles;
+    }
+
+    public async Task<ApplicationResult<IReadOnlyList<PostableApprovalDto>>> Handle(GetPostableApprovalsQuery q, CancellationToken ct = default)
+    {
+        if (!PostingPermissions.Has((await _roles.GetUserRolesAsync(q.UserId, ct)).Select(r => r.Name), PostingPermissions.Submit))
+            return ApplicationResult<IReadOnlyList<PostableApprovalDto>>.Success([]);
+        var rows = await _approvals.GetApprovedUnexecutedAsync(q.Take, ct);
+        return ApplicationResult<IReadOnlyList<PostableApprovalDto>>.Success(rows
+            .Select(r => new PostableApprovalDto(r.Id, r.Reference, r.Version, r.ActionType.ToString(), r.FacilityId, r.FacilityReference, r.Amount,
+                r.Currency, r.SourceTransactionId, r.OriginalTransactionReference, r.ApprovedAt,
+                FinancialTransactionTypes.All.Where(t => t.ApprovalActions.Contains(r.ActionType)).Select(t => t.Type).ToList()))
+            .Where(a => a.PostableAs.Count > 0)
+            .ToList());
+    }
+}
