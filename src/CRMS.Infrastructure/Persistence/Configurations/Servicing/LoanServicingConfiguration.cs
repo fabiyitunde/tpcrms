@@ -71,6 +71,9 @@ public class LoanBalanceProjectionConfiguration : IEntityTypeConfiguration<LoanB
         builder.Property(x => x.OverpaidCredit).HasPrecision(18, 2);
         builder.Property(x => x.ConfirmedRepaymentsTotal).HasPrecision(18, 2);
         builder.Property(x => x.NextDueAmount).HasPrecision(18, 2);
+        builder.Property(x => x.AccruedUnpostedInterest).HasPrecision(18, 2);
+        builder.Property(x => x.PostedUnpaidInterest).HasPrecision(18, 2);
+        builder.Property(x => x.ReversedRepaymentsTotal).HasPrecision(18, 2);
         builder.Property(x => x.ScheduleJson).HasColumnType("longtext");
         builder.Property(x => x.ScheduleHash).HasMaxLength(64);
 

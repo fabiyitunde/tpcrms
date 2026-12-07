@@ -398,9 +398,18 @@ public class LoanServicingSync : ILoanServicingSync
                 }, ct);
 
         if (newProjection is { IsAvailable: true })
+        {
+            // The totals block only while its own switch is on (CRMS-LR-006 §7): the portal sees nothing new before.
+            PortalBalanceTotals? totals = null;
+            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, facility.Programme, facility.ProductCode, ct))
+                totals = ServicingPortalVocabulary.Totals(facility, newProjection,
+                    newProjection.ReconciliationStatus == ServicingReconciliationStatus.Clean
+                        ? newProjection.AsOf
+                        : await _repo.GetLastReconciledAtAsync(facility.Id, ct));
             await _portal.RaiseAsync(facility, RhshfCallbackEventType.BalanceUpdated,
                 ServicingPortalEventWriter.BalanceUpdatedKey(facility.Id, newProjection.ProjectionVersion), now, context.CorrelationId, known,
-                env => env with { Balance = ServicingPortalVocabulary.Balance(newProjection) }, ct);
+                env => env with { Balance = ServicingPortalVocabulary.Balance(newProjection, totals: totals) }, ct);
+        }
 
         // Settled is told when core banking closed the loan and it reconciles with nothing open, whether
         // or not this read is the one that moved the facility.

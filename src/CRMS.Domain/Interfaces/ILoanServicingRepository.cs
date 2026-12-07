@@ -22,6 +22,9 @@ public interface ILoanServicingRepository
     Task<LoanBalanceProjection?> GetLatestAvailableProjectionAsync(Guid facilityId, CancellationToken ct = default);
     Task<IReadOnlyList<LoanBalanceProjection>> GetProjectionsAsync(Guid facilityId, CancellationToken ct = default);
     Task AddProjectionAsync(LoanBalanceProjection projection, CancellationToken ct = default);
+    /// <summary>When the facility's record last agreed with core banking: the latest as-of time of a clean
+    /// snapshot, or null when it never has.</summary>
+    Task<DateTime?> GetLastReconciledAtAsync(Guid facilityId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ServicingDebitFailure>> GetDebitFailuresAsync(Guid facilityId, CancellationToken ct = default);
     Task<bool> DebitFailureExistsAsync(string historyKey, CancellationToken ct = default);

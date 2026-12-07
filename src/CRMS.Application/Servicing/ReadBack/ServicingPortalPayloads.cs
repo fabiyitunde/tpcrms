@@ -102,7 +102,42 @@ public record PortalBalancePayload(
     DateOnly? NextDueDate,
     decimal? NextDueAmount,
     DateOnly? MaturityDate,
-    string? ScheduleHash);
+    string? ScheduleHash,
+    /// <summary>The full set of totals (CRMS-LR-006 §7, LR-005 SL-BAL); sent only while the
+    /// ServicingPortalBalanceTotals switch is on, and omitted otherwise.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalanceTotals? Totals = null);
+
+/// <summary>
+/// The rest of the balance a FAC's statement shows (CRMS-LR-006 §7, D3; LR-005 SL-BAL, SL-R10). Every
+/// figure is core banking's, or added up from the transactions it posted; a figure that cannot be given
+/// is null, never zero.
+/// </summary>
+/// <param name="FacilityLimit">The CRMS's approved limit for the facility.</param>
+/// <param name="Undrawn">Core banking's approved principal less what it has disbursed.</param>
+/// <param name="AccruedUnpostedInterest">Interest core banking has accrued and not yet charged to an
+/// instalment; null when the product accounts for interest only when due.</param>
+/// <param name="PostedUnpaidInterest">Interest on instalments already due, still unpaid.</param>
+/// <param name="UnpaidCharges">Fees and penalties outstanding.</param>
+/// <param name="UnappliedFunds">Money core banking holds on the loan beyond what is owed (overpayment). It
+/// is never a reduction of the balance and never shown as credit applied.</param>
+/// <param name="ReversedRepaymentsTotal">Repayments core banking reversed, at their posted amounts.</param>
+/// <param name="NotYetDue">What is outstanding and not yet due: the projected part of the balance.</param>
+/// <param name="SettlementStatus">NOT_SETTLED, SETTLED (core banking closed the loan and it reconciled),
+/// OVERPAID_REFUND_PENDING or CANCELLED.</param>
+/// <param name="LastReconciledAt">When the CRMS's record last agreed with core banking.</param>
+/// <param name="OpenExceptions">Differences with core banking still open on the loan.</param>
+public record PortalBalanceTotals(
+    decimal FacilityLimit,
+    decimal? Undrawn,
+    decimal? AccruedUnpostedInterest,
+    decimal? PostedUnpaidInterest,
+    decimal? UnpaidCharges,
+    decimal? UnappliedFunds,
+    decimal? ReversedRepaymentsTotal,
+    decimal? NotYetDue,
+    string SettlementStatus,
+    DateTime? LastReconciledAt,
+    int OpenExceptions);
 
 /// <summary>Core banking closed the loan with its obligations met, and the CRMS's record of it reconciled
 /// with nothing left open.</summary>
@@ -153,11 +188,45 @@ public static class ServicingPortalVocabulary
         _ => "CORPORATE",
     };
 
-    public static PortalBalancePayload Balance(LoanBalanceProjection p, ServicingReconciliationStatus? shownStatus = null) => new(
+    public static PortalBalancePayload Balance(LoanBalanceProjection p, ServicingReconciliationStatus? shownStatus = null,
+        PortalBalanceTotals? totals = null) => new(
         p.AsOf, p.ProjectionVersion, p.LastCbsTransactionId, Status(shownStatus ?? p.ReconciliationStatus),
         p.ApprovedPrincipal, p.DrawnPrincipal, p.OutstandingPrincipal, p.OutstandingInterest, p.OutstandingFees,
         p.OutstandingPenalties, p.TotalOutstanding, p.DueNow, p.Overdue, p.DaysInArrears, p.OverpaidCredit,
-        p.ConfirmedRepaymentsTotal, p.NextDueDate, p.NextDueAmount, p.MaturityDate, p.ScheduleHash);
+        p.ConfirmedRepaymentsTotal, p.NextDueDate, p.NextDueAmount, p.MaturityDate, p.ScheduleHash, totals);
+
+    /// <summary>
+    /// Whether the loan is settled, for the FAC's statement. Settled only when the facility is (core banking
+    /// closed the loan and the CRMS's record reconciled with nothing open); a loan core banking holds as
+    /// overpaid is waiting on a refund, never settled.
+    /// </summary>
+    public static string SettlementStatus(CreditFacility facility, LoanBalanceProjection? latest) => facility.Status switch
+    {
+        CreditFacilityStatus.Settled => "SETTLED",
+        CreditFacilityStatus.Cancelled => "CANCELLED",
+        CreditFacilityStatus.Overpaid => "OVERPAID_REFUND_PENDING",
+        _ when latest?.CbsStatusCode == ServicingReconciliationRules.CbsOverpaid
+               || latest?.OverpaidCredit > 0 => "OVERPAID_REFUND_PENDING",
+        _ => "NOT_SETTLED",
+    };
+
+    /// <summary>The totals block from a snapshot. A snapshot without figures gives a block with no figures.</summary>
+    public static PortalBalanceTotals Totals(CreditFacility facility, LoanBalanceProjection? p, DateTime? lastReconciledAt)
+    {
+        var has = p is { IsAvailable: true };
+        return new PortalBalanceTotals(
+            FacilityLimit: facility.FacilityLimit,
+            Undrawn: has && p!.ApprovedPrincipal is { } approved && p.DrawnPrincipal is { } drawn ? approved - drawn : null,
+            AccruedUnpostedInterest: has ? p!.AccruedUnpostedInterest : null,
+            PostedUnpaidInterest: has ? p!.PostedUnpaidInterest : null,
+            UnpaidCharges: has && p!.OutstandingFees is { } fees && p.OutstandingPenalties is { } penalties ? fees + penalties : null,
+            UnappliedFunds: has ? p!.OverpaidCredit : null,
+            ReversedRepaymentsTotal: has ? p!.ReversedRepaymentsTotal : null,
+            NotYetDue: has && p!.TotalOutstanding is { } total && p.DueNow is { } due ? Math.Max(0m, total - due) : null,
+            SettlementStatus: SettlementStatus(facility, p),
+            LastReconciledAt: lastReconciledAt,
+            OpenExceptions: p?.OpenExceptionCount ?? 0);
+    }
 }
 
 /// <summary>

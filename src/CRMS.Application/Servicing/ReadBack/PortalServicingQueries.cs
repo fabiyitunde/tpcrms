@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CRMS.Application.Common;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
@@ -121,7 +122,11 @@ public record PortalBalanceDto(
     DateOnly? NextDueDate,
     decimal? NextDueAmount,
     DateOnly? MaturityDate,
-    DateTime? LastAvailableAsOf);
+    DateTime? LastAvailableAsOf,
+    /// <summary>Undrawn, accrued and unpaid interest, charges, unapplied funds, reversed repayments, the part not
+    /// yet due, settlement status and when the loan last reconciled. Only while the ServicingPortalBalanceTotals
+    /// switch is on; omitted otherwise.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalanceTotals? Totals = null);
 
 /// <summary>One repayment core banking posted, with what it settled. A reversed one stays in the list,
 /// marked, with its amounts as originally posted.</summary>
@@ -177,6 +182,10 @@ public class PortalFacilityResolver
         _switches = switches;
     }
 
+    /// <summary>Whether a portal-contract switch is on for this facility's programme and product.</summary>
+    public Task<bool> SwitchOnAsync(string name, CreditFacility facility, CancellationToken ct) =>
+        _switches.IsOnAsync(name, facility.Programme, facility.ProductCode, ct);
+
     public async Task<(CreditFacility? Facility, PortalServicingRefusal? Refusal, string? Message)> ResolveAsync(
         PortalServicingRequest request, CancellationToken ct)
     {
@@ -225,12 +234,15 @@ public class GetPortalScheduleHandler : IRequestHandler<GetPortalScheduleQuery, 
     private readonly PortalFacilityResolver _resolver;
     private readonly ILoanServicingRepository _repo;
     private readonly IServicingPolicy? _policy;
+    private readonly Func<DateTime> _clock;
 
-    public GetPortalScheduleHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo, IServicingPolicy? policy = null)
+    public GetPortalScheduleHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo, IServicingPolicy? policy = null,
+        Func<DateTime>? clock = null)
     {
         _resolver = resolver;
         _repo = repo;
         _policy = policy;
+        _clock = clock ?? (() => DateTime.UtcNow);
     }
 
     public async Task<PortalServicingResult<PortalScheduleDto>> Handle(GetPortalScheduleQuery query, CancellationToken ct = default)
@@ -248,7 +260,7 @@ public class GetPortalScheduleHandler : IRequestHandler<GetPortalScheduleQuery, 
                 ServicingPortalVocabulary.Status(ServicingReconciliationStatus.Unavailable), false, f.Currency, []));
 
         var versions = PortalScheduleVersions.Build(await _repo.GetProjectionsAsync(f.Id, ct));
-        var stale = latest is null || !latest.IsAvailable || GetRepaymentsViewHandler.IsStale(available.AsOf, hours, DateTime.UtcNow);
+        var stale = latest is null || !latest.IsAvailable || GetRepaymentsViewHandler.IsStale(available.AsOf, hours, _clock());
         return PortalServicingResult<PortalScheduleDto>.Ok(new PortalScheduleDto(
             f.FacilityReference, true, latest is { IsAvailable: false } ? "Core banking could not be read at the last attempt; this is the schedule it last gave." : null,
             versions.Count == 0 ? null : versions[^1].ScheduleVersion, available.ScheduleHash, available.AsOf, available.ProjectionVersion,
@@ -283,12 +295,15 @@ public class GetPortalBalanceHandler : IRequestHandler<GetPortalBalanceQuery, Po
     private readonly PortalFacilityResolver _resolver;
     private readonly ILoanServicingRepository _repo;
     private readonly IServicingPolicy? _policy;
+    private readonly Func<DateTime> _clock;
 
-    public GetPortalBalanceHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo, IServicingPolicy? policy = null)
+    public GetPortalBalanceHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo, IServicingPolicy? policy = null,
+        Func<DateTime>? clock = null)
     {
         _resolver = resolver;
         _repo = repo;
         _policy = policy;
+        _clock = clock ?? (() => DateTime.UtcNow);
     }
 
     public async Task<PortalServicingResult<PortalBalanceDto>> Handle(GetPortalBalanceQuery query, CancellationToken ct = default)
@@ -299,6 +314,10 @@ public class GetPortalBalanceHandler : IRequestHandler<GetPortalBalanceQuery, Po
 
         var hours = await GetRepaymentsViewHandler.FreshnessHoursAsync(_policy, ct);
         var latest = await _repo.GetLatestProjectionAsync(f.Id, ct);
+        // Sequential on purpose: one DbContext.
+        var totals = await _resolver.SwitchOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, f, ct)
+            ? ServicingPortalVocabulary.Totals(f, latest, await _repo.GetLastReconciledAtAsync(f.Id, ct))
+            : null;
         if (latest is null || !latest.IsAvailable)
         {
             var lastGood = latest is null ? null : await _repo.GetLatestAvailableProjectionAsync(f.Id, ct);
@@ -307,10 +326,10 @@ public class GetPortalBalanceHandler : IRequestHandler<GetPortalBalanceQuery, Po
                 latest is null ? "Core banking has not been read for this loan yet." : "Core banking could not be read at the last attempt.",
                 ServicingPortalVocabulary.Status(ServicingReconciliationStatus.Unavailable), true, hours, latest?.AsOf, latest?.ProjectionVersion,
                 latest?.LastCbsTransactionId, f.Currency, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, lastGood?.AsOf));
+                null, lastGood?.AsOf, totals));
         }
 
-        var stale = GetRepaymentsViewHandler.IsStale(latest.AsOf, hours, DateTime.UtcNow);
+        var stale = GetRepaymentsViewHandler.IsStale(latest.AsOf, hours, _clock());
         var p = latest;
         return PortalServicingResult<PortalBalanceDto>.Ok(new PortalBalanceDto(
             f.FacilityReference, true, stale ? $"These figures are more than {hours} hours old." : null,
@@ -318,7 +337,7 @@ public class GetPortalBalanceHandler : IRequestHandler<GetPortalBalanceQuery, Po
             p.AsOf, p.ProjectionVersion, p.LastCbsTransactionId, p.Currency, p.ApprovedPrincipal, p.DrawnPrincipal,
             p.OutstandingPrincipal, p.OutstandingInterest, p.OutstandingFees, p.OutstandingPenalties, p.TotalOutstanding, p.DueNow,
             p.Overdue, p.DaysInArrears, p.OverpaidCredit, p.ConfirmedRepaymentsTotal, p.NextDueDate, p.NextDueAmount, p.MaturityDate,
-            p.AsOf));
+            p.AsOf, totals));
     }
 }
 

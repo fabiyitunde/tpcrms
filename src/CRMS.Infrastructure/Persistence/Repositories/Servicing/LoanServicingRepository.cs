@@ -58,6 +58,11 @@ public class LoanServicingRepository : ILoanServicingRepository
     public async Task AddProjectionAsync(LoanBalanceProjection projection, CancellationToken ct = default)
         => await _context.LoanBalanceProjections.AddAsync(projection, ct);
 
+    public Task<DateTime?> GetLastReconciledAtAsync(Guid facilityId, CancellationToken ct = default)
+        => _context.LoanBalanceProjections
+            .Where(p => p.FacilityId == facilityId && p.ReconciliationStatus == ServicingReconciliationStatus.Clean)
+            .MaxAsync(p => (DateTime?)p.AsOf, ct);
+
     public async Task<IReadOnlyList<ServicingDebitFailure>> GetDebitFailuresAsync(Guid facilityId, CancellationToken ct = default)
         => await _context.ServicingDebitFailures
             .Where(f => f.FacilityId == facilityId)

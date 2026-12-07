@@ -245,8 +245,32 @@ public static class BalanceProjectionBuilder
             NextDueAmount: R(next?.TotalOutstanding),
             MaturityDate: Day(loan.MaturityDate),
             ScheduleJson: scheduleJson,
-            ScheduleHash: scheduleHash);
+            ScheduleHash: scheduleHash,
+            AccruedUnpostedInterest: AccruedUnposted(events, periods, today),
+            PostedUnpaidInterest: R(periods.Where(p => DateOnly.FromDateTime(p.DueDate) <= today).Sum(p => p.InterestOutstanding)),
+            ReversedRepaymentsTotal: R(ReversedRepayments(events)));
     }
+
+    /// <summary>
+    /// Interest core banking has accrued beyond what has fallen due (CRMS-LR-005 SL-BAL, SL-T04): its accrual
+    /// transactions, net of any it reversed, less the interest on instalments already due. Core banking's
+    /// periodic accrual recognises each period's interest day by day, so the difference is what the current
+    /// period has earned and not yet charged. Null when core banking has posted no accrual for the loan:
+    /// the product accounts for interest only when due, and the CRMS does not work an accrual out itself.
+    /// </summary>
+    public static decimal? AccruedUnposted(IEnumerable<LoanFinancialEvent> events, IReadOnlyList<FineractSchedulePeriod> periods, DateOnly today)
+    {
+        var accruals = events.Where(e => e.CbsTypeId is FineractLoanTransaction.Accrual or FineractLoanTransaction.IncomePosting).ToList();
+        if (accruals.Count == 0)
+            return null;
+        var accrued = accruals.Sum(e => e.InterestPortion);
+        var dueSoFar = periods.Where(p => DateOnly.FromDateTime(p.DueDate) <= today).Sum(p => p.InterestDue);
+        return R(Math.Max(0m, accrued - dueSoFar));
+    }
+
+    /// <summary>Repayments core banking has reversed, at the amounts they were first posted.</summary>
+    public static decimal ReversedRepayments(IEnumerable<LoanFinancialEvent> events) =>
+        events.Where(e => e.Revision == 0 && e.IsReversed && FineractLoanTransaction.IsPaymentType(e.CbsTypeId)).Sum(e => e.Amount);
 
     /// <summary>The schedule with what is paid so far, and a hash of its terms only (dates and amounts
     /// due), so paying an instalment is not a new schedule version but changing one is.</summary>
