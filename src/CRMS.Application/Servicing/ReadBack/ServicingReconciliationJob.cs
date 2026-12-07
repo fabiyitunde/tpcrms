@@ -23,11 +23,14 @@ public class ServicingReconciliationJob
     private readonly ILogger<ServicingReconciliationJob> _logger;
     private readonly Posting.GlReconciliationService? _gl;
     private readonly Posting.FinancialPostingOrchestrator? _posting;
+    private readonly Booking.FacilityDrawdownExecution? _drawdowns;
+    private readonly Booking.ResolveFacilityBookingHandler? _bookings;
 
     public ServicingReconciliationJob(
         ILoanServicingRepository repo, ICreditFacilityRepository facilities, ILoanServicingSync sync, IFinancialSwitches switches,
         IUnitOfWork uow, ILogger<ServicingReconciliationJob> logger, Posting.GlReconciliationService? gl = null,
-        Posting.FinancialPostingOrchestrator? posting = null)
+        Posting.FinancialPostingOrchestrator? posting = null, Booking.FacilityDrawdownExecution? drawdowns = null,
+        Booking.ResolveFacilityBookingHandler? bookings = null)
     {
         _repo = repo;
         _facilities = facilities;
@@ -37,6 +40,8 @@ public class ServicingReconciliationJob
         _logger = logger;
         _gl = gl;
         _posting = posting;
+        _drawdowns = drawdowns;
+        _bookings = bookings;
     }
 
     /// <returns>The run, or null when there was nothing to run (switch off everywhere) or a scheduled run
@@ -44,6 +49,10 @@ public class ServicingReconciliationJob
     public async Task<ServicingReconciliationRun?> RunAsync(
         ServicingReconciliationTrigger trigger, DateOnly? scheduledFor, string? initiatedBy, CancellationToken ct = default)
     {
+        // Bookings and drawdowns waiting on core banking (its own approval queue included) are settled first, under
+        // their own switches (FacilityBookingReconciliation, FacilityPartialDrawdowns), whatever the servicing switches say.
+        await SettleCoreBankingHoldsAsync(ct);
+
         var eligible = new List<Guid>();
         var skipped = 0;
         foreach (var id in await _repo.GetFacilityIdsToReconcileAsync(ct))
@@ -112,6 +121,44 @@ public class ServicingReconciliationJob
             await _uow.SaveChangesAsync(CancellationToken.None);
         }
         return run;
+    }
+
+    /// <summary>
+    /// CRMS-LR-003 (BI-06 follow-up): every facility with a booking pending in core banking or a drawdown sent and not
+    /// settled is read back, and its core banking approval queue read: run there, it is counted; rejected or deleted
+    /// there, the drawdown has failed (its share of the limit freed, with an audit row) or the booking is recorded as
+    /// refused; still held, it stays waiting, with its age on the booking reconciliation dashboard. Sends nothing. One
+    /// facility's failure never stops the others.
+    /// </summary>
+    public async Task<int> SettleCoreBankingHoldsAsync(CancellationToken ct = default)
+    {
+        if (_drawdowns is null && _bookings is null) return 0;
+        var changed = 0;
+        foreach (var id in await _facilities.GetIdsWaitingOnCoreBankingApprovalAsync(ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var facility = await _facilities.GetByIdAsync(id, ct);
+                if (facility is null) continue;
+                if (facility.Status == CreditFacilityStatus.BookingPending && _bookings is not null)
+                {
+                    var before = facility.Status;
+                    var r = await _bookings.Handle(new Booking.ResolveFacilityBookingCommand(id, Guid.Empty, "Nightly reconciliation", OnlyWhenSettled: true), ct);
+                    if (r.IsSuccess && r.Data!.FacilityStatus != before.ToString()) changed++;
+                }
+                else if (_drawdowns is not null)
+                {
+                    changed += await _drawdowns.SettleWaitingAsync(facility, ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Servicing reconciliation: facility {FacilityId}'s core banking holds could not be settled", id);
+                _uow.DiscardChanges();
+            }
+        }
+        return changed;
     }
 
     /// <summary>

@@ -174,6 +174,18 @@ public interface IFineractDirectService
     /// </summary>
     Task<Result<FineractTrancheResult>> DisburseTrancheAsync(FineractTrancheRequest request, CancellationToken ct = default) =>
         Task.FromResult(Result.Failure<FineractTrancheResult>("Drawdowns are not available from this core banking connection."));
+
+    /// <summary>
+    /// Core banking's command log for loans (GET /audits?entityName=LOAN&amp;resourceId={loanId}&amp;includeJson=true, narrowed by
+    /// action and by when it was made when given; with no loan, every loan command, as a parked create has no loan yet):
+    /// every command recorded against it, waiting for core banking's own checker, run, or rejected there, each with the
+    /// externalId its body carried. A command a checker deleted is not listed. Reads only. A failure means core banking
+    /// could not be asked, never "no commands".
+    /// </summary>
+    Task<Result<IReadOnlyList<FineractLoggedCommand>>> GetLoanCommandLogAsync(long? loanId, string? actionName = null, DateTime? madeFromUtc = null,
+        CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyList<FineractLoggedCommand>>("Core banking's command log is not available from this core banking connection."));
+
     // ── Postings (CRMS-LR-013). Only the posting orchestrator calls these, after two people approved the money
     // action and the approval was re-checked. Each answer is classified, never thrown: Committed, Rejected (nothing
     // applied), or Unknown (it may have been applied; read the loan back, never send again under a new reference).

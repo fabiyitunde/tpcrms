@@ -104,7 +104,7 @@ else
             {
                 <div class="table-wrapper">
                     <table class="table">
-                        <thead><tr><th>Loan</th><th>Borrower</th><th>Track</th><th>Amount</th><th>Status</th><th>Responsible</th><th>Owner</th><th>Reason</th><th>Next action</th>@if (actions) { <th></th> }</tr></thead>
+                        <thead><tr><th>Loan</th><th>Borrower</th><th>Track</th><th>Amount</th><th>Status</th><th>Waiting</th><th>Responsible</th><th>Owner</th><th>Reason</th><th>Next action</th>@if (actions) { <th></th> }</tr></thead>
                         <tbody>
                             @foreach (var r in rows)
                             {
@@ -114,6 +114,7 @@ else
                                     <td>@r.Track</td>
                                     <td style="white-space: nowrap;">@(r.Amount is { } a ? $"{r.Currency} {a:N2}" : "")</td>
                                     <td>@r.Status</td>
+                                    <td style="white-space: nowrap;" title="@(r.Since is { } since ? $"Since {since:dd MMM yyyy HH:mm} UTC" : "")">@r.Waiting</td>
                                     <td>@r.ResponsibleSystem</td>
                                     <td>@r.Owner</td>
                                     <td>@r.Reason</td>

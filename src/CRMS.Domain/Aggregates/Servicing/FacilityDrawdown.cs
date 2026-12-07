@@ -139,6 +139,36 @@ public class FacilityDrawdown : Entity
         return Result.Success();
     }
 
+    /// <summary>
+    /// Core banking's command log shows the disbursement held for its own checker: a drawdown whose answer was unclear
+    /// turns out to be parked there, so it waits for that checker rather than for a two-person conclusion. A drawdown
+    /// already waiting only has its note brought up to date.
+    /// </summary>
+    public Result NoteHeldInCoreBanking(string note)
+    {
+        if (Status is not (FacilityDrawdownStatus.PendingReconciliation or FacilityDrawdownStatus.AwaitingCoreBankingApproval))
+            return Result.Failure($"A drawdown that is {Status} is not waiting on core banking.");
+        Status = FacilityDrawdownStatus.AwaitingCoreBankingApproval;
+        Note = note;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Core banking's own checker rejected the held disbursement, or deleted it (its command log no longer holds it),
+    /// and the loan read back does not show it: it never ran, so the drawdown has failed and its share of the limit is
+    /// free again. It may be sent again under the same reference, after a fresh read-back. A drawdown whose answer was
+    /// unclear (pending reconciliation) comes here only when the log shows its command rejected, never because the log
+    /// holds nothing: an unclear answer with no logged command still needs two people to conclude it was not disbursed.
+    /// </summary>
+    public Result MarkRefusedInCoreBanking(string note)
+    {
+        if (Status is not (FacilityDrawdownStatus.AwaitingCoreBankingApproval or FacilityDrawdownStatus.PendingReconciliation))
+            return Result.Failure($"A drawdown that is {Status} was not held for core banking's own approval.");
+        Status = FacilityDrawdownStatus.Failed;
+        Note = note;
+        return Result.Success();
+    }
+
     /// <summary>Core banking refused the send outright (a clear validation or business-rule refusal): nothing moved.</summary>
     public Result MarkFailed(string note)
     {

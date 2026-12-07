@@ -102,4 +102,118 @@ public partial class FineractDirectService
                 $"Core banking is holding the drawdown for approval by a second user there (request {commandId})."));
         return Result.Success(new FineractTrancheResult(true, false, false, null));
     }
+
+    public async Task<Result<IReadOnlyList<FineractLoggedCommand>>> GetLoanCommandLogAsync(long? loanId, string? actionName = null,
+        DateTime? madeFromUtc = null, CancellationToken ct = default)
+    {
+        // The audit log lists every processing result (waiting, run, rejected); /makercheckers lists only the waiting ones.
+        // A command core banking's checker deleted is removed from the table, so it is not listed at all. Core banking
+        // keeps made_on_date in the tenant's time zone (Lagos, UTC+1), so a day's margin is taken off the lower bound.
+        var url = "audits?entityName=LOAN&includeJson=true"
+                  + (loanId is { } id ? $"&resourceId={id}" : "")
+                  + (string.IsNullOrWhiteSpace(actionName) ? "" : $"&actionName={Uri.EscapeDataString(actionName.Trim().ToUpperInvariant())}")
+                  + (madeFromUtc is { } from
+                      ? $"&makerDateTimeFrom={Uri.EscapeDataString(from.AddDays(-1).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))}"
+                      : "");
+        try
+        {
+            _logger.LogInformation("Fineract: GET {Url}", url);
+            var response = await _httpClient.GetAsync(url, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
+            if (!response.IsSuccessStatusCode)
+                return Result.Failure<IReadOnlyList<FineractLoggedCommand>>(CoreBankingErrorText.Describe(response.StatusCode, body));
+            return Result.Success(ParseCommandLog(body));
+        }
+        catch (TaskCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Fineract: command log of loan {LoanId} could not be read", loanId);
+            return Result.Failure<IReadOnlyList<FineractLoggedCommand>>($"Core banking could not be asked: {ex.Message}");
+        }
+    }
+
+    /// <summary>Core banking's audit rows (a plain array, or a page with pageItems) as the CRMS reads them.</summary>
+    internal static IReadOnlyList<FineractLoggedCommand> ParseCommandLog(string? body)
+    {
+        var list = new List<FineractLoggedCommand>();
+        if (string.IsNullOrWhiteSpace(body)) return list;
+        using var doc = JsonDocument.Parse(body);
+        var items = doc.RootElement;
+        if (items.ValueKind == JsonValueKind.Object && items.TryGetProperty("pageItems", out var page))
+            items = page;
+        if (items.ValueKind != JsonValueKind.Array) return list;
+        foreach (var e in items.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("id", out var idEl) || !idEl.TryGetInt64(out var id)) continue;
+            var result = Text(e, "processingResult");
+            list.Add(new FineractLoggedCommand(id, Text(e, "actionName") ?? "", Text(e, "entityName") ?? "",
+                e.TryGetProperty("resourceId", out var r) && r.TryGetInt64(out var rid) ? rid : null,
+                StateOf(result), result, When(e, "madeOnDate"), Text(e, "maker"), When(e, "checkedOnDate"), Text(e, "checker"),
+                ExternalIdIn(Text(e, "commandAsJson"))));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Core banking's processing result, as its enum's message code ("awaiting.approval", "processed", "rejected") or
+    /// its label ("Awaiting Approval", "Processed", "Rejected").
+    /// </summary>
+    internal static FineractCommandState StateOf(string? processingResult)
+    {
+        var p = (processingResult ?? "").Replace(".", "").Replace(" ", "").Replace("_", "").ToLowerInvariant();
+        if (p.Contains("awaitingapproval") || p == "2") return FineractCommandState.AwaitingApproval;
+        if (p.Contains("rejected") || p == "3") return FineractCommandState.Rejected;
+        if (p.Contains("processed") || p == "1") return FineractCommandState.Processed;
+        return FineractCommandState.Other;
+    }
+
+    private static string? Text(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v)
+            ? v.ValueKind switch
+            {
+                JsonValueKind.String => v.GetString(),
+                JsonValueKind.Number => v.GetRawText(),
+                _ => null,
+            }
+            : null;
+
+    /// <summary>Core banking writes its times as epoch milliseconds; a string or a [y,m,d,h,m,s] array is read too.</summary>
+    private static DateTime? When(JsonElement e, string name)
+    {
+        if (!e.TryGetProperty(name, out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var ms))
+            return DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
+        if (v.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(v.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+            return parsed.UtcDateTime;
+        if (v.ValueKind == JsonValueKind.Array)
+        {
+            var parts = v.EnumerateArray().Select(x => x.TryGetInt32(out var n) ? n : 0).ToArray();
+            if (parts.Length >= 3)
+                return new DateTime(parts[0], Math.Max(1, parts[1]), Math.Max(1, parts[2]), parts.ElementAtOrDefault(3),
+                    parts.ElementAtOrDefault(4), parts.ElementAtOrDefault(5), DateTimeKind.Utc);
+        }
+        return null;
+    }
+
+    /// <summary>The externalId the command's own body carried, if any.</summary>
+    private static string? ExternalIdIn(string? commandJson)
+    {
+        if (string.IsNullOrWhiteSpace(commandJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(commandJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("externalId", out var x)
+                   && x.ValueKind == JsonValueKind.String
+                ? x.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 }

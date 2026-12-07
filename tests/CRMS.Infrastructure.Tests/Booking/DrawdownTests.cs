@@ -55,7 +55,7 @@ public class DrawdownTests
         return profile;
     }
 
-    private static async Task<BookingHarness> ProgressiveBookedAsync(string name)
+    internal static async Task<BookingHarness> ProgressiveBookedAsync(string name)
     {
         var h = new BookingHarness(name);
         await SeedBelowEopAsync(h);
@@ -84,7 +84,7 @@ public class DrawdownTests
         h.CaseReference = profile.Reference;
     }
 
-    private static async Task<ApplicationResult<FacilityDrawdownDto>> AskAsync(BookingHarness h, Guid facilityId, decimal amount, string? utilisation = null, Guid? by = null)
+    internal static async Task<ApplicationResult<FacilityDrawdownDto>> AskAsync(BookingHarness h, Guid facilityId, decimal amount, string? utilisation = null, Guid? by = null)
     {
         await using var db = h.Ctx();
         var who = by ?? BookingHarness.Officer;
@@ -93,7 +93,7 @@ public class DrawdownTests
             .Handle(new RequestFacilityDrawdownCommand(facilityId, amount, null, utilisation, who, BookingHarness.Name(who)));
     }
 
-    private static async Task<ApplicationResult<FacilityDrawdownDto>> DecideAsync(BookingHarness h, Guid facilityId, Guid drawdownId, bool approve, Guid? by = null)
+    internal static async Task<ApplicationResult<FacilityDrawdownDto>> DecideAsync(BookingHarness h, Guid facilityId, Guid drawdownId, bool approve, Guid? by = null)
     {
         await using var db = h.Ctx();
         var who = by ?? BookingHarness.Gm;
@@ -101,19 +101,19 @@ public class DrawdownTests
             .Handle(new DecideFacilityDrawdownCommand(facilityId, drawdownId, approve, approve ? null : "Not this season.", who, BookingHarness.Name(who)));
     }
 
-    private static FacilityDrawdownExecution Execution(BookingHarness h, Persistence.CRMSDbContext db, Domain.Interfaces.IFineractDirectService? cbs = null,
+    internal static FacilityDrawdownExecution Execution(BookingHarness h, Persistence.CRMSDbContext db, Domain.Interfaces.IFineractDirectService? cbs = null,
         int settleMinutes = 15) => new(new CreditFacilityRepository(db),
         new ApprovalRepository(db), h.ApprovalGate(db), cbs ?? h.Cbs(), h.Switches, h.RoleRepo(), db, NullLogger<FacilityDrawdownExecution>.Instance, h.Events(db),
         new Application.Posting.PostingSettings { UnknownSettleMinutes = settleMinutes });
 
-    private static async Task<ApplicationResult<FacilityDrawdownDto>> SendAsync(BookingHarness h, Guid facilityId, Guid drawdownId,
+    internal static async Task<ApplicationResult<FacilityDrawdownDto>> SendAsync(BookingHarness h, Guid facilityId, Guid drawdownId,
         Domain.Interfaces.IFineractDirectService? cbs = null)
     {
         await using var db = h.Ctx();
         return await Execution(h, db, cbs).Handle(new ExecuteFacilityDrawdownCommand(facilityId, drawdownId, BookingHarness.Officer, "Dayo Disbursement"));
     }
 
-    private static async Task<ApplicationResult<FacilityDrawdownDto>> ResolveAsync(BookingHarness h, Guid facilityId, Guid drawdownId, Guid? by = null)
+    internal static async Task<ApplicationResult<FacilityDrawdownDto>> ResolveAsync(BookingHarness h, Guid facilityId, Guid drawdownId, Guid? by = null)
     {
         await using var db = h.Ctx();
         var who = by ?? BookingHarness.Officer;

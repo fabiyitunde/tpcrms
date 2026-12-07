@@ -148,6 +148,103 @@ public sealed class CoreBankingSimulator
         lock (_gate) _calls.Add(call);
     }
 
+    // ── Core banking's own maker-checker ─────────────────────────────────────────────────────────
+
+    private readonly HashSet<string> _heldForChecker = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<long, SimCommand> _commands = [];
+    private long _nextCommandId = 600;
+
+    /// <summary>
+    /// While on, every <paramref name="operation"/> (approve, disburse) is parked for a second user, as core banking's
+    /// maker-checker does: answered 200 with only a commandId, nothing applied, and listed in the command log as
+    /// awaiting approval until <see cref="CheckerApprove"/>, <see cref="CheckerReject"/> or <see cref="CheckerDelete"/>.
+    /// </summary>
+    public void HoldForChecker(string operation, bool on = true)
+    {
+        lock (_gate)
+        {
+            if (on) _heldForChecker.Add(operation);
+            else _heldForChecker.Remove(operation);
+        }
+    }
+
+    internal bool IsHeldForChecker(string operation)
+    {
+        lock (_gate) return _heldForChecker.Contains(operation);
+    }
+
+    /// <summary>Records a command parked for core banking's checker; <paramref name="apply"/> runs it on approval.</summary>
+    internal SimCommand Park(string actionName, string entityName, long? resourceId, string? commandJson, Func<string?> apply)
+    {
+        lock (_gate)
+        {
+            var c = new SimCommand(_nextCommandId++, actionName, entityName, resourceId, commandJson, UtcNow(), apply);
+            _commands[c.Id] = c;
+            return c;
+        }
+    }
+
+    /// <summary>Records a command that ran straight away, as core banking logs every write it processes.</summary>
+    internal void LogProcessed(string actionName, string entityName, long? resourceId, string? commandJson)
+    {
+        lock (_gate)
+        {
+            var c = new SimCommand(_nextCommandId++, actionName, entityName, resourceId, commandJson, UtcNow(), () => null)
+            {
+                Status = SimCommandStatus.Processed,
+            };
+            _commands[c.Id] = c;
+        }
+    }
+
+    /// <summary>Core banking's checker approves a parked command: it runs now, and the log shows it processed. Null when it
+    /// ran, else why not (it then stays waiting, as core banking leaves a command whose approval failed).</summary>
+    public string? CheckerApprove(long commandId)
+    {
+        lock (_gate)
+        {
+            if (!_commands.TryGetValue(commandId, out var c) || c.Status != SimCommandStatus.AwaitingApproval)
+                return $"Command {commandId} is not awaiting approval.";
+            var error = c.Apply();
+            if (error is not null) return error;
+            c.Status = SimCommandStatus.Processed;
+            c.CheckedOn = UtcNow();
+            return null;
+        }
+    }
+
+    /// <summary>Core banking's checker rejects a parked command: it never runs, and the log shows it rejected.</summary>
+    public bool CheckerReject(long commandId)
+    {
+        lock (_gate)
+        {
+            if (!_commands.TryGetValue(commandId, out var c) || c.Status != SimCommandStatus.AwaitingApproval) return false;
+            c.Status = SimCommandStatus.Rejected;
+            c.CheckedOn = UtcNow();
+            return true;
+        }
+    }
+
+    /// <summary>Core banking's checker deletes a parked command: it is removed from the log altogether.</summary>
+    public bool CheckerDelete(long commandId)
+    {
+        lock (_gate)
+            return _commands.TryGetValue(commandId, out var c) && c.Status == SimCommandStatus.AwaitingApproval && _commands.Remove(commandId);
+    }
+
+    /// <summary>The command log (GET /audits), newest first, filtered as core banking filters it.</summary>
+    public IReadOnlyList<SimCommand> CommandLog(string? entityName = null, long? resourceId = null, SimCommandStatus? status = null,
+        string? actionName = null)
+    {
+        lock (_gate)
+            return _commands.Values
+                .Where(c => entityName is null || c.EntityName.StartsWith(entityName, StringComparison.OrdinalIgnoreCase))
+                .Where(c => resourceId is null || c.ResourceId == resourceId)
+                .Where(c => status is null || c.Status == status)
+                .Where(c => actionName is null || c.ActionName.Equals(actionName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => c.Id).ToList();
+    }
+
     // ── Reference data ───────────────────────────────────────────────────────────────────────────
 
     public SimClient AddClient(string displayName, string? externalId = null, int officeId = 1, string officeName = "Head Office", string? mobileNo = null)
@@ -871,6 +968,30 @@ public sealed record SimRescheduleInput(
     int? ExtraTerms = null,
     decimal? NewInterestRate = null,
     DateOnly? AdjustedDueDate = null);
+
+/// <summary>A command's processing result in core banking's log (processing_result_enum).</summary>
+public enum SimCommandStatus
+{
+    Processed = 1,
+    AwaitingApproval = 2,
+    Rejected = 3,
+}
+
+/// <summary>One row of core banking's command log (m_portfolio_command_source) the simulator keeps for parked commands.</summary>
+public sealed class SimCommand(long id, string actionName, string entityName, long? resourceId, string? commandJson, DateTime madeOn,
+    Func<string?> apply)
+{
+    public long Id { get; } = id;
+    public string ActionName { get; } = actionName;
+    public string EntityName { get; } = entityName;
+    public long? ResourceId { get; } = resourceId;
+    public string? CommandJson { get; } = commandJson;
+    public DateTime MadeOn { get; } = madeOn;
+    public SimCommandStatus Status { get; set; } = SimCommandStatus.AwaitingApproval;
+    public DateTime? CheckedOn { get; set; }
+    /// <summary>Runs the command; null when it ran, else core banking's refusal.</summary>
+    internal Func<string?> Apply { get; } = apply;
+}
 
 public enum SimRescheduleStatus
 {

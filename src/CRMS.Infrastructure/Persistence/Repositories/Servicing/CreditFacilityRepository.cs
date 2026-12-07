@@ -26,6 +26,13 @@ public class CreditFacilityRepository : ICreditFacilityRepository
     public Task<CreditFacility?> GetByReferenceAsync(string facilityReference, CancellationToken ct = default)
         => WithAttempts().FirstOrDefaultAsync(f => f.FacilityReference == facilityReference, ct);
 
+    public async Task<IReadOnlyList<Guid>> GetIdsWaitingOnCoreBankingApprovalAsync(CancellationToken ct = default)
+        => await _context.CreditFacilities
+            .Where(f => f.Status == CreditFacilityStatus.BookingPending
+                        || f.Drawdowns.Any(d => d.Status == FacilityDrawdownStatus.AwaitingCoreBankingApproval
+                                               || d.Status == FacilityDrawdownStatus.PendingReconciliation))
+            .OrderBy(f => f.CreatedAt).Select(f => f.Id).ToListAsync(ct);
+
     public Task<CreditFacility?> GetByCbsLoanIdAsync(long cbsLoanId, CancellationToken ct = default)
         => WithAttempts().FirstOrDefaultAsync(f => f.CbsLoanId == cbsLoanId, ct);
 
