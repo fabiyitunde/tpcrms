@@ -9,12 +9,15 @@ using CRMS.Domain.Interfaces;
 namespace CRMS.Application.Servicing;
 
 /// <summary>One difference found between the CRMS's record and core banking's.</summary>
+/// <param name="SubjectKey">The one thing the finding is about, when its type holds one exception per
+/// thing rather than one per facility (a debit's history key). Null for facility-wide findings.</param>
 public sealed record ServicingFinding(
     ServicingExceptionType Type,
     ServicingExceptionSeverity Severity,
     string Expected,
     string Actual,
-    string Detail);
+    string Detail,
+    string? SubjectKey = null);
 
 /// <summary>
 /// The comparisons a reconciliation makes for one facility (CRMS-LR-005 SL-R09, SL-INV, SL-X5; LR-006
@@ -116,7 +119,8 @@ public static class ServicingReconciliationRules
     /// The three-way check, read side (CRMS-LR-010 CS-RECON3): each nightly debit core banking reports as
     /// taken from the borrower's account must have a live loan repayment in core banking for the same
     /// day and amount. Each repayment answers for one debit only. A debit with none is a finding: the
-    /// money left the account but did not reach the loan.
+    /// money left the account but did not reach the loan. Each finding carries the debit's history key,
+    /// so every unmatched debit is its own exception.
     /// </summary>
     public static List<ServicingFinding> DebitsWithoutLoanPosting(
         IEnumerable<FineractStandingInstructionRun> successfulDebits, IEnumerable<LoanFinancialEvent> events)
@@ -137,7 +141,8 @@ public static class ServicingReconciliationRules
             findings.Add(new(ServicingExceptionType.DebitWithoutLoanPosting, ServicingExceptionSeverity.High,
                 $"loan repayment of {Money(run.Amount)} on {run.ExecutionDate:yyyy-MM-dd}", "no loan repayment",
                 $"Standing instruction {run.StandingInstructionId} debited {Money(run.Amount)} from account {Last4(run.FromAccountNo)} " +
-                $"on {run.ExecutionDate:dd MMM yyyy}, but core banking holds no live loan repayment for that day and amount."));
+                $"on {run.ExecutionDate:dd MMM yyyy}, but core banking holds no live loan repayment for that day and amount.",
+                run.HistoryKey));
         }
         return findings;
     }

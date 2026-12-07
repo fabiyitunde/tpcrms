@@ -352,6 +352,93 @@ public class ServicingReconciliationFixesTests
         Assert.DoesNotContain(h.Db.ServicingReconciliationExceptions.ToList(), e => e.ExceptionType == ServicingExceptionType.DebitWithoutLoanPosting);
     }
 
+    private static List<ServicingReconciliationException> UnpostedDebits(ServicingReadBackHarness h) =>
+        h.Db.ServicingReconciliationExceptions.Where(e => e.ExceptionType == ServicingExceptionType.DebitWithoutLoanPosting)
+            .OrderBy(e => e.FirstSeenAt).ToList();
+
+    /// <summary>Two nightly debits that never reached the loan, on 1 and 2 October; the read on 2 October
+    /// sees both. <paramref name="betweenReads"/> runs after the first is raised.</summary>
+    private static async Task TwoUnpostedDebitsAsync(ServicingReadBackHarness h, Func<ServicingReconciliationException, Task> betweenReads)
+    {
+        h.Sim.UtcNow = () => new DateTime(2026, 9, 30, 9, 0, 0, DateTimeKind.Utc);
+        await h.ReadAsync();
+        var first = Assert.Single(h.Sim.RunStandingInstructions(new DateOnly(2026, 10, 1)));
+        h.Sim.Undo(h.Loan.Id, first.LoanTransactionId!.Value);
+        h.Sim.UtcNow = () => new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
+        await h.ReadAsync();
+        await betweenReads(Assert.Single(UnpostedDebits(h)));
+
+        var second = Assert.Single(h.Sim.RunStandingInstructions(new DateOnly(2026, 10, 2)));
+        h.Sim.Undo(h.Loan.Id, second.LoanTransactionId!.Value);
+        h.Sim.UtcNow = () => new DateTime(2026, 10, 2, 12, 0, 0, DateTimeKind.Utc);
+        await h.ReadAsync(); // reads from 1 October: both debits
+        await h.ReadAsync(); // and again
+    }
+
+    [Fact]
+    public async Task A_second_unposted_debit_is_its_own_exception_and_leaves_the_first_and_its_proposed_resolution_alone()
+    {
+        var h = new ServicingReadBackHarness(nameof(A_second_unposted_debit_is_its_own_exception_and_leaves_the_first_and_its_proposed_resolution_alone),
+            savings: 100_000_000m);
+        string? firstExpected = null;
+        await TwoUnpostedDebitsAsync(h, async x =>
+        {
+            firstExpected = x.Expected;
+            Assert.True(x.RequestResolve(Proposer, "Risk One", [Roles.RiskManager], "Chasing the posting with the branch.", DateTime.UtcNow).IsSuccess);
+            await h.Db.SaveChangesAsync();
+        });
+
+        var both = UnpostedDebits(h);
+        Assert.Equal(2, both.Count);
+        Assert.All(both, x => Assert.Equal(ServicingExceptionStatus.Open, x.Status));
+        Assert.All(both, x => Assert.NotNull(x.SubjectKey));
+        Assert.NotEqual(both[0].SubjectKey, both[1].SubjectKey);
+        Assert.Equal(firstExpected, both[0].Expected); // not overwritten by the second debit
+        Assert.True(both[0].HasPendingResolution);     // and its proposal was not set aside
+        Assert.Contains("2026-10-02", both[1].Expected);
+        Assert.Equal(2, both[1].Occurrences);
+    }
+
+    [Fact]
+    public async Task A_resolved_unposted_debit_read_again_beside_a_new_one_is_not_raised_again()
+    {
+        var h = new ServicingReadBackHarness(nameof(A_resolved_unposted_debit_read_again_beside_a_new_one_is_not_raised_again), savings: 100_000_000m);
+        await TwoUnpostedDebitsAsync(h, async x =>
+        {
+            Assert.True(x.RequestResolve(Proposer, "Risk One", [Roles.RiskManager], "Posted by hand.", DateTime.UtcNow).IsSuccess);
+            Assert.True(x.ConfirmResolve(Checker, "Finance Two", [Roles.GMFinance], null, DateTime.UtcNow).IsSuccess);
+            await h.Db.SaveChangesAsync();
+        });
+
+        var both = UnpostedDebits(h);
+        Assert.Equal(2, both.Count); // the resolved one, and one for the new debit: no joined duplicate
+        Assert.Equal(ServicingExceptionStatus.Resolved, both[0].Status);
+        Assert.Equal(ServicingExceptionStatus.Open, both[1].Status);
+        Assert.Contains("2026-10-02", both[1].Expected);
+        Assert.DoesNotContain("2026-10-01", both[1].Expected);
+        Assert.Equal(1, h.Projections()[^1].OpenExceptionCount);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_does_not_reconcile_leaves_the_debit_history_day_where_it_was()
+    {
+        var h = new ServicingReadBackHarness(nameof(A_refresh_that_does_not_reconcile_leaves_the_debit_history_day_where_it_was), savings: 100_000_000m);
+        h.Sim.UtcNow = () => new DateTime(2026, 9, 30, 9, 0, 0, DateTimeKind.Utc);
+        await h.ReadAsync();
+        var run = Assert.Single(h.Sim.RunStandingInstructions(new DateOnly(2026, 10, 1)));
+        h.Sim.Undo(h.Loan.Id, run.LoanTransactionId!.Value);
+
+        h.Sim.UtcNow = () => new DateTime(2026, 10, 20, 9, 0, 0, DateTimeKind.Utc);
+        await h.ReadAsync(reconcile: false); // a staff refresh with reconciliation off
+        Assert.Equal(new DateOnly(2026, 9, 30), h.Facility.DebitHistoryReadThrough);
+        Assert.Empty(UnpostedDebits(h));
+
+        h.Sim.UtcNow = () => new DateTime(2026, 10, 21, 9, 0, 0, DateTimeKind.Utc);
+        await h.ReadAsync(); // the nightly run still checks the 1 October debit
+        Assert.Single(UnpostedDebits(h));
+        Assert.Equal(new DateOnly(2026, 10, 21), h.Facility.DebitHistoryReadThrough);
+    }
+
     // ── 6. The debit history is read from where the last read stopped ───────────────────────────
 
     [Fact]

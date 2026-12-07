@@ -146,7 +146,11 @@ public class ServicingReconciliationExceptionConfiguration : IEntityTypeConfigur
         // that still finds the revision it read lands.
         builder.Property(x => x.Revision).IsConcurrencyToken();
 
+        builder.Property(x => x.SubjectKey).HasMaxLength(120);
+
         builder.HasIndex(x => new { x.FacilityId, x.ExceptionType, x.Status });
+        // Not unique: rows from before the key was kept have none, and a resolved debit's row stays.
+        builder.HasIndex(x => new { x.FacilityId, x.ExceptionType, x.SubjectKey });
         builder.HasIndex(x => x.Status);
 
         // The resolution history is never deleted with its exception.

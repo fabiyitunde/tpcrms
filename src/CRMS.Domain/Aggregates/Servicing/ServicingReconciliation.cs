@@ -102,7 +102,8 @@ public sealed record ServicingFacilitySyncCounts(
 /// <summary>
 /// A difference between the CRMS and core banking on one facility (LR-006 L6-EXC, LR-005 SL-R09). Held
 /// for a person with the figure each side holds; nothing is adjusted to make them agree. One open
-/// exception per facility and type: a run that finds it again counts it and moves its last-seen time
+/// exception per facility and type, or per facility, type and subject for a type about single items
+/// (a debit that never reached the loan: <see cref="SubjectKey"/>): a run that finds it again counts it and moves its last-seen time
 /// on; a run that finds the two agree again marks it Cleared, and the row stays as the audit.
 /// <para>
 /// No exception stays open for ever: a person can close it by hand in two steps. One person records
@@ -119,6 +120,12 @@ public class ServicingReconciliationException : AggregateRoot
     public Guid FacilityId { get; private set; }
     public string FacilityReference { get; private set; } = string.Empty;
     public ServicingExceptionType ExceptionType { get; private set; }
+    /// <summary>
+    /// The one thing this exception is about, for a type that holds one exception per thing rather than
+    /// one per facility: for a debit without a loan posting, the debit's standing-instruction history
+    /// key. Null for the facility-wide types, and on rows raised before it was kept.
+    /// </summary>
+    public string? SubjectKey { get; private set; }
     public ServicingExceptionSeverity Severity { get; private set; }
     public ServicingExceptionStatus Status { get; private set; }
     public string Expected { get; private set; } = string.Empty;
@@ -155,11 +162,13 @@ public class ServicingReconciliationException : AggregateRoot
     private ServicingReconciliationException() { }
 
     public static ServicingReconciliationException Open(Guid facilityId, string facilityReference, ServicingExceptionType type,
-        ServicingExceptionSeverity severity, string expected, string actual, string detail, Guid? runId, DateTime at, string? owner = null) => new()
+        ServicingExceptionSeverity severity, string expected, string actual, string detail, Guid? runId, DateTime at, string? owner = null,
+        string? subjectKey = null) => new()
     {
         FacilityId = facilityId,
         FacilityReference = facilityReference,
         ExceptionType = type,
+        SubjectKey = string.IsNullOrWhiteSpace(subjectKey) ? null : Cut(subjectKey, 120),
         Severity = severity,
         Status = ServicingExceptionStatus.Open,
         Expected = Cut(expected, 500),
@@ -194,6 +203,15 @@ public class ServicingReconciliationException : AggregateRoot
         LastRunId = runId;
         LastSeenAt = at;
         Occurrences++;
+        Revision++;
+    }
+
+    /// <summary>Names the one thing an exception raised before subject keys were kept is about, once a
+    /// read has matched it to that thing. A key already held is never changed.</summary>
+    public void AdoptSubjectKey(string subjectKey)
+    {
+        if (SubjectKey is not null || string.IsNullOrWhiteSpace(subjectKey)) return;
+        SubjectKey = Cut(subjectKey, 120);
         Revision++;
     }
 

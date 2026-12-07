@@ -11805,11 +11805,18 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<string>("SubjectKey")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Status");
 
                     b.HasIndex("FacilityId", "ExceptionType", "Status");
+
+                    b.HasIndex("FacilityId", "ExceptionType", "SubjectKey")
+                        .HasDatabaseName("IX_ServicingReconciliationExceptions_FacilityId_ExceptionType_~1");
 
                     b.ToTable("ServicingReconciliationExceptions", (string)null);
                 });

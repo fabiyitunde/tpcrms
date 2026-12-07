@@ -85,7 +85,7 @@ public class LoanServicingSync : ILoanServicingSync
             ServicingReconciliationRules.Compare(facility, loan, events, ledger, successfulDebits), exceptions);
         var (opened, cleared, open) = context.Reconcile
             ? await RecordExceptionsAsync(facility, exceptions, findings, context, now, ct)
-            : (0, 0, findings.Count + exceptions.Count(x => x.Status == ServicingExceptionStatus.Open && !ServicingReconciliationRules.ClearsItself(x.ExceptionType)));
+            : (0, 0, OpenAfter(exceptions, findings));
         var status = open == 0 ? ServicingReconciliationStatus.Clean : ServicingReconciliationStatus.Mismatch;
 
         // 4. The balance snapshot: a new version only when something in it changed.
@@ -203,8 +203,11 @@ public class LoanServicingSync : ILoanServicingSync
         }
 
         // Read without error through today. Today is read again next time, since tonight's debit may not
-        // have run yet; a run already recorded is not recorded twice.
-        facility.RecordDebitHistoryRead(today);
+        // have run yet; a run already recorded is not recorded twice. Only a read that reconciles moves
+        // the day on: a staff refresh with reconciliation off checks no debit against the loan, so moving
+        // it would let the next reconciling read start after debits nobody checked.
+        if (context.Reconcile)
+            facility.RecordDebitHistoryRead(today);
         return (added, successful);
     }
 
@@ -220,25 +223,32 @@ public class LoanServicingSync : ILoanServicingSync
         return today.AddDays(-Math.Max(1, firstReadDays));
     }
 
-    /// <summary>Drops the findings a person has already resolved with exactly these figures, one type at a
-    /// time (the figures compared are the ones the exception would hold, several findings of a type
-    /// joined). A type with an open exception is never dropped.</summary>
+    /// <summary>Drops the findings a person has already resolved. A facility-wide type is dropped when a
+    /// resolved exception holds exactly these figures (several findings of the type joined), and never
+    /// while the type has an open exception. A finding about one thing (a debit) is dropped when that
+    /// thing's exception was resolved, or, for rows from before the key was kept, when a resolved
+    /// exception of the type holds the same figures: a resolved debit is never raised again.</summary>
     private static List<ServicingFinding> WithoutResolved(List<ServicingFinding> findings, IReadOnlyList<ServicingReconciliationException> exceptions)
     {
         var resolved = exceptions.Where(x => x.Status == ServicingExceptionStatus.Resolved).ToList();
         if (resolved.Count == 0)
             return findings;
-        var openTypes = exceptions.Where(x => x.Status == ServicingExceptionStatus.Open).Select(x => x.ExceptionType).ToHashSet();
-        var settled = findings.GroupBy(f => f.Type)
+        var openTypes = exceptions.Where(x => x.Status == ServicingExceptionStatus.Open && x.SubjectKey is null)
+            .Select(x => x.ExceptionType).ToHashSet();
+        var settled = findings.Where(f => f.SubjectKey is null).GroupBy(f => f.Type)
             .Where(g => !openTypes.Contains(g.Key))
             .Where(g =>
             {
                 var merged = Merge(g);
-                return resolved.Any(x => x.ExceptionType == g.Key && x.ResolvedFor(merged.Expected, merged.Actual));
+                return resolved.Any(x => x.ExceptionType == g.Key && x.SubjectKey is null && x.ResolvedFor(merged.Expected, merged.Actual));
             })
             .Select(g => g.Key)
             .ToHashSet();
-        return settled.Count == 0 ? findings : findings.Where(f => !settled.Contains(f.Type)).ToList();
+        return findings.Where(f => f.SubjectKey is null
+                ? !settled.Contains(f.Type)
+                : !resolved.Any(x => x.ExceptionType == f.Type
+                                     && (x.SubjectKey == f.SubjectKey || (x.SubjectKey is null && x.ResolvedFor(f.Expected, f.Actual)))))
+            .ToList();
     }
 
     private static ServicingFinding Merge(IEnumerable<ServicingFinding> ofOneType)
@@ -249,34 +259,77 @@ public class LoanServicingSync : ILoanServicingSync
             string.Join(" ", group.Select(x => x.Detail)));
     }
 
+    /// <summary>What becomes one exception: one per facility-wide type (several findings of it joined), and
+    /// one per thing for findings that name one.</summary>
+    private static List<ServicingFinding> Grouped(List<ServicingFinding> findings) =>
+        findings.Where(f => f.SubjectKey is null).GroupBy(f => f.Type).Select(Merge)
+            .Concat(findings.Where(f => f.SubjectKey is not null).GroupBy(f => (f.Type, f.SubjectKey)).Select(g => g.First()))
+            .ToList();
+
+    /// <summary>The open exception a finding is found again on, if any. A finding about one thing matches
+    /// that thing's exception; failing that, an open exception of its type raised before keys were kept
+    /// and holding the same figures, which it then takes over.</summary>
+    private static ServicingReconciliationException? Held(IEnumerable<ServicingReconciliationException> open, ServicingFinding f) =>
+        f.SubjectKey is null
+            ? open.FirstOrDefault(x => x.ExceptionType == f.Type && x.SubjectKey is null)
+            : open.FirstOrDefault(x => x.ExceptionType == f.Type && x.SubjectKey == f.SubjectKey)
+              ?? open.FirstOrDefault(x => x.ExceptionType == f.Type && x.SubjectKey is null
+                                          && x.Expected == Cut(f.Expected, 500) && x.Actual == Cut(f.Actual, 500));
+
+    /// <summary>How many exceptions would be open after recording these findings, without recording any:
+    /// for a read that does not reconcile.</summary>
+    private static int OpenAfter(IReadOnlyList<ServicingReconciliationException> exceptions, List<ServicingFinding> findings)
+    {
+        var open = exceptions.Where(x => x.Status == ServicingExceptionStatus.Open).ToList();
+        var unclaimed = open.ToList();
+        var matched = new HashSet<ServicingReconciliationException>();
+        var added = 0;
+        foreach (var f in Grouped(findings))
+        {
+            var held = Held(unclaimed, f);
+            if (held is null) { added++; continue; }
+            matched.Add(held);
+            if (f.SubjectKey is not null) unclaimed.Remove(held);
+        }
+        return added + open.Count(x => matched.Contains(x) || !ServicingReconciliationRules.ClearsItself(x.ExceptionType));
+    }
+
+    private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
+
     private async Task<(int Opened, int Cleared, int Open)> RecordExceptionsAsync(
         CreditFacility facility, IReadOnlyList<ServicingReconciliationException> exceptions, List<ServicingFinding> findings,
         ServicingSyncContext context, DateTime now, CancellationToken ct)
     {
         int opened = 0, cleared = 0;
         var open = exceptions.Where(x => x.Status == ServicingExceptionStatus.Open).ToList();
-        var foundTypes = new HashSet<ServicingExceptionType>();
+        var seen = new HashSet<ServicingReconciliationException>();
 
-        // One open exception per type; several findings of one type (two missing transactions) are one
-        // exception whose detail names them all.
-        foreach (var group in findings.GroupBy(f => f.Type))
+        // One open exception per facility-wide type; several findings of one type (two missing
+        // transactions) are one exception whose detail names them all. A debit that never reached the
+        // loan is its own exception, found again by its history key, so a second such debit neither
+        // overwrites the first nor sets aside a resolution proposed for it.
+        foreach (var f in Grouped(findings))
         {
-            foundTypes.Add(group.Key);
-            var f = Merge(group);
-            var held = open.FirstOrDefault(x => x.ExceptionType == f.Type);
+            var held = Held(open.Where(x => !seen.Contains(x)), f);
             if (held is not null)
+            {
+                if (f.SubjectKey is not null)
+                    held.AdoptSubjectKey(f.SubjectKey);
                 held.SeenAgain(f.Expected, f.Actual, f.Detail, f.Severity, context.RunId, now);
+                seen.Add(held);
+            }
             else
             {
                 var x = ServicingReconciliationException.Open(facility.Id, facility.FacilityReference, f.Type, f.Severity,
-                    f.Expected, f.Actual, f.Detail, context.RunId, now);
+                    f.Expected, f.Actual, f.Detail, context.RunId, now, subjectKey: f.SubjectKey);
                 await _repo.AddExceptionAsync(x, ct);
                 open.Add(x);
+                seen.Add(x);
                 opened++;
             }
         }
 
-        foreach (var x in open.Where(x => !foundTypes.Contains(x.ExceptionType) && ServicingReconciliationRules.ClearsItself(x.ExceptionType)).ToList())
+        foreach (var x in open.Where(x => !seen.Contains(x) && ServicingReconciliationRules.ClearsItself(x.ExceptionType)).ToList())
         {
             x.Clear(context.RunId, now);
             cleared++;
