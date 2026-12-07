@@ -2,13 +2,145 @@
 
 This is Deliverable A of CRMS-LR-020 (adeoluwagbemiga/CRMSQA#24). It lists every requirement, rule,
 invariant, acceptance item and test ID raised on CRMSQA #5 to #24, and says who owns it, which wave
-delivers it, which planned component carries it, and which test proves it. Status starts at
-**Not started** for every row; it is updated as each wave lands.
+delivers it, which component carries it, which test proves it, and which commit built it. Rows of later
+waves stay **Not started**; Wave A rows carry the evidence found on 2026-12-07 (see the Wave A summary).
 
-Sources: the issue bodies and comments on #5 to #24, the requirement inventory
-`docs/loan-repayment/inventory/lr-013-020.md`, and the CRMS team's replies on each issue (the designs we
+Sources: the issue bodies and comments on #5 to #24, the requirement inventories
+`docs/loan-repayment/inventory/lr-001-005.md`, `lr-006-012.md` and `lr-013-020.md`, and the CRMS team's replies on each issue (the designs we
 committed to). Where an issue left a list unnumbered (for example the 20 tests in LR-005 section 11 or the
 15 cash tests we proposed on LR-010), this register numbers it and says so.
+
+## Wave A summary
+
+Checked on 2026-12-07 against `loan-repayment` at 96795ef. Tests run: `dotnet test CRMS.slnx --filter "FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 460/460, Application 462/462, API 9/9, Infrastructure 752 passed, 2 failed (the known ComprehensiveDataSeederTests), 1 skipped (EmailTemplatePreviewTests, manual). RealDb tests did not run (no Docker on the development laptop); their guards are checked on TEST with docs/loan-repayment/test-environment-checks.md. Nothing has been checked in a browser yet.
+
+| Status | Wave A rows |
+|---|---|
+| Pass (test) | 81 |
+| Done (CRMSQA reply) | 31 |
+| Built, needs TEST check | 16 |
+| Partial | 101 |
+| Not done | 6 |
+| **Total** | **235** |
+
+Of the 101 Partial rows, 31 are rows the CRMS shares with the portal where the CRMS half passes its test and only the portal's half is unproven.
+
+BR-001 (LR-004) is no longer counted in Wave A. Its "Indicative / Not Booked" marking on previews belongs to Wave B; the Wave A part, labelling the CRMS estimate as an estimate, is done and tested, so the row reads "B (A part)" and Partial.
+
+Things a passing test here does not cover: the portal endpoints are tested through their handlers, and the HTTP controller only through the OpenAPI document test; the Financial Controls page, the Repayments tab and the Servicing Reconciliation page (Resolve, Confirm, Reject, Run now) have not been opened in a browser; the three LoanRepaymentWaveA migrations have not been applied to any database. Switches SW-1 to SW-9 exist, are off and need two people, but nothing reads them yet because their features are later waves.
+
+### Wave A rows that are not Pass
+
+**Done (CRMSQA reply).** Answered in writing on the issue; no code: LR-001-B, LR-001-C, LR-001-D, LR-001-E, LR-001-G, LR-001-H, LR-001-K, LR-001 D01, LR-001 D04, LR-001 D05, LR-001 D06, LR-001 D08, LR-001 D09, LR-001 D13, LR-001 D15, LR-001 AC-01, LR-001 AC-03, LR-001 AC-04, LR-001 AC-05, LR-001 AC-07, LR-001 AC-08, LR-001 AC-09, LR-001 AC-12, LR-001 AC-13, LR-001 AC-14, LR-001 AC-15, LR-005 SL-M78, LR-005 AC-01, LR-005 AC-02, LR-006 L6-OWN, LR-006 DOD-01.
+
+**Built, needs TEST check.** The code and its unit tests are in; only real MySQL (two requests at once, unique indexes, migrations) can prove the guard.
+
+| Row | What is left |
+|---|---|
+| LR-002 SEC-06 | check E in docs/loan-repayment/test-environment-checks.md |
+| LR-002 CP-13 | check E in docs/loan-repayment/test-environment-checks.md |
+| LR-003 FIX-02 | checks A and B in docs/loan-repayment/test-environment-checks.md (unit tests pass; the real race needs MySQL) |
+| LR-003 BK-07 | check B in docs/loan-repayment/test-environment-checks.md |
+| LR-005 SL-R08 | check C in docs/loan-repayment/test-environment-checks.md (sequential repeat passes; two reads at once need MySQL) |
+| LR-005 SL-IDEM | check C in docs/loan-repayment/test-environment-checks.md |
+| LR-005 SL-DB | check A in docs/loan-repayment/test-environment-checks.md (migrations not yet applied to any database) |
+| LR-005 SL-T08 | check C in docs/loan-repayment/test-environment-checks.md |
+| LR-005 SL-X3 | check C in docs/loan-repayment/test-environment-checks.md |
+| LR-005 AC-03 | checks C and D in docs/loan-repayment/test-environment-checks.md |
+| LR-005 AC-07 | checks C and G in docs/loan-repayment/test-environment-checks.md |
+| LR-005 AC-12 | docs/loan-repayment/test-environment-checks.md A to G stand in for the RealDb suites; no read-back RealDb test was written |
+| LR-006 INV-01 | check E in docs/loan-repayment/test-environment-checks.md |
+| LR-006 INV-03 | check C in docs/loan-repayment/test-environment-checks.md |
+| LR-006 INV-04 | check C in docs/loan-repayment/test-environment-checks.md |
+| LR-006 DOD-11 | checks C and D in docs/loan-repayment/test-environment-checks.md; no RepaymentEventRealDbTests written |
+
+**Not done.**
+
+| Row | Why |
+|---|---|
+| LR-001 D03 | no sequence diagram drawn; the booking path is described in words in the #5 and #7 replies |
+| LR-001 AC-02 | the CRMS half of the #1 to #4 evidence belongs to LR-018 (Wave E) |
+| LR-001 AC-10 | no CPF or NAPEIFP reuse assessment written yet (LR-019, Wave E) |
+| LR-005 SL-T04 | no accrual projection test; the CRMS takes core banking's figures |
+| LR-005 SL-T05 | no interest-posting read-back test against the simulator |
+| LR-018 L18-WEBHOOK | production delivery waits on the portal pointing at the production CRMS (#10 reply item 1) and a confirmed delivery; no CRMS code change |
+
+**Partial, CRMS half passes, portal half not evidenced.** LR-001 INV-17 (the CRMS sends only core banking's figures); LR-005 SL-Q2 (drawn principal comes only from core banking's disbursement; no CRMS path takes #75/#78 payments); LR-005 SL-Q3 (read-only reads of the FAC's own facilities); LR-005 SL-X6 (drawn principal is core banking's disbursement only); LR-006 L6-SEC (own facilities only; corrections need two people); LR-006 L6-ORDER (per-family version streams, held order); LR-006 INV-09 (no cross-FAC read); LR-006 INT-009 (core banking's schedule served as held); LR-006 INT-012 (REPAYMENT_CONFIRMED and BALANCE_UPDATED); LR-006 INT-013 (a failed or pending debit changes no balance); LR-006 INT-014 (sent once; concurrent case is check D on TEST); LR-006 INT-015 (reversal names the original); LR-006 DOD-05 (sequential repeat; concurrent case is check D on TEST); LR-006 DOD-06 (original kept, reversal linked); LR-006 DOD-07 (no cross-FAC read); LR-016 FAC-R003 (own facilities only); LR-016 FAC-R007 (only posted transactions count); LR-016 DISP (unavailable with no figures, never zero); LR-016 FAC-005 (core banking's balance); LR-016 FAC-007 (never zero); LR-016 FAC-008 (active schedule served); LR-016 FAC-010 (recorded and sent once); LR-016 FAC-013 (failed debits kept apart from repayments); LR-016 FAC-014 (reversed repayment kept and marked); LR-016 FAC-020 (another FAC's case is 404); LR-016 FAC-021 (wrong or unknown id answered the same 404); LR-016 FAC-026 (sent once; check D on TEST); LR-016 FAC-027 (MISMATCH status served); LR-016 DOD-03 (core banking's figures only); LR-016 DOD-06 (pending kept apart); LR-016 DOD-09 (no cross-FAC read).
+
+**Partial, for another reason.**
+
+| Row | What is missing |
+|---|---|
+| LR-001-A | the #5 reply describes the booking and balance path; no separate code and database inventory was written |
+| LR-001-F | #78 field table in the #9 reply only; no full field-level impact matrix |
+| LR-001-I | no written multi-programme assessment; the facility record is programme-neutral |
+| LR-001-J | no written security review; switch changes need two people and an admin cannot approve their own (test passes) |
+| LR-001-FC1 | the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested; portal half not evidenced |
+| LR-001 D02 | no codebase and database inventory document |
+| LR-001 D07 | #78 field table in the #9 reply only; no full integration matrix |
+| LR-001 D10 | no written multi-programme architecture (see LR-001-I) |
+| LR-001 D11 | the #16 reply proposes the approval matrix (A2); no security and financial control matrix document |
+| LR-001 D12 | decisions are listed in each reply and in "Defaults used for open BOA decisions"; no risk register |
+| LR-001 D14 | the Test column here and docs/loan-repayment/test-environment-checks.md; no written test and release strategy |
+| LR-001 INV-01 | the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| LR-001 INV-03 | each facility holds exactly one borrower, set from the case on every track (test passes); `CreditFacility.Create` does not refuse a blank borrower and no test checks that |
+| LR-001 INV-04 | RH-SHF facilities carry programme and offer, NAMP its programme (test passes); corporate facilities have no programme and NAMP and corporate carry no offer id |
+| LR-001 INV-16 | CRMS against core banking reconciles nightly (tests pass); GL is not compared (journal entries can be read but nothing reconciles them) |
+| LR-001 AC-06 | #78 field table in the #9 reply; the portal's half is its own M1/M2 |
+| LR-001 AC-11 | maker-checker for switches and policy is built and tested; no written review of the financial invariants |
+| LR-002 AP-02 | one borrower per facility on every track (test passes); a blank borrower is not refused |
+| LR-002 AP-06 | CREDIT_APPROVED keeps its meaning and the new FACILITY_BOOKED update carries no supply instruction; no test asserts that; portal half not evidenced |
+| LR-002 AP-10 | CRMS reference and core banking loan id and account are held (test passes); no GL reference |
+| LR-002 XP-RHSHF | FAC borrower and offer link tested; EOP against offer as LR-001-FC1; portal half not evidenced |
+| LR-002 CP-07 | RH-SHF refuses to book when the product changed after acceptance (tests pass); product versions are LR-002 (Wave B) |
+| LR-002 CP-12 | the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested; portal half not evidenced |
+| LR-002 AC-06 | an RH-SHF facility carries its accepted offer; corporate and NAMP facilities carry the application number only, no offer id |
+| LR-003 FR-003 | borrower, programme, season, offer and core banking loan id are held and not overwritten (tests pass); the product version waits for LR-002 (Wave B) |
+| LR-003 FR-014 | read-back runs only for a facility with a core banking loan (test passes); the CRMS records no repayment of its own until Wave C |
+| LR-003 FR-019 | the three booking corrections are two-person switches, off (tests pass); the facility record is written on every booking, and back-filled at startup, without a switch |
+| LR-003 BI-13 | the portal's servicing endpoints are read-only and booked principal comes only from core banking; no test sends a write; portal half not evidenced |
+| LR-003 BK-01 | the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| LR-003 BK-24 | a core banking mismatch is held as an exception (tests pass); GL amounts are not compared |
+| LR-003 AC-03 | the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| LR-003 AC-16 | core banking reconciliation tests pass; there is no GL reconciliation |
+| LR-003 AC-17 | every behaviour change is behind a two-person switch, off (tests pass); the startup back-fill adds CreditFacility rows for loans already disbursed without a switch (additive, changes no existing row) |
+| LR-004 SCOPE-4 | dates, principal, interest, fees, penalties, total, paid and outstanding per line from core banking (test passes); no opening or closing principal per line |
+| LR-004 BR-002 | the facility record holds the borrower and the portal facility read returns it; schedules and offer documents still take the borrower from the case |
+| LR-004 BR-003 | the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| LR-004 BR-006 | all servicing money is decimal with explicit column precision and rounding is core banking's; no test checks the precision |
+| LR-005 SL-R02 | the interest share of each transaction is mirrored from core banking (test passes); no test covers accrual or interest-posting rows |
+| LR-005 SL-R04 | the split is mirrored as core banking applied it (test passes); the order is core banking's product setting and is not versioned in the CRMS (LR-002, Wave B) |
+| LR-005 SL-R10 | due, overdue and confirmed totals are separate (test passes); there is no projected or disputed figure yet |
+| LR-005 SL-INV | the identity is checked on every read and a clean loan passes it; no test makes it fail |
+| LR-005 SL-EV | disbursement, repayment, adjustment, reversal, charge, waiver, accrual, write-off and refund rows exist; no booked, restructured or settled event and no indicative/operational/confirmed/posted marking (all mirrored rows are posted) |
+| LR-005 SL-BAL | limit, drawn, outstanding by component, total, due, overdue, repaid and overpaid are there; undrawn, accrued-unposted, unapplied and reversed totals are not |
+| LR-005 SL-ALLOC | core banking's product order is mirrored; no CRMS allocation policy per product version (BOA decision; LR-002 Wave B) |
+| LR-005 SL-API | reads, Run now and exception resolution are built and tested; no rebuild-projection operation |
+| LR-005 SL-T16 | re-reading the same core banking state gives the same projection; there is no rebuild from stored events |
+| LR-005 SL-T19 | the mirror keeps every row and its history; no historical replay test |
+| LR-005 SL-X1 | the split core banking applies is mirrored as given; the ₦15,000 case itself is not run |
+| LR-005 SL-X2 | the mirror keeps the original and nets the reversal to zero (test passes); restored charges, interest and principal are core banking's and the ₦100,000 case itself is not run |
+| LR-005 AC-04 | core banking's product order is mirrored; versioned CRMS allocation policies wait for BOA and LR-002 (Wave B) |
+| LR-005 AC-08 | the same core banking state gives the same projection; no rebuild from stored events |
+| LR-005 AC-11 | RH-SHF portal reads never serve another track (test passes); CPF and NAPEIFP do not exist yet (Wave E) |
+| LR-006 L6-SUPPLY | CREDIT_APPROVED is unchanged and the new families carry no supply field; no test asserts the absence; portal half not evidenced |
+| LR-006 L6-TECH | typed DTOs with decimal, DateOnly and UTC times, and a correlation id per reconciliation run; no test of timeouts, safe retries or correlation ids across calls |
+| LR-006 L6-SEM | Wave A sends only posted and reversed repayments, held back while the loan does not reconcile (tests pass); received and verified states come with Wave C intake |
+| LR-006 L6-RECDET | mismatches, core banking failure, stale reads and duplicate RH-SHF bookings are detected (tests pass); a booked case with no facility record is not checked for |
+| LR-006 L6-WEBHOOK | CRMS half passes (V2 signature sent alongside V1); the portal's replay window and constant-time check are portal not evidenced |
+| LR-006 L6-PERF | lookups are indexed and the outbox has retries; no load test, lag monitoring or p95 measurement |
+| LR-006 INT-002 | the CRMS answers 404 for a case with no booked facility, but only the staff view is tested, not the portal read; portal half not evidenced |
+| LR-006 INT-016 | the CRMS posts no repayments in Wave A, so there is no unknown posting outcome; a repayment is held back while the loan does not reconcile (test passes); portal half not evidenced |
+| LR-006 INT-018 | the stale status and the 24-hour setting are built; no test forces a stale read; portal half not evidenced |
+| LR-006 INT-025 | re-reading gives the same events and no new projection version; no replay from stored events; portal half not evidenced |
+| LR-006 DOD-10 | with every switch off the old behaviour runs (tests pass); no before/after regression run on TEST; portal half not evidenced |
+| LR-013 FT-005 | interest shares are mirrored; no test of accrual or interest-posting rows |
+| LR-016 SEC16 | FAC isolation and no internal notes pass (tests); rate limiting and write refusal are not tested; portal half not evidenced |
+| LR-016 FAC-004 | the portal read for an unbooked case is not tested; portal half not evidenced |
+| LR-016 FAC-006 | stale status built, no test forces it; portal half not evidenced |
+| LR-016 FAC-028 | the servicing endpoints are GET only; no test sends a write; portal half not evidenced |
+| LR-016 DOD-02 | the portal read for an unbooked case is not tested; portal half not evidenced |
+| LR-016 DOD-11 | as-of time and stale status are sent, no test forces a stale read; portal half not evidenced |
 
 ## How to read the tables
 
@@ -36,7 +168,9 @@ CRMS keep a second balance.
 | E | LR-018 integration; LR-019 CPF and NAPEIFP; LR-020 certification. |
 | — | No CRMS build (portal-only row, or a BOA decision). |
 
-**Components (planned).** Names are working names for the planned code, not existing classes.
+**Components.** On a Wave A row the Component column names the real classes, tables or switches that
+carry the row. On later rows it still holds the planned working name from the table below; those are
+not existing classes.
 
 | Component | What it is |
 |---|---|
@@ -72,11 +206,28 @@ CRMS keep a second balance.
 | `Portal` | RH-SHF portal work. |
 | `BOA` | BOA decision, configuration or sign-off. |
 
-**Test column.** Planned test class (unit or integration in `tests/`), `RealDb` for a real-MySQL
+**Test column.** On a Wave A row, the real test class and method (`Class.Method`; `Class.Prefix_*` means
+every test starting with that prefix), or "none" when no test covers the row. On later rows, the planned
+test class (unit or integration in `tests/`), `RealDb` for a real-MySQL
 concurrency test, `Sim` for a test against the core banking simulator, `LiveIntegration` for a check
 against the core banking sandbox (never in the default filter), `UAT` for staging UAT, `Review` for a
 document review, `Portal suite` for the portal team's tests, `Sign-off` for a BOA approval. No test calls
 the live core banking sandbox unless its name carries `LiveIntegration`.
+
+**Commit column.** The commit(s) on the `loan-repayment` branch that built the row, oldest first where it
+matters. `pre-A (master)` means the code was already on master before Wave A. `—` means no commit
+(a written answer, or a later wave).
+
+**Status**
+
+| Value | Meaning |
+|---|---|
+| Pass (test) | A test exists and passed in the run recorded in the Wave A summary. |
+| Done (CRMSQA reply) | An assessment item answered in our reply on the issue; no code is involved. |
+| Built, needs TEST check | The code is in and its unit tests pass, but only real MySQL or a browser can prove it. The check to run is in `docs/loan-repayment/test-environment-checks.md`. |
+| Partial: … | Part is built and tested; the text says what is missing. On a Both row, "portal half not evidenced" means the CRMS half passes and the portal's half has no evidence in this repository. |
+| Not done: … | Nothing yet, with the reason. |
+| Not started | A later wave. |
 
 **Repeated IDs.** Several issues reuse one prefix for both rules and tests (LR-004 AM, LR-011 MIX, LR-013
 CBS, LR-014 REV, LR-016 FAC). In those tables the rules carry an `R` (for example `CBS-R001`, which is the
@@ -88,241 +239,241 @@ issue in the last section, because codes such as BD-01 and G1 repeat across issu
 
 ## LR-001 (#5): existing architecture and loan-servicing impact assessment
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| LR-001-A | Inventory of the existing application, code and database | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-B | Trace credit decision, offer and booking end to end | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-C | Assess existing loan entities and ledger (table, keys, owner, source of truth) | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-D | Compare amortisation against BOA's workbook | CRMS | A | `Assessment` | GoldenMasterLiveIntegration | Not started |
-| LR-001-E | Trace repayment initiation to reconciliation | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-F | RH-SHF field-level integration impact | Both | A | `Assessment` | Review | Not started |
-| LR-001-G | GMP, warehouse and e-WR integration gaps; two exclusive routes | Both | A | `Assessment` | Review | Not started |
-| LR-001-H | Cash repayment and banking integration review | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-I | Generic multi-programme engine; no FAC fields in core entities | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-J | Security, financial controls and audit; no Super Admin bypass | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-K | Concurrency, idempotency and failure-recovery gaps | CRMS | A | `Assessment` | Review | Not started |
-| LR-001-FC1 | Approved EOP is an operational request only | Both | A | `Facility` | FacilityRecordTests | Not started |
-| LR-001-FC2 | Final approved offer is the credit authority | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| LR-001-FC3 | Supplier-assigned commitment is operational allocation | Portal | — | `Portal` | Portal suite | Not started |
-| LR-001-FC4 | Supplier-authorised amount is fulfilment authority | Portal | — | `Portal` | Portal suite | Not started |
-| LR-001-FC5 | Actual financed utilisation kept separate | Both | B | `Drawdowns` | DrawdownTests | Not started |
-| LR-001-FC6 | Booked principal is the receivable (core banking) | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| LR-001-FC7 | Outstanding balance read from core banking | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| D01 | Existing architecture report | CRMS | A | `Assessment` | Review | Not started |
-| D02 | Codebase and database inventory | CRMS | A | `Assessment` | Review | Not started |
-| D03 | Credit-to-booking sequence diagram | CRMS | A | `Assessment` | Review | Not started |
-| D04 | Loan and repayment data model | CRMS | A | `Assessment` | Review | Not started |
-| D05 | Amortisation gap analysis against the workbook | CRMS | A | `Assessment` | GoldenMasterLiveIntegration | Not started |
-| D06 | Repayment processing architecture (grain, cash, mixed, posting) | CRMS | A | `Assessment` | Review | Not started |
-| D07 | RH-SHF integration matrix | Both | A | `Assessment` | Review | Not started |
-| D08 | GMP/e-WR integration assessment | Both | A | `Assessment` | Review | Not started |
-| D09 | Core banking/GL integration assessment | CRMS | A | `Assessment` | Review | Not started |
-| D10 | Multi-programme architecture | CRMS | A | `Assessment` | Review | Not started |
-| D11 | Security and financial control matrix | CRMS | A | `Assessment` | Review | Not started |
-| D12 | Risk and dependency register | CRMS | A | `Assessment` | Review | Not started |
-| D13 | Sequenced implementation backlog | CRMS | A | `Assessment` | Review | Not started |
-| D14 | Test and release strategy | CRMS | A | `Assessment` | Review | Not started |
-| D15 | Architecture decision register | CRMS | A | `Assessment` | Review | Not started |
-| INV-01 | Approved EOP is not the booked amount | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| INV-02 | Final offer is not proof of a receivable | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| INV-03 | Every facility has one legal borrower | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| INV-04 | Every loan links to its programme and authority | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| INV-05 | FAC grain collection does not repay BOA by itself | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| INV-06 | Only verified accepted grain with valid e-WR is valued | Portal | — | `Portal` | Portal suite | Not started |
-| INV-07 | GMP price controlled and versioned | Portal | — | `Portal` | Portal suite | Not started |
-| INV-08 | Financial approval precedes posting | CRMS | B | `ApprovalEngine`, `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| INV-09 | One e-WR value cannot give both payout and repayment | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| INV-10 | One repayment event cannot post twice | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| INV-11 | Partial repayment supported | CRMS | A | `TxnReadback`, `Projection` | BalanceProjectionTests | Not started |
-| INV-12 | Excess value never creates a negative debt | CRMS | C | `Reservation` | ReservationTests | Not started |
-| INV-13 | Repayment follows the approved waterfall (core banking's) | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| INV-14 | Existing financial records never silently rewritten | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| INV-15 | Corrections use compensating transactions with evidence | CRMS | D | `Corrections` | ReversalTests | Not started |
-| INV-16 | CRMS and core banking/GL balances reconcile | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| INV-17 | RH-SHF keeps no competing loan balance | Both | A | `Events`, `Portal` | RepaymentEventTests | Not started |
-| INV-18 | Programmes share core rules with product configuration | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| AC-01 | Actual CRMS architecture inspected and documented | CRMS | A | `Assessment` | Review | Not started |
-| AC-02 | #1 to #4 reviewed against implementation evidence | CRMS | A | `Assessment` | Review | Not started |
-| AC-03 | Booking ownership and authoritative balances identified | CRMS | A | `Assessment` | Review | Not started |
-| AC-04 | Amortisation compared with BOA's workbook | CRMS | A | `Assessment` | GoldenMasterLiveIntegration | Not started |
-| AC-05 | Repayment and posting workflows traced | CRMS | A | `Assessment` | Review | Not started |
-| AC-06 | RH-SHF dependencies mapped | Both | A | `Assessment` | Review | Not started |
-| AC-07 | GMP and e-WR gaps identified | Both | A | `Assessment` | Review | Not started |
-| AC-08 | Cash and mixed requirements assessed | CRMS | A | `Assessment` | Review | Not started |
-| AC-09 | Core banking and GL ownership documented | CRMS | A | `Assessment` | Review | Not started |
-| AC-10 | CPF and NAPEIFP reuse assessed | CRMS | A | `Assessment` | Review | Not started |
-| AC-11 | Financial invariants and maker-checker reviewed | CRMS | A | `Assessment` | Review | Not started |
-| AC-12 | Concurrency, idempotency and recovery gaps identified | CRMS | A | `Assessment` | Review | Not started |
-| AC-13 | Target architecture options compared | CRMS | A | `Assessment` | Review | Not started |
-| AC-14 | Implementation backlog and dependency register produced | CRMS | A | `Assessment` | Review | Not started |
-| AC-15 | Outstanding BOA decisions identified | CRMS | A | `Assessment` | Review | Not started |
-| AC-16 | No unauthorised production or financial data change | CRMS | A | `Switches` | Review | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| LR-001-A | Inventory of the existing application, code and database | CRMS | A | `Assessment` | Review | — | Partial: the #5 reply describes the booking and balance path; no separate code and database inventory was written |
+| LR-001-B | Trace credit decision, offer and booking end to end | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1 (the loan is opened for the approved amount, not the EOP value); #7 reply traces booking |
+| LR-001-C | Assess existing loan entities and ledger (table, keys, owner, source of truth) | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1 and #9 item 2 |
+| LR-001-D | Compare amortisation against BOA's workbook | CRMS | A | `Assessment` | CoreBankingServiceLiveIntegrationTests.WorkbookExample_ThroughCoreBankingCalculator, WorkbookExample_OnTheRhshfProduct (LiveIntegration, not run here) | pre-A (master) | Done (CRMSQA reply): #5 item 2 |
+| LR-001-E | Trace repayment initiation to reconciliation | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1, #9 item 2, #14 reply |
+| LR-001-F | RH-SHF field-level integration impact | Both | A | `Assessment` | Review | — | Partial: #78 field table in the #9 reply only; no full field-level impact matrix |
+| LR-001-G | GMP, warehouse and e-WR integration gaps; two exclusive routes | Both | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 3; #11 and #12 replies |
+| LR-001-H | Cash repayment and banking integration review | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 3; #14 reply |
+| LR-001-I | Generic multi-programme engine; no FAC fields in core entities | CRMS | A | `Assessment`; `CreditFacility` (track, programme, borrower type; no FAC-only fields) | Review | 6abd33d | Partial: no written multi-programme assessment; the facility record is programme-neutral |
+| LR-001-J | Security, financial controls and audit; no Super Admin bypass | CRMS | A | `Assessment`; `FinancialSwitch` | FinancialSwitchTests.Requester_cannot_approve_their_own_request_even_as_admin | 651b97d | Partial: no written security review; switch changes need two people and an admin cannot approve their own (test passes) |
+| LR-001-K | Concurrency, idempotency and failure-recovery gaps | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #7 reply (two officers booking at once) and #9 reply (a repeated reversal) |
+| LR-001-FC1 | Approved EOP is an operational request only | Both | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested; portal half not evidenced |
+| LR-001-FC2 | Final approved offer is the credit authority | CRMS | A | `BookRhshfDisbursementHandler`, `FacilityOrigins.ForRhshf` (offer id and version on the facility) | BookRhshfDisbursementHandlerTests.OfferTerms_On_BooksOnTheAcceptedOffersRateAndTenor, OfferTerms_On_NoAcceptedOffer_RefusesWithoutBooking | 5431a2a, 6abd33d | Pass (test). Behind switch RhshfBookOnAcceptedOfferTerms (off) |
+| LR-001-FC3 | Supplier-assigned commitment is operational allocation | Portal | — | `Portal` | Portal suite | — | Not started |
+| LR-001-FC4 | Supplier-authorised amount is fulfilment authority | Portal | — | `Portal` | Portal suite | — | Not started |
+| LR-001-FC5 | Actual financed utilisation kept separate | Both | B | `Drawdowns` | DrawdownTests | — | Not started |
+| LR-001-FC6 | Booked principal is the receivable (core banking) | CRMS | A | `CreditFacility.BookedPrincipal` | CreditFacilityTests.Disbursed_MakesItActive_RecordsLoanAndDates_RaisesBookedOnce | 6abd33d | Pass (test) |
+| LR-001-FC7 | Outstanding balance read from core banking | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Pass (test) |
+| D01 | Existing architecture report | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 and #9 replies describe the architecture as it stands |
+| D02 | Codebase and database inventory | CRMS | A | `Assessment` | Review | — | Partial: no codebase and database inventory document |
+| D03 | Credit-to-booking sequence diagram | CRMS | A | `Assessment` | Review | — | Not done: no sequence diagram drawn; the booking path is described in words in the #5 and #7 replies |
+| D04 | Loan and repayment data model | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 item 2; the Wave A data model is `CreditFacility`, `LoanFinancialEvent`, `LoanBalanceProjection` (migrations LoanRepaymentWaveA1 to A3) |
+| D05 | Amortisation gap analysis against the workbook | CRMS | A | `Assessment` | CoreBankingServiceLiveIntegrationTests.WorkbookExample_* (LiveIntegration, not run here) | pre-A (master) | Done (CRMSQA reply): #5 item 2 |
+| D06 | Repayment processing architecture (grain, cash, mixed, posting) | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 3; #9, #11, #13, #14 and #15 replies |
+| D07 | RH-SHF integration matrix | Both | A | `Assessment` | Review | — | Partial: #78 field table in the #9 reply only; no full integration matrix |
+| D08 | GMP/e-WR integration assessment | Both | A | `Assessment` | Review | — | Done (CRMSQA reply): #11 and #12 replies |
+| D09 | Core banking/GL integration assessment | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 item 1 (core banking keeps each transaction with its accounting entries) |
+| D10 | Multi-programme architecture | CRMS | A | `Assessment` | Review | — | Partial: no written multi-programme architecture (see LR-001-I) |
+| D11 | Security and financial control matrix | CRMS | A | `Assessment` | Review | — | Partial: the #16 reply proposes the approval matrix (A2); no security and financial control matrix document |
+| D12 | Risk and dependency register | CRMS | A | `Assessment` | Review | — | Partial: decisions are listed in each reply and in "Defaults used for open BOA decisions"; no risk register |
+| D13 | Sequenced implementation backlog | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): each reply's suggested order of work; the waves in this register |
+| D14 | Test and release strategy | CRMS | A | `Assessment` | Review | — | Partial: the Test column here and docs/loan-repayment/test-environment-checks.md; no written test and release strategy |
+| D15 | Architecture decision register | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): decisions asked in each reply; defaults recorded at the end of this register |
+| INV-01 | Approved EOP is not the booked amount | CRMS | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| INV-02 | Final offer is not proof of a receivable | CRMS | A | `CreditFacility` (Requested until core banking disburses), `GetFacilityBookingReadinessHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart; FacilityBookingReadinessTests.AFacilityWaitingOnCoreBanking_DoesNotCountAsBooked | 6abd33d, 7e5a252 | Pass (test) |
+| INV-03 | Every facility has one legal borrower | CRMS | A | `CreditFacility` (one borrower name, id and type), `FacilityOrigins` | CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking | 6abd33d, e8f0ad7 | Partial: each facility holds exactly one borrower, set from the case on every track (test passes); `CreditFacility.Create` does not refuse a blank borrower and no test checks that |
+| INV-04 | Every loan links to its programme and authority | CRMS | A | `FacilityOrigins` (programme, offer id) | CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking | 6abd33d, e8f0ad7 | Partial: RH-SHF facilities carry programme and offer, NAMP its programme (test passes); corporate facilities have no programme and NAMP and corporate carry no offer id |
+| INV-05 | FAC grain collection does not repay BOA by itself | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| INV-06 | Only verified accepted grain with valid e-WR is valued | Portal | — | `Portal` | Portal suite | — | Not started |
+| INV-07 | GMP price controlled and versioned | Portal | — | `Portal` | Portal suite | — | Not started |
+| INV-08 | Financial approval precedes posting | CRMS | B | `ApprovalEngine`, `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| INV-09 | One e-WR value cannot give both payout and repayment | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| INV-10 | One repayment event cannot post twice | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| INV-11 | Partial repayment supported | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change; PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
+| INV-12 | Excess value never creates a negative debt | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| INV-13 | Repayment follows the approved waterfall (core banking's) | CRMS | A | `FineractServicingMapper` (core banking's split read as given) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag | 44587c2 | Pass (test) |
+| INV-14 | Existing financial records never silently rewritten | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original | 4d21518 | Pass (test) |
+| INV-15 | Corrections use compensating transactions with evidence | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| INV-16 | CRMS and core banking/GL balances reconcile | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `ServicingReconciliationJob` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch; ServicingReconciliationFixesTests | 4d21518, 4343339 | Partial: CRMS against core banking reconciles nightly (tests pass); GL is not compared (journal entries can be read but nothing reconciles them) |
+| INV-17 | RH-SHF keeps no competing loan balance | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (the CRMS sends only core banking's figures); portal half not evidenced |
+| INV-18 | Programmes share core rules with product configuration | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| AC-01 | Actual CRMS architecture inspected and documented | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1, #9 item 2 |
+| AC-02 | #1 to #4 reviewed against implementation evidence | CRMS | A | `Assessment` | Review | — | Not done: the CRMS half of the #1 to #4 evidence belongs to LR-018 (Wave E) |
+| AC-03 | Booking ownership and authoritative balances identified | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1 |
+| AC-04 | Amortisation compared with BOA's workbook | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 2 |
+| AC-05 | Repayment and posting workflows traced | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1, #9 item 2 |
+| AC-06 | RH-SHF dependencies mapped | Both | A | `Assessment` | Review | — | Partial: #78 field table in the #9 reply; the portal's half is its own M1/M2 |
+| AC-07 | GMP and e-WR gaps identified | Both | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 3; #11 and #12 replies |
+| AC-08 | Cash and mixed requirements assessed | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 3; #14 and #15 replies |
+| AC-09 | Core banking and GL ownership documented | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 item 1 |
+| AC-10 | CPF and NAPEIFP reuse assessed | CRMS | A | `Assessment` | Review | — | Not done: no CPF or NAPEIFP reuse assessment written yet (LR-019, Wave E) |
+| AC-11 | Financial invariants and maker-checker reviewed | CRMS | A | `Assessment`; `FinancialSwitch`, `ServicingPolicyVersion` | FinancialSwitchTests; ServicingPolicyVersionTests.Maker_cannot_approve_and_checker_needs_the_role | 651b97d | Partial: maker-checker for switches and policy is built and tested; no written review of the financial invariants |
+| AC-12 | Concurrency, idempotency and recovery gaps identified | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #7 and #9 replies |
+| AC-13 | Target architecture options compared | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 4, decision 2 (core banking balance or a separate CRMS record) |
+| AC-14 | Implementation backlog and dependency register produced | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): each reply's order of work and dependencies; the waves in this register |
+| AC-15 | Outstanding BOA decisions identified | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 4 and the decisions in each later reply |
+| AC-16 | No unauthorised production or financial data change | CRMS | A | `FinancialSwitch`, `ServicingControlsSeeder` | ServicingControlsTests.Every_switch_reads_off_after_seeding_and_unknown_names_read_off; FinancialSwitchTests.Registered_switch_is_off_everywhere_and_has_a_history_row | 651b97d, bb56e87 | Pass (test) |
 
 ## LR-002 (#6): credit product, borrower and facility configuration
 
 Section 5 of the issue (the facility and borrower entities) was posted as images only; its content is
 covered by FR-001, the AP rules and the CP tests below.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| AP-01 | Reuse existing product, borrower and facility entities | CRMS | B | `ProductVersions` | Review | Not started |
-| AP-02 | Each booked facility has one explicit legal borrower | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| AP-03 | Products reusable across programmes with configuration | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AP-04 | Terms immutable once used by an approved facility | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AP-05 | Configuration never creates a receivable | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AP-06 | Credit offer never bypasses portal supplier authorisation | Both | A | `Events` | RepaymentEventTests | Not started |
-| AP-07 | Interest, tenor, grace and channels come from approved product rules | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AP-08 | Sensitive configuration needs independent approval | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AP-09 | Product change never recalculates historical obligations | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AP-10 | Facility traceable to CRMS, core banking and GL | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| FR-001 | Product register: code, category, borrower types, programmes, limits, policies, status, dates, approval ref | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| XP-RHSHF | RH-SHF: FAC borrower; EOP is input; offer governs; no farmer loans | Both | A | `Facility` | FacilityRecordTests | Not started |
-| XP-CPF | CPF: member-level booking, cooperative guarantees, own terms | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| XP-NAP | NAPEIFP: ESP borrower; subsidy, lease and virtual-account collections distinct | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| SEC-01 | No two products with the same code | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | Not started |
-| SEC-02 | No conflicting active product versions | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | Not started |
-| SEC-03 | No overlapping effective dates | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| SEC-04 | No unauthorised activation | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| SEC-05 | No self-approval | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| SEC-06 | No duplicate facility identity | CRMS | A | `Facility` | FacilityRecordRealDbTests | Not started |
-| SEC-07 | No cross-programme borrower misclassification | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| SEC-08 | No stale configuration approval | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| SEC-09 | No concurrent conflicting amendments | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | Not started |
-| SEC-10 | No silent change to historical facility terms | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| SEC-11 | No unauthorised access to borrower identity | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| FIX-01 | RH-SHF books on the product's terms of the day, not the accepted offer's; stop if they differ | CRMS | A | `Fixes` | RhshfBookingTermsTests | Not started |
-| CP-01 | Draft product creates no booking (passes today) | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-02 | Activation without checker refused | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-03 | Maker self-approval refused | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-04 | Approved version activates | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-05 | Overlapping effective versions refused | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-06 | Amending active interest terms creates a new version | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-07 | Existing facility keeps its terms after product change | CRMS | A | `Fixes`, `ProductVersions` | RhshfBookingTermsTests | Not started |
-| CP-08 | FAC eligible only for authorised products (borrower type checked) | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-09 | CPF member stays the individual borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CP-10 | NAPEIFP ESP liability preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CP-11 | Farmer in several programmes: no duplicate liability | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-12 | Facility follows the offer when EOP differs | Both | A | `Facility` | FacilityRecordTests | Not started |
-| CP-13 | Duplicate facility reference refused | CRMS | A | `Facility` | FacilityRecordRealDbTests | Not started |
-| CP-14 | Unauthorised API access refused (passes today) | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-15 | Concurrent amendments: no conflicting active config | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | Not started |
-| CP-16 | Retired product: existing facilities still serviceable | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-17 | Invalid repayment channel rejected | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-18 | Invalid tenor/grace combination refused | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-19 | Duplicate approval request has no duplicate effect | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-20 | Existing RH-SHF financing records unchanged | Both | B | `ProductVersions` | RegressionBeforeAfterTests | Not started |
-| CP-21 | Existing credit decisions unchanged | CRMS | B | `ProductVersions` | RegressionBeforeAfterTests | Not started |
-| CP-22 | Existing loan accounts unchanged | CRMS | B | `ProductVersions` | RegressionBeforeAfterTests | Not started |
-| CP-23 | Complete immutable configuration history | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| CP-24 | Portal gets correct product and facility references | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| CP-25 | Switch off: no new configuration activation | CRMS | B | `Switches`, `ProductVersions` | ProductVersionTests | Not started |
-| AC-01 | Existing entities assessed and reused | CRMS | B | `Assessment` | Review | Not started |
-| AC-02 | Products configurable and versioned | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AC-03 | Borrower identities and roles modelled | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| AC-04 | FAC, CPF member and ESP structures supported | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| AC-05 | Programme rules kept out of the generic domain | CRMS | B | `ProductVersions` | Review | Not started |
-| AC-06 | Facility linked to authoritative credit approval | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| AC-07 | Approved limits and loan balances separate | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| AC-08 | Sensitive configuration needs maker-checker | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AC-09 | Historical facility terms unchanged after updates | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| AC-10 | APIs enforce programme and borrower boundaries | CRMS | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| AC-11 | Concurrency and idempotency verified | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | Not started |
-| AC-12 | No unintended booking or posting | CRMS | B | `ProductVersions` | RegressionBeforeAfterTests | Not started |
-| AC-13 | Staging tests and integrity checks pass | CRMS | B | `Certification` | UAT | Not started |
-| AC-14 | BOA approves the policy decisions | BOA | — | `BOA` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| AP-01 | Reuse existing product, borrower and facility entities | CRMS | B | `ProductVersions` | Review | — | Not started |
+| AP-02 | Each booked facility has one explicit legal borrower | CRMS | A | `CreditFacility`, `FacilityOrigins` | CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking | 6abd33d, e8f0ad7 | Partial: one borrower per facility on every track (test passes); a blank borrower is not refused |
+| AP-03 | Products reusable across programmes with configuration | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AP-04 | Terms immutable once used by an approved facility | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AP-05 | Configuration never creates a receivable | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AP-06 | Credit offer never bypasses portal supplier authorisation | Both | A | `RhshfWebhookPayloadBuilder`, `FacilityBookedCallbackHandler` | none | dbc98be | Partial: CREDIT_APPROVED keeps its meaning and the new FACILITY_BOOKED update carries no supply instruction; no test asserts that; portal half not evidenced |
+| AP-07 | Interest, tenor, grace and channels come from approved product rules | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AP-08 | Sensitive configuration needs independent approval | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AP-09 | Product change never recalculates historical obligations | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AP-10 | Facility traceable to CRMS, core banking and GL | CRMS | A | `CreditFacility` (reference, `CbsLoanId`, loan account) | CreditFacilityTests.Disbursed_MakesItActive_RecordsLoanAndDates_RaisesBookedOnce | 6abd33d | Partial: CRMS reference and core banking loan id and account are held (test passes); no GL reference |
+| FR-001 | Product register: code, category, borrower types, programmes, limits, policies, status, dates, approval ref | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| XP-RHSHF | RH-SHF: FAC borrower; EOP is input; offer governs; no farmer loans | Both | A | `FacilityOrigins.ForRhshf` (borrower type FAC, offer) | BookRhshfDisbursementHandlerTests.Book_Disbursed_ChecksExposureFirst_ThenRecordsTheFacilityAfterTheCase | 0dee04d, 6abd33d | Partial: FAC borrower and offer link tested; EOP against offer as LR-001-FC1; portal half not evidenced |
+| XP-CPF | CPF: member-level booking, cooperative guarantees, own terms | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| XP-NAP | NAPEIFP: ESP borrower; subsidy, lease and virtual-account collections distinct | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| SEC-01 | No two products with the same code | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | — | Not started |
+| SEC-02 | No conflicting active product versions | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | — | Not started |
+| SEC-03 | No overlapping effective dates | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| SEC-04 | No unauthorised activation | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| SEC-05 | No self-approval | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| SEC-06 | No duplicate facility identity | CRMS | A | `CreditFacilityConfiguration` unique indexes (reference; track, source, cycle; loan id) | CreditFacilityRecordingTests.TheDatabaseHoldsOneFacilityPerReference_PerCaseAndCycle_AndPerLoan (model only) | 6abd33d, 64f639d | Built, needs TEST check: check E in docs/loan-repayment/test-environment-checks.md |
+| SEC-07 | No cross-programme borrower misclassification | CRMS | A | `FacilityOrigins` (track, programme, borrower type per track) | CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking; PortalServicingReadTests.A_loan_on_another_track_is_never_served_to_the_portal | e8f0ad7, 9ca871b | Pass (test) |
+| SEC-08 | No stale configuration approval | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| SEC-09 | No concurrent conflicting amendments | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | — | Not started |
+| SEC-10 | No silent change to historical facility terms | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| SEC-11 | No unauthorised access to borrower identity | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| FIX-01 | RH-SHF books on the product's terms of the day, not the accepted offer's; stop if they differ | CRMS | A | `BookRhshfDisbursementHandler` (switch RhshfBookOnAcceptedOfferTerms, off) | BookRhshfDisbursementHandlerTests.OfferTerms_On_* (5 tests), OfferTerms_Off_BooksOnTheProductsTermsAsBefore | a2373e4, 5431a2a | Pass (test) |
+| CP-01 | Draft product creates no booking (passes today) | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-02 | Activation without checker refused | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-03 | Maker self-approval refused | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-04 | Approved version activates | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-05 | Overlapping effective versions refused | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-06 | Amending active interest terms creates a new version | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-07 | Existing facility keeps its terms after product change | CRMS | A | `BookRhshfDisbursementHandler` | BookRhshfDisbursementHandlerTests.OfferTerms_On_ProductRateChangedSinceAcceptance_RefusesWithoutBooking, OfferTerms_On_ProductTenorChangedSinceAcceptance_RefusesWithoutBooking | 5431a2a | Partial: RH-SHF refuses to book when the product changed after acceptance (tests pass); product versions are LR-002 (Wave B) |
+| CP-08 | FAC eligible only for authorised products (borrower type checked) | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-09 | CPF member stays the individual borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CP-10 | NAPEIFP ESP liability preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CP-11 | Farmer in several programmes: no duplicate liability | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-12 | Facility follows the offer when EOP differs | Both | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested; portal half not evidenced |
+| CP-13 | Duplicate facility reference refused | CRMS | A | `CreditFacilityConfiguration` unique index on the reference, `FacilityBookingRecorder` | CreditFacilityRecordingTests.AReferenceHeldByAnotherCase_IsNotWrittenOver | 0dee04d, 64f639d | Built, needs TEST check: check E in docs/loan-repayment/test-environment-checks.md |
+| CP-14 | Unauthorised API access refused (passes today) | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-15 | Concurrent amendments: no conflicting active config | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | — | Not started |
+| CP-16 | Retired product: existing facilities still serviceable | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-17 | Invalid repayment channel rejected | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-18 | Invalid tenor/grace combination refused | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-19 | Duplicate approval request has no duplicate effect | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-20 | Existing RH-SHF financing records unchanged | Both | B | `ProductVersions` | RegressionBeforeAfterTests | — | Not started |
+| CP-21 | Existing credit decisions unchanged | CRMS | B | `ProductVersions` | RegressionBeforeAfterTests | — | Not started |
+| CP-22 | Existing loan accounts unchanged | CRMS | B | `ProductVersions` | RegressionBeforeAfterTests | — | Not started |
+| CP-23 | Complete immutable configuration history | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| CP-24 | Portal gets correct product and facility references | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| CP-25 | Switch off: no new configuration activation | CRMS | B | `Switches`, `ProductVersions` | ProductVersionTests | — | Not started |
+| AC-01 | Existing entities assessed and reused | CRMS | B | `Assessment` | Review | — | Not started |
+| AC-02 | Products configurable and versioned | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AC-03 | Borrower identities and roles modelled | CRMS | A | `CreditFacility` (`BorrowerType`: FAC, individual, corporate), `FacilityOrigins` | CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking | e8f0ad7 | Pass (test) |
+| AC-04 | FAC, CPF member and ESP structures supported | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| AC-05 | Programme rules kept out of the generic domain | CRMS | B | `ProductVersions` | Review | — | Not started |
+| AC-06 | Facility linked to authoritative credit approval | CRMS | A | `FacilityOrigins` (offer id and version) | BookRhshfDisbursementHandlerTests.Book_Disbursed_ChecksExposureFirst_ThenRecordsTheFacilityAfterTheCase; CreditFacilityBackfillTests | 0dee04d, e8f0ad7 | Partial: an RH-SHF facility carries its accepted offer; corporate and NAMP facilities carry the application number only, no offer id |
+| AC-07 | Approved limits and loan balances separate | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| AC-08 | Sensitive configuration needs maker-checker | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AC-09 | Historical facility terms unchanged after updates | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| AC-10 | APIs enforce programme and borrower boundaries | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Pass (test) |
+| AC-11 | Concurrency and idempotency verified | CRMS | B | `ProductVersions` | ProductVersionRealDbTests | — | Not started |
+| AC-12 | No unintended booking or posting | CRMS | B | `ProductVersions` | RegressionBeforeAfterTests | — | Not started |
+| AC-13 | Staging tests and integrity checks pass | CRMS | B | `Certification` | UAT | — | Not started |
+| AC-14 | BOA approves the policy decisions | BOA | — | `BOA` | Sign-off | — | Not started |
 
 ## LR-003 (#7): offer-to-booking lifecycle and facility booking
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| FR-001 | Booking readiness: approved, current, accepted, conditions met, borrower, product, amount, security, no hold, not booked | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| FR-002 | Offer-to-facility lifecycle with separate approval, acceptance, booking, drawdown and repayment statuses | CRMS | B | `BookingMC` | BookingLifecycleTests | Not started |
-| FR-003 | Immutable facility identity (borrower, product version, programme, season, offer, CBS ref) | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| FR-004 | Requested, EOP, offer, limit, drawdown, booked, outstanding kept as separate measures | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| FR-005 | Booking request carries offer version, amount, evidence, correlation ID, idempotency key | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| FR-006 | Booking maker and independent checker; no Super Admin bypass | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| FR-007 | Core banking booking: timeout is not failure; pending reconciliation; never resubmit under a new identity | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| FR-008 | Drawdown and utilisation reconciliation against #75/#78 | Both | B | `Drawdowns` | DrawdownTests | Not started |
-| FR-009 | Programme-specific booking triggers (RH-SHF, CPF member, NAPEIFP ESP) | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| FR-010 | Offer amendment keeps versions; no silent recalculation of a booked facility | CRMS | B | `BookingMC` | BookingLifecycleTests | Not started |
-| FR-011 | Booking uniqueness on facility, offer version, source ref, instruction, CBS ref, key | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| FR-012 | Concurrent booking, amendment, withdrawal and callbacks revalidated inside one transaction | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| FR-013 | Booking-to-amortisation handoff of confirmed terms only | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| FR-014 | Repayment only against a booked, serviceable facility | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| FR-015 | Exposure check at booking (Farmer 360), no auto-reject | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| FR-016 | Historical Wet Season facilities linked, not re-booked | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| FR-017 | Booking reconciliation dashboard with owner, reason and next action | CRMS | B | `BookingDashboard` | BookingDashboardTests | Not started |
-| FR-018 | Immutable booking evidence correlated across CRMS, portal and core banking | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| FR-019 | Feature controls for every booking write path, off by default | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| API-BK | Booking readiness, requests, approve/reject, facility, drawdowns, reconciliation, exceptions endpoints | CRMS | B | `BookingMC` | OpenApiDocumentTests | Not started |
-| EVT-BK | Offer, booking, drawdown and reconciliation events with event ID, schema and state version | CRMS | B | `Lr006Rest` | FacilityEventTests | Not started |
-| BI-01 | Booked facility has valid credit authority | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BI-02 | Limit not above authority without amendment | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BI-03 | Booked principal follows recognition rules | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| BI-04 | One offer cannot book two facilities | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| BI-05 | Duplicate callback cannot duplicate principal | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| BI-06 | Timeout never triggers a second booking | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| BI-07 | Withdrawn or superseded offer cannot book | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BI-08 | Booking cannot bypass maker-checker | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| BI-09 | Supplier commitments are not drawdowns | Both | B | `Drawdowns` | DrawdownTests | Not started |
-| BI-10 | Unassigned financed inputs create no principal | Both | B | `Drawdowns` | DrawdownTests | Not started |
-| BI-11 | Historical loans not recreated | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| BI-12 | Balances reconcile with core banking | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| BI-13 | RH-SHF cannot change booked principal | Both | A | `Facility` | FacilityRecordTests | Not started |
-| BI-14 | No schedule before booking confirmation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| BI-15 | Reversals keep the original booking history | CRMS | D | `Corrections` | ReversalTests | Not started |
-| FIX-02 | Two officers booking one RH-SHF case at once could record twice and notify twice | CRMS | A | `Fixes` | RhshfBookingConcurrencyRealDbTests | Not started |
-| FIX-03 | Corporate offer-acceptance path skips conditions precedent before booking | CRMS | A | `Fixes` | CorporateBookingConditionsTests | Not started |
-| FIX-04 | Corporate and NAMP check the stage after booking; check before | CRMS | A | `Fixes` | BookingOrderOfChecksTests | Not started |
-| BK-01 | EOP above offer: offer governs | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| BK-02 | Offer not accepted: booking refused | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-03 | Conditions outstanding: blocked | CRMS | A | `Fixes`, `BookingMC` | CorporateBookingConditionsTests | Not started |
-| BK-04 | Valid offer and approvals: instruction permitted (passes today) | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-05 | Maker self-approval refused | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| BK-06 | Duplicate request: one booking | CRMS | A | `Fixes`, `BookingMC` | RhshfBookingConcurrencyRealDbTests | Not started |
-| BK-07 | Two simultaneous requests: no duplicate facility | CRMS | A | `Fixes`, `BookingMC` | RhshfBookingConcurrencyRealDbTests | Not started |
-| BK-08 | Booking during amendment revalidates the offer | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-09 | Withdrawn offer: refused | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-10 | Core banking timeout: pending reconciliation, no blind retry | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| BK-11 | Late confirmation after timeout resolves the existing booking (passes today) | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| BK-12 | Duplicate core banking callback idempotent (core banking sends none today) | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| BK-13 | ₦500m limit with ₦350m drawdown kept distinct | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| BK-14 | Supplier assignment creates no principal (passes today) | Both | B | `Drawdowns` | DrawdownTests | Not started |
-| BK-15 | Partial drawdown gives correct utilised principal | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| BK-16 | Existing historical facility not re-booked | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| BK-17 | CPF member booking: correct individual borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| BK-18 | NAPEIFP: ESP stays legal borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| BK-19 | Farmer 360 exposure at booking with correct roles | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-20 | Wrong programme or borrower refused | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-21 | Concurrent booking and cancellation: consistent state | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| BK-22 | Repeated confirmation: no second schedule activation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| BK-23 | Portal update failure: safe retry; NAMP partner update retried too | CRMS | B | `Lr006Rest` | FacilityEventTests | Not started |
-| BK-24 | Core banking/GL amount mismatch: exception and hold | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| BK-25 | Switch off: new booking path refused | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| BK-26 | Existing EOP and supplier records not mutated | Both | B | `BookingMC` | RegressionBeforeAfterTests | Not started |
-| BK-27 | Before/after integrity of existing financial records | CRMS | B | `BookingMC` | RegressionBeforeAfterTests | Not started |
-| BK-28 | Replay after restart is idempotent (passes today) | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| BK-29 | Booking above authority refused; CBS amount difference held | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| BK-30 | Unauthorised officer denied, checked on the server for all three tracks | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| AC-01 | Offers validated before booking | CRMS | B | `BookingMC` | BookingReadinessTests | Not started |
-| AC-02 | Borrower, programme and facility identities correct | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| AC-03 | EOP and offer values distinct | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| AC-04 | Limit, drawdown and booked principal distinct | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| AC-05 | Booking requires authorisation | CRMS | B | `BookingMC` | BookingMakerCheckerTests | Not started |
-| AC-06 | Duplicate requests cannot duplicate facilities | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| AC-07 | Concurrent booking and amendment safe | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| AC-08 | Core banking confirmation authoritative | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| AC-09 | Timeout and retry idempotent | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | Not started |
-| AC-10 | Historical facilities not recreated | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| AC-11 | RH-SHF commitments reconciled without mutation | Both | B | `Drawdowns` | DrawdownTests | Not started |
-| AC-12 | CPF member ownership preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| AC-13 | NAPEIFP ESP ownership preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| AC-14 | Booking events versioned and auditable | CRMS | B | `Lr006Rest` | FacilityEventTests | Not started |
-| AC-15 | Amortisation activation needs booking confirmation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AC-16 | Financial and GL reconciliation tests pass | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| AC-17 | Production data unchanged until authorised | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| AC-18 | BOA Finance and Credit approve the rules | BOA | — | `BOA` | Sign-off | Not started |
-| AC-19 | Staging UAT and release evidence accepted | CRMS | E | `Certification` | UAT | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| FR-001 | Booking readiness: approved, current, accepted, conditions met, borrower, product, amount, security, no hold, not booked | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| FR-002 | Offer-to-facility lifecycle with separate approval, acceptance, booking, drawdown and repayment statuses | CRMS | B | `BookingMC` | BookingLifecycleTests | — | Not started |
+| FR-003 | Immutable facility identity (borrower, product version, programme, season, offer, CBS ref) | CRMS | A | `CreditFacility` (no setters; a different loan id is not taken) | CreditFacilityTests.ADifferentLoanId_IsNotTaken_AndSendsToReconciliation; CreditFacilityRecordingTests.RepeatedBooking_FindsTheSameFacility_AddsAnAttempt_NeverASecondFacility | 6abd33d, 0dee04d | Partial: borrower, programme, season, offer and core banking loan id are held and not overwritten (tests pass); the product version waits for LR-002 (Wave B) |
+| FR-004 | Requested, EOP, offer, limit, drawdown, booked, outstanding kept as separate measures | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| FR-005 | Booking request carries offer version, amount, evidence, correlation ID, idempotency key | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| FR-006 | Booking maker and independent checker; no Super Admin bypass | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| FR-007 | Core banking booking: timeout is not failure; pending reconciliation; never resubmit under a new identity | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| FR-008 | Drawdown and utilisation reconciliation against #75/#78 | Both | B | `Drawdowns` | DrawdownTests | — | Not started |
+| FR-009 | Programme-specific booking triggers (RH-SHF, CPF member, NAPEIFP ESP) | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| FR-010 | Offer amendment keeps versions; no silent recalculation of a booked facility | CRMS | B | `BookingMC` | BookingLifecycleTests | — | Not started |
+| FR-011 | Booking uniqueness on facility, offer version, source ref, instruction, CBS ref, key | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| FR-012 | Concurrent booking, amendment, withdrawal and callbacks revalidated inside one transaction | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| FR-013 | Booking-to-amortisation handoff of confirmed terms only | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| FR-014 | Repayment only against a booked, serviceable facility | CRMS | A | `GetRepaymentsViewHandler`, `GetPortal*Handler` | RepaymentsViewTests.A_case_with_no_booked_loan_shows_no_facility | 05c6dfb | Partial: read-back runs only for a facility with a core banking loan (test passes); the CRMS records no repayment of its own until Wave C |
+| FR-015 | Exposure check at booking (Farmer 360), no auto-reject | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| FR-016 | Historical Wet Season facilities linked, not re-booked | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| FR-017 | Booking reconciliation dashboard with owner, reason and next action | CRMS | B | `BookingDashboard` | BookingDashboardTests | — | Not started |
+| FR-018 | Immutable booking evidence correlated across CRMS, portal and core banking | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| FR-019 | Feature controls for every booking write path, off by default | CRMS | A | `FinancialSwitch` (RhshfBookOnAcceptedOfferTerms, CorporateConditionsPrecedentGate, ClaimStageBeforeBooking) | FinancialSwitchTests.Each_former_flag_is_a_switch_under_its_heading; ServicingControlsTests.Every_switch_reads_off_after_seeding_and_unknown_names_read_off | bb56e87 | Partial: the three booking corrections are two-person switches, off (tests pass); the facility record is written on every booking, and back-filled at startup, without a switch |
+| API-BK | Booking readiness, requests, approve/reject, facility, drawdowns, reconciliation, exceptions endpoints | CRMS | B | `BookingMC` | OpenApiDocumentTests | — | Not started |
+| EVT-BK | Offer, booking, drawdown and reconciliation events with event ID, schema and state version | CRMS | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| BI-01 | Booked facility has valid credit authority | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BI-02 | Limit not above authority without amendment | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BI-03 | Booked principal follows recognition rules | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| BI-04 | One offer cannot book two facilities | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| BI-05 | Duplicate callback cannot duplicate principal | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| BI-06 | Timeout never triggers a second booking | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| BI-07 | Withdrawn or superseded offer cannot book | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BI-08 | Booking cannot bypass maker-checker | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| BI-09 | Supplier commitments are not drawdowns | Both | B | `Drawdowns` | DrawdownTests | — | Not started |
+| BI-10 | Unassigned financed inputs create no principal | Both | B | `Drawdowns` | DrawdownTests | — | Not started |
+| BI-11 | Historical loans not recreated | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| BI-12 | Balances reconcile with core banking | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `ServicingReconciliationJob` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch, The_nightly_run_records_its_counts_and_runs_once_per_day | 4d21518, 4343339 | Pass (test) |
+| BI-13 | RH-SHF cannot change booked principal | Both | A | `RhshfServicingController`, `GetPortal*Handler` (GET only); `CreditFacility.BookedPrincipal` from core banking | none | 9ca871b | Partial: the portal's servicing endpoints are read-only and booked principal comes only from core banking; no test sends a write; portal half not evidenced |
+| BI-14 | No schedule before booking confirmation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| BI-15 | Reversals keep the original booking history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| FIX-02 | Two officers booking one RH-SHF case at once could record twice and notify twice | CRMS | A | `BookRhshfDisbursementHandler`; booked-cycle unique index on `RhshfDisbursements`; `RhshfBookingGuardProbe` | BookRhshfDisbursementHandlerTests.SecondOfficer_* (3 tests); RhshfDisbursementUniqueBookingIndexTests; DuplicateKeyRefusalTests.Guard_probe_*; FIX-02 RealDb test not written (no Docker) | 5431a2a, cf2e585 | Built, needs TEST check: checks A and B in docs/loan-repayment/test-environment-checks.md (unit tests pass; the real race needs MySQL) |
+| FIX-03 | Corporate offer-acceptance path skips conditions precedent before booking | CRMS | A | `LoanApplication` acceptance and booking gate (switch CorporateConditionsPrecedentGate, off) | CorporateAndNampBookingOrderTests.CorporateAcceptance_GateOn_OpenConditionPrecedent_IsRefused, CorporateBooking_GateOn_ConditionStillOpen_NothingGoesToCoreBanking | 9dcdfb4, bb56e87 | Pass (test). Browser check F on TEST still to do |
+| FIX-04 | Corporate and NAMP check the stage after booking; check before | CRMS | A | Corporate and NAMP booking handlers (switch ClaimStageBeforeBooking, off) | CorporateAndNampBookingOrderTests.CorporateBooking_ClaimOn_*, NampDeployment_ClaimOn_*, NampRetry_ClaimOn_*; CorporateCoreBankingBookingStateTests.Claim_* | 9dcdfb4, 119dad4 | Pass (test) |
+| BK-01 | EOP above offer: offer governs | CRMS | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| BK-02 | Offer not accepted: booking refused | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-03 | Conditions outstanding: blocked | CRMS | A | `LoanApplication` (switch CorporateConditionsPrecedentGate, off) | CorporateAndNampBookingOrderTests.CorporateBooking_GateOn_ConditionStillOpen_NothingGoesToCoreBanking | 9dcdfb4 | Pass (test) |
+| BK-04 | Valid offer and approvals: instruction permitted (passes today) | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-05 | Maker self-approval refused | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| BK-06 | Duplicate request: one booking | CRMS | A | `BookRhshfDisbursementHandler`, `FineractDirectService` (externalId resume), `FacilityBookingRecorder` | BookRhshfDisbursementHandlerTests.SecondOfficer_PressesBookAgainAfterBooking_SeesTheBooking_NotAnError; FineractBookingResumeTests.Retry_AlreadyActiveLoan_ReportsDisbursed_WithoutTouchingIt; CreditFacilityRecordingTests.RepeatedBooking_FindsTheSameFacility_AddsAnAttempt_NeverASecondFacility | 5431a2a, 6a9edac, 0dee04d | Pass (test) for a repeated request; two at once is BK-07 |
+| BK-07 | Two simultaneous requests: no duplicate facility | CRMS | A | `BookRhshfDisbursementHandler`; booked-cycle unique index | BookRhshfDisbursementHandlerTests.SecondOfficer_LosesTheRaceAtSave_UniqueIndexRefuses_SeesTheFirstBooking (simulated) | 5431a2a, cf2e585 | Built, needs TEST check: check B in docs/loan-repayment/test-environment-checks.md |
+| BK-08 | Booking during amendment revalidates the offer | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-09 | Withdrawn offer: refused | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-10 | Core banking timeout: pending reconciliation, no blind retry | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| BK-11 | Late confirmation after timeout resolves the existing booking (passes today) | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| BK-12 | Duplicate core banking callback idempotent (core banking sends none today) | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| BK-13 | ₦500m limit with ₦350m drawdown kept distinct | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| BK-14 | Supplier assignment creates no principal (passes today) | Both | B | `Drawdowns` | DrawdownTests | — | Not started |
+| BK-15 | Partial drawdown gives correct utilised principal | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| BK-16 | Existing historical facility not re-booked | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| BK-17 | CPF member booking: correct individual borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| BK-18 | NAPEIFP: ESP stays legal borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| BK-19 | Farmer 360 exposure at booking with correct roles | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-20 | Wrong programme or borrower refused | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-21 | Concurrent booking and cancellation: consistent state | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| BK-22 | Repeated confirmation: no second schedule activation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| BK-23 | Portal update failure: safe retry; NAMP partner update retried too | CRMS | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| BK-24 | Core banking/GL amount mismatch: exception and hold | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch, A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile | 4d21518 | Partial: a core banking mismatch is held as an exception (tests pass); GL amounts are not compared |
+| BK-25 | Switch off: new booking path refused | CRMS | A | `FinancialSwitch` (booking corrections) | BookRhshfDisbursementHandlerTests.OfferTerms_Off_BooksOnTheProductsTermsAsBefore; CorporateAndNampBookingOrderTests.CorporateAcceptance_GateOff_*, CorporateBooking_ClaimOff_*, NampDeployment_ClaimOff_* | bb56e87 | Pass (test). With the switch off the old path runs; the new booking request path itself is LR-003 Wave B |
+| BK-26 | Existing EOP and supplier records not mutated | Both | B | `BookingMC` | RegressionBeforeAfterTests | — | Not started |
+| BK-27 | Before/after integrity of existing financial records | CRMS | B | `BookingMC` | RegressionBeforeAfterTests | — | Not started |
+| BK-28 | Replay after restart is idempotent (passes today) | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| BK-29 | Booking above authority refused; CBS amount difference held | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| BK-30 | Unauthorised officer denied, checked on the server for all three tracks | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| AC-01 | Offers validated before booking | CRMS | B | `BookingMC` | BookingReadinessTests | — | Not started |
+| AC-02 | Borrower, programme and facility identities correct | CRMS | A | `FacilityOrigins`, `CreditFacility` | CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking; BookRhshfDisbursementHandlerTests.Book_Disbursed_ChecksExposureFirst_ThenRecordsTheFacilityAfterTheCase | e8f0ad7, 0dee04d | Pass (test) |
+| AC-03 | EOP and offer values distinct | CRMS | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| AC-04 | Limit, drawdown and booked principal distinct | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| AC-05 | Booking requires authorisation | CRMS | B | `BookingMC` | BookingMakerCheckerTests | — | Not started |
+| AC-06 | Duplicate requests cannot duplicate facilities | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| AC-07 | Concurrent booking and amendment safe | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| AC-08 | Core banking confirmation authoritative | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| AC-09 | Timeout and retry idempotent | CRMS | B | `BookingMC` | BookingPendingReconciliationSimTests | — | Not started |
+| AC-10 | Historical facilities not recreated | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| AC-11 | RH-SHF commitments reconciled without mutation | Both | B | `Drawdowns` | DrawdownTests | — | Not started |
+| AC-12 | CPF member ownership preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| AC-13 | NAPEIFP ESP ownership preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| AC-14 | Booking events versioned and auditable | CRMS | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| AC-15 | Amortisation activation needs booking confirmation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AC-16 | Financial and GL reconciliation tests pass | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests; ServicingReconciliationFixesTests | 4d21518, 4343339 | Partial: core banking reconciliation tests pass; there is no GL reconciliation |
+| AC-17 | Production data unchanged until authorised | CRMS | A | `FinancialSwitch`; `CreditFacilityBackfill` | ServicingControlsTests.Every_switch_reads_off_after_seeding_and_unknown_names_read_off; CreditFacilityBackfillTests.RunningAgain_AddsNothing_AndLeavesWhatIsThereAlone | bb56e87, e8f0ad7 | Partial: every behaviour change is behind a two-person switch, off (tests pass); the startup back-fill adds CreditFacility rows for loans already disbursed without a switch (additive, changes no existing row) |
+| AC-18 | BOA Finance and Credit approve the rules | BOA | — | `BOA` | Sign-off | — | Not started |
+| AC-19 | Staging UAT and release evidence accepted | CRMS | E | `Certification` | UAT | — | Not started |
 
 ## LR-004 (#8): amortisation and interest calculation
 
@@ -334,93 +485,93 @@ test products (`LiveIntegration`, never in the default filter) plus the CRMS's r
 The issue's methods are numbered AM-001 to AM-007 and its tests AM-001 to AM-030; the methods carry an
 `M` here.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| SCOPE-1 | Support approved amortisation methods | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| SCOPE-2 | Interest by approved rate, day count, accrual, rounding, dates | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| SCOPE-3 | Principal, interest-only and full grace with explicit accrued interest | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| SCOPE-4 | Schedule lines: dates, opening, principal, interest, charges, total, closing | CRMS | A | `ReadApi` | ReadApiScheduleTests | Not started |
-| SCOPE-5 | Rules from versioned approved product settings | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| SCOPE-6 | Original schedule kept; authorised revisions versioned | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| SCOPE-7 | Decimal, deterministic, no principal drift | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| SCOPE-8 | Schedules tied to confirmed facilities and exposed downstream | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| BR-001 | Final schedule only on a confirmed facility; previews marked Indicative / Not Booked | CRMS | A | `Fixes` | EstimateLabelTests | Not started |
-| BR-002 | Legal borrower from the facility record | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| BR-003 | Principal from authorised terms, never EOP, supply or farmer counts | CRMS | A | `Facility` | FacilityRecordTests | Not started |
-| BR-004 | Facility references an immutable product calculation version | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| BR-005 | Same inputs give the same result (no locale, timezone or float) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| BR-006 | Decimal money with explicit precision and rounding | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| BR-007 | Activated schedule never overwritten; new version per change | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| BR-008 | No silent interest capitalisation | BOA | — | `BOA` | GoldenMasterLiveIntegration | Not started |
-| BR-009 | Grace is not delinquency | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| BR-010 | Generating a schedule approves, books, posts nothing | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-M01 | Method: equal principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-M02 | Method: equal instalment (annuity) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-M03 | Method: flat / add-on interest | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-M04 | Method: bullet principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-M05 | Method: balloon | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-M06 | Method: interest-only period | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-M07 | Method: custom agricultural (harvest dates) by configuration | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| INV-1 | Sum of principal repayments = authorised principal | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | Not started |
-| INV-2 | Final scheduled principal balance = 0 (bullet/balloon: residual accounted) | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | Not started |
-| INV-3 | Opening − principal due = closing, per instalment | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | Not started |
-| INV-4 | Total due = principal + interest + approved charges | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | Not started |
-| INV-5 | No negative amortisation unless the product allows it | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | Not started |
-| DB-REQ | Unique schedule version per facility, one active schedule, FKs, concurrency token, no CBS balance stored as authority | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | Not started |
-| API-REQ | Preview, active, versions, detail, recalculation request/approve; previews never activate | CRMS | B | `ScheduleVersions` | OpenApiDocumentTests | Not started |
-| LIFE | Lifecycle Preview to Superseded; activation needs facility, approved policy, invariants, authority | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| GOV | Maker-checker on schedule activation, amendment and policy change; no admin bypass | CRMS | B | `ApprovalEngine`, `ScheduleVersions` | ScheduleVersionTests | Not started |
-| EVT-SCH | RepaymentScheduleGenerated/Activated/Superseded events through the outbox | CRMS | B | `Lr006Rest` | ScheduleEventTests | Not started |
-| PERF | p95 targets; no unbounded calculation job on the shared queue | CRMS | B | `ScheduleVersions` | Review | Not started |
-| FIX-05 | Quarterly fallback estimate shows about a third of the interest | CRMS | A | `Fixes` | EstimateFallbackTests | Not started |
-| FIX-06 | Corporate schedule download always uses the CRMS estimate but can be labelled as core banking | CRMS | A | `Fixes` | EstimateLabelTests | Not started |
-| FIX-07 | Corporate KFS download recalculates fees and rate, can differ from the saved KFS | CRMS | A | `Fixes` | KfsDownloadTests | Not started |
-| FIX-08 | NAMP: first instalment sent vs average shown; 9% assumed when no rate | CRMS | A | `Fixes` | NampEstimateTests | Not started |
-| FIX-09 | Offer letters say "equal instalments" whatever the method; RH-SHF says daily accrual | CRMS | A | `Fixes` | EstimateLabelTests | Not started |
-| AM-001 | Zero-interest equal instalment | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-002 | Fixed-rate annuity (shown on test system) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-003 | Equal principal, declining instalments | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-004 | Flat-rate interest on original principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-005 | Bullet principal at maturity | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-006 | Balloon residual | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-007 | Interest-only grace keeps principal unchanged | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-008 | Full-payment grace, approved deferral | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-009 | Capitalised-interest grace only if authorised | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-010 | Actual/365 | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-011 | Actual/360 | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-012 | Leap year | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-013 | Month-end repayment rule | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-014 | Weekend/holiday due date | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-015 | Irregular harvest dates | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-016 | Final instalment rounding, no residual (shown on test system) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-017 | Negative rate rejected | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-018 | Missing policy version blocks activation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-019 | Expired offer without facility: no schedule (passes today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-020 | Wrong borrower/facility refused | CRMS | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| AM-021 | Concurrent activation: one active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | Not started |
-| AM-022 | Duplicate generate is idempotent (preview stores nothing today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-023 | Approved rate amendment: new version, old kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-024 | Unapproved amendment leaves the active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-025 | Partial disbursement accrual basis | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-026 | Prepayment recalculation per policy | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| AM-027 | Existing repayment postings unchanged | CRMS | B | `ScheduleVersions` | RegressionBeforeAfterTests | Not started |
-| AM-028 | Cross-programme isolation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| AM-029 | Core banking unavailable: no assumed posting | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| AM-030 | Audit replay reproduces any schedule from its approved terms | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| DOD-01 | Existing architecture assessed | CRMS | B | `Assessment` | Review | Not started |
-| DOD-02 | Methods documented | CRMS | B | `Assessment` | Review | Not started |
-| DOD-03 | Calculations independently verified | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| DOD-04 | Product rules versioned and approved | CRMS | B | `ProductVersions` | ProductVersionTests | Not started |
-| DOD-05 | Grace behaviour correct | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| DOD-06 | Rounding reconciles | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| DOD-07 | Historical schedules immutable | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| DOD-08 | Maker-checker enforced | CRMS | B | `ApprovalEngine` | ScheduleVersionTests | Not started |
-| DOD-09 | Duplicate activation prevented | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | Not started |
-| DOD-10 | Core banking authority preserved | CRMS | B | `ScheduleVersions` | Review | Not started |
-| DOD-11 | Cross-programme boundaries kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | Not started |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| SCOPE-1 | Support approved amortisation methods | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| SCOPE-2 | Interest by approved rate, day count, accrual, rounding, dates | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| SCOPE-3 | Principal, interest-only and full grace with explicit accrued interest | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| SCOPE-4 | Schedule lines: dates, opening, principal, interest, charges, total, closing | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (`PortalScheduleRowDto`) | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Partial: dates, principal, interest, fees, penalties, total, paid and outstanding per line from core banking (test passes); no opening or closing principal per line |
+| SCOPE-5 | Rules from versioned approved product settings | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| SCOPE-6 | Original schedule kept; authorised revisions versioned | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| SCOPE-7 | Decimal, deterministic, no principal drift | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| SCOPE-8 | Schedules tied to confirmed facilities and exposed downstream | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| BR-001 | Final schedule only on a confirmed facility; previews marked Indicative / Not Booked | CRMS | B (A part) | `OfferScheduleWording`, `DownloadOfferScheduleHandler` | OfferWordingTests.On_AnEstimateSaysSo; OfferDocumentDownloadTests.Schedule_WhenCoreBankingCannotAnswer_IsLabelledAsTheEstimate_NotAsTheLetterSource | 71bf769 | Partial: Wave A only labels the CRMS estimate as an estimate (tests pass); the Indicative / Not Booked marking on previews is Wave B |
+| BR-002 | Legal borrower from the facility record | CRMS | A | `CreditFacility` (borrower), `PortalFacilityDto` | PortalServicingReadTests.The_FAC_reads_its_facility | 6abd33d, 9ca871b | Partial: the facility record holds the borrower and the portal facility read returns it; schedules and offer documents still take the borrower from the case |
+| BR-003 | Principal from authorised terms, never EOP, supply or farmer counts | CRMS | A | `CreditFacility` (`ApprovedAmount` kept apart from `BookedPrincipal`, `DrawnPrincipal`), `BookRhshfDisbursementHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart | 6abd33d, 0dee04d | Partial: the facility keeps the approved amount apart from what was booked and drawn, and booking uses the ratified approved amount (test passes); RH-SHF ratification still requires approved = total EOP, so a case where EOP and offer differ cannot arise and is not tested |
+| BR-004 | Facility references an immutable product calculation version | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| BR-005 | Same inputs give the same result (no locale, timezone or float) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| BR-006 | Decimal money with explicit precision and rounding | CRMS | A | `LoanServicingConfiguration`, `CreditFacilityConfiguration` (decimal with HasPrecision) | none | 64f639d, 89e7f8d | Partial: all servicing money is decimal with explicit column precision and rounding is core banking's; no test checks the precision |
+| BR-007 | Activated schedule never overwritten; new version per change | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| BR-008 | No silent interest capitalisation | BOA | — | `BOA` | GoldenMasterLiveIntegration | — | Not started |
+| BR-009 | Grace is not delinquency | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| BR-010 | Generating a schedule approves, books, posts nothing | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-M01 | Method: equal principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-M02 | Method: equal instalment (annuity) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-M03 | Method: flat / add-on interest | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-M04 | Method: bullet principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-M05 | Method: balloon | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-M06 | Method: interest-only period | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-M07 | Method: custom agricultural (harvest dates) by configuration | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| INV-1 | Sum of principal repayments = authorised principal | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
+| INV-2 | Final scheduled principal balance = 0 (bullet/balloon: residual accounted) | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
+| INV-3 | Opening − principal due = closing, per instalment | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
+| INV-4 | Total due = principal + interest + approved charges | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
+| INV-5 | No negative amortisation unless the product allows it | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests | — | Not started |
+| DB-REQ | Unique schedule version per facility, one active schedule, FKs, concurrency token, no CBS balance stored as authority | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | — | Not started |
+| API-REQ | Preview, active, versions, detail, recalculation request/approve; previews never activate | CRMS | B | `ScheduleVersions` | OpenApiDocumentTests | — | Not started |
+| LIFE | Lifecycle Preview to Superseded; activation needs facility, approved policy, invariants, authority | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| GOV | Maker-checker on schedule activation, amendment and policy change; no admin bypass | CRMS | B | `ApprovalEngine`, `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| EVT-SCH | RepaymentScheduleGenerated/Activated/Superseded events through the outbox | CRMS | B | `Lr006Rest` | ScheduleEventTests | — | Not started |
+| PERF | p95 targets; no unbounded calculation job on the shared queue | CRMS | B | `ScheduleVersions` | Review | — | Not started |
+| FIX-05 | Quarterly fallback estimate shows about a third of the interest | CRMS | A | `MockFineractDirectService` estimate (switch PerPeriodEstimateRate, off) | EstimateScheduleTests.Quarterly_FlatInterest_ChargesAFullYearOfInterest, Quarterly_DecliningBalance_FirstQuarterIsThreeMonthsInterest, Quarterly_WithTheSwitchOff_KeepsTheOldFigures | 7ecb74c, bb56e87 | Pass (test) |
+| FIX-06 | Corporate schedule download always uses the CRMS estimate but can be labelled as core banking | CRMS | A | `DownloadOfferScheduleHandler` (switch CoreBankingScheduleDownload, off) | OfferDocumentDownloadTests.Schedule_* (5 tests) | 71bf769, bb56e87 | Pass (test) |
+| FIX-07 | Corporate KFS download recalculates fees and rate, can differ from the saved KFS | CRMS | A | `DownloadOfferKfsHandler` (switch StoredKfsDownload, off) | OfferDocumentDownloadTests.Kfs_* (3 tests) | 71bf769, bb56e87 | Pass (test) |
+| FIX-08 | NAMP: first instalment sent vs average shown; 9% assumed when no rate | CRMS | A | `NampOfferFigures` (switches NampPortalInstalmentAsLetter, NampRequireInterestRate, off) | NampOfferFiguresTests (6 tests) | f517457, bb56e87 | Pass (test) |
+| FIX-09 | Offer letters say "equal instalments" whatever the method; RH-SHF says daily accrual | CRMS | A | `RepaymentMethodWording`, `OfferScheduleWording`, `RhshfOfferDocumentPdfGenerator` (switch ProductMethodWording, off) | OfferWordingTests (6 tests); RhshfOfferDocumentPdfTests.InterestWording_* | 71bf769, cab69e5 | Pass (test) |
+| AM-001 | Zero-interest equal instalment | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-002 | Fixed-rate annuity (shown on test system) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-003 | Equal principal, declining instalments | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-004 | Flat-rate interest on original principal | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-005 | Bullet principal at maturity | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-006 | Balloon residual | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-007 | Interest-only grace keeps principal unchanged | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-008 | Full-payment grace, approved deferral | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-009 | Capitalised-interest grace only if authorised | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-010 | Actual/365 | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-011 | Actual/360 | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-012 | Leap year | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-013 | Month-end repayment rule | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-014 | Weekend/holiday due date | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-015 | Irregular harvest dates | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-016 | Final instalment rounding, no residual (shown on test system) | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-017 | Negative rate rejected | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-018 | Missing policy version blocks activation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-019 | Expired offer without facility: no schedule (passes today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-020 | Wrong borrower/facility refused | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9ca871b | Pass (test) |
+| AM-021 | Concurrent activation: one active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | — | Not started |
+| AM-022 | Duplicate generate is idempotent (preview stores nothing today) | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-023 | Approved rate amendment: new version, old kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-024 | Unapproved amendment leaves the active schedule | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-025 | Partial disbursement accrual basis | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-026 | Prepayment recalculation per policy | BOA | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| AM-027 | Existing repayment postings unchanged | CRMS | B | `ScheduleVersions` | RegressionBeforeAfterTests | — | Not started |
+| AM-028 | Cross-programme isolation | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| AM-029 | Core banking unavailable: no assumed posting | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.When_core_banking_cannot_be_read_the_projection_is_unavailable_and_never_zero | 4d21518 | Pass (test) |
+| AM-030 | Audit replay reproduces any schedule from its approved terms | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| DOD-01 | Existing architecture assessed | CRMS | B | `Assessment` | Review | — | Not started |
+| DOD-02 | Methods documented | CRMS | B | `Assessment` | Review | — | Not started |
+| DOD-03 | Calculations independently verified | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| DOD-04 | Product rules versioned and approved | CRMS | B | `ProductVersions` | ProductVersionTests | — | Not started |
+| DOD-05 | Grace behaviour correct | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| DOD-06 | Rounding reconciles | CRMS | B | `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| DOD-07 | Historical schedules immutable | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| DOD-08 | Maker-checker enforced | CRMS | B | `ApprovalEngine` | ScheduleVersionTests | — | Not started |
+| DOD-09 | Duplicate activation prevented | CRMS | B | `ScheduleVersions` | ScheduleVersionRealDbTests | — | Not started |
+| DOD-10 | Core banking authority preserved | CRMS | B | `ScheduleVersions` | Review | — | Not started |
+| DOD-11 | Cross-programme boundaries kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-005 (#9): loan subledger, allocation and balance projection
 
@@ -429,80 +580,80 @@ core banking's transactions plus the projection built from them; the CRMS never 
 Section 11 of the issue lists 20 tests without IDs; they are numbered SL-T01 to SL-T20 in issue order.
 The PM's seven extra tests (comment of 18 Nov) are SL-X1 to SL-X7.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| SL-R01 | Only confirmed disbursements establish drawn principal | CRMS | A | `TxnReadback`, `Projection` | BalanceProjectionTests | Not started |
-| SL-R02 | Interest follows LR-004 rules and posting treatment | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-R03 | Only confirmed receipts reduce obligations | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-R04 | Allocation follows a versioned approved waterfall (core banking's product order) | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-R05 | Partial payment allocates only the confirmed amount | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-R06 | Overpayment follows the approved policy | BOA | C | `Reservation` | ReservationTests | Not started |
-| SL-R07 | Reversal appends a compensating event; nothing deleted | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-R08 | One external transaction posts or allocates once | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| SL-R09 | Core banking differences become exceptions, never adjustments | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| SL-R10 | Projected, confirmed, due, overdue and disputed kept distinct | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-INV | Outstanding principal = confirmed drawn − net principal repaid + authorised adjustments | CRMS | A | `Projection`, `NightlyRecon` | BalanceProjectionTests | Not started |
-| SL-EV | Event categories (booked, disbursed, accrued, posted, charged, confirmed, allocated, reversed, adjusted, restructured, settled), each marked indicative/operational/confirmed/posted | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-BAL | Balances: limit, undrawn, drawn, outstanding, accrued unposted, posted unpaid, charges, total, due, overdue, unapplied, repaid, reversed | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-ALLOC | Allocation policy per product version with priority, partial, over and prepayment, reversal treatment | BOA | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-IDEM | Unique source references, durable keys, per-facility protection, out-of-order, restart recovery | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| SL-REV | Reversal references original, needs authority, reconciles with core banking | CRMS | D | `Corrections` | ReversalTests | Not started |
-| SL-DB | Mirror and projection tables (event, allocation, projection, reversal, reconciliation run) | CRMS | A | `TxnReadback`, `Projection`, `NightlyRecon` | TxnReadbackTests | Not started |
-| SL-API | Read events, projection, allocation; rebuild projection; run reconciliation; exceptions | CRMS | A | `ReadApi`, `NightlyRecon` | ReadApiTests | Not started |
-| SL-SEC | Separate permissions for view, adjust, reverse, reconcile, resolve, audit; no self-approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SL-ROUTE-A | Route A: grain repayment credited to an identified facility | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| SL-ROUTE-B | Route B: ordinary GMP settlement, no loan effect | Portal | — | `Portal` | Portal suite | Not started |
-| SL-ROUTE-C | Route C: settlement sweep, assessment only, off | BOA | — | `BOA` | Sign-off | Not started |
-| SL-Q2 | #75/#78 payments never become PrincipalDisbursed | Both | A | `TxnReadback` | BalanceProjectionTests | Not started |
-| SL-SCN-A | Scenario A: fully disbursed; supplier payments add no principal | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-SCN-B | Scenario B: progressive drawdown; undrawn stays undrawn | CRMS | B | `Drawdowns` | DrawdownTests | Not started |
-| SL-SCN-C | Scenario C: existing manual #78 booking matched, never duplicated | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| SL-SCN-D | Scenario D: reversed supplier payment changes use-of-proceeds only | Portal | — | `Portal` | Portal suite | Not started |
-| SL-M78 | #78-to-CRMS field mapping (case reference + cycle as match key) | Both | A | `Facility` | Review | Not started |
-| SL-Q3 | Detailed read-only FAC statement fields, own facilities only | Both | A | `ReadApi` | ReadApiTests | Not started |
-| FIX-10 | Farmer 360 computes overdue itself; take core banking's arrears figure | CRMS | A | `Fixes` | FarmerExposureOverdueTests | Not started |
-| FIX-11 | RH-SHF stores the officer's booking time, not core banking's disbursement date | CRMS | A | `Fixes` | RhshfDisbursementDateTests | Not started |
-| SL-T01 | Booked but undisbursed: drawn stays zero (passes today) | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-T02 | Confirmed disbursement increases drawn once (passes today) | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-T03 | Duplicate disbursement callback: no duplicate principal (passes today) | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-T04 | Interest accrual projected correctly | CRMS | A | `Projection` | BalanceProjectionSimTests | Not started |
-| SL-T05 | Interest posting state correct | CRMS | A | `TxnReadback` | TxnReadbackSimTests | Not started |
-| SL-T06 | Partial repayment allocation and residual | CRMS | A | `TxnReadback` | TxnReadbackSimTests | Not started |
-| SL-T07 | Overpayment: approved treatment (core banking: overpaid) | CRMS | A | `Projection` | BalanceProjectionSimTests | Not started |
-| SL-T08 | Duplicate repayment: one allocation | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| SL-T09 | Concurrent repayments: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| SL-T10 | Out-of-order events: safe hold or replay | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-T11 | Wrong borrower or facility rejected | CRMS | C | `GrainOffset`, `CollectionRoute` | GrainOffsetTests | Not started |
-| SL-T12 | Wrong currency rejected | CRMS | C | `GrainOffset`, `CollectionRoute` | GrainOffsetTests | Not started |
-| SL-T13 | Reversal: compensating entries, original kept | CRMS | A | `TxnReadback` | TxnReadbackSimTests | Not started |
-| SL-T14 | Duplicate reversal: no double reversal | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| SL-T15 | Core banking mismatch: reconciliation hold | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| SL-T16 | Projection rebuild gives the same balance from the same events | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-T17 | Maker self-approval rejected | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SL-T18 | Cross-programme access denied | CRMS | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| SL-T19 | Historical replay reconstructs the audit | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| SL-T20 | Settlement: zero obligations and reconciled closure | CRMS | C | `Reservation` | FinalSettlementTests | Not started |
-| SL-X1 | ₦15,000 receipt: principal untouched, ₦10,000 interest still due | CRMS | A | `TxnReadback` | TxnReadbackSimTests | Not started |
-| SL-X2 | Reversing ₦100,000 restores charges, interest, principal; original kept | CRMS | A | `TxnReadback` | TxnReadbackSimTests | Not started |
-| SL-X3 | Duplicate receipt notification: no duplicate allocation | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| SL-X4 | Concurrent allocation stays within the amount available | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| SL-X5 | CRMS/core banking discrepancy visible, never a clean balance | CRMS | A | `NightlyRecon`, `Projection` | NightlyReconTests | Not started |
-| SL-X6 | Supplier payments from drawn principal add no principal (holds today) | Both | A | `Projection` | BalanceProjectionTests | Not started |
-| SL-X7 | Same GMP quantity not both settled and applied to the loan | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| AC-01 | Existing architecture assessed | CRMS | A | `Assessment` | Review | Not started |
-| AC-02 | Financial authority boundaries documented | CRMS | A | `Assessment` | Review | Not started |
-| AC-03 | Confirmed events idempotent | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| AC-04 | Allocation policies versioned | BOA | A | `TxnReadback` | Review | Not started |
-| AC-05 | Outstanding balances reconcile | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| AC-06 | Reversals immutable and authorised | CRMS | D | `Corrections` | ReversalTests | Not started |
-| AC-07 | Concurrency tests pass | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| AC-08 | Projection rebuild deterministic | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| AC-09 | Core banking differences held and reported | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| AC-10 | Maker-checker enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| AC-11 | RH-SHF, CPF and NAPEIFP isolated | CRMS | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| AC-12 | Real-database tests pass | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| AC-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| AC-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| SL-R01 | Only confirmed disbursements establish drawn principal | CRMS | A | `CreditFacility.DrawnPrincipal`, `LoanServicingSync`, `LoanBalanceProjection` | CreditFacilityTests.CreatedNotDisbursed_IsBookedOnlyOnceCoreBankingApproved, Unconfirmed_GoesToPendingReconciliation_ThenResumesToActive; LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 6abd33d, 4d21518 | Pass (test) |
+| SL-R02 | Interest follows LR-004 rules and posting treatment | CRMS | A | `LoanFinancialEvent` (interest portion per transaction) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag | 44587c2 | Partial: the interest share of each transaction is mirrored from core banking (test passes); no test covers accrual or interest-posting rows |
+| SL-R03 | Only confirmed receipts reduce obligations | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection`, `ServicingDebitFailure` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Pass (test) |
+| SL-R04 | Allocation follows a versioned approved waterfall (core banking's product order) | CRMS | A | `LoanFinancialEvent` (core banking's split) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag | 44587c2 | Partial: the split is mirrored as core banking applied it (test passes); the order is core banking's product setting and is not versioned in the CRMS (LR-002, Wave B) |
+| SL-R05 | Partial payment allocates only the confirmed amount | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (received = applied + unapplied) | PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 9ca871b | Pass (test) |
+| SL-R06 | Overpayment follows the approved policy | BOA | C | `Reservation` | ReservationTests | — | Not started |
+| SL-R07 | Reversal appends a compensating event; nothing deleted | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original | 4d21518 | Pass (test) |
+| SL-R08 | One external transaction posts or allocates once | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) on `LoanFinancialEvents` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md (sequential repeat passes; two reads at once need MySQL) |
+| SL-R09 | Core banking differences become exceptions, never adjustments | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch | 4d21518 | Pass (test) |
+| SL-R10 | Projected, confirmed, due, overdue and disputed kept distinct | CRMS | A | `LoanBalanceProjection` (due, overdue, confirmed repayments) | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Partial: due, overdue and confirmed totals are separate (test passes); there is no projected or disputed figure yet |
+| SL-INV | Outstanding principal = confirmed drawn − net principal repaid + authorised adjustments | CRMS | A | `ServicingReconciliationRules` (OutstandingPrincipalMismatch) | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change (clean run) | 4d21518, 4343339 | Partial: the identity is checked on every read and a clean loan passes it; no test makes it fail |
+| SL-EV | Event categories (booked, disbursed, accrued, posted, charged, confirmed, allocated, reversed, adjusted, restructured, settled), each marked indicative/operational/confirmed/posted | CRMS | A | `LoanFinancialEventType` | CoreBankingReadBackMappingTests; LoanServicingSyncTests | 44587c2, 4d21518 | Partial: disbursement, repayment, adjustment, reversal, charge, waiver, accrual, write-off and refund rows exist; no booked, restructured or settled event and no indicative/operational/confirmed/posted marking (all mirrored rows are posted) |
+| SL-BAL | Balances: limit, undrawn, drawn, outstanding, accrued unposted, posted unpaid, charges, total, due, overdue, unapplied, repaid, reversed | CRMS | A | `LoanBalanceProjection`, `PortalBalanceDto` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 4d21518, 9ca871b | Partial: limit, drawn, outstanding by component, total, due, overdue, repaid and overpaid are there; undrawn, accrued-unposted, unapplied and reversed totals are not |
+| SL-ALLOC | Allocation policy per product version with priority, partial, over and prepayment, reversal treatment | BOA | A | `LoanFinancialEvent` (core banking's split) | CoreBankingReadBackMappingTests | 44587c2 | Partial: core banking's product order is mirrored; no CRMS allocation policy per product version (BOA decision; LR-002 Wave B) |
+| SL-IDEM | Unique source references, durable keys, per-facility protection, out-of-order, restart recovery | CRMS | A | unique indexes on events, projections, debit failures, runs; `CreditFacility.Version`; `DebitHistoryReadThrough` watermark | LoanServicingSyncTests.Reading_twice_records_each_transaction_once; CreditFacilityRecordingTests.TwoWritersOnOneVersion_TheSecondIsRefused; ServicingReconciliationFixesTests.A_history_read_that_fails_does_not_move_the_watermark | 4d21518, 0dee04d, 4343339 | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
+| SL-REV | Reversal references original, needs authority, reconciles with core banking | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| SL-DB | Mirror and projection tables (event, allocation, projection, reversal, reconciliation run) | CRMS | A | `LoanFinancialEvents`, `LoanBalanceProjections`, `ServicingReconciliationRuns`, `ServicingReconciliationExceptions`, `ServicingExceptionResolutionSteps` (migrations WaveA1 to A3) | LoanServicingSyncTests (in-memory database) | 64f639d, 89e7f8d, 0d8ae36 | Built, needs TEST check: check A in docs/loan-repayment/test-environment-checks.md (migrations not yet applied to any database) |
+| SL-API | Read events, projection, allocation; rebuild projection; run reconciliation; exceptions | CRMS | A | `RhshfServicingController`, `GetPortal*Handler`, `ServicingReconciliationLauncher`, `Request/Confirm/RejectServicingExceptionResolveHandler` | PortalServicingReadTests; ServicingReconciliationFixesTests.The_allocation_of_a_repayment_is_its_split_by_transaction_id_or_event_id, Run_now_returns_at_once_and_a_second_click_while_it_runs_starts_nothing, A_resolution_needs_a_second_person_and_then_the_next_read_is_clean | 9ca871b, 4343339 | Partial: reads, Run now and exception resolution are built and tested; no rebuild-projection operation |
+| SL-SEC | Separate permissions for view, adjust, reverse, reconcile, resolve, audit; no self-approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SL-ROUTE-A | Route A: grain repayment credited to an identified facility | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| SL-ROUTE-B | Route B: ordinary GMP settlement, no loan effect | Portal | — | `Portal` | Portal suite | — | Not started |
+| SL-ROUTE-C | Route C: settlement sweep, assessment only, off | BOA | — | `BOA` | Sign-off | — | Not started |
+| SL-Q2 | #75/#78 payments never become PrincipalDisbursed | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Partial: CRMS half passes (drawn principal comes only from core banking's disbursement; no CRMS path takes #75/#78 payments); portal half not evidenced |
+| SL-SCN-A | Scenario A: fully disbursed; supplier payments add no principal | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Pass (test) |
+| SL-SCN-B | Scenario B: progressive drawdown; undrawn stays undrawn | CRMS | B | `Drawdowns` | DrawdownTests | — | Not started |
+| SL-SCN-C | Scenario C: existing manual #78 booking matched, never duplicated | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| SL-SCN-D | Scenario D: reversed supplier payment changes use-of-proceeds only | Portal | — | `Portal` | Portal suite | — | Not started |
+| SL-M78 | #78-to-CRMS field mapping (case reference + cycle as match key) | Both | A | facility reference `{reference}-C{cycle}`; `FacilityBookedCallbackHandler` | BookRhshfDisbursementHandlerTests.Book_Disbursed_ChecksExposureFirst_ThenRecordsTheFacilityAfterTheCase; FacilityPortalEventTests.FacilityBookedPayload_CarriesTheFacility_WithTheAccountMasked | 0dee04d, dbc98be | Done (CRMSQA reply): #9 field table; the match key is tested |
+| SL-Q3 | Detailed read-only FAC statement fields, own facilities only | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: CRMS half passes (read-only reads of the FAC's own facilities); portal half not evidenced |
+| FIX-10 | Farmer 360 computes overdue itself; take core banking's arrears figure | CRMS | A | `PartyExposureRules` (switch ExposureOverdueFromCoreBanking, off) | PartyExposureRulesTests.Core_banking_balance_takes_its_arrears_figures_not_the_schedule_sum, Core_banking_answer_without_a_summary_falls_back_to_the_schedule_and_says_so | ea3a8a5, bb56e87 | Pass (test) |
+| FIX-11 | RH-SHF stores the officer's booking time, not core banking's disbursement date | CRMS | A | `BookRhshfDisbursementHandler`, `RhshfDisbursement` (switch RhshfCoreBankingDisbursementDate, off); `FacilityBookingRecorder` | BookRhshfDisbursementHandlerTests.Book_StoresCoreBankingsDisbursementDate_NotTheOfficersClock, History_ShowsCoreBankingsDate_OnlyWhenSwitchedOn; ServicingReconciliationFixesTests.A_date_the_booking_path_read_back_is_the_facilitys_disbursement_date | 5e7a677, 4343339 | Pass (test) |
+| SL-T01 | Booked but undisbursed: drawn stays zero (passes today) | CRMS | A | `CreditFacility` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart, CreatedNotDisbursed_IsBookedOnlyOnceCoreBankingApproved | 6abd33d | Pass (test) |
+| SL-T02 | Confirmed disbursement increases drawn once (passes today) | CRMS | A | `CreditFacility` | CreditFacilityTests.Disbursed_MakesItActive_RecordsLoanAndDates_RaisesBookedOnce, RepeatedDisbursedAttempt_AddsHistoryOnly_NoSecondBookedEvent | 6abd33d | Pass (test) |
+| SL-T03 | Duplicate disbursement callback: no duplicate principal (passes today) | CRMS | A | `CreditFacility`, `FineractDirectService` (externalId) | CreditFacilityTests.RepeatedDisbursedAttempt_AddsHistoryOnly_NoSecondBookedEvent; FineractBookingResumeTests.Retry_AlreadyActiveLoan_ReportsDisbursed_WithoutTouchingIt | 6abd33d, 6a9edac | Pass (test) |
+| SL-T04 | Interest accrual projected correctly | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | none (accrual is core banking's; no simulator test of it) | — | Not done: no accrual projection test; the CRMS takes core banking's figures |
+| SL-T05 | Interest posting state correct | CRMS | A | `LoanFinancialEvent` | none | — | Not done: no interest-posting read-back test against the simulator |
+| SL-T06 | Partial repayment allocation and residual | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change (₦1.5m against a larger loan); PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
+| SL-T07 | Overpayment: approved treatment (core banking: overpaid) | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection`, `ServicingReconciliationRules` (LoanOverpaid) | LoanServicingSyncTests.An_overpaid_loan_is_held; CoreBankingSimulatorTests.Overpayment_is_accepted_and_the_loan_becomes_overpaid | 4d21518, bb6722d, fa11bbf | Pass (test) |
+| SL-T08 | Duplicate repayment: one allocation | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
+| SL-T09 | Concurrent repayments: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| SL-T10 | Out-of-order events: safe hold or replay | CRMS | A | `LoanServicingSync` (replays read as adjustments); outbox waits for FACILITY_BOOKED | LoanServicingSyncTests.A_replay_that_moves_a_later_repayments_split_is_recorded_as_an_adjustment, A_servicing_update_waits_while_the_cases_FACILITY_BOOKED_has_not_gone | 4d21518, 4343339 | Pass (test) |
+| SL-T11 | Wrong borrower or facility rejected | CRMS | C | `GrainOffset`, `CollectionRoute` | GrainOffsetTests | — | Not started |
+| SL-T12 | Wrong currency rejected | CRMS | C | `GrainOffset`, `CollectionRoute` | GrainOffsetTests | — | Not started |
+| SL-T13 | Reversal: compensating entries, original kept | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original (simulator) | 4d21518 | Pass (test) |
+| SL-T14 | Duplicate reversal: no double reversal | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| SL-T15 | Core banking mismatch: reconciliation hold | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch, A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile | 4d21518 | Pass (test) |
+| SL-T16 | Projection rebuild gives the same balance from the same events | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (no new projection version when nothing changed) | 4d21518 | Partial: re-reading the same core banking state gives the same projection; there is no rebuild from stored events |
+| SL-T17 | Maker self-approval rejected | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SL-T18 | Cross-programme access denied | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Pass (test) |
+| SL-T19 | Historical replay reconstructs the audit | CRMS | A | `LoanFinancialEvent` (append-only, with reversal and adjustment rows) | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original, A_replay_that_moves_a_later_repayments_split_is_recorded_as_an_adjustment | 4d21518 | Partial: the mirror keeps every row and its history; no historical replay test |
+| SL-T20 | Settlement: zero obligations and reconciled closure | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
+| SL-X1 | ₦15,000 receipt: principal untouched, ₦10,000 interest still due | CRMS | A | `LoanFinancialEvent` (core banking's split) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag (₦100,000 split) | 44587c2 | Partial: the split core banking applies is mirrored as given; the ₦15,000 case itself is not run |
+| SL-X2 | Reversing ₦100,000 restores charges, interest, principal; original kept | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original | 4d21518 | Partial: the mirror keeps the original and nets the reversal to zero (test passes); restored charges, interest and principal are core banking's and the ₦100,000 case itself is not run |
+| SL-X3 | Duplicate receipt notification: no duplicate allocation | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
+| SL-X4 | Concurrent allocation stays within the amount available | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| SL-X5 | CRMS/core banking discrepancy visible, never a clean balance | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `LoanBalanceProjection.ReconciliationStatus` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch, Without_the_reconciliation_switch_a_read_records_no_exception_but_still_shows_the_mismatch | 4d21518 | Pass (test) |
+| SL-X6 | Supplier payments from drawn principal add no principal (holds today) | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Partial: CRMS half passes (drawn principal is core banking's disbursement only); portal half not evidenced |
+| SL-X7 | Same GMP quantity not both settled and applied to the loan | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| AC-01 | Existing architecture assessed | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 items 1 and 2 |
+| AC-02 | Financial authority boundaries documented | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 item 1; #5 item 1 |
+| AC-03 | Confirmed events idempotent | CRMS | A | unique indexes on events and portal events | LoanServicingSyncTests.Reading_twice_records_each_transaction_once, A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Built, needs TEST check: checks C and D in docs/loan-repayment/test-environment-checks.md |
+| AC-04 | Allocation policies versioned | BOA | A | `Assessment` | Review | — | Partial: core banking's product order is mirrored; versioned CRMS allocation policies wait for BOA and LR-002 (Wave B) |
+| AC-05 | Outstanding balances reconcile | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `ServicingReconciliationJob` | LoanServicingSyncTests.The_nightly_run_records_its_counts_and_runs_once_per_day, A_loan_core_banking_closed_and_that_reconciles_is_settled | 4d21518 | Pass (test) |
+| AC-06 | Reversals immutable and authorised | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| AC-07 | Concurrency tests pass | CRMS | A | unique indexes; `ServicingReconciliationLauncher` | ServicingReconciliationFixesTests.Run_now_returns_at_once_and_a_second_click_while_it_runs_starts_nothing; DuplicateKeyRefusalTests.Second_server_claiming_the_same_night_is_refused_and_forgotten; FinancialSwitchRealDbTests (not run, no Docker) | 4343339, cf2e585, db2624e | Built, needs TEST check: checks C and G in docs/loan-repayment/test-environment-checks.md |
+| AC-08 | Projection rebuild deterministic | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once | 4d21518 | Partial: the same core banking state gives the same projection; no rebuild from stored events |
+| AC-09 | Core banking differences held and reported | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `ServicingReconciliation.razor` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch; ServicingReconciliationFixesTests.The_reconciliation_read_lists_open_differences_without_staff_notes | 4d21518, c983957, 4343339 | Pass (test). The admin screen needs a browser check on TEST |
+| AC-10 | Maker-checker enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| AC-11 | RH-SHF, CPF and NAPEIFP isolated | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: RH-SHF portal reads never serve another track (test passes); CPF and NAPEIFP do not exist yet (Wave E) |
+| AC-12 | Real-database tests pass | CRMS | A | `tests/CRMS.Infrastructure.Tests/RealDb` (`MySqlRealDbFixture`, `FinancialSwitchRealDbTests`) | RealDb (skips without CRMS_REALDB_TESTS=1; not run here) | db2624e, 68a1b71 | Built, needs TEST check: docs/loan-repayment/test-environment-checks.md A to G stand in for the RealDb suites; no read-back RealDb test was written |
+| AC-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| AC-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-006 (#10): RH-SHF facility, schedule, balance and repayment contracts
 
@@ -512,86 +663,86 @@ Per the CRMS reply on #13, `REPAYMENT_CONFIRMED` carries the charges/interest/pr
 received, applied and unapplied amounts, and is the only update that changes the confirmed balance;
 there is no separate `REPAYMENT_ALLOCATED`.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| L6-OWN | Ownership matrix: portal owns FAC/EOP/supply; CRMS credit and projection; core banking postings | Both | A | `Assessment` | Review | Not started |
-| L6-IDS | Canonical identifiers on every record; never names as keys | CRMS | A | `Facility`, `Events` | RepaymentEventTests | Not started |
-| L6-BOOK | Booking statuses OfferApproved to BookedReconciled; offer never shown as booked | CRMS | B | `Lr006Rest` | FacilityEventTests | Not started |
-| L6-BOOKVAL | Booking event validated (FAC, programme, season, EOP, borrower, amount, offer version); mismatch held | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| L6-SCHED | Schedule contract fields, versions retrievable, no portal recalculation | CRMS | A | `ReadApi` | ReadApiScheduleTests | Not started |
-| L6-BAL | Balance contract with as-of, projection version, watermark, reconciliation status, freshness | CRMS | A | `ReadApi`, `Projection` | ReadApiBalanceTests | Not started |
-| L6-REPAY | Repayment updates with event ID, amounts, dates, source, split, posting status, version | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| L6-REV | Reversal update references the original; both kept; applied once | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| L6-SUPPLY | CRMS updates never approve EOP, supply, distribution or payments (D1: #75 gate unchanged) | Both | A | `Events` | RepaymentEventTests | Not started |
-| L6-ARCH | One webhook, one inbound path, one read model; durable outbox | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| L6-OP01 | GetFacilityByCreditApplication | CRMS | A | `ReadApi` | ReadApiTests | Not started |
-| L6-OP02 | GetFacilityDetails | CRMS | A | `ReadApi` | ReadApiTests | Not started |
-| L6-OP03 | GetActiveRepaymentSchedule | CRMS | A | `ReadApi` | ReadApiScheduleTests | Not started |
-| L6-OP04 | GetScheduleHistory | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| L6-OP05 | GetLoanBalance | CRMS | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| L6-OP06 | GetRepaymentHistory | CRMS | A | `ReadApi` | ReadApiTests | Not started |
-| L6-OP07 | GetRepaymentAllocation | CRMS | A | `ReadApi` | ReadApiTests | Not started |
-| L6-OP08 | GetReconciliationStatus | CRMS | A | `ReadApi` | ReadApiTests | Not started |
-| L6-OP09 | ReceiveFacilityEvent (portal inbox) | Portal | — | `Portal` | Portal suite | Not started |
-| L6-OP10 | ReceiveRepaymentEvent (portal inbox) | Portal | — | `Portal` | Portal suite | Not started |
-| L6-OP11 | RequestAuthoritativeRefresh | CRMS | B | `Lr006Rest` | RefreshRequestTests | Not started |
-| L6-TECH | Typed DTOs, decimal, DateOnly, UTC, timeouts, retries only when safe, correlation IDs | CRMS | A | `ReadApi`, `Events` | ReadApiTests | Not started |
-| L6-SEC | FAC sees only its own facilities; corrections maker-checker; no admin overwrite | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| L6-EXC | Reconciliation exception states with severity, owner, expected/actual, audit | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| L6-SEM | PM correction: received, verified, confirmed, allocated, posted, reversed never conflated; no double add | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| L6-78 | Manual #78 booking linked or held, never overwritten or duplicated | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| L6-ORDER | Independent version streams per family; duplicates, gaps, replay, polling races handled | Both | A | `Events` | RepaymentEventTests | Not started |
-| L6-RECDET | Detect missing/duplicate facility, mismatches, stale projection, CBS failure | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| L6-WEBHOOK | Signed webhook V2, replay window, constant-time check; V1 off only by agreement | Both | A | `Events` | WebhookSignatureTests | Not started |
-| L6-DATA | Portal read-model tables (CrmsFacilities and the rest) | Portal | — | `Portal` | Portal suite | Not started |
-| L6-PERF | Bounded, indexed, no N+1, dead-letter, lag monitoring, p95 targets | CRMS | A | `ReadApi`, `Events` | Review | Not started |
-| INV-01 | One facility per approved booking obligation | CRMS | A | `Facility` | FacilityRecordRealDbTests | Not started |
-| INV-02 | No double facility booking | CRMS | B | `BookingMC` | BookingRealDbTests | Not started |
-| INV-03 | No double repayment application | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| INV-04 | No duplicate financial allocation | CRMS | A | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| INV-05 | No unapproved principal adjustment | CRMS | D | `Corrections` | ReversalTests | Not started |
-| INV-06 | Pending transfers never reduce a balance | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| INV-07 | No silent financial correction | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| INV-08 | No historical schedule overwrite | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| INV-09 | No cross-FAC exposure; no bypass of supply controls | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| INT-001 | Valid booking event links the FAC's facility | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-002 | Offer approved, not booked: no booked facility shown | Both | A | `ReadApi` | ReadApiTests | Not started |
-| INT-003 | Wrong FAC: reconciliation hold | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-004 | Wrong EOP: hold | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-005 | Wrong season: hold | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-006 | Principal mismatch: no silent acceptance | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-007 | Duplicate booking event applied once | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-008 | Out-of-order facility event processed safely | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| INT-009 | Valid schedule displayed correctly | Both | A | `ReadApi` | ReadApiScheduleTests | Not started |
-| INT-010 | Schedule amendment: version updated, history kept | Both | B | `ScheduleVersions`, `Lr006Rest` | ScheduleEventTests | Not started |
-| INT-011 | Stale schedule event cannot overwrite newer | Both | B | `Lr006Rest` | ScheduleEventTests | Not started |
-| INT-012 | Confirmed repayment updates the projection | Both | A | `Events` | RepaymentEventTests | Not started |
-| INT-013 | Pending repayment leaves the confirmed balance | Both | A | `Events`, `Projection` | RepaymentEventTests | Not started |
-| INT-014 | Duplicate repayment applied once | Both | A | `Events` | RepaymentEventTests | Not started |
-| INT-015 | Repayment reversal restores the balance | Both | A | `Events` | RepaymentEventTests | Not started |
-| INT-016 | Unknown repayment outcome held | Both | A | `Events` | RepaymentEventTests | Not started |
-| INT-017 | Core banking unavailable: no assumed success, "not available", never zero | CRMS | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| INT-018 | Stale balance shows a freshness warning (24 h, D2) | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| INT-019 | Cross-FAC access denied (portal scopes by borrower) | Portal | — | `Portal` | Portal suite | Not started |
-| INT-020 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| INT-021 | Wet Season distribution exemption preserved | Portal | — | `Portal` | Portal suite | Not started |
-| INT-022 | Dry Season CRMS requirement preserved | Portal | — | `Portal` | Portal suite | Not started |
-| INT-023 | Supplier authorisation unchanged | Portal | — | `Portal` | Portal suite | Not started |
-| INT-024 | M&E distribution unchanged | Portal | — | `Portal` | Portal suite | Not started |
-| INT-025 | Historical replay gives the same projection | Both | A | `Events`, `Projection` | RepaymentEventTests | Not started |
-| DOD-01 | Existing integration assessed | Both | A | `Assessment` | Review | Not started |
-| DOD-02 | Facility identifiers reconcile | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| DOD-03 | Schedules retrieved accurately | CRMS | A | `ReadApi` | ReadApiScheduleTests | Not started |
-| DOD-04 | Balances reflect authoritative events | CRMS | A | `Projection` | BalanceProjectionTests | Not started |
-| DOD-05 | Repayment events idempotent | Both | A | `Events` | RepaymentEventTests | Not started |
-| DOD-06 | Reversals keep history | Both | A | `Events` | RepaymentEventTests | Not started |
-| DOD-07 | Cross-FAC isolation enforced | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| DOD-08 | Maker-checker controls pass | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-09 | Financial exceptions actionable | CRMS | A | `NightlyRecon` | NightlyReconTests | Not started |
-| DOD-10 | Existing credit, supplier and distribution gates intact | Both | A | `Events` | RegressionBeforeAfterTests | Not started |
-| DOD-11 | Real-database integration tests pass | CRMS | A | `Events` | RepaymentEventRealDbTests | Not started |
-| DOD-12 | BOA accepts staging UAT | BOA | E | `Certification` | UAT | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| L6-OWN | Ownership matrix: portal owns FAC/EOP/supply; CRMS credit and projection; core banking postings | Both | A | `Assessment` | Review | — | Done (CRMSQA reply): #10 reply items 3 and 4 |
+| L6-IDS | Canonical identifiers on every record; never names as keys | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher`, `PortalFacilityDto` | FacilityPortalEventTests.FacilityBookedPayload_CarriesTheFacility_WithTheAccountMasked; LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | dbc98be, 4d21518 | Pass (test) |
+| L6-BOOK | Booking statuses OfferApproved to BookedReconciled; offer never shown as booked | CRMS | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| L6-BOOKVAL | Booking event validated (FAC, programme, season, EOP, borrower, amount, offer version); mismatch held | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| L6-SCHED | Schedule contract fields, versions retrievable, no portal recalculation | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version, A_changed_schedule_is_a_new_version_and_the_old_one_is_kept | 9ca871b | Pass (test) |
+| L6-BAL | Balance contract with as-of, projection version, watermark, reconciliation status, freshness | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (`PortalBalanceDto`) | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Pass (test) |
+| L6-REPAY | Repayment updates with event ID, amounts, dates, source, split, posting status, version | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Pass (test) |
+| L6-REV | Reversal update references the original; both kept; applied once | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Pass (test) |
+| L6-SUPPLY | CRMS updates never approve EOP, supply, distribution or payments (D1: #75 gate unchanged) | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | none | 4d21518, dbc98be | Partial: CREDIT_APPROVED is unchanged and the new families carry no supply field; no test asserts the absence; portal half not evidenced |
+| L6-ARCH | One webhook, one inbound path, one read model; durable outbox | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher`, `RhshfCallbackAttempt` | LoanServicingSyncTests.The_outbox_sends_a_servicing_update_exactly_as_it_was_raised; RhshfCallbackDispatcherTests | 4d21518 | Pass (test) |
+| L6-OP01 | GetFacilityByCreditApplication | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (GET v1/credit-profiles/{reference}/facility) | PortalServicingReadTests.The_FAC_reads_its_facility | 9ca871b | Pass (test) |
+| L6-OP02 | GetFacilityDetails | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (GET v1/credit-profiles/{reference}/facility) | PortalServicingReadTests.The_FAC_reads_its_facility | 9ca871b | Pass (test) |
+| L6-OP03 | GetActiveRepaymentSchedule | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (GET .../facility/schedule) | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Pass (test) |
+| L6-OP04 | GetScheduleHistory | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| L6-OP05 | GetLoanBalance | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (GET .../facility/balance) | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status, A_balance_core_banking_could_not_give_is_not_available_with_no_figures | 9ca871b | Pass (test) |
+| L6-OP06 | GetRepaymentHistory | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (GET .../facility/repayments) | PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 9ca871b | Pass (test) |
+| L6-OP07 | GetRepaymentAllocation | CRMS | A | `RhshfServicingController`, `GetPortalRepaymentAllocationHandler` (GET .../repayments/{eventId}/allocation) | ServicingReconciliationFixesTests.The_allocation_of_a_repayment_is_its_split_by_transaction_id_or_event_id, The_allocation_read_answers_not_found_as_the_other_reads_do | 4343339 | Pass (test) |
+| L6-OP08 | GetReconciliationStatus | CRMS | A | `RhshfServicingController`, `GetPortalReconciliationHandler` (GET .../reconciliation) | ServicingReconciliationFixesTests.The_reconciliation_read_lists_open_differences_without_staff_notes | 4343339 | Pass (test) |
+| L6-OP09 | ReceiveFacilityEvent (portal inbox) | Portal | — | `Portal` | Portal suite | — | Not started |
+| L6-OP10 | ReceiveRepaymentEvent (portal inbox) | Portal | — | `Portal` | Portal suite | — | Not started |
+| L6-OP11 | RequestAuthoritativeRefresh | CRMS | B | `Lr006Rest` | RefreshRequestTests | — | Not started |
+| L6-TECH | Typed DTOs, decimal, DateOnly, UTC, timeouts, retries only when safe, correlation IDs | CRMS | A | `RhshfServicingController`, `GetPortal*Handler`, `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | PortalServicingReadTests; LoanServicingSyncTests | 9ca871b, 4d21518 | Partial: typed DTOs with decimal, DateOnly and UTC times, and a correlation id per reconciliation run; no test of timeouts, safe retries or correlation ids across calls |
+| L6-SEC | FAC sees only its own facilities; corrections maker-checker; no admin overwrite | Both | A | `RhshfServicingController`, `GetPortal*Handler`, `Request/Confirm/RejectServicingExceptionResolveHandler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal; ServicingReconciliationFixesTests.A_resolution_needs_a_second_person_and_then_the_next_read_is_clean | 9ca871b, 4343339 | Partial: CRMS half passes (own facilities only; corrections need two people); portal half not evidenced |
+| L6-EXC | Reconciliation exception states with severity, owner, expected/actual, audit | CRMS | A | `ServicingReconciliationException` (type, severity, owner, expected, actual, resolution steps) | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch; ServicingReconciliationFixesTests.A_rejected_resolution_leaves_the_difference_open_with_the_reason_kept | 4d21518, 4343339, 0d8ae36 | Pass (test). The Resolve/Confirm/Reject screen needs a browser check on TEST |
+| L6-SEM | PM correction: received, verified, confirmed, allocated, posted, reversed never conflated; no double add | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile, A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Partial: Wave A sends only posted and reversed repayments, held back while the loan does not reconcile (tests pass); received and verified states come with Wave C intake |
+| L6-78 | Manual #78 booking linked or held, never overwritten or duplicated | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| L6-ORDER | Independent version streams per family; duplicates, gaps, replay, polling races handled | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` (unique FacilityId, Family, FamilyVersion) | LoanServicingSyncTests.Each_family_counts_its_own_versions_and_a_failed_debit_is_announced, A_servicing_update_waits_while_the_cases_FACILITY_BOOKED_has_not_gone | 4d21518, 4343339 | Partial: CRMS half passes (per-family version streams, held order); portal half not evidenced |
+| L6-RECDET | Detect missing/duplicate facility, mismatches, stale projection, CBS failure | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `RhshfBookingGuardProbe` | LoanServicingSyncTests (mismatch, unavailable, overpaid); DuplicateKeyRefusalTests.Guard_probe_names_each_case_and_cycle_with_two_booked_rows | 4d21518, cf2e585 | Partial: mismatches, core banking failure, stale reads and duplicate RH-SHF bookings are detected (tests pass); a booked case with no facility record is not checked for |
+| L6-WEBHOOK | Signed webhook V2, replay window, constant-time check; V1 off only by agreement | Both | A | `RhshfCallbackService` (X-CRMS-Signature-V2) | RhshfCallbackServiceTests.SendAsync_V2Signature_CoversTheTimestampAndTheBody, SendAsync_V1Signature_IsUnchanged_SoTheExistingReceiverKeepsWorking | pre-A (master) | Partial: CRMS half passes (V2 signature sent alongside V1); the portal's replay window and constant-time check are portal not evidenced |
+| L6-DATA | Portal read-model tables (CrmsFacilities and the rest) | Portal | — | `Portal` | Portal suite | — | Not started |
+| L6-PERF | Bounded, indexed, no N+1, dead-letter, lag monitoring, p95 targets | CRMS | A | `LoanServicingConfiguration` indexes | Review | — | Partial: lookups are indexed and the outbox has retries; no load test, lag monitoring or p95 measurement |
+| INV-01 | One facility per approved booking obligation | CRMS | A | `CreditFacilityConfiguration` unique indexes, `FacilityBookingRecorder` | CreditFacilityRecordingTests.RepeatedBooking_FindsTheSameFacility_AddsAnAttempt_NeverASecondFacility | 0dee04d, 64f639d | Built, needs TEST check: check E in docs/loan-repayment/test-environment-checks.md |
+| INV-02 | No double facility booking | CRMS | B | `BookingMC` | BookingRealDbTests | — | Not started |
+| INV-03 | No double repayment application | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
+| INV-04 | No duplicate financial allocation | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
+| INV-05 | No unapproved principal adjustment | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| INV-06 | Pending transfers never reduce a balance | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection`, `ServicingDebitFailure` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Pass (test) |
+| INV-07 | No silent financial correction | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `Request/Confirm/RejectServicingExceptionResolveHandler` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch; ServicingReconciliationFixesTests.A_resolution_needs_a_second_person_and_then_the_next_read_is_clean | 4d21518, 4343339 | Pass (test) |
+| INV-08 | No historical schedule overwrite | CRMS | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| INV-09 | No cross-FAC exposure; no bypass of supply controls | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: CRMS half passes (no cross-FAC read); portal half not evidenced |
+| INT-001 | Valid booking event links the FAC's facility | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-002 | Offer approved, not booked: no booked facility shown | Both | A | `RhshfServicingController`, `GetPortal*Handler` (404 without a booked facility) | RepaymentsViewTests.A_case_with_no_booked_loan_shows_no_facility (staff view); FacilityBookingReadinessTests.AFacilityWaitingOnCoreBanking_DoesNotCountAsBooked | 05c6dfb, 7e5a252 | Partial: the CRMS answers 404 for a case with no booked facility, but only the staff view is tested, not the portal read; portal half not evidenced |
+| INT-003 | Wrong FAC: reconciliation hold | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-004 | Wrong EOP: hold | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-005 | Wrong season: hold | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-006 | Principal mismatch: no silent acceptance | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-007 | Duplicate booking event applied once | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-008 | Out-of-order facility event processed safely | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| INT-009 | Valid schedule displayed correctly | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Partial: CRMS half passes (core banking's schedule served as held); portal half not evidenced |
+| INT-010 | Schedule amendment: version updated, history kept | Both | B | `ScheduleVersions`, `Lr006Rest` | ScheduleEventTests | — | Not started |
+| INT-011 | Stale schedule event cannot overwrite newer | Both | B | `Lr006Rest` | ScheduleEventTests | — | Not started |
+| INT-012 | Confirmed repayment updates the projection | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source, The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Partial: CRMS half passes (REPAYMENT_CONFIRMED and BALANCE_UPDATED); portal half not evidenced |
+| INT-013 | Pending repayment leaves the confirmed balance | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Partial: CRMS half passes (a failed or pending debit changes no balance); portal half not evidenced |
+| INT-014 | Duplicate repayment applied once | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` (unique DedupKey) | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (sent once; concurrent case is check D on TEST); portal half not evidenced |
+| INT-015 | Repayment reversal restores the balance | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Partial: CRMS half passes (reversal names the original); portal half not evidenced |
+| INT-016 | Unknown repayment outcome held | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile | 4d21518 | Partial: the CRMS posts no repayments in Wave A, so there is no unknown posting outcome; a repayment is held back while the loan does not reconcile (test passes); portal half not evidenced |
+| INT-017 | Core banking unavailable: no assumed success, "not available", never zero | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.A_balance_core_banking_could_not_give_is_not_available_with_no_figures | 9ca871b | Pass (test) |
+| INT-018 | Stale balance shows a freshness warning (24 h, D2) | Both | A | `RhshfServicingController`, `GetPortal*Handler` (STALE, BalanceFreshnessHours = 24) | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status (freshness 24 h only) | 9ca871b, 651b97d | Partial: the stale status and the 24-hour setting are built; no test forces a stale read; portal half not evidenced |
+| INT-019 | Cross-FAC access denied (portal scopes by borrower) | Portal | — | `Portal` | Portal suite | — | Not started |
+| INT-020 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| INT-021 | Wet Season distribution exemption preserved | Portal | — | `Portal` | Portal suite | — | Not started |
+| INT-022 | Dry Season CRMS requirement preserved | Portal | — | `Portal` | Portal suite | — | Not started |
+| INT-023 | Supplier authorisation unchanged | Portal | — | `Portal` | Portal suite | — | Not started |
+| INT-024 | M&E distribution unchanged | Portal | — | `Portal` | Portal suite | — | Not started |
+| INT-025 | Historical replay gives the same projection | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once | 4d21518 | Partial: re-reading gives the same events and no new projection version; no replay from stored events; portal half not evidenced |
+| DOD-01 | Existing integration assessed | Both | A | `Assessment` | Review | — | Done (CRMSQA reply): #10 reply |
+| DOD-02 | Facility identifiers reconcile | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| DOD-03 | Schedules retrieved accurately | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Pass (test) |
+| DOD-04 | Balances reflect authoritative events | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Pass (test) |
+| DOD-05 | Repayment events idempotent | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` (unique DedupKey) | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (sequential repeat; concurrent case is check D on TEST); portal half not evidenced |
+| DOD-06 | Reversals keep history | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original, A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Partial: CRMS half passes (original kept, reversal linked); portal half not evidenced |
+| DOD-07 | Cross-FAC isolation enforced | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: CRMS half passes (no cross-FAC read); portal half not evidenced |
+| DOD-08 | Maker-checker controls pass | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-09 | Financial exceptions actionable | CRMS | A | `Request/Confirm/RejectServicingExceptionResolveHandler`, `ServicingReconciliation.razor` | ServicingReconciliationFixesTests.A_resolution_needs_a_second_person_and_then_the_next_read_is_clean, Only_a_risk_manager_or_GM_Finance_can_propose_and_a_note_is_needed | 4343339, c983957 | Pass (test). The screen needs a browser check on TEST |
+| DOD-10 | Existing credit, supplier and distribution gates intact | Both | A | `FinancialSwitch` (every correction off) | Off-switch tests, e.g. BookRhshfDisbursementHandlerTests.OfferTerms_Off_BooksOnTheProductsTermsAsBefore; full suite passes | bb56e87 | Partial: with every switch off the old behaviour runs (tests pass); no before/after regression run on TEST; portal half not evidenced |
+| DOD-11 | Real-database integration tests pass | CRMS | A | `tests/CRMS.Infrastructure.Tests/RealDb` | RealDb (not run, no Docker) | db2624e, 68a1b71 | Built, needs TEST check: checks C and D in docs/loan-repayment/test-environment-checks.md; no RepaymentEventRealDbTests written |
+| DOD-12 | BOA accepts staging UAT | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-007 (#11): GMP batch classification and settlement exclusivity
 
@@ -600,157 +751,157 @@ route: take the portal's instruction (allocation ID as the reference), check, ca
 and confirm back. BR-GMP-007-01 (partial settlement across routes) and the offset cap were approved by
 the PM on 16 Nov. The PM's ten mandatory staging tests for that rule are ST-01 to ST-10.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| CL-A | Classification A: ordinary GMP sale, no loan effect | Portal | — | `Portal` | Portal suite | Not started |
-| CL-B | Classification B: loan repayment / debt offset through the CRMS | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| CL-C | Classification C: unclassified, no settlement | Portal | — | `Portal` | Portal suite | Not started |
-| CL-D | Classification D: reconciliation hold, both routes blocked | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| CL-E | Classification E: cancelled or reversed, history immutable | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EX-001 | One economic quantity, one settlement route | Portal | — | `Portal` | Portal suite | Not started |
-| EX-002 | e-WR quantity cannot support incompatible claims | Portal | — | `Portal` | Portal suite | Not started |
-| EX-003 | No double financial benefit (sale and offset) | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EX-004 | Route approved before execution | Portal | — | `Portal` | Portal suite | Not started |
-| EX-005 | Classifying as repayment posts nothing; only confirmed posting counts | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EX-006 | Classifying as sale releases no funds | Portal | — | `Portal` | Portal suite | Not started |
-| EX-007 | No silent reclassification | Portal | — | `Portal` | Portal suite | Not started |
-| EX-008 | Timeout: query the destination before any retry; status by allocation ID | Both | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| EX-009 | Allocations never exceed accepted quantity | Portal | — | `Portal` | Portal suite | Not started |
-| EX-010 | No cross-programme reuse; each allocation ID posts once | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| WF-A | Stage A: batch eligibility | Portal | — | `Portal` | Portal suite | Not started |
-| WF-B | Stage B: maker proposes route, quantity, value, facility | Portal | — | `Portal` | Portal suite | Not started |
-| WF-C | Stage C: independent checker approval | Portal | — | `Portal` | Portal suite | Not started |
-| WF-D | Stage D: exclusive quantity reservation | Portal | — | `Portal` | Portal suite | Not started |
-| WF-E | Stage E: offset routed to the CRMS posting workflow | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| WF-F | Stage F: confirmation only on the CRMS confirmed update | Both | C | `GrainOffset`, `Events` | GrainOffsetTests | Not started |
-| WF-G | Stage G: batch reconciliation of quantities, values and references | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| QTY | Qu = Qa − Qr − Qs, never negative; reservations not counted twice | Portal | — | `Portal` | Portal suite | Not started |
-| VALN | V = Q × P; N = V − D; offset is the confirmed amount, not gross value | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DBINV | No overlapping claims, duplicate instruction or duplicate core banking repayment | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| API-GMP | Eligibility, propose, approve, reserve, instruct, status, reconcile, correct, reverse, audit | Both | C | `GrainOffset` | OpenApiDocumentTests | Not started |
-| EVT-GMP | Classification, reservation, confirmation, hold and reversal events; no success before confirmation | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | Not started |
-| SEC-GMP | Maker-checker on classification, correction and reversal; scope limits; no admin bypass | Both | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| EXC-GMP | Exceptions: duplicates, over-allocation, wrong party, price, pending, unknown, mismatch | Both | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | Not started |
-| BR-GMP-007-01 | One batch may split across cash and offset with quantity-level exclusivity | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| OFFSET-CAP | Offset never exceeds the eligible outstanding obligation; excess held or routed to cash | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| ST-01 | 30 MT split 20 MT offset, 10 MT cash | Both | C | `GrainOffset` | UAT | Not started |
-| ST-02 | Several partial allocations in one route | Portal | — | `Portal` | Portal suite | Not started |
-| ST-03 | Over-allocation rejected | Portal | — | `Portal` | Portal suite | Not started |
-| ST-04 | Concurrent competing allocations | Portal | — | `Portal` | Portal suite | Not started |
-| ST-05 | Partial settlement success and failure | Both | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| ST-06 | Cancel an unsettled allocation | Portal | — | `Portal` | Portal suite | Not started |
-| ST-07 | Reverse a confirmed allocation | Both | D | `Corrections` | ReversalTests | Not started |
-| ST-08 | e-WR quantity reconciliation | Portal | — | `Portal` | Portal suite | Not started |
-| ST-09 | Independent maker-checker | Both | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| ST-10 | Final batch-level reconciliation | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| PT-1-12 | Portal's own tests 1 to 12 for the approved rule (comment of 16 Nov) | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-001 | Valid ordinary sale: cash route permitted | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-002 | Valid debt offset: CRMS route permitted | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GMP-003 | Unclassified batch blocked | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-004 | Duplicate classification: no duplicate obligation (allocation ID stops duplicate offset) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GMP-005 | Same batch for cash and offset refused | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-006 | Same e-WR reused blocked | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-007 | Partial allocation: only remainder available | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-008 | Over-allocation rejected | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-009 | Wrong borrower rejected | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GMP-010 | Wrong facility rejected | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GMP-011 | Unapproved price held | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-012 | Pending offset leaves the balance | CRMS | C | `GrainOffset`, `Projection` | GrainOffsetTests | Not started |
-| GMP-013 | Confirmed offset: one effective repayment | CRMS | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| GMP-014 | Duplicate callback applied once (same update ID on resend) | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | Not started |
-| GMP-015 | Core banking timeout: unknown held | CRMS | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| GMP-016 | Confirmed cash sale blocks offset of that quantity | Portal | — | `Portal` | Portal suite | Not started |
-| GMP-017 | Approved reversal keeps compensating records | CRMS | D | `Corrections` | ReversalTests | Not started |
-| GMP-018 | Duplicate reversal refused | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| GMP-019 | Maker self-approval denied (portal classification, CRMS reversal) | Both | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| GMP-020 | Cross-FAC access denied | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GMP-021 | Concurrent cash and offset: exactly one wins (portal locks quantity, CRMS serialises per loan) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GMP-022 | Worker restart keeps the reservation | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GMP-023 | Event replay: no duplicate settlement | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GMP-024 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GMP-025 | No EOP or supplier-payment change (passes today) | CRMS | C | `GrainOffset` | RegressionBeforeAfterTests | Not started |
-| DOD-01 | Existing GMP and CRMS architecture assessed | Both | C | `Assessment` | Review | Not started |
-| DOD-02 | Every eligible batch has a traceable classification | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-03 | Same quantity cannot settle twice | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| DOD-04 | Cash and offset mutually exclusive per quantity | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-05 | Partial allocations controlled | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-06 | Receipt reuse prevented | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-07 | Maker-checker enforced | Both | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-08 | Confirmed repayments reconcile with LR-005 | CRMS | C | `GrainOffset`, `NightlyRecon` | NightlyReconTests | Not started |
-| DOD-09 | Reversals keep immutable history | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-10 | Concurrent attempts cannot double-allocate | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| DOD-11 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| CL-A | Classification A: ordinary GMP sale, no loan effect | Portal | — | `Portal` | Portal suite | — | Not started |
+| CL-B | Classification B: loan repayment / debt offset through the CRMS | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| CL-C | Classification C: unclassified, no settlement | Portal | — | `Portal` | Portal suite | — | Not started |
+| CL-D | Classification D: reconciliation hold, both routes blocked | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| CL-E | Classification E: cancelled or reversed, history immutable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EX-001 | One economic quantity, one settlement route | Portal | — | `Portal` | Portal suite | — | Not started |
+| EX-002 | e-WR quantity cannot support incompatible claims | Portal | — | `Portal` | Portal suite | — | Not started |
+| EX-003 | No double financial benefit (sale and offset) | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EX-004 | Route approved before execution | Portal | — | `Portal` | Portal suite | — | Not started |
+| EX-005 | Classifying as repayment posts nothing; only confirmed posting counts | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EX-006 | Classifying as sale releases no funds | Portal | — | `Portal` | Portal suite | — | Not started |
+| EX-007 | No silent reclassification | Portal | — | `Portal` | Portal suite | — | Not started |
+| EX-008 | Timeout: query the destination before any retry; status by allocation ID | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| EX-009 | Allocations never exceed accepted quantity | Portal | — | `Portal` | Portal suite | — | Not started |
+| EX-010 | No cross-programme reuse; each allocation ID posts once | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| WF-A | Stage A: batch eligibility | Portal | — | `Portal` | Portal suite | — | Not started |
+| WF-B | Stage B: maker proposes route, quantity, value, facility | Portal | — | `Portal` | Portal suite | — | Not started |
+| WF-C | Stage C: independent checker approval | Portal | — | `Portal` | Portal suite | — | Not started |
+| WF-D | Stage D: exclusive quantity reservation | Portal | — | `Portal` | Portal suite | — | Not started |
+| WF-E | Stage E: offset routed to the CRMS posting workflow | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| WF-F | Stage F: confirmation only on the CRMS confirmed update | Both | C | `GrainOffset`, `Events` | GrainOffsetTests | — | Not started |
+| WF-G | Stage G: batch reconciliation of quantities, values and references | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| QTY | Qu = Qa − Qr − Qs, never negative; reservations not counted twice | Portal | — | `Portal` | Portal suite | — | Not started |
+| VALN | V = Q × P; N = V − D; offset is the confirmed amount, not gross value | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DBINV | No overlapping claims, duplicate instruction or duplicate core banking repayment | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| API-GMP | Eligibility, propose, approve, reserve, instruct, status, reconcile, correct, reverse, audit | Both | C | `GrainOffset` | OpenApiDocumentTests | — | Not started |
+| EVT-GMP | Classification, reservation, confirmation, hold and reversal events; no success before confirmation | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
+| SEC-GMP | Maker-checker on classification, correction and reversal; scope limits; no admin bypass | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| EXC-GMP | Exceptions: duplicates, over-allocation, wrong party, price, pending, unknown, mismatch | Both | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | — | Not started |
+| BR-GMP-007-01 | One batch may split across cash and offset with quantity-level exclusivity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| OFFSET-CAP | Offset never exceeds the eligible outstanding obligation; excess held or routed to cash | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| ST-01 | 30 MT split 20 MT offset, 10 MT cash | Both | C | `GrainOffset` | UAT | — | Not started |
+| ST-02 | Several partial allocations in one route | Portal | — | `Portal` | Portal suite | — | Not started |
+| ST-03 | Over-allocation rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| ST-04 | Concurrent competing allocations | Portal | — | `Portal` | Portal suite | — | Not started |
+| ST-05 | Partial settlement success and failure | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| ST-06 | Cancel an unsettled allocation | Portal | — | `Portal` | Portal suite | — | Not started |
+| ST-07 | Reverse a confirmed allocation | Both | D | `Corrections` | ReversalTests | — | Not started |
+| ST-08 | e-WR quantity reconciliation | Portal | — | `Portal` | Portal suite | — | Not started |
+| ST-09 | Independent maker-checker | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| ST-10 | Final batch-level reconciliation | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| PT-1-12 | Portal's own tests 1 to 12 for the approved rule (comment of 16 Nov) | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-001 | Valid ordinary sale: cash route permitted | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-002 | Valid debt offset: CRMS route permitted | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-003 | Unclassified batch blocked | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-004 | Duplicate classification: no duplicate obligation (allocation ID stops duplicate offset) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GMP-005 | Same batch for cash and offset refused | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-006 | Same e-WR reused blocked | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-007 | Partial allocation: only remainder available | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-008 | Over-allocation rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-009 | Wrong borrower rejected | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-010 | Wrong facility rejected | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-011 | Unapproved price held | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-012 | Pending offset leaves the balance | CRMS | C | `GrainOffset`, `Projection` | GrainOffsetTests | — | Not started |
+| GMP-013 | Confirmed offset: one effective repayment | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| GMP-014 | Duplicate callback applied once (same update ID on resend) | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
+| GMP-015 | Core banking timeout: unknown held | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| GMP-016 | Confirmed cash sale blocks offset of that quantity | Portal | — | `Portal` | Portal suite | — | Not started |
+| GMP-017 | Approved reversal keeps compensating records | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| GMP-018 | Duplicate reversal refused | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| GMP-019 | Maker self-approval denied (portal classification, CRMS reversal) | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| GMP-020 | Cross-FAC access denied | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-021 | Concurrent cash and offset: exactly one wins (portal locks quantity, CRMS serialises per loan) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GMP-022 | Worker restart keeps the reservation | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GMP-023 | Event replay: no duplicate settlement | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GMP-024 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-025 | No EOP or supplier-payment change (passes today) | CRMS | C | `GrainOffset` | RegressionBeforeAfterTests | — | Not started |
+| DOD-01 | Existing GMP and CRMS architecture assessed | Both | C | `Assessment` | Review | — | Not started |
+| DOD-02 | Every eligible batch has a traceable classification | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-03 | Same quantity cannot settle twice | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-04 | Cash and offset mutually exclusive per quantity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-05 | Partial allocations controlled | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-06 | Receipt reuse prevented | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-07 | Maker-checker enforced | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-08 | Confirmed repayments reconcile with LR-005 | CRMS | C | `GrainOffset`, `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-09 | Reversals keep immutable history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-10 | Concurrent attempts cannot double-allocate | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-11 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-008 (#12): exchange and e-WR verification and commodity valuation
 
 Exchange checks, receipts, grades, quantities and prices sit with the portal and BOA. The CRMS never
 values grain; it receives only the authorised offset amount.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| WR-001 | Receipt authenticity verified with the registry | Portal | — | `Portal` | Portal suite | Not started |
-| WR-002 | Ownership and entitlement verified | Portal | — | `Portal` | Portal suite | Not started |
-| WR-003 | Warehouse custody verified | Portal | — | `Portal` | Portal suite | Not started |
-| WR-004 | Authoritative accepted quantity used | Portal | — | `Portal` | Portal suite | Not started |
-| WR-005 | Grade and quality verified | Portal | — | `Portal` | Portal suite | Not started |
-| WR-006 | Encumbered receipt not free for settlement; CRMS records pledges only if BOA takes receipts as security | Both | C | `GrainOffset` | Review | Not started |
-| WR-007 | Ineligible receipt status held or rejected | Portal | — | `Portal` | Portal suite | Not started |
-| WR-008 | No duplicate use of receipt quantity | Portal | — | `Portal` | Portal suite | Not started |
-| WR-009 | Verification freshness revalidated before settlement | Portal | — | `Portal` | Portal suite | Not started |
-| WR-010 | Provider unavailable: pending, never approved | Portal | — | `Portal` | Portal suite | Not started |
-| ACC-REC | Declared, delivered, weighed, accepted, rejected, receipted, allocated, available kept distinct | Portal | — | `Portal` | Portal suite | Not started |
-| QCONS | Qa = Qc + Ql + Qu; reject Qc + Ql > Qa, transactionally | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-001 | Approved price source, no hardcoded prices | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-002 | Route-specific prices where authorised | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-003 | Immutable price version on every valuation | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-004 | Canonical quantity unit, no float conversion | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-005 | Gross = quantity × price | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-006 | Only approved grade adjustments | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-007 | Only authorised, itemised deductions | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-008 | Net = gross − adjustments − deductions | Portal | — | `Portal` | Portal suite | Not started |
-| VAL-009 | Approved currency and precision | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| VAL-010 | Valuation never reduces a loan; only the confirmed posting does | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EWR-001 | Valid receipt verified | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-002 | Unknown receipt rejected | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-003 | Wrong owner held | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-004 | Cancelled receipt ineligible | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-005 | Pledged receipt held | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-006 | Duplicate receipt: no duplicate quantity | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-007 | Declared 30 MT, accepted 28 MT: only 28 eligible | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-008 | Wrong commodity rejected | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-009 | Wrong grade rejected or repriced | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-010 | Exchange timeout: pending | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-011 | Duplicate webhook applied once | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-012 | Out-of-order webhook reconciled | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-013 | Stale verification needs reverification | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-014 | Missing price blocks valuation | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-015 | Expired price version rejected | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-016 | Different sale/offset prices give route values | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-017 | 20 MT offset + 10 MT cash against 30 MT | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-018 | Allocations above accepted quantity rejected | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-019 | Concurrent allocations: no over-allocation | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-020 | Wrong facility rejected (no open loan for that FAC) | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EWR-021 | Offset above the debt: whole instruction refused with the maximum; portal holds excess | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EWR-022 | Maker self-approval denied | Portal | — | `Portal` | Portal suite | Not started |
-| EWR-023 | Cross-FAC access denied (FAC must own the case) | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EWR-024 | Verification reversal keeps history | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| EWR-025 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-01 | Exchange integrations assessed | Portal | — | `Portal` | Review | Not started |
-| DOD-02 | Receipt authenticity verified | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-03 | Ownership and encumbrances checked | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-04 | Accepted quantities authoritative | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-05 | Prices versioned | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-06 | Route-specific valuations accurate | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-07 | Partial settlement supported | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-08 | Duplicate receipt use prevented | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-09 | Concurrent allocations within accepted quantity | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-10 | Maker-checker enforced | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-11 | Verification evidence immutable | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-12 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| WR-001 | Receipt authenticity verified with the registry | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-002 | Ownership and entitlement verified | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-003 | Warehouse custody verified | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-004 | Authoritative accepted quantity used | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-005 | Grade and quality verified | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-006 | Encumbered receipt not free for settlement; CRMS records pledges only if BOA takes receipts as security | Both | C | `GrainOffset` | Review | — | Not started |
+| WR-007 | Ineligible receipt status held or rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-008 | No duplicate use of receipt quantity | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-009 | Verification freshness revalidated before settlement | Portal | — | `Portal` | Portal suite | — | Not started |
+| WR-010 | Provider unavailable: pending, never approved | Portal | — | `Portal` | Portal suite | — | Not started |
+| ACC-REC | Declared, delivered, weighed, accepted, rejected, receipted, allocated, available kept distinct | Portal | — | `Portal` | Portal suite | — | Not started |
+| QCONS | Qa = Qc + Ql + Qu; reject Qc + Ql > Qa, transactionally | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-001 | Approved price source, no hardcoded prices | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-002 | Route-specific prices where authorised | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-003 | Immutable price version on every valuation | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-004 | Canonical quantity unit, no float conversion | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-005 | Gross = quantity × price | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-006 | Only approved grade adjustments | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-007 | Only authorised, itemised deductions | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-008 | Net = gross − adjustments − deductions | Portal | — | `Portal` | Portal suite | — | Not started |
+| VAL-009 | Approved currency and precision | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| VAL-010 | Valuation never reduces a loan; only the confirmed posting does | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-001 | Valid receipt verified | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-002 | Unknown receipt rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-003 | Wrong owner held | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-004 | Cancelled receipt ineligible | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-005 | Pledged receipt held | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-006 | Duplicate receipt: no duplicate quantity | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-007 | Declared 30 MT, accepted 28 MT: only 28 eligible | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-008 | Wrong commodity rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-009 | Wrong grade rejected or repriced | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-010 | Exchange timeout: pending | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-011 | Duplicate webhook applied once | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-012 | Out-of-order webhook reconciled | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-013 | Stale verification needs reverification | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-014 | Missing price blocks valuation | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-015 | Expired price version rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-016 | Different sale/offset prices give route values | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-017 | 20 MT offset + 10 MT cash against 30 MT | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-018 | Allocations above accepted quantity rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-019 | Concurrent allocations: no over-allocation | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-020 | Wrong facility rejected (no open loan for that FAC) | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-021 | Offset above the debt: whole instruction refused with the maximum; portal holds excess | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-022 | Maker self-approval denied | Portal | — | `Portal` | Portal suite | — | Not started |
+| EWR-023 | Cross-FAC access denied (FAC must own the case) | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-024 | Verification reversal keeps history | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-025 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-01 | Exchange integrations assessed | Portal | — | `Portal` | Review | — | Not started |
+| DOD-02 | Receipt authenticity verified | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-03 | Ownership and encumbrances checked | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-04 | Accepted quantities authoritative | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-05 | Prices versioned | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-06 | Route-specific valuations accurate | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-07 | Partial settlement supported | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-08 | Duplicate receipt use prevented | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-09 | Concurrent allocations within accepted quantity | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-10 | Maker-checker enforced | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-11 | Verification evidence immutable | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-12 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-009 (#13): grain repayment approval and posting orchestration
 
@@ -758,68 +909,68 @@ Two approvals (decision R1): the portal approves the grain facts, the CRMS appro
 CRMS checker approves or rejects, never changes the amount. Since LR-012, the CRMS stages come from the
 approval matrix (grain offset: FC maker and FC checker by default).
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| GR-ELIG | Eligibility: batch, accepted quantity, e-WR, no lien, reservation, valuation, borrower, open facility, within debt, not already posted | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-PART | Partial batch: each allocation keeps its own ID, value, route and statuses | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-SM | States: received, refused, awaiting approval, approved, sent, awaiting CBS approval, unknown, posted, reconciled, refused by CBS, hold, reversal | CRMS | C | `GrainOffset` | GrainOffsetStateTests | Not started |
-| GR-MAKER | Stage A: maker prepares the proposal | CRMS | C | `GrainOffset`, `ApprovalEngine` | GrainOffsetTests | Not started |
-| GR-CHECKER | Stage B: different checker approves or rejects | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| GR-REVAL | Stage C: revalidate loan, balance, approval version and cancellation just before posting | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-CAP | O ≤ min(N, L); excess never posted silently | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-INSTR | Durable instruction before the call; same identity on every retry | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| GR-CBS | Timeout: unknown, read back by allocation ID, never a second instruction, allocation not released | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| GR-IDEM | One posting per allocation; DB constraints; restart and out-of-order safe | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GR-L5 | Confirmed posting read back with its split; projection updated once | CRMS | C | `TxnReadback`, `Projection` | TxnReadbackTests | Not started |
-| GR-L7 | Allocation settled only on reconciliation; rejection or reversal never auto-releases | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-L8 | Material verification change blocks posting (portal rechecks before sending) | Portal | — | `Portal` | Portal suite | Not started |
-| GR-SEC | Checker cannot change the amount; posting cannot exceed it; no admin bypass | CRMS | C | `ApprovalEngine`, `PostingOrchestrator` | ApprovalEngineTests | Not started |
-| GR-EXC | Exceptions never hidden behind a success status | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | Not started |
-| GR-RESOLVE | Unknown outcomes: job settles most; officer records, second person confirms | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| GR-001 | Valid grain repayment gives a correct proposal | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-002 | Invalid warehouse receipt blocked | Portal | — | `Portal` | Portal suite | Not started |
-| GR-003 | Wrong borrower blocked | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-004 | Wrong facility blocked | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-005 | Accepted quantity mismatch blocked | Portal | — | `Portal` | Portal suite | Not started |
-| GR-006 | Unapproved price blocked | Portal | — | `Portal` | Portal suite | Not started |
-| GR-007 | Partial batch offset quantity correct | Portal | — | `Portal` | Portal suite | Not started |
-| GR-008 | Cash/offset conflict refused | Portal | — | `Portal` | Portal suite | Not started |
-| GR-009 | Offset above debt refused with the maximum | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-010 | Maker self-approval denied | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| GR-011 | Checker changes amount: new approval needed | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| GR-012 | Duplicate proposal: no duplicate obligation | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GR-013 | Concurrent posting: one effective posting | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GR-014 | Posting timeout: unknown, no blind retry | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| GR-015 | Core banking success starts reconciliation | CRMS | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| GR-016 | Duplicate success callback applied once | Both | C | `Events` | RepaymentEventTests | Not started |
-| GR-017 | Posting rejected: nothing credited | CRMS | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| GR-018 | Wrong confirmed amount: hold | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetSimTests | Not started |
-| GR-019 | Worker restart: safe recovery | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| GR-020 | Out-of-order callback: no stale overwrite (per-family counts) | Both | C | `Events` | RepaymentEventTests | Not started |
-| GR-021 | Confirmed posting: one subledger event | CRMS | C | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| GR-022 | Reversal keeps the original | CRMS | D | `Corrections` | ReversalTests | Not started |
-| GR-023 | Duplicate reversal refused | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| GR-024 | Cross-FAC access denied | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-025 | Full audit reconstruction | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| GR-026 | 30 MT split 20/10, independent routes | Portal | — | `Portal` | Portal suite | Not started |
-| GR-027 | Partial posting failure: no competing settlement | Both | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| GR-028 | Portal shows the correct confirmed state | Both | C | `Events` | RepaymentEventTests | Not started |
-| GR-029 | Core banking unavailable: no assumed repayment | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| GR-030 | Historical balance reconciliation, no unexplained difference | Both | C | `NightlyRecon` | NightlyReconTests | Not started |
-| DOD-01 | Eligibility authoritative | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-02 | Partial settlement preserved | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-03 | Cash and offset exclusive by quantity | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-04 | Maker-checker enforced | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-05 | Posting instructions idempotent | CRMS | C | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| DOD-06 | Unknown outcomes reconciled safely | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| DOD-07 | Confirmed postings update the subledger once | CRMS | C | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| DOD-08 | Core banking balances reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | Not started |
-| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-10 | Cross-FAC access denied | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-11 | Concurrency tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| DOD-12 | Real-database tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| GR-ELIG | Eligibility: batch, accepted quantity, e-WR, no lien, reservation, valuation, borrower, open facility, within debt, not already posted | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-PART | Partial batch: each allocation keeps its own ID, value, route and statuses | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-SM | States: received, refused, awaiting approval, approved, sent, awaiting CBS approval, unknown, posted, reconciled, refused by CBS, hold, reversal | CRMS | C | `GrainOffset` | GrainOffsetStateTests | — | Not started |
+| GR-MAKER | Stage A: maker prepares the proposal | CRMS | C | `GrainOffset`, `ApprovalEngine` | GrainOffsetTests | — | Not started |
+| GR-CHECKER | Stage B: different checker approves or rejects | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| GR-REVAL | Stage C: revalidate loan, balance, approval version and cancellation just before posting | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-CAP | O ≤ min(N, L); excess never posted silently | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-INSTR | Durable instruction before the call; same identity on every retry | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| GR-CBS | Timeout: unknown, read back by allocation ID, never a second instruction, allocation not released | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| GR-IDEM | One posting per allocation; DB constraints; restart and out-of-order safe | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GR-L5 | Confirmed posting read back with its split; projection updated once | CRMS | C | `TxnReadback`, `Projection` | TxnReadbackTests | — | Not started |
+| GR-L7 | Allocation settled only on reconciliation; rejection or reversal never auto-releases | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-L8 | Material verification change blocks posting (portal rechecks before sending) | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-SEC | Checker cannot change the amount; posting cannot exceed it; no admin bypass | CRMS | C | `ApprovalEngine`, `PostingOrchestrator` | ApprovalEngineTests | — | Not started |
+| GR-EXC | Exceptions never hidden behind a success status | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | — | Not started |
+| GR-RESOLVE | Unknown outcomes: job settles most; officer records, second person confirms | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| GR-001 | Valid grain repayment gives a correct proposal | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-002 | Invalid warehouse receipt blocked | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-003 | Wrong borrower blocked | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-004 | Wrong facility blocked | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-005 | Accepted quantity mismatch blocked | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-006 | Unapproved price blocked | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-007 | Partial batch offset quantity correct | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-008 | Cash/offset conflict refused | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-009 | Offset above debt refused with the maximum | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-010 | Maker self-approval denied | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| GR-011 | Checker changes amount: new approval needed | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| GR-012 | Duplicate proposal: no duplicate obligation | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GR-013 | Concurrent posting: one effective posting | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GR-014 | Posting timeout: unknown, no blind retry | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| GR-015 | Core banking success starts reconciliation | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| GR-016 | Duplicate success callback applied once | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| GR-017 | Posting rejected: nothing credited | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| GR-018 | Wrong confirmed amount: hold | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetSimTests | — | Not started |
+| GR-019 | Worker restart: safe recovery | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GR-020 | Out-of-order callback: no stale overwrite (per-family counts) | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| GR-021 | Confirmed posting: one subledger event | CRMS | C | `TxnReadback` | TxnReadbackRealDbTests | — | Not started |
+| GR-022 | Reversal keeps the original | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| GR-023 | Duplicate reversal refused | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| GR-024 | Cross-FAC access denied | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-025 | Full audit reconstruction | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-026 | 30 MT split 20/10, independent routes | Portal | — | `Portal` | Portal suite | — | Not started |
+| GR-027 | Partial posting failure: no competing settlement | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| GR-028 | Portal shows the correct confirmed state | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| GR-029 | Core banking unavailable: no assumed repayment | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| GR-030 | Historical balance reconciliation, no unexplained difference | Both | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-01 | Eligibility authoritative | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-02 | Partial settlement preserved | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-03 | Cash and offset exclusive by quantity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-04 | Maker-checker enforced | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-05 | Posting instructions idempotent | CRMS | C | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| DOD-06 | Unknown outcomes reconciled safely | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| DOD-07 | Confirmed postings update the subledger once | CRMS | C | `TxnReadback` | TxnReadbackRealDbTests | — | Not started |
+| DOD-08 | Core banking balances reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-10 | Cross-FAC access denied | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-11 | Concurrency tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-12 | Real-database tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-010 (#14): cash repayment and bank reconciliation
 
@@ -829,58 +980,58 @@ route is therefore reading and reconciling what core banking collected. The coll
 (channels A and F) is built behind its own switch and used only if BOA collects into its own accounts.
 Section 19 of the issue had no tests; CT-01 to CT-15 are the list the CRMS proposed on #14.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| CH-A | Channel A: transfer to a BOA collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CH-B | Channel B: virtual account (credits the borrower's account; nightly debit collects) | BOA | C | `CashRepayment` | CashRepaymentTests | Not started |
-| CH-C | Channel C: branch deposit into the borrower's account | CRMS | C | `CashRepayment` | CashRepaymentTests | Not started |
-| CH-D | Channel D: payment gateway (none exists; not proposed) | BOA | — | `BOA` | Sign-off | Not started |
-| CH-E | Channel E: debit from the borrower's own account (main route) | CRMS | C | `CashRepayment` | CashRepaymentTests | Not started |
-| CH-F | Channel F: bank statement import, never auto-confirming | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CS-STATUS | Status model: bank-confirmed, matched, posted, reconciled, suspense, unknown, reversed kept distinct | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | Not started |
-| CS-MATCH | Match by facility reference, payer account, then two-person manual; never name, amount or narration | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CS-VERIFY | Verified by bank, approved account, positive, currency, not consumed, not disputed | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CS-ALLOC | Confirmed = allocated + unapplied, per transaction and currency (PM invariant) | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | Not started |
-| CS-PARTIAL | Partial repayment keeps unpaid obligations; never marks settled | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| CS-OVER | Excess follows BOA policy; no negative balance; no silent fees | CRMS | C | `CollectionRoute`, `Reservation` | CollectionRouteTests | Not started |
-| CS-SUSP | Suspense queue for unidentified, ambiguous or disputed money; never posted by the CRMS without two people | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CS-RECON3 | Three-way reconciliation: account debit or bank credit, loan posting, CRMS record | CRMS | C | `CashRepayment`, `NightlyRecon` | NightlyReconTests | Not started |
-| CS-REV | Reversals and chargebacks reference the original and compensate | CRMS | D | `Corrections` | ReversalTests | Not started |
-| CS-IDEM | Unique bank reference, per-facility protection, restart and replay safe | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | Not started |
-| CS-FAILED | Nightly debit failures read, shown and sent as `REPAYMENT_DEBIT_FAILED`; never change a balance | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | Not started |
-| CS-SEC | Permissions for import, matching, suspense, reversal, reconciliation; masking; no admin bypass | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| CS-XPROG | RH-SHF, CPF, NAPEIFP attribution; grain and cash kept as separate sources | CRMS | C | `CashRepayment` | CashRepaymentTests | Not started |
-| CS-HOWPAY | Portal shows the FAC's own BOA account as where to pay (C2) | Both | C | `ReadApi` | ReadApiTests | Not started |
-| CT-01 | Full amount due debited and confirmed once | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| CT-02 | Account short: nothing taken, failure shown, retried next night | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| CT-03 | Overdue sweep on, partial payment applied, rest still due | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| CT-04 | Sweep and nightly debit together: overpayment found and held | CRMS | C | `CashRepayment`, `NightlyRecon` | CashRepaymentSimTests | Not started |
-| CT-05 | ₦500,000 against ₦450,000 through the borrower's own account | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| CT-06 | ₦500,000 against ₦450,000 through a collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CT-07 | Repeated bank reference posts once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | Not started |
-| CT-08 | Unidentified money goes to suspense, never posted | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| CT-09 | Manual match needs two people; self-approval refused | CRMS | C | `ApprovalEngine`, `CollectionRoute` | CollectionRouteTests | Not started |
-| CT-10 | Teller posting straight to the loan is picked up | CRMS | C | `TxnReadback` | TxnReadbackSimTests | Not started |
-| CT-11 | Reversal keeps the original and is sent to the portal | CRMS | C | `TxnReadback`, `Events` | RepaymentEventTests | Not started |
-| CT-12 | Debit and loan posting disagree: held | CRMS | C | `NightlyRecon` | NightlyReconTests | Not started |
-| CT-13 | Core banking unavailable: no repayment assumed, stale warning | CRMS | C | `Projection` | BalanceProjectionTests | Not started |
-| CT-14 | Grain offsets and cash shown as separate sources | CRMS | C | `TxnReadback`, `RepaymentsTab` | TxnReadbackTests | Not started |
-| CT-15 | Another FAC's repayments cannot be seen | CRMS | C | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| PT-CASH | Portal shows received, applied and not-applied; never negative; links reversals | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-01 | Existing banking integration assessed | CRMS | C | `Assessment` | Review | Not started |
-| DOD-02 | Payment verification works | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| DOD-03 | Facility matching accurate | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| DOD-04 | Duplicate receipts prevented | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | Not started |
-| DOD-05 | Allocation correct | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| DOD-06 | Partial and excess follow approved rules | CRMS | C | `CashRepayment`, `Reservation` | CashRepaymentSimTests | Not started |
-| DOD-07 | Suspense controlled | CRMS | C | `CollectionRoute` | CollectionRouteTests | Not started |
-| DOD-08 | Core banking postings reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | Not started |
-| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-10 | Maker-checker enforced | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-11 | Cross-programme boundaries kept | CRMS | C | `CashRepayment` | CashRepaymentTests | Not started |
-| DOD-12 | Real-database concurrency tests pass | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | Not started |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| CH-A | Channel A: transfer to a BOA collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CH-B | Channel B: virtual account (credits the borrower's account; nightly debit collects) | BOA | C | `CashRepayment` | CashRepaymentTests | — | Not started |
+| CH-C | Channel C: branch deposit into the borrower's account | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
+| CH-D | Channel D: payment gateway (none exists; not proposed) | BOA | — | `BOA` | Sign-off | — | Not started |
+| CH-E | Channel E: debit from the borrower's own account (main route) | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
+| CH-F | Channel F: bank statement import, never auto-confirming | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CS-STATUS | Status model: bank-confirmed, matched, posted, reconciled, suspense, unknown, reversed kept distinct | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | — | Not started |
+| CS-MATCH | Match by facility reference, payer account, then two-person manual; never name, amount or narration | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CS-VERIFY | Verified by bank, approved account, positive, currency, not consumed, not disputed | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CS-ALLOC | Confirmed = allocated + unapplied, per transaction and currency (PM invariant) | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | — | Not started |
+| CS-PARTIAL | Partial repayment keeps unpaid obligations; never marks settled | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| CS-OVER | Excess follows BOA policy; no negative balance; no silent fees | CRMS | C | `CollectionRoute`, `Reservation` | CollectionRouteTests | — | Not started |
+| CS-SUSP | Suspense queue for unidentified, ambiguous or disputed money; never posted by the CRMS without two people | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CS-RECON3 | Three-way reconciliation: account debit or bank credit, loan posting, CRMS record | CRMS | C | `CashRepayment`, `NightlyRecon` | NightlyReconTests | — | Not started |
+| CS-REV | Reversals and chargebacks reference the original and compensate | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| CS-IDEM | Unique bank reference, per-facility protection, restart and replay safe | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
+| CS-FAILED | Nightly debit failures read, shown and sent as `REPAYMENT_DEBIT_FAILED`; never change a balance | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | — | Not started |
+| CS-SEC | Permissions for import, matching, suspense, reversal, reconciliation; masking; no admin bypass | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| CS-XPROG | RH-SHF, CPF, NAPEIFP attribution; grain and cash kept as separate sources | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
+| CS-HOWPAY | Portal shows the FAC's own BOA account as where to pay (C2) | Both | C | `ReadApi` | ReadApiTests | — | Not started |
+| CT-01 | Full amount due debited and confirmed once | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| CT-02 | Account short: nothing taken, failure shown, retried next night | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| CT-03 | Overdue sweep on, partial payment applied, rest still due | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| CT-04 | Sweep and nightly debit together: overpayment found and held | CRMS | C | `CashRepayment`, `NightlyRecon` | CashRepaymentSimTests | — | Not started |
+| CT-05 | ₦500,000 against ₦450,000 through the borrower's own account | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| CT-06 | ₦500,000 against ₦450,000 through a collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CT-07 | Repeated bank reference posts once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
+| CT-08 | Unidentified money goes to suspense, never posted | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CT-09 | Manual match needs two people; self-approval refused | CRMS | C | `ApprovalEngine`, `CollectionRoute` | CollectionRouteTests | — | Not started |
+| CT-10 | Teller posting straight to the loan is picked up | CRMS | C | `TxnReadback` | TxnReadbackSimTests | — | Not started |
+| CT-11 | Reversal keeps the original and is sent to the portal | CRMS | C | `TxnReadback`, `Events` | RepaymentEventTests | — | Not started |
+| CT-12 | Debit and loan posting disagree: held | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| CT-13 | Core banking unavailable: no repayment assumed, stale warning | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
+| CT-14 | Grain offsets and cash shown as separate sources | CRMS | C | `TxnReadback`, `RepaymentsTab` | TxnReadbackTests | — | Not started |
+| CT-15 | Another FAC's repayments cannot be seen | CRMS | C | `ReadApi` | ReadApiAuthorisationTests | — | Not started |
+| PT-CASH | Portal shows received, applied and not-applied; never negative; links reversals | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-01 | Existing banking integration assessed | CRMS | C | `Assessment` | Review | — | Not started |
+| DOD-02 | Payment verification works | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| DOD-03 | Facility matching accurate | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| DOD-04 | Duplicate receipts prevented | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
+| DOD-05 | Allocation correct | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| DOD-06 | Partial and excess follow approved rules | CRMS | C | `CashRepayment`, `Reservation` | CashRepaymentSimTests | — | Not started |
+| DOD-07 | Suspense controlled | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
+| DOD-08 | Core banking postings reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-10 | Maker-checker enforced | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-11 | Cross-programme boundaries kept | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
+| DOD-12 | Real-database concurrency tests pass | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-011 (#15): mixed cash and grain repayment
 
@@ -890,144 +1041,144 @@ and catches the rest at reconciliation. The issue's rules are MIX-001 to MIX-010
 to MIX-030; the rules carry an `R` here. The issue body ends at section 16, so it has no definition of
 done.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| MIX-R001 | One authoritative facility balance; no channel keeps its own | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| MIX-R002 | Cash and grain keep separate source IDs and references | CRMS | C | `TxnReadback` | TxnReadbackTests | Not started |
-| MIX-R003 | All confirmed repayments use the same waterfall (core banking's) | CRMS | C | `TxnReadback` | TxnReadbackSimTests | Not started |
-| MIX-R004 | Concurrent channels never over-allocate | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| MIX-R005 | Pending is not paid | CRMS | C | `Projection` | BalanceProjectionTests | Not started |
-| MIX-R006 | One source transaction, one effective repayment | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| MIX-R007 | Grain quantity exclusivity from LR-007 stays | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| MIX-R008 | Excess follows an approved policy | BOA | C | `Reservation` | ReservationTests | Not started |
-| MIX-R009 | No negative debt | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MIX-R010 | Repayments, allocations, reversals never silently overwritten | CRMS | C | `TxnReadback` | TxnReadbackTests | Not started |
-| MX-A | Stage A: register source transaction (cash or grain) | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| MX-B | Stage B: verify (bank credit; grain via portal facts) | Both | C | `CashRepayment`, `GrainOffset` | MixedRepaymentTests | Not started |
-| MX-C | Stage C: facility eligibility, currency, balance available, no hold, no duplicate | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| MX-D | Stage D: durable per-loan reservation, recoverable, reduces nothing before posting | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| MX-E | Stage E: post through LR-009 or LR-010, never a second path | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| MX-F | Stage F: confirmed posting consumed with its split | CRMS | C | `TxnReadback` | TxnReadbackTests | Not started |
-| MX-G | Stage G: excess identified and handled | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MX-H | Stage H: reconcile source, posting, record and balance | CRMS | C | `NightlyRecon` | NightlyReconTests | Not started |
-| MX-CALC | R = C + G; A = min(R, L); E = max(0, R − L); remaining = max(0, L − A) | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MX-EX1 | ₦4m cash + ₦6m grain against ₦10m: settles to zero | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MX-EX2 | ₦7m cash + ₦6m grain against ₦10m: ₦3m excess attributed to its source by reservation order | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MX-XCASH | Excess cash: unapplied, suspense, advance or approved refund (two-person) | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | Not started |
-| MX-XGRAIN | Excess grain: cut the tonnes, hold the rest (M2) | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| MX-PRIO | Cross-channel priority explicit, versioned, recorded on each reservation (M3) | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MX-CONC | Per-facility locking, durable IDs, replay, out-of-order, restart | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| MX-WINDOW | No grain offset posts during the nightly debit run on or after the due date | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MX-SETTLE | Settled only when core banking closed it, all reconciled, no hold, no open reservation; `FACILITY_SETTLED` | CRMS | C | `Reservation`, `Events` | FinalSettlementTests | Not started |
-| MX-OVERPAID | "Overpaid" loan status; not settled until refund done | CRMS | C | `Reservation`, `Projection` | FinalSettlementTests | Not started |
-| MX-REV | Reversal of either component compensates only that component; no auto-release of grain | CRMS | D | `Corrections` | ReversalTests | Not started |
-| MIX-001 | Cash-only repayment allocated correctly | CRMS | C | `CashRepayment` | MixedRepaymentTests | Not started |
-| MIX-002 | Grain-only repayment allocated correctly | Both | C | `GrainOffset` | MixedRepaymentTests | Not started |
-| MIX-003 | Mixed cash + grain: one reconciled balance | Both | C | `Reservation` | MixedRepaymentTests | Not started |
-| MIX-004 | Partial cash keeps residual | CRMS | C | `CashRepayment` | MixedRepaymentTests | Not started |
-| MIX-005 | Partial grain keeps residual | Both | C | `GrainOffset` | MixedRepaymentTests | Not started |
-| MIX-006 | Mixed equal to debt: settlement readiness | CRMS | C | `Reservation` | FinalSettlementTests | Not started |
-| MIX-007 | Mixed above debt: excess case created | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MIX-008 | Excess cash: approved suspense or refund | CRMS | C | `Reservation` | ReservationTests | Not started |
-| MIX-009 | Excess grain: quantity-level reclassification | Portal | — | `Portal` | Portal suite | Not started |
-| MIX-010 | Same grain quantity used twice rejected | Portal | — | `Portal` | Portal suite | Not started |
-| MIX-011 | Duplicate bank callback applied once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | Not started |
-| MIX-012 | Duplicate grain posting applied once | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | Not started |
-| MIX-013 | Concurrent cash and grain: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| MIX-014 | Posting timeout: unknown held | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| MIX-015 | Grain offset rejected: balance unchanged | Both | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| MIX-016 | Cash pending: balance unchanged | CRMS | C | `Projection` | BalanceProjectionTests | Not started |
-| MIX-017 | Wrong facility rejected | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| MIX-018 | Wrong borrower rejected | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| MIX-019 | Wrong currency held (non-naira refused or held) | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| MIX-020 | Cash reversal compensates | CRMS | D | `Corrections` | ReversalTests | Not started |
-| MIX-021 | Grain offset reversal compensates | Both | D | `Corrections` | ReversalTests | Not started |
-| MIX-022 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MIX-023 | Refund without approval denied | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | Not started |
-| MIX-024 | Cross-programme access denied | Both | C | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| MIX-025 | Historical replay gives the same projection | Both | C | `Projection` | BalanceProjectionTests | Not started |
-| MIX-026 | Facility settlement: everything reconciled | CRMS | C | `Reservation` | FinalSettlementTests | Not started |
-| MIX-027 | Worker restart: safe recovery | Both | C | `Reservation` | ReservationRealDbTests | Not started |
-| MIX-028 | Out-of-order events: no stale overwrite | Both | C | `Events` | RepaymentEventTests | Not started |
-| MIX-029 | Core banking mismatch: hold | CRMS | C | `NightlyRecon` | NightlyReconTests | Not started |
-| MIX-030 | Full audit reconstruction | Both | C | `TxnReadback` | TxnReadbackTests | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| MIX-R001 | One authoritative facility balance; no channel keeps its own | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MIX-R002 | Cash and grain keep separate source IDs and references | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
+| MIX-R003 | All confirmed repayments use the same waterfall (core banking's) | CRMS | C | `TxnReadback` | TxnReadbackSimTests | — | Not started |
+| MIX-R004 | Concurrent channels never over-allocate | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| MIX-R005 | Pending is not paid | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
+| MIX-R006 | One source transaction, one effective repayment | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| MIX-R007 | Grain quantity exclusivity from LR-007 stays | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| MIX-R008 | Excess follows an approved policy | BOA | C | `Reservation` | ReservationTests | — | Not started |
+| MIX-R009 | No negative debt | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MIX-R010 | Repayments, allocations, reversals never silently overwritten | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
+| MX-A | Stage A: register source transaction (cash or grain) | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MX-B | Stage B: verify (bank credit; grain via portal facts) | Both | C | `CashRepayment`, `GrainOffset` | MixedRepaymentTests | — | Not started |
+| MX-C | Stage C: facility eligibility, currency, balance available, no hold, no duplicate | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MX-D | Stage D: durable per-loan reservation, recoverable, reduces nothing before posting | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| MX-E | Stage E: post through LR-009 or LR-010, never a second path | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| MX-F | Stage F: confirmed posting consumed with its split | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
+| MX-G | Stage G: excess identified and handled | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MX-H | Stage H: reconcile source, posting, record and balance | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| MX-CALC | R = C + G; A = min(R, L); E = max(0, R − L); remaining = max(0, L − A) | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MX-EX1 | ₦4m cash + ₦6m grain against ₦10m: settles to zero | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MX-EX2 | ₦7m cash + ₦6m grain against ₦10m: ₦3m excess attributed to its source by reservation order | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MX-XCASH | Excess cash: unapplied, suspense, advance or approved refund (two-person) | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | — | Not started |
+| MX-XGRAIN | Excess grain: cut the tonnes, hold the rest (M2) | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| MX-PRIO | Cross-channel priority explicit, versioned, recorded on each reservation (M3) | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MX-CONC | Per-facility locking, durable IDs, replay, out-of-order, restart | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| MX-WINDOW | No grain offset posts during the nightly debit run on or after the due date | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MX-SETTLE | Settled only when core banking closed it, all reconciled, no hold, no open reservation; `FACILITY_SETTLED` | CRMS | C | `Reservation`, `Events` | FinalSettlementTests | — | Not started |
+| MX-OVERPAID | "Overpaid" loan status; not settled until refund done | CRMS | C | `Reservation`, `Projection` | FinalSettlementTests | — | Not started |
+| MX-REV | Reversal of either component compensates only that component; no auto-release of grain | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| MIX-001 | Cash-only repayment allocated correctly | CRMS | C | `CashRepayment` | MixedRepaymentTests | — | Not started |
+| MIX-002 | Grain-only repayment allocated correctly | Both | C | `GrainOffset` | MixedRepaymentTests | — | Not started |
+| MIX-003 | Mixed cash + grain: one reconciled balance | Both | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MIX-004 | Partial cash keeps residual | CRMS | C | `CashRepayment` | MixedRepaymentTests | — | Not started |
+| MIX-005 | Partial grain keeps residual | Both | C | `GrainOffset` | MixedRepaymentTests | — | Not started |
+| MIX-006 | Mixed equal to debt: settlement readiness | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
+| MIX-007 | Mixed above debt: excess case created | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MIX-008 | Excess cash: approved suspense or refund | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| MIX-009 | Excess grain: quantity-level reclassification | Portal | — | `Portal` | Portal suite | — | Not started |
+| MIX-010 | Same grain quantity used twice rejected | Portal | — | `Portal` | Portal suite | — | Not started |
+| MIX-011 | Duplicate bank callback applied once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
+| MIX-012 | Duplicate grain posting applied once | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| MIX-013 | Concurrent cash and grain: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| MIX-014 | Posting timeout: unknown held | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| MIX-015 | Grain offset rejected: balance unchanged | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| MIX-016 | Cash pending: balance unchanged | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
+| MIX-017 | Wrong facility rejected | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MIX-018 | Wrong borrower rejected | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MIX-019 | Wrong currency held (non-naira refused or held) | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| MIX-020 | Cash reversal compensates | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| MIX-021 | Grain offset reversal compensates | Both | D | `Corrections` | ReversalTests | — | Not started |
+| MIX-022 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MIX-023 | Refund without approval denied | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | — | Not started |
+| MIX-024 | Cross-programme access denied | Both | C | `ReadApi` | ReadApiAuthorisationTests | — | Not started |
+| MIX-025 | Historical replay gives the same projection | Both | C | `Projection` | BalanceProjectionTests | — | Not started |
+| MIX-026 | Facility settlement: everything reconciled | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
+| MIX-027 | Worker restart: safe recovery | Both | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| MIX-028 | Out-of-order events: no stale overwrite | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| MIX-029 | Core banking mismatch: hold | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| MIX-030 | Full audit reconstruction | Both | C | `TxnReadback` | TxnReadbackTests | — | Not started |
 
 ## LR-012 (#16): IC/FC maker-checker approval framework
 
 One approval matrix, held in the CRMS, which the portal reads for its money steps (A1). The approval
 engine never posts; the posting service checks the approval itself.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| ROLE-ICM | IC maker reviews evidence and recommends; cannot approve | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| ROLE-ICC | IC checker independently approves, rejects or returns | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| ROLE-FCM | FC maker checks amount, attribution, reconciliation, readiness | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| ROLE-FCC | FC checker confirms limits and gives final approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| COVER | Policies for grain posting, matching, suspense, excess, refund, adjustment, reversal, settlement correction, exceptions | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| ROUTINE | Automated core banking collections: no manual stage, reconciliation only | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| MATRIX | Versioned matrix (action, programme, amount band, stages, effective date), changed with maker-checker | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| STG-1 | Stage 1: request created with type, source, borrower, facility, amount, evidence, policy version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| STG-2 | Stage 2: IC maker recommends, returns or escalates | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| STG-3 | Stage 3: IC checker; FC cannot start before IC completes | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| STG-4 | Stage 4: FC maker recommendation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| STG-5 | Stage 5: FC checker final decision | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| STG-6 | Stage 6: posting readiness rechecks approvals, identities, amount, mapping, duplicates, holds | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| STG-7 | Stage 7: the posting orchestrator executes; the engine never posts | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| DELEG | Acting delegation with dates, approved by a second person, expiry refused | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| EVID | Evidence fingerprinted on upload, never replaced; reviewers only | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-001 | Maker cannot approve own submission | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-002 | One user cannot be maker and checker for one stage | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-003 | Originator cannot approve where policy forbids | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-004 | Authority verified at decision time | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-005 | Limits enforced server-side | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-006 | Delegation explicit, time-bound, audited | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-007 | No Super Administrator bypass (A3) | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-008 | Decisions reference an immutable request version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-009 | Material change voids dependent approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| SOD-010 | Cross-stage role combinations follow the matrix | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| MC-001 | Valid IC maker review submitted | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-002 | IC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-003 | Valid IC checker approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-004 | FC maker before IC approval blocked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-005 | Valid FC maker review | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-006 | FC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-007 | Valid FC checker: financially approved | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-008 | Posting before approvals blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| MC-009 | Posting after approvals eligible | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| MC-010 | Amount changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-011 | Facility changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-012 | Evidence replaced: reapproval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-013 | Checker without permission denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-014 | Limit exceeded: denied or escalated | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-015 | Expired delegation denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-016 | Rejected request cannot post | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-017 | Returned request gets a new version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-018 | Concurrent approvals: one valid transition | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | Not started |
-| MC-019 | Duplicate approval request idempotent | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-020 | Super Admin bypass denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-021 | Cross-programme access denied | Both | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-022 | Reversal without approval denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| MC-023 | Refund without approval denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| MC-025 | Historical approval replay: complete audit | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| MC-026 | Routine automated repayment: policy-based control | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| MC-027 | Grain repayment approval stage sequence (portal grain facts, CRMS money facts) | Both | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| MC-028 | Cash suspense resolution stage sequence | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| MC-029 | Worker restart keeps approval state | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | Not started |
-| MC-030 | Real-database concurrency: no duplicate approval or execution | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | Not started |
-| DOD-01 | Existing maker-checker components assessed | CRMS | B | `Assessment` | Review | Not started |
-| DOD-02 | Policies configurable and versioned | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| DOD-03 | IC and FC roles enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-04 | Makers cannot approve their own requests | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-05 | Limits enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-06 | Evidence immutable and auditable | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-07 | Material amendments void approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-08 | Posting cannot bypass readiness | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| DOD-09 | Reversals and adjustments need authority | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | Not started |
-| DOD-10 | Cross-programme isolation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-11 | Real-database concurrency tests pass | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | Not started |
-| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| ROLE-ICM | IC maker reviews evidence and recommends; cannot approve | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| ROLE-ICC | IC checker independently approves, rejects or returns | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| ROLE-FCM | FC maker checks amount, attribution, reconciliation, readiness | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| ROLE-FCC | FC checker confirms limits and gives final approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| COVER | Policies for grain posting, matching, suspense, excess, refund, adjustment, reversal, settlement correction, exceptions | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| ROUTINE | Automated core banking collections: no manual stage, reconciliation only | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| MATRIX | Versioned matrix (action, programme, amount band, stages, effective date), changed with maker-checker | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| STG-1 | Stage 1: request created with type, source, borrower, facility, amount, evidence, policy version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| STG-2 | Stage 2: IC maker recommends, returns or escalates | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| STG-3 | Stage 3: IC checker; FC cannot start before IC completes | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| STG-4 | Stage 4: FC maker recommendation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| STG-5 | Stage 5: FC checker final decision | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| STG-6 | Stage 6: posting readiness rechecks approvals, identities, amount, mapping, duplicates, holds | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| STG-7 | Stage 7: the posting orchestrator executes; the engine never posts | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| DELEG | Acting delegation with dates, approved by a second person, expiry refused | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| EVID | Evidence fingerprinted on upload, never replaced; reviewers only | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-001 | Maker cannot approve own submission | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-002 | One user cannot be maker and checker for one stage | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-003 | Originator cannot approve where policy forbids | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-004 | Authority verified at decision time | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-005 | Limits enforced server-side | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-006 | Delegation explicit, time-bound, audited | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-007 | No Super Administrator bypass (A3) | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-008 | Decisions reference an immutable request version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-009 | Material change voids dependent approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| SOD-010 | Cross-stage role combinations follow the matrix | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| MC-001 | Valid IC maker review submitted | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-002 | IC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-003 | Valid IC checker approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-004 | FC maker before IC approval blocked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-005 | Valid FC maker review | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-006 | FC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-007 | Valid FC checker: financially approved | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-008 | Posting before approvals blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| MC-009 | Posting after approvals eligible | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| MC-010 | Amount changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-011 | Facility changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-012 | Evidence replaced: reapproval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-013 | Checker without permission denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-014 | Limit exceeded: denied or escalated | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-015 | Expired delegation denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-016 | Rejected request cannot post | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-017 | Returned request gets a new version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-018 | Concurrent approvals: one valid transition | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
+| MC-019 | Duplicate approval request idempotent | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-020 | Super Admin bypass denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-021 | Cross-programme access denied | Both | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-022 | Reversal without approval denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| MC-023 | Refund without approval denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| MC-025 | Historical approval replay: complete audit | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| MC-026 | Routine automated repayment: policy-based control | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| MC-027 | Grain repayment approval stage sequence (portal grain facts, CRMS money facts) | Both | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| MC-028 | Cash suspense resolution stage sequence | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| MC-029 | Worker restart keeps approval state | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
+| MC-030 | Real-database concurrency: no duplicate approval or execution | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
+| DOD-01 | Existing maker-checker components assessed | CRMS | B | `Assessment` | Review | — | Not started |
+| DOD-02 | Policies configurable and versioned | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| DOD-03 | IC and FC roles enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-04 | Makers cannot approve their own requests | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-05 | Limits enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-06 | Evidence immutable and auditable | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-07 | Material amendments void approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-08 | Posting cannot bypass readiness | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| DOD-09 | Reversals and adjustments need authority | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
+| DOD-10 | Cross-programme isolation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-11 | Real-database concurrency tests pass | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
+| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-013 (#17): core banking / GL posting and confirmation
 
@@ -1037,100 +1188,100 @@ so every de-duplication is a CRMS database constraint; GL entries come from core
 rules and are read through `GET /journalentries`. The issue's rules are CBS-001 to CBS-010 and its tests
 CBS-001 to CBS-030; the rules carry an `R` here.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| FT-001 | Principal disbursement: consume core banking's confirmation | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| FT-002 | Cash repayment | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | Not started |
-| FT-003 | Grain debt offset | CRMS | C | `GrainOffset` | GrainOffsetTests | Not started |
-| FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `Reservation` | MixedRepaymentTests | Not started |
-| FT-005 | Interest posting (core banking accrual, read back) | CRMS | A | `TxnReadback` | TxnReadbackTests | Not started |
-| FT-006 | Approved charges | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| FT-007 | Repayment reversal | CRMS | D | `Corrections` | ReversalTests | Not started |
-| FT-008 | Financial adjustment | CRMS | D | `Corrections` | ReversalTests | Not started |
-| FT-009 | Refund / excess settlement | CRMS | C | `Reservation` | ReservationTests | Not started |
-| FT-010 | Final loan settlement | CRMS | C | `Reservation` | FinalSettlementTests | Not started |
-| FT-CFG | Each type has an approved accounting configuration (payment type and GL account set by BOA) | BOA | B | `PostingOrchestrator` | Review | Not started |
-| CBS-R001 | Only the authoritative system confirms a posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-R002 | No posting before the LR-012 approval is complete | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-R003 | Facility validated | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-R004 | Borrower matches the facility's legal borrower | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-R005 | Currency validated | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-R006 | Amount within approval and eligible obligation | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-R007 | One effective posting per instruction (DB-enforced; core banking ignores Idempotency-Key) | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| CBS-R008 | Timeout becomes Unknown; no retry under a new identity | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| CBS-R009 | Not reconciled until core banking and GL both confirm | CRMS | B | `PostingOrchestrator`, `NightlyRecon` | PostingOrchestratorSimTests | Not started |
-| CBS-R010 | Confirmed postings never overwritten or deleted | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| SM-POST | States Draft to Reconciled plus reversal states; approval, CBS and GL statuses held separately | CRMS | B | `PostingOrchestrator` | PostingStateTests | Not started |
-| ORCH-A | Stage A: receive instruction | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| ORCH-B | Stage B: verify LR-012 approval reference, version, authority | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| ORCH-C | Stage C: validate facility, borrower, amount, currency, type, mapping, source, state, duplicates | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| ORCH-D | Stage D: persist instruction before submitting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| ORCH-E | Stage E: submit through the existing core banking adapter (`IFineractDirectService`) | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| ORCH-F | Stage F: resolve Confirmed / Rejected / Pending / Unknown by read-back | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| ORCH-G | Stage G: confirm GL entries | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| ORCH-H | Stage H: sync the mirror through the confirmed-event path | CRMS | B | `TxnReadback` | TxnReadbackTests | Not started |
-| ORCH-I | Stage I: notify the originating programme | CRMS | B | `Events` | RepaymentEventTests | Not started |
-| INSTR | Instruction contract fields; immutable after submission except status | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| GL-ASSESS | Establish how GL entries arise (core banking accounting rules, `/journalentries`) | CRMS | B | `Assessment` | Review | Not started |
-| GL-FIELDS | Per transaction: event type, mapping, debit/credit, currency, amount, dates, references, status | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| GL-BAL | Total debits = total credits; no hardcoded account numbers | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| REC4 | Four-way match: instruction, core banking transaction, GL entries, CRMS mirror | CRMS | B | `NightlyRecon`, `PostingOrchestrator` | NightlyReconTests | Not started |
-| EXC-POST | Exception types (missing/duplicate posting or journal, wrong party/amount/currency, unknown, delayed GL, unbalanced) with owners; no synthetic entries | CRMS | B | `NightlyRecon` | NightlyReconTests | Not started |
-| IDEM-POST | Unique instruction, durable key, unique CBS reference, outbox/inbox, restart, out-of-order, cross-instance protection | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| REV-POST | Reversal: original reference, reason, maker-checker, own instruction ID, CBS and GL confirmation | CRMS | D | `Corrections` | ReversalTests | Not started |
-| TBL-POST | Tables: instruction, attempt, confirmation, GL reconciliation, exception, audit | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| API-POST | Submit, status, CBS confirmation, GL confirmation, reconciliation, resolve unknown, reversal, exceptions, audit | CRMS | B | `PostingOrchestrator` | OpenApiDocumentTests | Not started |
-| PERM-POST | Permissions incl. account mappings under maker-checker; credentials secured; account details masked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| PROG-POST | Programme rules: RH-SHF consumes outcomes only; GMP exclusive offsets; CPF structure; NAPEIFP ESP borrower | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| PT-INPUT | Portal offset instruction carries allocation ID as source ID and idempotency key | Both | C | `GrainOffset` | GrainOffsetTests | Not started |
-| PT-PENDING | Portal shows confirmed only on Reconciled; other states "pending with BOA" | Both | B | `Events` | RepaymentEventTests | Not started |
-| PT-REFS | CRMS sends instruction ID, CBS reference, GL reference and the separate statuses | CRMS | B | `Events` | RepaymentEventTests | Not started |
-| PT-78FEED | Optional feed of confirmed disbursements to #78 LoanBooking (G3) | Both | B | `Lr006Rest` | FacilityEventTests | Not started |
-| CBS-001 | Valid posting gets core banking confirmation | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| CBS-002 | Missing approval blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-003 | Wrong facility blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-004 | Wrong borrower blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-005 | Amount over approval blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-006 | Duplicate instruction: one posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| CBS-007 | Concurrent requests: no double posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| CBS-008 | Timeout: Unknown with safe read-back | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| CBS-009 | Core banking rejects: no confirmed repayment | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| CBS-010 | Core banking confirms: correct event | CRMS | B | `PostingOrchestrator`, `Events` | PostingOrchestratorSimTests | Not started |
-| CBS-011 | Duplicate callback applied once | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| CBS-012 | Missing GL: hold | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| CBS-013 | Duplicate journal: exception | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| CBS-014 | Unbalanced journal: exception | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| CBS-015 | Wrong mapping blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-016 | Wrong currency blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-017 | Amount mismatch: hold | CRMS | B | `PostingOrchestrator`, `NightlyRecon` | PostingOrchestratorSimTests | Not started |
-| CBS-018 | GL delayed: pending, not reconciled | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| CBS-019 | Reversal: compensating posting | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| CBS-020 | Duplicate reversal: none | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| CBS-021 | Worker restart: safe recovery | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| CBS-022 | Out-of-order callback: no stale overwrite | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-023 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| CBS-024 | Cross-programme access denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| CBS-025 | Grain: correct CBS/GL reconciliation | CRMS | C | `GrainOffset` | GrainOffsetSimTests | Not started |
-| CBS-026 | Cash: correct CBS/GL reconciliation | CRMS | C | `CashRepayment` | CashRepaymentSimTests | Not started |
-| CBS-027 | Mixed: no over-settlement | CRMS | C | `Reservation` | ReservationRealDbTests | Not started |
-| CBS-028 | Replay: same projection | CRMS | B | `Projection` | BalanceProjectionTests | Not started |
-| CBS-029 | Final settlement: all reconciled | CRMS | C | `Reservation` | FinalSettlementTests | Not started |
-| CBS-030 | Audit: full trace from origin to programme | CRMS | B | `PostingOrchestrator` | PostingAuditTraceTests | Not started |
-| L13-UAT | Staging UAT: disbursement, cash, grain, mixed, interest, charges, duplicate, timeout, GL delay, mismatch, reversal, settlement | BOA | E | `Certification` | UAT | Not started |
-| PM-TRACE | ₦5m example traced origin → approvals → CBS ref → GL → mirror → programme | CRMS | B | `PostingOrchestrator` | PostingAuditTraceTests | Not started |
-| DOD-01 | CBS/GL architecture assessed | CRMS | B | `Assessment` | Review | Not started |
-| DOD-02 | Posting ownership documented | CRMS | B | `Assessment` | Review | Not started |
-| DOD-03 | Approvals enforced | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| DOD-04 | Duplicate posting prevented | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| DOD-05 | Unknown outcomes resolved safely | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| DOD-06 | CBS confirmation independently verified | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| DOD-07 | GL entries reconcile | CRMS | B | `PostingOrchestrator` | GlReadbackTests | Not started |
-| DOD-08 | Mirror reflects confirmed events once | CRMS | B | `TxnReadback` | TxnReadbackRealDbTests | Not started |
-| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-10 | Cross-programme boundaries intact | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | Not started |
-| DOD-11 | Real-database concurrency tests pass | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| FT-001 | Principal disbursement: consume core banking's confirmation | CRMS | A | `FineractDirectService` (read back after disburse), `CreditFacility` | FineractBookingResumeTests.DisburseAnswered200_ButLoanReadsBackUndisbursed_IsNotRecordedAsDisbursed, DisburseGotNoAnswer_LoanReadsBackActive_IsRecordedAsDisbursed; CreditFacilityTests.Unconfirmed_GoesToPendingReconciliation_ThenResumesToActive | 6a9edac, 6abd33d | Pass (test) |
+| FT-002 | Cash repayment | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | — | Not started |
+| FT-003 | Grain debt offset | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
+| FT-005 | Interest posting (core banking accrual, read back) | CRMS | A | `LoanFinancialEvent` (interest share, accrual type) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag | 44587c2 | Partial: interest shares are mirrored; no test of accrual or interest-posting rows |
+| FT-006 | Approved charges | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| FT-007 | Repayment reversal | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| FT-008 | Financial adjustment | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| FT-009 | Refund / excess settlement | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| FT-010 | Final loan settlement | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
+| FT-CFG | Each type has an approved accounting configuration (payment type and GL account set by BOA) | BOA | B | `PostingOrchestrator` | Review | — | Not started |
+| CBS-R001 | Only the authoritative system confirms a posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-R002 | No posting before the LR-012 approval is complete | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-R003 | Facility validated | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-R004 | Borrower matches the facility's legal borrower | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-R005 | Currency validated | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-R006 | Amount within approval and eligible obligation | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-R007 | One effective posting per instruction (DB-enforced; core banking ignores Idempotency-Key) | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| CBS-R008 | Timeout becomes Unknown; no retry under a new identity | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| CBS-R009 | Not reconciled until core banking and GL both confirm | CRMS | B | `PostingOrchestrator`, `NightlyRecon` | PostingOrchestratorSimTests | — | Not started |
+| CBS-R010 | Confirmed postings never overwritten or deleted | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| SM-POST | States Draft to Reconciled plus reversal states; approval, CBS and GL statuses held separately | CRMS | B | `PostingOrchestrator` | PostingStateTests | — | Not started |
+| ORCH-A | Stage A: receive instruction | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| ORCH-B | Stage B: verify LR-012 approval reference, version, authority | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| ORCH-C | Stage C: validate facility, borrower, amount, currency, type, mapping, source, state, duplicates | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| ORCH-D | Stage D: persist instruction before submitting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| ORCH-E | Stage E: submit through the existing core banking adapter (`IFineractDirectService`) | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| ORCH-F | Stage F: resolve Confirmed / Rejected / Pending / Unknown by read-back | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| ORCH-G | Stage G: confirm GL entries | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| ORCH-H | Stage H: sync the mirror through the confirmed-event path | CRMS | B | `TxnReadback` | TxnReadbackTests | — | Not started |
+| ORCH-I | Stage I: notify the originating programme | CRMS | B | `Events` | RepaymentEventTests | — | Not started |
+| INSTR | Instruction contract fields; immutable after submission except status | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| GL-ASSESS | Establish how GL entries arise (core banking accounting rules, `/journalentries`) | CRMS | B | `Assessment` | Review | — | Not started |
+| GL-FIELDS | Per transaction: event type, mapping, debit/credit, currency, amount, dates, references, status | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| GL-BAL | Total debits = total credits; no hardcoded account numbers | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| REC4 | Four-way match: instruction, core banking transaction, GL entries, CRMS mirror | CRMS | B | `NightlyRecon`, `PostingOrchestrator` | NightlyReconTests | — | Not started |
+| EXC-POST | Exception types (missing/duplicate posting or journal, wrong party/amount/currency, unknown, delayed GL, unbalanced) with owners; no synthetic entries | CRMS | B | `NightlyRecon` | NightlyReconTests | — | Not started |
+| IDEM-POST | Unique instruction, durable key, unique CBS reference, outbox/inbox, restart, out-of-order, cross-instance protection | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| REV-POST | Reversal: original reference, reason, maker-checker, own instruction ID, CBS and GL confirmation | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| TBL-POST | Tables: instruction, attempt, confirmation, GL reconciliation, exception, audit | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| API-POST | Submit, status, CBS confirmation, GL confirmation, reconciliation, resolve unknown, reversal, exceptions, audit | CRMS | B | `PostingOrchestrator` | OpenApiDocumentTests | — | Not started |
+| PERM-POST | Permissions incl. account mappings under maker-checker; credentials secured; account details masked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| PROG-POST | Programme rules: RH-SHF consumes outcomes only; GMP exclusive offsets; CPF structure; NAPEIFP ESP borrower | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| PT-INPUT | Portal offset instruction carries allocation ID as source ID and idempotency key | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| PT-PENDING | Portal shows confirmed only on Reconciled; other states "pending with BOA" | Both | B | `Events` | RepaymentEventTests | — | Not started |
+| PT-REFS | CRMS sends instruction ID, CBS reference, GL reference and the separate statuses | CRMS | B | `Events` | RepaymentEventTests | — | Not started |
+| PT-78FEED | Optional feed of confirmed disbursements to #78 LoanBooking (G3) | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
+| CBS-001 | Valid posting gets core banking confirmation | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| CBS-002 | Missing approval blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-003 | Wrong facility blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-004 | Wrong borrower blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-005 | Amount over approval blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-006 | Duplicate instruction: one posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| CBS-007 | Concurrent requests: no double posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| CBS-008 | Timeout: Unknown with safe read-back | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| CBS-009 | Core banking rejects: no confirmed repayment | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| CBS-010 | Core banking confirms: correct event | CRMS | B | `PostingOrchestrator`, `Events` | PostingOrchestratorSimTests | — | Not started |
+| CBS-011 | Duplicate callback applied once | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| CBS-012 | Missing GL: hold | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| CBS-013 | Duplicate journal: exception | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| CBS-014 | Unbalanced journal: exception | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| CBS-015 | Wrong mapping blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-016 | Wrong currency blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-017 | Amount mismatch: hold | CRMS | B | `PostingOrchestrator`, `NightlyRecon` | PostingOrchestratorSimTests | — | Not started |
+| CBS-018 | GL delayed: pending, not reconciled | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| CBS-019 | Reversal: compensating posting | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| CBS-020 | Duplicate reversal: none | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| CBS-021 | Worker restart: safe recovery | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| CBS-022 | Out-of-order callback: no stale overwrite | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-023 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| CBS-024 | Cross-programme access denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| CBS-025 | Grain: correct CBS/GL reconciliation | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| CBS-026 | Cash: correct CBS/GL reconciliation | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| CBS-027 | Mixed: no over-settlement | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| CBS-028 | Replay: same projection | CRMS | B | `Projection` | BalanceProjectionTests | — | Not started |
+| CBS-029 | Final settlement: all reconciled | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
+| CBS-030 | Audit: full trace from origin to programme | CRMS | B | `PostingOrchestrator` | PostingAuditTraceTests | — | Not started |
+| L13-UAT | Staging UAT: disbursement, cash, grain, mixed, interest, charges, duplicate, timeout, GL delay, mismatch, reversal, settlement | BOA | E | `Certification` | UAT | — | Not started |
+| PM-TRACE | ₦5m example traced origin → approvals → CBS ref → GL → mirror → programme | CRMS | B | `PostingOrchestrator` | PostingAuditTraceTests | — | Not started |
+| DOD-01 | CBS/GL architecture assessed | CRMS | B | `Assessment` | Review | — | Not started |
+| DOD-02 | Posting ownership documented | CRMS | B | `Assessment` | Review | — | Not started |
+| DOD-03 | Approvals enforced | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| DOD-04 | Duplicate posting prevented | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| DOD-05 | Unknown outcomes resolved safely | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| DOD-06 | CBS confirmation independently verified | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| DOD-07 | GL entries reconcile | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| DOD-08 | Mirror reflects confirmed events once | CRMS | B | `TxnReadback` | TxnReadbackRealDbTests | — | Not started |
+| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-10 | Cross-programme boundaries intact | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
+| DOD-11 | Real-database concurrency tests pass | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-014 (#18): reversals, cancellations and exception management
 
@@ -1138,170 +1289,170 @@ Core banking has no double-reverse guard and no check that a transaction belongs
 the CRMS enforces both with its own constraints before any undo call. The issue's rules are REV-001 to
 REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| RC-001 | Unposted cancellation keeps the instruction and reason | CRMS | D | `Corrections` | CancellationTests | Not started |
-| RC-002 | Submitted but unconfirmed: resolve the outcome first, never cancel | CRMS | D | `Corrections` | CancellationTests | Not started |
-| RC-003 | Confirmed: reversal or compensating transaction | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| RC-004 | Partial reversal only if core banking and policy allow | BOA | D | `Corrections` | ReversalTests | Not started |
-| RC-005 | Duplicate: investigation workflow, never auto-reverse | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| RC-006 | Reconciliation exception resolved on authoritative evidence | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| RC-007 | Metadata correction is not a financial reversal | CRMS | D | `Corrections` | CancellationTests | Not started |
-| REV-R001 | Original transaction immutable | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-R002 | Core banking/GL confirms the reversal | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-R003 | LR-012 maker-checker before execution | CRMS | D | `Corrections`, `ApprovalEngine` | ReversalTests | Not started |
-| REV-R004 | References the original and its core banking reference | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-R005 | No duplicate reversal (CRMS unique constraint) | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| REV-R006 | Cumulative reversal ≤ remaining reversible amount | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-R007 | Timeout never triggers a second reversal under a new identity | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-R008 | Mirror compensated exactly once | CRMS | D | `Corrections`, `TxnReadback` | ReversalRealDbTests | Not started |
-| REV-R009 | GL reconciliation of the reversal | CRMS | D | `Corrections` | GlReadbackTests | Not started |
-| REV-R010 | Programme records reflect the outcome and keep history | Both | D | `Events` | RepaymentEventTests | Not started |
-| REV-R011 | Reversed grain offset does not auto-release quantity | Both | D | `Corrections` | ReversalTests | Not started |
-| REV-R012 | No negative residual | CRMS | D | `Corrections` | ReversalTests | Not started |
-| CANC-WF | Cancellation A–E: request, eligibility, approval, cancel, audit (incl. released reservations) | CRMS | D | `Corrections` | CancellationTests | Not started |
-| REV-WF | Reversal A–I: request, eligibility, MC, durable instruction, execute via LR-013, resolve, compensate, reconcile, notify | CRMS | D | `Corrections` | ReversalTests | Not started |
-| PARTIAL | A = O − R − P; A ≥ 0; proposed ≤ A; pending not confirmed; release only on rejection | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| BELONGS | Transaction must belong to the loan named before undo | CRMS | D | `Corrections` | ReversalTests | Not started |
-| TYPE-CASH | Cash reversal or chargeback: verify, compensate, restore obligation, keep bank refs | CRMS | D | `Corrections` | ReversalTests | Not started |
-| TYPE-GRAIN | Grain offset reversal keeps exclusivity; quantity reuse only by separate decision | Both | D | `Corrections` | ReversalTests | Not started |
-| TYPE-MIXED | Mixed: reverse only the affected component; reassess excess | CRMS | D | `Corrections` | ReversalTests | Not started |
-| TYPE-INT | Interest and charge corrections under LR-004 policy without rewriting history | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| XREG | Exception register categories (PostingUnknown to HistoricalDataConflict) | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| XFIELDS | Exception fields: reference, source, severity, exposure, owner, evidence, resolution, approval, closure | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| XLIFE | Lifecycle Open to Closed plus Reopened; closure needs evidence | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| XEVID | Evidence with content hash, uploader, time; never deleted | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| API-COR | Cancellation, reversal, eligibility, approve/reject, status, resolve, exceptions, assign, evidence, close, audit | CRMS | D | `Corrections` | OpenApiDocumentTests | Not started |
-| PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| PT-REVVER | Correction events versioned so the portal can order them | CRMS | D | `Events` | RepaymentEventTests | Not started |
-| PT-REVREF | Portal stores its own reversal bank reference (portal fix) | Portal | — | `Portal` | Portal suite | Not started |
-| PM-NET | ₦1,000,000 with ₦400,000 reversed shown as original + linked reversal, net ₦600,000 | CRMS | D | `Corrections`, `RepaymentsTab` | ReversalTests | Not started |
-| REV-001 | Unposted cancel controlled | CRMS | D | `Corrections` | CancellationTests | Not started |
-| REV-002 | Unknown outcome: cancel blocked | CRMS | D | `Corrections` | CancellationTests | Not started |
-| REV-003 | Confirmed: compensating posting | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-004 | Partial: correct residual | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-005 | Over original rejected | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-006 | Duplicate: once | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| REV-007 | Concurrent: no over-reversal | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| REV-008 | Timeout: Unknown with read-back | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-009 | Rejected: original kept | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-010 | Confirmed: mirror compensated | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-011 | GL missing: hold | CRMS | D | `Corrections` | GlReadbackTests | Not started |
-| REV-012 | Cash: balance restored | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-013 | Grain: exclusivity kept | Both | D | `Corrections` | ReversalTests | Not started |
-| REV-014 | Mixed partial: only the affected source | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-015 | Interest correction | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-016 | Charge correction | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| REV-017 | Self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| REV-018 | Unauthorised officer denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| REV-019 | Wrong borrower rejected | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-020 | Wrong facility rejected | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-021 | Duplicate exception deduplicated or linked | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| REV-022 | Close without evidence denied | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| REV-023 | Restart safe | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| REV-024 | Out-of-order: no stale overwrite | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-025 | Cross-programme denied | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-026 | Replay: full reconstruction | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-027 | CBS reconciliation: no differences | CRMS | D | `NightlyRecon` | NightlyReconTests | Not started |
-| REV-028 | GL balanced | CRMS | D | `Corrections` | GlReadbackTests | Not started |
-| REV-029 | Reversal after settlement: controlled reopening | CRMS | D | `Corrections` | ReversalTests | Not started |
-| REV-030 | Audit: full trace | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-01 | Existing reversal capabilities assessed | CRMS | D | `Assessment` | Review | Not started |
-| DOD-02 | Unposted cancellations controlled | CRMS | D | `Corrections` | CancellationTests | Not started |
-| DOD-03 | Confirmed postings need authorised reversal | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-04 | Partial reversals within reversible amount | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| DOD-05 | Duplicate reversals prevented | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| DOD-06 | Unknown outcomes resolved safely | CRMS | D | `Corrections` | ReversalSimTests | Not started |
-| DOD-07 | Maker-checker enforced | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-08 | CBS and GL reversal outcomes reconcile | CRMS | D | `Corrections` | GlReadbackTests | Not started |
-| DOD-09 | Mirror compensation applied once | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| DOD-10 | Grain exclusivity intact | Both | D | `Corrections` | ReversalTests | Not started |
-| DOD-11 | Exceptions need evidence to close | CRMS | D | `Corrections` | ExceptionRegisterTests | Not started |
-| DOD-12 | Cross-programme boundaries intact | CRMS | D | `Corrections` | ReversalTests | Not started |
-| DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | Not started |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| RC-001 | Unposted cancellation keeps the instruction and reason | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| RC-002 | Submitted but unconfirmed: resolve the outcome first, never cancel | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| RC-003 | Confirmed: reversal or compensating transaction | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| RC-004 | Partial reversal only if core banking and policy allow | BOA | D | `Corrections` | ReversalTests | — | Not started |
+| RC-005 | Duplicate: investigation workflow, never auto-reverse | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| RC-006 | Reconciliation exception resolved on authoritative evidence | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| RC-007 | Metadata correction is not a financial reversal | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| REV-R001 | Original transaction immutable | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-R002 | Core banking/GL confirms the reversal | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-R003 | LR-012 maker-checker before execution | CRMS | D | `Corrections`, `ApprovalEngine` | ReversalTests | — | Not started |
+| REV-R004 | References the original and its core banking reference | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-R005 | No duplicate reversal (CRMS unique constraint) | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| REV-R006 | Cumulative reversal ≤ remaining reversible amount | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-R007 | Timeout never triggers a second reversal under a new identity | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-R008 | Mirror compensated exactly once | CRMS | D | `Corrections`, `TxnReadback` | ReversalRealDbTests | — | Not started |
+| REV-R009 | GL reconciliation of the reversal | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
+| REV-R010 | Programme records reflect the outcome and keep history | Both | D | `Events` | RepaymentEventTests | — | Not started |
+| REV-R011 | Reversed grain offset does not auto-release quantity | Both | D | `Corrections` | ReversalTests | — | Not started |
+| REV-R012 | No negative residual | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| CANC-WF | Cancellation A–E: request, eligibility, approval, cancel, audit (incl. released reservations) | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| REV-WF | Reversal A–I: request, eligibility, MC, durable instruction, execute via LR-013, resolve, compensate, reconcile, notify | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| PARTIAL | A = O − R − P; A ≥ 0; proposed ≤ A; pending not confirmed; release only on rejection | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| BELONGS | Transaction must belong to the loan named before undo | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| TYPE-CASH | Cash reversal or chargeback: verify, compensate, restore obligation, keep bank refs | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| TYPE-GRAIN | Grain offset reversal keeps exclusivity; quantity reuse only by separate decision | Both | D | `Corrections` | ReversalTests | — | Not started |
+| TYPE-MIXED | Mixed: reverse only the affected component; reassess excess | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| TYPE-INT | Interest and charge corrections under LR-004 policy without rewriting history | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| XREG | Exception register categories (PostingUnknown to HistoricalDataConflict) | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| XFIELDS | Exception fields: reference, source, severity, exposure, owner, evidence, resolution, approval, closure | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| XLIFE | Lifecycle Open to Closed plus Reopened; closure needs evidence | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| XEVID | Evidence with content hash, uploader, time; never deleted | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| API-COR | Cancellation, reversal, eligibility, approve/reject, status, resolve, exceptions, assign, evidence, close, audit | CRMS | D | `Corrections` | OpenApiDocumentTests | — | Not started |
+| PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| PT-REVVER | Correction events versioned so the portal can order them | CRMS | D | `Events` | RepaymentEventTests | — | Not started |
+| PT-REVREF | Portal stores its own reversal bank reference (portal fix) | Portal | — | `Portal` | Portal suite | — | Not started |
+| PM-NET | ₦1,000,000 with ₦400,000 reversed shown as original + linked reversal, net ₦600,000 | CRMS | D | `Corrections`, `RepaymentsTab` | ReversalTests | — | Not started |
+| REV-001 | Unposted cancel controlled | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| REV-002 | Unknown outcome: cancel blocked | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| REV-003 | Confirmed: compensating posting | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-004 | Partial: correct residual | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-005 | Over original rejected | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-006 | Duplicate: once | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| REV-007 | Concurrent: no over-reversal | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| REV-008 | Timeout: Unknown with read-back | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-009 | Rejected: original kept | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-010 | Confirmed: mirror compensated | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-011 | GL missing: hold | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
+| REV-012 | Cash: balance restored | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-013 | Grain: exclusivity kept | Both | D | `Corrections` | ReversalTests | — | Not started |
+| REV-014 | Mixed partial: only the affected source | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-015 | Interest correction | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-016 | Charge correction | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| REV-017 | Self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| REV-018 | Unauthorised officer denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| REV-019 | Wrong borrower rejected | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-020 | Wrong facility rejected | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-021 | Duplicate exception deduplicated or linked | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| REV-022 | Close without evidence denied | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| REV-023 | Restart safe | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| REV-024 | Out-of-order: no stale overwrite | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-025 | Cross-programme denied | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-026 | Replay: full reconstruction | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-027 | CBS reconciliation: no differences | CRMS | D | `NightlyRecon` | NightlyReconTests | — | Not started |
+| REV-028 | GL balanced | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
+| REV-029 | Reversal after settlement: controlled reopening | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| REV-030 | Audit: full trace | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-01 | Existing reversal capabilities assessed | CRMS | D | `Assessment` | Review | — | Not started |
+| DOD-02 | Unposted cancellations controlled | CRMS | D | `Corrections` | CancellationTests | — | Not started |
+| DOD-03 | Confirmed postings need authorised reversal | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-04 | Partial reversals within reversible amount | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| DOD-05 | Duplicate reversals prevented | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| DOD-06 | Unknown outcomes resolved safely | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
+| DOD-07 | Maker-checker enforced | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-08 | CBS and GL reversal outcomes reconcile | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
+| DOD-09 | Mirror compensation applied once | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| DOD-10 | Grain exclusivity intact | Both | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-11 | Exceptions need evidence to close | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
+| DOD-12 | Cross-programme boundaries intact | CRMS | D | `Corrections` | ReversalTests | — | Not started |
+| DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-015 (#19): historical FAC onboarding and opening-balance certification
 
 The portal holds no production loan data (17 Nov baseline), so every historical facility comes from
 core banking and the CRMS; the portal supplies an EOP and credit-case evidence pack only.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| HFC-001 | Booked in core banking: link and reconcile | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HFC-002 | Credit approved, no booking: hold, no opening balance | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HFC-003 | Financing evidence without attribution: reconciliation hold | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HFC-004 | Fully settled: keep history, certify zero | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HFC-005 | Duplicate or conflicting: investigate first | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HFC-006 | EOP with no financial authority: history only, no liability | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-FLOW | Nine steps: identify, discover, evidence, reconstruct, discrepancies, IC, FC, activate, reconcile | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-SOT | Source-of-truth matrix per financial component | CRMS | D | `Assessment` | Review | Not started |
-| H-ID | Identity per facility (FAC, borrower, programme, season, EOP, application, offer, facility, CBS ref, cutover); never by name, phone or narration | CRMS | D | `HistOnboarding`, `Facility` | HistoricalOnboardingTests | Not started |
-| H-BAL | Reconstruct limit, drawn, outstanding, accrued, posted interest, charges, due, overdue, unapplied, repaid, reversed | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| H-F1 | Opening principal = confirmed drawn − confirmed principal repaid + authorised adjustments | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| H-F2 | Opening total = principal + posted unpaid interest + approved charges + other authorised | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| H-F3 | Accrued interest held separately; never double-counted | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| H-CUT | Cutover cutoffs, watermark, effective and activation dates; nothing counted twice | BOA | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-SUPP | Supplier financing figures kept separate; no tranche twice; payments not drawdowns | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-REPAY | Cash, grain, mixed, partial, reversals reconciled; unverified repayments never reduce opening | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-DUP | Durable source references and unique (source system, source record ID) | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| H-CERT | Certification A–H: prepare, reconstruct, reconcile, IC maker, IC checker, FC maker, FC checker, activate | CRMS | D | `HistOnboarding`, `ApprovalEngine` | HistoricalOnboardingTests | Not started |
-| H-MC | No self-approval; immutable snapshot; material change needs recertification; every decision audited | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-REC | Certification record with snapshot hash, IC and FC references, version | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-ACT | Activation: verify, prevent duplicates, create projection, publish event; no new CBS disbursement or GL posting | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| H-EXC | Exceptions (missing mapping, duplicates, mismatches, overlap, late arrival, GL difference) | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-TBL | Tables: onboarding, snapshot, source attribution, certification, exception, audit | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-API | Discover, sources, preview, reconcile, exceptions, submit, IC/FC review, approve, activate, history, audit | CRMS | D | `HistOnboarding` | OpenApiDocumentTests | Not started |
-| H-PROG | Programme boundaries: portal records kept; no CPF member or NAPEIFP farmer liability inferred; borrowers never merged | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-PACK | Portal evidence pack per FAC and season with per-record and pack hash, cut at the watermark | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| H-PANEL | Portal shows "opening balance certified on <date>" after activation | Both | D | `Events` | RepaymentEventTests | Not started |
-| HIST-001 | Booked facility mapped | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-002 | EOP without booking: no loan | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-003 | Duplicates held | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-004 | Missing borrower blocked | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-005 | Confirmed disbursement counted once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-006 | Unconfirmed disbursement excluded | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-007 | Cash repayment deducted once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-008 | Grain repayment deducted once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-009 | Duplicate repayment: no double deduction | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-010 | Reversed repayment: net effect | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-011 | Interest opening correct | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-012 | Charges opening correct | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-013 | Tranche already paid: no duplicate | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-014 | Unclassified financing held | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-015 | Wrong season rejected | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-016 | Wrong programme rejected | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-017 | Cutover overlap: no double count | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-018 | Late arrival controlled | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-019 | CBS principal mismatch blocks certification | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| HIST-020 | GL mismatch blocks certification | CRMS | D | `HistOnboarding` | GlReadbackTests | Not started |
-| HIST-021 | IC self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| HIST-022 | FC self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| HIST-023 | Snapshot changed after approval: recertify (pack hash) | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-024 | Duplicate activation once | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| HIST-025 | Settled: zero kept | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-026 | Cross-FAC denied | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-027 | Restart safe | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| HIST-028 | Concurrency: no duplicate opening balance | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| HIST-029 | Replay gives the same result | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| HIST-030 | Audit | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-01 | Historical facility identity authoritative | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-02 | No synthetic loan from EOP approval | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-03 | Historical disbursements reconciled | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| DOD-04 | Historical repayments applied once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| DOD-05 | Supplier financing not double-counted | Both | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-06 | Opening principal and interest independently verified | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| DOD-07 | Cutover overlap prevented | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-08 | IC/FC certification enforced | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-09 | CBS and GL reconciliation passes | CRMS | D | `HistOnboarding` | GlReadbackTests | Not started |
-| DOD-10 | Certified snapshots immutable | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-11 | Duplicate activation prevented | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| DOD-12 | Post-cutover repayments processed correctly | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | Not started |
-| DOD-13 | Real-database concurrency tests pass | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| HFC-001 | Booked in core banking: link and reconcile | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HFC-002 | Credit approved, no booking: hold, no opening balance | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HFC-003 | Financing evidence without attribution: reconciliation hold | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HFC-004 | Fully settled: keep history, certify zero | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HFC-005 | Duplicate or conflicting: investigate first | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HFC-006 | EOP with no financial authority: history only, no liability | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-FLOW | Nine steps: identify, discover, evidence, reconstruct, discrepancies, IC, FC, activate, reconcile | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-SOT | Source-of-truth matrix per financial component | CRMS | D | `Assessment` | Review | — | Not started |
+| H-ID | Identity per facility (FAC, borrower, programme, season, EOP, application, offer, facility, CBS ref, cutover); never by name, phone or narration | CRMS | D | `HistOnboarding`, `Facility` | HistoricalOnboardingTests | — | Not started |
+| H-BAL | Reconstruct limit, drawn, outstanding, accrued, posted interest, charges, due, overdue, unapplied, repaid, reversed | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| H-F1 | Opening principal = confirmed drawn − confirmed principal repaid + authorised adjustments | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| H-F2 | Opening total = principal + posted unpaid interest + approved charges + other authorised | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| H-F3 | Accrued interest held separately; never double-counted | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| H-CUT | Cutover cutoffs, watermark, effective and activation dates; nothing counted twice | BOA | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-SUPP | Supplier financing figures kept separate; no tranche twice; payments not drawdowns | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-REPAY | Cash, grain, mixed, partial, reversals reconciled; unverified repayments never reduce opening | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-DUP | Durable source references and unique (source system, source record ID) | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| H-CERT | Certification A–H: prepare, reconstruct, reconcile, IC maker, IC checker, FC maker, FC checker, activate | CRMS | D | `HistOnboarding`, `ApprovalEngine` | HistoricalOnboardingTests | — | Not started |
+| H-MC | No self-approval; immutable snapshot; material change needs recertification; every decision audited | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-REC | Certification record with snapshot hash, IC and FC references, version | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-ACT | Activation: verify, prevent duplicates, create projection, publish event; no new CBS disbursement or GL posting | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| H-EXC | Exceptions (missing mapping, duplicates, mismatches, overlap, late arrival, GL difference) | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-TBL | Tables: onboarding, snapshot, source attribution, certification, exception, audit | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-API | Discover, sources, preview, reconcile, exceptions, submit, IC/FC review, approve, activate, history, audit | CRMS | D | `HistOnboarding` | OpenApiDocumentTests | — | Not started |
+| H-PROG | Programme boundaries: portal records kept; no CPF member or NAPEIFP farmer liability inferred; borrowers never merged | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-PACK | Portal evidence pack per FAC and season with per-record and pack hash, cut at the watermark | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| H-PANEL | Portal shows "opening balance certified on <date>" after activation | Both | D | `Events` | RepaymentEventTests | — | Not started |
+| HIST-001 | Booked facility mapped | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-002 | EOP without booking: no loan | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-003 | Duplicates held | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-004 | Missing borrower blocked | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-005 | Confirmed disbursement counted once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-006 | Unconfirmed disbursement excluded | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-007 | Cash repayment deducted once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-008 | Grain repayment deducted once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-009 | Duplicate repayment: no double deduction | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-010 | Reversed repayment: net effect | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-011 | Interest opening correct | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-012 | Charges opening correct | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-013 | Tranche already paid: no duplicate | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-014 | Unclassified financing held | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-015 | Wrong season rejected | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-016 | Wrong programme rejected | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-017 | Cutover overlap: no double count | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-018 | Late arrival controlled | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-019 | CBS principal mismatch blocks certification | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| HIST-020 | GL mismatch blocks certification | CRMS | D | `HistOnboarding` | GlReadbackTests | — | Not started |
+| HIST-021 | IC self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| HIST-022 | FC self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| HIST-023 | Snapshot changed after approval: recertify (pack hash) | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-024 | Duplicate activation once | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| HIST-025 | Settled: zero kept | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-026 | Cross-FAC denied | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-027 | Restart safe | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| HIST-028 | Concurrency: no duplicate opening balance | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| HIST-029 | Replay gives the same result | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| HIST-030 | Audit | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-01 | Historical facility identity authoritative | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-02 | No synthetic loan from EOP approval | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-03 | Historical disbursements reconciled | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| DOD-04 | Historical repayments applied once | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| DOD-05 | Supplier financing not double-counted | Both | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-06 | Opening principal and interest independently verified | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| DOD-07 | Cutover overlap prevented | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-08 | IC/FC certification enforced | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-09 | CBS and GL reconciliation passes | CRMS | D | `HistOnboarding` | GlReadbackTests | — | Not started |
+| DOD-10 | Certified snapshots immutable | CRMS | D | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-11 | Duplicate activation prevented | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| DOD-12 | Post-cutover repayments processed correctly | CRMS | D | `HistOnboarding` | HistoricalOnboardingSimTests | — | Not started |
+| DOD-13 | Real-database concurrency tests pass | CRMS | D | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-016 (#20): FAC loan dashboard, schedules and statements
 
@@ -1309,84 +1460,84 @@ The pages, PDF and Excel exports and download audit are the portal's. The CRMS s
 OB-1 to OB-6) through the LR-006 updates and read endpoints. The issue's rules are FAC-001 to FAC-010 and
 its tests FAC-001 to FAC-030; the rules carry an `R` here.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| J-A | Journey A: My Loans & Repayments | Portal | — | `Portal` | Portal suite | Not started |
-| J-B | Journey B: facility detail; never booked on offer approval | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| J-C | Journey C: schedule lines from LR-004 | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| J-D | Journey D: balance with accrued interest labelled separately and last reconciliation time | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| J-E | Journey E: history with channel, split, reversal status, posting ref; pending shown apart | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| J-F | Journey F: statement with opening, movements, closing, reconciliation status, unique reference | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-R001 | Read-only; no edits to any financial figure | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-R002 | Figures only from CRMS/core banking | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-R003 | Borrower isolation | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| FAC-R004 | Multi-season facilities kept separate | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-R005 | No synthetic loan | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-R006 | As-of date and reconciliation status on every balance | CRMS | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| FAC-R007 | Pending never counted as confirmed | Both | A | `Events` | RepaymentEventTests | Not started |
-| FAC-R008 | Only the active schedule is current; history kept | Both | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| FAC-R009 | Opening balances shown only when LR-015 certified | Both | D | `HistOnboarding`, `StatementFeed` | StatementFeedTests | Not started |
-| FAC-R010 | Statements reconcile to events | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| MOD-1 | Summary; no cross-currency sums | Portal | — | `Portal` | Portal suite | Not started |
-| MOD-2 | Register with filters | Portal | — | `Portal` | Portal suite | Not started |
-| MOD-3 | Facility details | Portal | — | `Portal` | Portal suite | Not started |
-| MOD-4 | Schedule | Portal | — | `Portal` | Portal suite | Not started |
-| MOD-5 | Transactions (cash, grain, mixed) | Portal | — | `Portal` | Portal suite | Not started |
-| MOD-6 | PDF and Excel statements | Portal | — | `Portal` | Portal suite | Not started |
-| MOD-7 | Borrower-facing exceptions without internal notes | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| DISP | Separate labels; missing data shows "Balance temporarily unavailable", never zero | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| EXPORT | Exports: access, precision, timestamps, formula-injection guard, masking, logged, streamed | Portal | — | `Portal` | Portal suite | Not started |
-| SEC16 | Tenant isolation, IDOR protection, rate limiting, no writes, no internal notes | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| RECON16 | Opening + movements = closing, else statement withheld | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| OB-1 | Schedule versions sent | CRMS | B | `Lr006Rest` | ScheduleEventTests | Not started |
-| OB-2 | Per-transaction principal, interest and charge split | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| OB-3 | As-of date and reconciliation status | CRMS | A | `Events`, `ReadApi` | RepaymentEventTests | Not started |
-| OB-4 | Certified flag on opening balances | CRMS | D | `HistOnboarding`, `StatementFeed` | StatementFeedTests | Not started |
-| OB-5 | GMP batch, commodity, quantity and valuation reference for grain | CRMS | C | `GrainOffset`, `Events` | RepaymentEventTests | Not started |
-| OB-6 | Linked reversal events | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| FAC-001 | One facility shown | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-002 | Several facilities shown | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-003 | No facility: no synthetic loan | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-004 | Offer without booking not shown as booked | Both | A | `ReadApi` | ReadApiTests | Not started |
-| FAC-005 | Authoritative balance | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| FAC-006 | Stale balance warning | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| FAC-007 | Core banking down: never zero | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| FAC-008 | Active schedule shown | Both | A | `ReadApi` | ReadApiScheduleTests | Not started |
-| FAC-009 | Superseded schedule in history only | Both | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| FAC-010 | Cash shown once | Both | A | `Events` | RepaymentEventTests | Not started |
-| FAC-011 | Grain shown once | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | Not started |
-| FAC-012 | Mixed shown combined | Both | C | `Events` | RepaymentEventTests | Not started |
-| FAC-013 | Pending shown separately | Both | A | `Events` | RepaymentEventTests | Not started |
-| FAC-014 | Reversed: correct history | Both | A | `Events` | RepaymentEventTests | Not started |
-| FAC-015 | Certified opening shown | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-016 | Uncertified opening not authoritative | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-017 | PDF statement | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-018 | Excel statement | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-019 | Opening and closing reconciled | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-020 | Cross-FAC denied | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| FAC-021 | Manipulated ID denied | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| FAC-022 | Unauthorised export denied | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-023 | Large statement bounded | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-024 | Multi-season | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-025 | Multi-currency: no invalid sum | Portal | — | `Portal` | Portal suite | Not started |
-| FAC-026 | Duplicate event: no duplicate display | Both | A | `Events` | RepaymentEventTests | Not started |
-| FAC-027 | Mismatch status shown | Both | A | `ReadApi` | ReadApiTests | Not started |
-| FAC-028 | Write attempt denied | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| FAC-029 | Replay gives the same snapshot | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| FAC-030 | Access audit | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-01 | FAC users see authorised facilities | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| DOD-02 | Offers not shown as booked loans | Both | A | `ReadApi` | ReadApiTests | Not started |
-| DOD-03 | Balances from authoritative sources | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| DOD-04 | Schedules accurate and versioned | Both | B | `ScheduleVersions` | ScheduleVersionTests | Not started |
-| DOD-05 | Cash and grain displayed correctly | Both | C | `Events` | RepaymentEventTests | Not started |
-| DOD-06 | Pending distinct from confirmed | Both | A | `Events` | RepaymentEventTests | Not started |
-| DOD-07 | Statements reconcile | Both | D | `StatementFeed` | StatementFeedTests | Not started |
-| DOD-08 | Opening balances certified | Both | D | `HistOnboarding` | StatementFeedTests | Not started |
-| DOD-09 | Cross-FAC isolation | Both | A | `ReadApi` | ReadApiAuthorisationTests | Not started |
-| DOD-10 | PDF and Excel correct | Portal | — | `Portal` | Portal suite | Not started |
-| DOD-11 | Freshness visible | Both | A | `ReadApi` | ReadApiBalanceTests | Not started |
-| DOD-12 | Automated and staging tests pass | Both | D | `StatementFeed` | UAT | Not started |
-| DOD-13 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| J-A | Journey A: My Loans & Repayments | Portal | — | `Portal` | Portal suite | — | Not started |
+| J-B | Journey B: facility detail; never booked on offer approval | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| J-C | Journey C: schedule lines from LR-004 | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| J-D | Journey D: balance with accrued interest labelled separately and last reconciliation time | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| J-E | Journey E: history with channel, split, reversal status, posting ref; pending shown apart | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| J-F | Journey F: statement with opening, movements, closing, reconciliation status, unique reference | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-R001 | Read-only; no edits to any financial figure | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-R002 | Figures only from CRMS/core banking | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-R003 | Borrower isolation | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: CRMS half passes (own facilities only); portal half not evidenced |
+| FAC-R004 | Multi-season facilities kept separate | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-R005 | No synthetic loan | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-R006 | As-of date and reconciliation status on every balance | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Pass (test) |
+| FAC-R007 | Pending never counted as confirmed | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Partial: CRMS half passes (only posted transactions count); portal half not evidenced |
+| FAC-R008 | Only the active schedule is current; history kept | Both | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| FAC-R009 | Opening balances shown only when LR-015 certified | Both | D | `HistOnboarding`, `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-R010 | Statements reconcile to events | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| MOD-1 | Summary; no cross-currency sums | Portal | — | `Portal` | Portal suite | — | Not started |
+| MOD-2 | Register with filters | Portal | — | `Portal` | Portal suite | — | Not started |
+| MOD-3 | Facility details | Portal | — | `Portal` | Portal suite | — | Not started |
+| MOD-4 | Schedule | Portal | — | `Portal` | Portal suite | — | Not started |
+| MOD-5 | Transactions (cash, grain, mixed) | Portal | — | `Portal` | Portal suite | — | Not started |
+| MOD-6 | PDF and Excel statements | Portal | — | `Portal` | Portal suite | — | Not started |
+| MOD-7 | Borrower-facing exceptions without internal notes | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| DISP | Separate labels; missing data shows "Balance temporarily unavailable", never zero | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.A_balance_core_banking_could_not_give_is_not_available_with_no_figures | 9ca871b | Partial: CRMS half passes (unavailable with no figures, never zero); portal half not evidenced |
+| EXPORT | Exports: access, precision, timestamps, formula-injection guard, masking, logged, streamed | Portal | — | `Portal` | Portal suite | — | Not started |
+| SEC16 | Tenant isolation, IDOR protection, rate limiting, no writes, no internal notes | Both | A | `RhshfServicingController`, `GetPortal*Handler` (GET only; API rate limiter; no staff notes) | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal; ServicingReconciliationFixesTests.The_reconciliation_read_lists_open_differences_without_staff_notes | 9ca871b, 4343339 | Partial: FAC isolation and no internal notes pass (tests); rate limiting and write refusal are not tested; portal half not evidenced |
+| RECON16 | Opening + movements = closing, else statement withheld | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| OB-1 | Schedule versions sent | CRMS | B | `Lr006Rest` | ScheduleEventTests | — | Not started |
+| OB-2 | Per-transaction principal, interest and charge split | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher`, `RhshfServicingController`, `GetPortal*Handler` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source; PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
+| OB-3 | As-of date and reconciliation status | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher`, `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Pass (test) |
+| OB-4 | Certified flag on opening balances | CRMS | D | `HistOnboarding`, `StatementFeed` | StatementFeedTests | — | Not started |
+| OB-5 | GMP batch, commodity, quantity and valuation reference for grain | CRMS | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
+| OB-6 | Linked reversal events | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Pass (test) |
+| FAC-001 | One facility shown | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-002 | Several facilities shown | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-003 | No facility: no synthetic loan | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-004 | Offer without booking not shown as booked | Both | A | `RhshfServicingController`, `GetPortal*Handler` (404 without a booked facility) | RepaymentsViewTests.A_case_with_no_booked_loan_shows_no_facility (staff view only) | 05c6dfb | Partial: the portal read for an unbooked case is not tested; portal half not evidenced |
+| FAC-005 | Authoritative balance | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Partial: CRMS half passes (core banking's balance); portal half not evidenced |
+| FAC-006 | Stale balance warning | Both | A | `RhshfServicingController`, `GetPortal*Handler` | none | 9ca871b | Partial: stale status built, no test forces it; portal half not evidenced |
+| FAC-007 | Core banking down: never zero | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.A_balance_core_banking_could_not_give_is_not_available_with_no_figures | 9ca871b | Partial: CRMS half passes (never zero); portal half not evidenced |
+| FAC-008 | Active schedule shown | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Partial: CRMS half passes (active schedule served); portal half not evidenced |
+| FAC-009 | Superseded schedule in history only | Both | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| FAC-010 | Cash shown once | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once, A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (recorded and sent once); portal half not evidenced |
+| FAC-011 | Grain shown once | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
+| FAC-012 | Mixed shown combined | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| FAC-013 | Pending shown separately | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Partial: CRMS half passes (failed debits kept apart from repayments); portal half not evidenced |
+| FAC-014 | Reversed: correct history | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 9ca871b | Partial: CRMS half passes (reversed repayment kept and marked); portal half not evidenced |
+| FAC-015 | Certified opening shown | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-016 | Uncertified opening not authoritative | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-017 | PDF statement | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-018 | Excel statement | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-019 | Opening and closing reconciled | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-020 | Cross-FAC denied | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: CRMS half passes (another FAC's case is 404); portal half not evidenced |
+| FAC-021 | Manipulated ID denied | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9ca871b | Partial: CRMS half passes (wrong or unknown id answered the same 404); portal half not evidenced |
+| FAC-022 | Unauthorised export denied | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-023 | Large statement bounded | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-024 | Multi-season | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-025 | Multi-currency: no invalid sum | Portal | — | `Portal` | Portal suite | — | Not started |
+| FAC-026 | Duplicate event: no duplicate display | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` (unique DedupKey) | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (sent once; check D on TEST); portal half not evidenced |
+| FAC-027 | Mismatch status shown | Both | A | `RhshfServicingController`, `GetPortal*Handler`, `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch; ServicingReconciliationFixesTests.The_reconciliation_read_lists_open_differences_without_staff_notes | 4d21518, 4343339 | Partial: CRMS half passes (MISMATCH status served); portal half not evidenced |
+| FAC-028 | Write attempt denied | Both | A | `RhshfServicingController`, `GetPortal*Handler` (GET only) | none | 9ca871b | Partial: the servicing endpoints are GET only; no test sends a write; portal half not evidenced |
+| FAC-029 | Replay gives the same snapshot | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| FAC-030 | Access audit | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-01 | FAC users see authorised facilities | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| DOD-02 | Offers not shown as booked loans | Both | A | `RhshfServicingController`, `GetPortal*Handler` (404 without a booked facility) | RepaymentsViewTests.A_case_with_no_booked_loan_shows_no_facility (staff view only) | 05c6dfb | Partial: the portal read for an unbooked case is not tested; portal half not evidenced |
+| DOD-03 | Balances from authoritative sources | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Partial: CRMS half passes (core banking's figures only); portal half not evidenced |
+| DOD-04 | Schedules accurate and versioned | Both | B | `ScheduleVersions` | ScheduleVersionTests | — | Not started |
+| DOD-05 | Cash and grain displayed correctly | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| DOD-06 | Pending distinct from confirmed | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Partial: CRMS half passes (pending kept apart); portal half not evidenced |
+| DOD-07 | Statements reconcile | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
+| DOD-08 | Opening balances certified | Both | D | `HistOnboarding` | StatementFeedTests | — | Not started |
+| DOD-09 | Cross-FAC isolation | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Partial: CRMS half passes (no cross-FAC read); portal half not evidenced |
+| DOD-10 | PDF and Excel correct | Portal | — | `Portal` | Portal suite | — | Not started |
+| DOD-11 | Freshness visible | Both | A | `RhshfServicingController`, `GetPortal*Handler` | none | 9ca871b | Partial: as-of time and stale status are sent, no test forces a stale read; portal half not evidenced |
+| DOD-12 | Automated and staging tests pass | Both | D | `StatementFeed` | UAT | — | Not started |
+| DOD-13 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-017 (#21): portfolio exposure, arrears and recovery dashboards
 
@@ -1394,373 +1545,373 @@ CRMS-owned. Release 1 per the PM: exposure, arrears (DPD ageing, PAR30/PAR90, ap
 and confirmed recovery. Recovery cases, advanced trends and forecasting come later. DPD and arrears
 figures come from core banking's loan arrears data, not a second engine.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| EXP-001 | Approved limit | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| EXP-002 | Drawn: confirmed disbursements ± principal movements | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| EXP-003 | Outstanding principal | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| EXP-004 | Undrawn commitment | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| EXP-005 | Total obligation: principal + posted unpaid interest + approved charges | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| EXP-006 | Due as of date | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| EXP-007 | Overdue after grace | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| EXP-008 | Contingent/unassigned financing separate; unassigned EOP never drawn | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-ATTR | Borrower attribution: RH-SHF FAC + season; CPF approved structure; NAPEIFP ESP; GMP creates no exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-DPD | DPD = max(0, as-of − effective due), grace and business days respected; configurable buckets | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| P-PAR | PARn = principal of facilities with DPD > n ÷ eligible outstanding principal × 100 | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| P-RECOV | Recovery: only confirmed counts; cash, grain, mixed, reversed, unapplied, pending distinct | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| P-METRICS | Collection efficiency, recovery rate, cure rate, roll rate; write-offs separate | BOA | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| P-MOD-A | Executive summary | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-MOD-B | Programme exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-MOD-C | Geography | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-MOD-D | Ageing | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| P-MOD-E | Recovery trends | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| P-MOD-F | Concentration | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-MOD-G | Recovery cases (later release) | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| P-MOD-H | Reconciliation exceptions | CRMS | D | `Portfolio`, `NightlyRecon` | PortfolioExposureTests | Not started |
-| P-MOD-I | Monthly and seasonal trends (later release) | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| P-FILTER | Filters, all resource-scoped | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | Not started |
-| P-SNAP | Reproducible snapshots with watermark, projection and policy version; changes only by restatement | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| P-RECON | Reconciled against LR-005/LR-013; current and stale never mixed | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| P-TBL | Tables: portfolio snapshot, facility risk snapshot, recovery snapshot, recovery case, audit | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| P-API | Summary, exposure, ageing, PAR, recovery, concentration, facility risk, cases, exceptions, trends, exports | CRMS | D | `Portfolio` | OpenApiDocumentTests | Not started |
-| P-ROLES | Programme-scoped roles, masking, controlled exports, no writes | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | Not started |
-| P-PERF | Indexed, paginated, incremental snapshots, background exports, p95 from staging data | CRMS | D | `Portfolio` | Review | Not started |
-| P-FEED | Inbound portal attribute feed keyed by CRMS facility ID (state, LGA, crops, EOPs) | Both | D | `Portfolio` | PortfolioFeedTests | Not started |
-| P-PHASE-1 | Release 1 step 1: exposure by programme | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| P-PHASE-2 | Release 1 step 2: arrears, PAR30/PAR90, approaching due dates | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| P-PHASE-3 | Release 1 step 3: confirmed recovery and reconciliation exceptions | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| PORT-001 | One facility | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-002 | Aggregation | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-003 | Approved but undisbursed: not drawn | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-004 | Partial disbursement | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-005 | Confirmed repayment reduces exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-006 | Pending: unchanged | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-007 | Reversed: restored | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-008 | Grace: not overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| PORT-009 | One-day DPD | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| PORT-010 | 31 days: PAR30 | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| PORT-011 | Partial overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| PORT-012 | PAR numerator uses whole principal | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| PORT-013 | Cash counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| PORT-014 | Grain counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| PORT-015 | Mixed: no double count | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| PORT-016 | Duplicate event: no duplicate recovery | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| PORT-017 | Certified opening included | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-018 | Uncertified held or excluded | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-019 | NAPEIFP ESP attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests | Not started |
-| PORT-020 | CPF attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests | Not started |
-| PORT-021 | RH-SHF season filter | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-022 | Multi-currency | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| PORT-023 | CBS mismatch: exception | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| PORT-024 | Stale: warning | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| PORT-025 | Cross-programme denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | Not started |
-| PORT-026 | Unauthorised export denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | Not started |
-| PORT-027 | Large portfolio | CRMS | D | `Portfolio` | PortfolioPerformanceTests | Not started |
-| PORT-028 | Snapshot replay | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| PORT-029 | Case drill-down | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| PORT-030 | Audit | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | Not started |
-| DOD-01 | Exposure from authoritative data | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| DOD-02 | Approved, drawn, outstanding distinct | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| DOD-03 | Arrears and DPD follow BOA rules | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| DOD-04 | PAR mathematically correct | CRMS | D | `Portfolio` | PortfolioArrearsTests | Not started |
-| DOD-05 | Recoveries not double-counted | CRMS | D | `Portfolio` | PortfolioRecoveryTests | Not started |
-| DOD-06 | Reversals reflected | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| DOD-07 | Opening balances certified | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| DOD-08 | Programme and borrower attribution accurate | CRMS | D | `Portfolio` | PortfolioExposureTests | Not started |
-| DOD-09 | Snapshots reproducible | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| DOD-10 | Reconciliation status and freshness visible | CRMS | D | `Portfolio` | PortfolioSnapshotTests | Not started |
-| DOD-11 | Role-based access enforced | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | Not started |
-| DOD-12 | Reports export correctly | CRMS | D | `Portfolio` | PortfolioExportTests | Not started |
-| DOD-13 | Performance and staging UAT pass | CRMS | D | `Portfolio` | UAT | Not started |
-| DOD-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| EXP-001 | Approved limit | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| EXP-002 | Drawn: confirmed disbursements ± principal movements | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| EXP-003 | Outstanding principal | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| EXP-004 | Undrawn commitment | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| EXP-005 | Total obligation: principal + posted unpaid interest + approved charges | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| EXP-006 | Due as of date | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| EXP-007 | Overdue after grace | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| EXP-008 | Contingent/unassigned financing separate; unassigned EOP never drawn | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-ATTR | Borrower attribution: RH-SHF FAC + season; CPF approved structure; NAPEIFP ESP; GMP creates no exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-DPD | DPD = max(0, as-of − effective due), grace and business days respected; configurable buckets | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| P-PAR | PARn = principal of facilities with DPD > n ÷ eligible outstanding principal × 100 | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| P-RECOV | Recovery: only confirmed counts; cash, grain, mixed, reversed, unapplied, pending distinct | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| P-METRICS | Collection efficiency, recovery rate, cure rate, roll rate; write-offs separate | BOA | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| P-MOD-A | Executive summary | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-MOD-B | Programme exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-MOD-C | Geography | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-MOD-D | Ageing | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| P-MOD-E | Recovery trends | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| P-MOD-F | Concentration | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-MOD-G | Recovery cases (later release) | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| P-MOD-H | Reconciliation exceptions | CRMS | D | `Portfolio`, `NightlyRecon` | PortfolioExposureTests | — | Not started |
+| P-MOD-I | Monthly and seasonal trends (later release) | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| P-FILTER | Filters, all resource-scoped | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
+| P-SNAP | Reproducible snapshots with watermark, projection and policy version; changes only by restatement | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| P-RECON | Reconciled against LR-005/LR-013; current and stale never mixed | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| P-TBL | Tables: portfolio snapshot, facility risk snapshot, recovery snapshot, recovery case, audit | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| P-API | Summary, exposure, ageing, PAR, recovery, concentration, facility risk, cases, exceptions, trends, exports | CRMS | D | `Portfolio` | OpenApiDocumentTests | — | Not started |
+| P-ROLES | Programme-scoped roles, masking, controlled exports, no writes | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
+| P-PERF | Indexed, paginated, incremental snapshots, background exports, p95 from staging data | CRMS | D | `Portfolio` | Review | — | Not started |
+| P-FEED | Inbound portal attribute feed keyed by CRMS facility ID (state, LGA, crops, EOPs) | Both | D | `Portfolio` | PortfolioFeedTests | — | Not started |
+| P-PHASE-1 | Release 1 step 1: exposure by programme | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| P-PHASE-2 | Release 1 step 2: arrears, PAR30/PAR90, approaching due dates | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| P-PHASE-3 | Release 1 step 3: confirmed recovery and reconciliation exceptions | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| PORT-001 | One facility | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-002 | Aggregation | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-003 | Approved but undisbursed: not drawn | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-004 | Partial disbursement | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-005 | Confirmed repayment reduces exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-006 | Pending: unchanged | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-007 | Reversed: restored | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-008 | Grace: not overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| PORT-009 | One-day DPD | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| PORT-010 | 31 days: PAR30 | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| PORT-011 | Partial overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| PORT-012 | PAR numerator uses whole principal | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| PORT-013 | Cash counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| PORT-014 | Grain counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| PORT-015 | Mixed: no double count | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| PORT-016 | Duplicate event: no duplicate recovery | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| PORT-017 | Certified opening included | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-018 | Uncertified held or excluded | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-019 | NAPEIFP ESP attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests | — | Not started |
+| PORT-020 | CPF attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests | — | Not started |
+| PORT-021 | RH-SHF season filter | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-022 | Multi-currency | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| PORT-023 | CBS mismatch: exception | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| PORT-024 | Stale: warning | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| PORT-025 | Cross-programme denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
+| PORT-026 | Unauthorised export denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
+| PORT-027 | Large portfolio | CRMS | D | `Portfolio` | PortfolioPerformanceTests | — | Not started |
+| PORT-028 | Snapshot replay | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| PORT-029 | Case drill-down | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| PORT-030 | Audit | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
+| DOD-01 | Exposure from authoritative data | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| DOD-02 | Approved, drawn, outstanding distinct | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| DOD-03 | Arrears and DPD follow BOA rules | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| DOD-04 | PAR mathematically correct | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| DOD-05 | Recoveries not double-counted | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
+| DOD-06 | Reversals reflected | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| DOD-07 | Opening balances certified | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| DOD-08 | Programme and borrower attribution accurate | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
+| DOD-09 | Snapshots reproducible | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| DOD-10 | Reconciliation status and freshness visible | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
+| DOD-11 | Role-based access enforced | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
+| DOD-12 | Reports export correctly | CRMS | D | `Portfolio` | PortfolioExportTests | — | Not started |
+| DOD-13 | Performance and staging UAT pass | CRMS | D | `Portfolio` | UAT | — | Not started |
+| DOD-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-018 (#22): integration with CRMSQA #1 to #4
 
 Its tests reuse INT-001 onward; quote them as "LR-018 INT-nnn" to tell them from LR-006's.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| L18-REPORT | Per #1 to #4: objective, modules, entities, APIs, events, permissions, migrations, defects, tests, deployment, reuse, changes | CRMS | E | `Assessment` | Review | Not started |
-| L18-SHARED | Shared services: identity, application, assessment, offer, booking, schedules, mirror, posting, reconciliation, MC, audit, notifications | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-POLICY | Programme-specific policies; no programme ledgers | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| L18-BORROWER | Borrower model per programme; receipts never create borrowers | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| L18-IDS | Canonical IDs; never merge borrowers on phone or contact | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| L18-LIFE | Lifecycle mapped to actual CRMS states; offer ≠ booked; booked ≠ drawn | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| L18-S7 | §7 LR-003 integration: no second register | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-S8 | §8 LR-004: generic engine, no programme calculators | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-S9 | §9 LR-005: single projection | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-S10 | §10 LR-006: portal owns EOP/farmer/supply, CRMS owns credit and finance | Both | E | `Lr018Integration` | Review | Not started |
-| L18-S11 | §11 LR-007 to LR-009 | Both | E | `Lr018Integration` | Review | Not started |
-| L18-S12 | §12 LR-010 and LR-011 | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-S13 | §13 LR-012 to LR-014: one approval engine | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-S14 | §14 LR-015 | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-S15 | §15 LR-016 and LR-017 on the same read models | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-DB | Database: duplicates, conflicting IDs, legacy FKs, missing uniques; no drop or rename of financial tables | CRMS | E | `Lr018Integration` | MigrationSafetyTests | Not started |
-| L18-API | API inventory, contract tests, deprecation policy, versioned breaking changes | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | Not started |
-| L18-EVT | Canonical events mapped to existing contracts; no per-programme duplicates | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| L18-SEC | No new user store | CRMS | E | `Lr018Integration` | Review | Not started |
-| L18-SWITCH | Programme and product switches, per-environment rollout, legacy mode, pilot, rollback; never bypass authority | CRMS | E | `Switches`, `Certification` | ActivationGateTests | Not started |
-| L18-RISK1 | `CREDIT_APPROVED` releases supply; trigger move needs decision D1 | BOA | — | `BOA` | Sign-off | Not started |
-| L18-RISK2 | New event families as new types at schemaVersion 1 (portal holds > 1) | CRMS | A | `Events` | RepaymentEventTests | Not started |
-| L18-RISK3 | Portal wording changes to "booked" | Portal | — | `Portal` | Portal suite | Not started |
-| L18-RISK4 | #2 end-to-end proof outstanding (test-case reference to portal) | Both | E | `Lr018Integration` | UAT | Not started |
-| L18-WEBHOOK | Production has never received a CRMS webhook; delivery to be fixed before relying on new families | CRMS | A | `Events` | WebhookDeliveryTests | Not started |
-| INT-001 | #1 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-002 | #2 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-003 | #3 regression | Both | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-004 | #4 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-005 | Identity reused | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-006 | Duplicate borrower mapping prevented | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-007 | Offer ≠ booked | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-008 | Undisbursed: drawn unchanged | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-009 | RH-SHF: correct FAC | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-010 | CPF: correct borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| INT-011 | NAPEIFP: correct ESP | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| INT-012 | GMP references an existing facility | CRMS | E | `GrainOffset` | GrainOffsetTests | Not started |
-| INT-013 | Cash: mirror updated once | CRMS | E | `CashRepayment` | CashRepaymentSimTests | Not started |
-| INT-014 | Grain: mirror updated once | CRMS | E | `GrainOffset` | GrainOffsetSimTests | Not started |
-| INT-015 | Mixed: no over-settlement | CRMS | E | `Reservation` | ReservationRealDbTests | Not started |
-| INT-016 | Duplicate event idempotent | CRMS | E | `Events` | RepaymentEventTests | Not started |
-| INT-017 | Historical: no duplicate facility | CRMS | E | `HistOnboarding` | HistoricalOnboardingRealDbTests | Not started |
-| INT-018 | Self-approval denied | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| INT-019 | Core banking timeout | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| INT-020 | GL mismatch: exception | CRMS | E | `PostingOrchestrator` | GlReadbackTests | Not started |
-| INT-021 | Reversal immutable | CRMS | E | `Corrections` | ReversalTests | Not started |
-| INT-022 | API backward compatibility | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | Not started |
-| INT-023 | Permissions preserved | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-024 | Cross-programme denied | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-025 | Switch off: legacy behaviour (contract off and on) | Both | E | `Switches` | ServicingSwitchTests | Not started |
-| INT-026 | Pilot scoping | CRMS | E | `Switches`, `Certification` | ActivationGateTests | Not started |
-| INT-027 | Restart | CRMS | E | `Lr018Integration` | IntegrationRealDbTests | Not started |
-| INT-028 | Concurrency | CRMS | E | `Lr018Integration` | IntegrationRealDbTests | Not started |
-| INT-029 | Replay | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| INT-030 | Audit | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| L18-UAT | UAT includes the original #1 to #4 acceptance tests | Both | E | `Certification` | UAT | Not started |
-| DOD-01 | #1 to #4 specifications inspected | CRMS | E | `Assessment` | Review | Not started |
-| DOD-02 | Capabilities and ownership documented | CRMS | E | `Assessment` | Review | Not started |
-| DOD-03 | No duplicate borrower or facility authority | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| DOD-04 | No competing repayment ledger | CRMS | E | `Lr018Integration` | Review | Not started |
-| DOD-05 | Existing credit workflows functional | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| DOD-06 | Programme borrower rules preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-07 | Financial events idempotent | CRMS | E | `Events` | RepaymentEventTests | Not started |
-| DOD-08 | CBS/GL integration authoritative | CRMS | E | `PostingOrchestrator` | GlReadbackTests | Not started |
-| DOD-09 | Maker-checker enforced | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-10 | API and database compatibility verified | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | Not started |
-| DOD-11 | Historical FAC integrity preserved | CRMS | E | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-12 | Cross-programme security tested | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| DOD-13 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| L18-REPORT | Per #1 to #4: objective, modules, entities, APIs, events, permissions, migrations, defects, tests, deployment, reuse, changes | CRMS | E | `Assessment` | Review | — | Not started |
+| L18-SHARED | Shared services: identity, application, assessment, offer, booking, schedules, mirror, posting, reconciliation, MC, audit, notifications | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-POLICY | Programme-specific policies; no programme ledgers | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| L18-BORROWER | Borrower model per programme; receipts never create borrowers | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| L18-IDS | Canonical IDs; never merge borrowers on phone or contact | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| L18-LIFE | Lifecycle mapped to actual CRMS states; offer ≠ booked; booked ≠ drawn | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| L18-S7 | §7 LR-003 integration: no second register | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-S8 | §8 LR-004: generic engine, no programme calculators | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-S9 | §9 LR-005: single projection | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-S10 | §10 LR-006: portal owns EOP/farmer/supply, CRMS owns credit and finance | Both | E | `Lr018Integration` | Review | — | Not started |
+| L18-S11 | §11 LR-007 to LR-009 | Both | E | `Lr018Integration` | Review | — | Not started |
+| L18-S12 | §12 LR-010 and LR-011 | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-S13 | §13 LR-012 to LR-014: one approval engine | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-S14 | §14 LR-015 | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-S15 | §15 LR-016 and LR-017 on the same read models | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-DB | Database: duplicates, conflicting IDs, legacy FKs, missing uniques; no drop or rename of financial tables | CRMS | E | `Lr018Integration` | MigrationSafetyTests | — | Not started |
+| L18-API | API inventory, contract tests, deprecation policy, versioned breaking changes | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | — | Not started |
+| L18-EVT | Canonical events mapped to existing contracts; no per-programme duplicates | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| L18-SEC | No new user store | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| L18-SWITCH | Programme and product switches, per-environment rollout, legacy mode, pilot, rollback; never bypass authority | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
+| L18-RISK1 | `CREDIT_APPROVED` releases supply; trigger move needs decision D1 | BOA | — | `BOA` | Sign-off | — | Not started |
+| L18-RISK2 | New event families as new types at schemaVersion 1 (portal holds > 1) | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source (schemaVersion 1) | 4d21518 | Pass (test) |
+| L18-RISK3 | Portal wording changes to "booked" | Portal | — | `Portal` | Portal suite | — | Not started |
+| L18-RISK4 | #2 end-to-end proof outstanding (test-case reference to portal) | Both | E | `Lr018Integration` | UAT | — | Not started |
+| L18-WEBHOOK | Production has never received a CRMS webhook; delivery to be fixed before relying on new families | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | RhshfCallbackDispatcherTests (outbox only) | — | Not done: production delivery waits on the portal pointing at the production CRMS (#10 reply item 1) and a confirmed delivery; no CRMS code change |
+| INT-001 | #1 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-002 | #2 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-003 | #3 regression | Both | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-004 | #4 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-005 | Identity reused | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-006 | Duplicate borrower mapping prevented | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-007 | Offer ≠ booked | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-008 | Undisbursed: drawn unchanged | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-009 | RH-SHF: correct FAC | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-010 | CPF: correct borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| INT-011 | NAPEIFP: correct ESP | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| INT-012 | GMP references an existing facility | CRMS | E | `GrainOffset` | GrainOffsetTests | — | Not started |
+| INT-013 | Cash: mirror updated once | CRMS | E | `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| INT-014 | Grain: mirror updated once | CRMS | E | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| INT-015 | Mixed: no over-settlement | CRMS | E | `Reservation` | ReservationRealDbTests | — | Not started |
+| INT-016 | Duplicate event idempotent | CRMS | E | `Events` | RepaymentEventTests | — | Not started |
+| INT-017 | Historical: no duplicate facility | CRMS | E | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
+| INT-018 | Self-approval denied | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| INT-019 | Core banking timeout | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| INT-020 | GL mismatch: exception | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| INT-021 | Reversal immutable | CRMS | E | `Corrections` | ReversalTests | — | Not started |
+| INT-022 | API backward compatibility | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | — | Not started |
+| INT-023 | Permissions preserved | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-024 | Cross-programme denied | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-025 | Switch off: legacy behaviour (contract off and on) | Both | E | `Switches` | ServicingSwitchTests | — | Not started |
+| INT-026 | Pilot scoping | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
+| INT-027 | Restart | CRMS | E | `Lr018Integration` | IntegrationRealDbTests | — | Not started |
+| INT-028 | Concurrency | CRMS | E | `Lr018Integration` | IntegrationRealDbTests | — | Not started |
+| INT-029 | Replay | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| INT-030 | Audit | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| L18-UAT | UAT includes the original #1 to #4 acceptance tests | Both | E | `Certification` | UAT | — | Not started |
+| DOD-01 | #1 to #4 specifications inspected | CRMS | E | `Assessment` | Review | — | Not started |
+| DOD-02 | Capabilities and ownership documented | CRMS | E | `Assessment` | Review | — | Not started |
+| DOD-03 | No duplicate borrower or facility authority | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-04 | No competing repayment ledger | CRMS | E | `Lr018Integration` | Review | — | Not started |
+| DOD-05 | Existing credit workflows functional | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-06 | Programme borrower rules preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-07 | Financial events idempotent | CRMS | E | `Events` | RepaymentEventTests | — | Not started |
+| DOD-08 | CBS/GL integration authoritative | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| DOD-09 | Maker-checker enforced | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-10 | API and database compatibility verified | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | — | Not started |
+| DOD-11 | Historical FAC integrity preserved | CRMS | E | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-12 | Cross-programme security tested | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-13 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-019 (#23): CPF and NAPEIFP product adapters
 
 One financial engine, many products. Adapters never post and keep no ledger. Two slices with their own
 activation and UAT: slice A CPF first, slice B NAPEIFP (CRMS only unless decision N1 says otherwise).
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| A19-DIFF | CPF vs NAPEIFP differences (applicant, borrower, beneficiaries, repayment, grace, evidence, subsidy) | CRMS | E | `Assessment` | Review | Not started |
-| A19-IFACE | Adapter interface: identity, applicant, borrower, application, product, offer, booking, schedule, repayment, eligibility, reconciliation, notification | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-NOLOAN | Membership never creates a loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-001 | Cooperative mapped to its registration record | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-002 | Member participation and eligibility kept | Both | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-003 | Approved borrower structure; no liability from membership | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-004 | Credit assessment reused | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-005 | Book only approved facilities via LR-003 and core banking | CRMS | E | `ProgrammeAdapters`, `BookingMC` | ProgrammeAdapterTests | Not started |
-| CPF-006 | Harvest-aligned schedules via LR-004 | CRMS | E | `ProgrammeAdapters`, `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| CPF-007 | Configurable principal and interest grace | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-008 | Member-level facilities if BOA approves | BOA | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-009 | Guarantee references are evidence only, never a loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| CPF-010 | Financing, disbursement and repayments reconciled to facilities | CRMS | E | `ProgrammeAdapters`, `NightlyRecon` | NightlyReconTests | Not started |
-| CPF-CFG | Product configuration: crop, cycle, season, tenor, grace, method, frequency, harvest window, channels, attribution | CRMS | E | `ProgrammeAdapters`, `ProductVersions` | ProgrammeAdapterTests | Not started |
-| CPF-ONION | Onions pilot (6-month tenor, 4-month grace, cash) represented by configuration only | BOA | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | Not started |
-| NAP-001 | ESP mapped to its accreditation record | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-002 | ESP is the legal borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-003 | Farmer eligibility and lease-to-own kept; no BOA farmer facility | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-004 | Asset references (solar kits, e-tricycles, others) | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-005 | ESP assessment separate from farmer eligibility | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-006 | Existing booking and core banking | CRMS | E | `ProgrammeAdapters`, `BookingMC` | ProgrammeAdapterTests | Not started |
-| NAP-007 | ESP schedules via LR-004 | CRMS | E | `ProgrammeAdapters`, `ScheduleVersions` | ProgrammeAdapterTests | Not started |
-| NAP-008 | REA subsidy never auto-reduces principal | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-009 | Installation evidence referenced | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| NAP-010 | ESP channels and correctly attributed farmer collections | CRMS | E | `ProgrammeAdapters`, `CashRepayment` | ProgrammeAdapterTests | Not started |
-| NAP-SUBSIDY | Gross cost, entitlement, conditions, KPI completion, claim, receipt and principal treatment tracked separately | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-CANON | Canonical contract IDs; names never keys | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-CHAN | Channels: CPF cash for the onion pilot; NAPEIFP bank/virtual account; grain disabled unless enabled | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-POLICY | Versioned, approved, effective-dated product policy; immutable once used; no hardcoded rates | CRMS | E | `ProductVersions` | ProductVersionTests | Not started |
-| A19-TBL | Tables: adapter configuration, borrower mapping, facility mapping, repayment policy, audit | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-API | Validate applicant, resolve borrower, policy, mapping, offer, facility, schedule, balance, repayment status, exceptions, audit | CRMS | E | `ProgrammeAdapters` | OpenApiDocumentTests | Not started |
-| A19-EVT | Programme events, versioned, idempotent; every webhook carries `programme` and `participantType` | CRMS | E | `ProgrammeAdapters`, `Events` | RepaymentEventTests | Not started |
-| A19-EXC | Exceptions: missing participant, wrong type, duplicate mapping, policy, channel, subsidy, evidence, mismatch | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-SEC | Programme, borrower and facility scope; policy approval; service-to-service auth | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| A19-COOP | Portal sends participant type `COOPERATIVE`; CRMS resolves the legal borrower | Both | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-001 | CPF cooperative mapping | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-002 | Member without facility: no loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-003 | Borrower structure | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-004 | Six-month tenor | CRMS | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | Not started |
-| ADP-005 | Grace | CRMS | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | Not started |
-| ADP-006 | Cash via the shared service | CRMS | E | `ProgrammeAdapters`, `CashRepayment` | CashRepaymentSimTests | Not started |
-| ADP-007 | Guarantee: no loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-008 | ESP mapping | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-009 | Farmer: no BOA loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-010 | Solar asset | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-011 | E-tricycle asset | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-012 | Entitlement: no early principal reduction | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-013 | Subsidy receipt: approved treatment | BOA | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-014 | Virtual account: correct ESP facility | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-015 | Duplicate application idempotent | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | Not started |
-| ADP-016 | Duplicate mapping prevented | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | Not started |
-| ADP-017 | Wrong borrower rejected | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-018 | Wrong programme rejected | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-019 | Missing policy blocked | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-020 | Unapproved policy blocked | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-021 | Grain not enabled: blocked | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-022 | Self-approval denied | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| ADP-023 | Core banking timeout | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| ADP-024 | Reversal via the shared service | CRMS | E | `Corrections` | ReversalTests | Not started |
-| ADP-025 | Cross-programme denied | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| ADP-026 | RH-SHF regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| ADP-027 | #1 to #4 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| ADP-028 | Restart | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | Not started |
-| ADP-029 | Concurrency | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | Not started |
-| ADP-030 | Audit | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| SLICE-A | CPF slice with its own activation and UAT | CRMS | E | `ProgrammeAdapters`, `Switches` | UAT | Not started |
-| SLICE-B | NAPEIFP slice with its own activation and UAT | CRMS | E | `ProgrammeAdapters`, `Switches` | UAT | Not started |
-| DOD-01 | Existing architecture assessed | CRMS | E | `Assessment` | Review | Not started |
-| DOD-02 | Reusable adapters for CPF and NAPEIFP | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-03 | Legal borrower correct | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-04 | No duplicate facility or ledger | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | Not started |
-| DOD-05 | Product policies versioned | CRMS | E | `ProductVersions` | ProductVersionTests | Not started |
-| DOD-06 | CPF agricultural schedules supported | CRMS | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | Not started |
-| DOD-07 | NAPEIFP ESP financing attributed | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-08 | Subsidy accounting follows approved rules | BOA | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-09 | Repayments reuse existing services | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-10 | Maker-checker enforced | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | Not started |
-| DOD-11 | Cross-programme isolation | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | Not started |
-| DOD-12 | RH-SHF functionality intact | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| DOD-13 | Real-database concurrency tests pass | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | Not started |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| A19-DIFF | CPF vs NAPEIFP differences (applicant, borrower, beneficiaries, repayment, grace, evidence, subsidy) | CRMS | E | `Assessment` | Review | — | Not started |
+| A19-IFACE | Adapter interface: identity, applicant, borrower, application, product, offer, booking, schedule, repayment, eligibility, reconciliation, notification | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-NOLOAN | Membership never creates a loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-001 | Cooperative mapped to its registration record | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-002 | Member participation and eligibility kept | Both | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-003 | Approved borrower structure; no liability from membership | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-004 | Credit assessment reused | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-005 | Book only approved facilities via LR-003 and core banking | CRMS | E | `ProgrammeAdapters`, `BookingMC` | ProgrammeAdapterTests | — | Not started |
+| CPF-006 | Harvest-aligned schedules via LR-004 | CRMS | E | `ProgrammeAdapters`, `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| CPF-007 | Configurable principal and interest grace | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-008 | Member-level facilities if BOA approves | BOA | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-009 | Guarantee references are evidence only, never a loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| CPF-010 | Financing, disbursement and repayments reconciled to facilities | CRMS | E | `ProgrammeAdapters`, `NightlyRecon` | NightlyReconTests | — | Not started |
+| CPF-CFG | Product configuration: crop, cycle, season, tenor, grace, method, frequency, harvest window, channels, attribution | CRMS | E | `ProgrammeAdapters`, `ProductVersions` | ProgrammeAdapterTests | — | Not started |
+| CPF-ONION | Onions pilot (6-month tenor, 4-month grace, cash) represented by configuration only | BOA | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | — | Not started |
+| NAP-001 | ESP mapped to its accreditation record | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-002 | ESP is the legal borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-003 | Farmer eligibility and lease-to-own kept; no BOA farmer facility | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-004 | Asset references (solar kits, e-tricycles, others) | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-005 | ESP assessment separate from farmer eligibility | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-006 | Existing booking and core banking | CRMS | E | `ProgrammeAdapters`, `BookingMC` | ProgrammeAdapterTests | — | Not started |
+| NAP-007 | ESP schedules via LR-004 | CRMS | E | `ProgrammeAdapters`, `ScheduleVersions` | ProgrammeAdapterTests | — | Not started |
+| NAP-008 | REA subsidy never auto-reduces principal | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-009 | Installation evidence referenced | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| NAP-010 | ESP channels and correctly attributed farmer collections | CRMS | E | `ProgrammeAdapters`, `CashRepayment` | ProgrammeAdapterTests | — | Not started |
+| NAP-SUBSIDY | Gross cost, entitlement, conditions, KPI completion, claim, receipt and principal treatment tracked separately | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-CANON | Canonical contract IDs; names never keys | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-CHAN | Channels: CPF cash for the onion pilot; NAPEIFP bank/virtual account; grain disabled unless enabled | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-POLICY | Versioned, approved, effective-dated product policy; immutable once used; no hardcoded rates | CRMS | E | `ProductVersions` | ProductVersionTests | — | Not started |
+| A19-TBL | Tables: adapter configuration, borrower mapping, facility mapping, repayment policy, audit | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-API | Validate applicant, resolve borrower, policy, mapping, offer, facility, schedule, balance, repayment status, exceptions, audit | CRMS | E | `ProgrammeAdapters` | OpenApiDocumentTests | — | Not started |
+| A19-EVT | Programme events, versioned, idempotent; every webhook carries `programme` and `participantType` | CRMS | E | `ProgrammeAdapters`, `Events` | RepaymentEventTests | — | Not started |
+| A19-EXC | Exceptions: missing participant, wrong type, duplicate mapping, policy, channel, subsidy, evidence, mismatch | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-SEC | Programme, borrower and facility scope; policy approval; service-to-service auth | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| A19-COOP | Portal sends participant type `COOPERATIVE`; CRMS resolves the legal borrower | Both | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-001 | CPF cooperative mapping | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-002 | Member without facility: no loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-003 | Borrower structure | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-004 | Six-month tenor | CRMS | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | — | Not started |
+| ADP-005 | Grace | CRMS | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | — | Not started |
+| ADP-006 | Cash via the shared service | CRMS | E | `ProgrammeAdapters`, `CashRepayment` | CashRepaymentSimTests | — | Not started |
+| ADP-007 | Guarantee: no loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-008 | ESP mapping | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-009 | Farmer: no BOA loan | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-010 | Solar asset | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-011 | E-tricycle asset | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-012 | Entitlement: no early principal reduction | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-013 | Subsidy receipt: approved treatment | BOA | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-014 | Virtual account: correct ESP facility | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-015 | Duplicate application idempotent | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
+| ADP-016 | Duplicate mapping prevented | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
+| ADP-017 | Wrong borrower rejected | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-018 | Wrong programme rejected | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-019 | Missing policy blocked | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-020 | Unapproved policy blocked | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-021 | Grain not enabled: blocked | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-022 | Self-approval denied | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| ADP-023 | Core banking timeout | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| ADP-024 | Reversal via the shared service | CRMS | E | `Corrections` | ReversalTests | — | Not started |
+| ADP-025 | Cross-programme denied | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| ADP-026 | RH-SHF regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| ADP-027 | #1 to #4 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| ADP-028 | Restart | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
+| ADP-029 | Concurrency | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
+| ADP-030 | Audit | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| SLICE-A | CPF slice with its own activation and UAT | CRMS | E | `ProgrammeAdapters`, `Switches` | UAT | — | Not started |
+| SLICE-B | NAPEIFP slice with its own activation and UAT | CRMS | E | `ProgrammeAdapters`, `Switches` | UAT | — | Not started |
+| DOD-01 | Existing architecture assessed | CRMS | E | `Assessment` | Review | — | Not started |
+| DOD-02 | Reusable adapters for CPF and NAPEIFP | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-03 | Legal borrower correct | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-04 | No duplicate facility or ledger | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
+| DOD-05 | Product policies versioned | CRMS | E | `ProductVersions` | ProductVersionTests | — | Not started |
+| DOD-06 | CPF agricultural schedules supported | CRMS | E | `ProgrammeAdapters` | GoldenMasterLiveIntegration | — | Not started |
+| DOD-07 | NAPEIFP ESP financing attributed | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-08 | Subsidy accounting follows approved rules | BOA | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-09 | Repayments reuse existing services | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-10 | Maker-checker enforced | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
+| DOD-11 | Cross-programme isolation | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
+| DOD-12 | RH-SHF functionality intact | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-13 | Real-database concurrency tests pass | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
 ## LR-020 (#24): release certification and controlled activation
 
 Compilation, unit tests or a staging deploy are never financial acceptance. The release gates are
 GATE-G1 to GATE-G8 here, so they are not confused with LR-013's decisions G1 to G3.
 
-| ID | Meaning | Owner | Wave | Component (planned) | Test | Status |
-|---|---|---|---|---|---|---|
-| L20-TRACE | Traceability register for LR-001 to LR-019 (this document) with branch, commit, migration, contract, test, result, evidence, defect, decision | CRMS | E | `Certification` | Review | Not started |
-| GATE-G1 | Architecture and traceability: every critical requirement maps to a component and a test; switches off by default | CRMS | E | `Certification` | Review | Not started |
-| GATE-G2 | Calculations: golden master within rounding policy; schedule, receipt and principal invariants | Both | E | `Certification`, `ScheduleVersions` | GoldenMasterLiveIntegration | Not started |
-| GATE-G3 | Real-MySQL concurrency: no duplicate booking, repayment, settlement, reversal or opening activation | CRMS | E | `Certification` | AllRealDbSuites | Not started |
-| GATE-G4 | CBS/GL chain programme txn → instruction → CBS → GL → mirror → borrower view; unknowns held | CRMS | E | `Certification`, `PostingOrchestrator` | PostingAuditTraceTests | Not started |
-| GATE-G5 | Security and maker-checker: IC/FC, limits, delegation, bypass, cross-borrower and cross-programme denials | CRMS | E | `Certification`, `ApprovalEngine` | MakerCheckerSecuritySuite | Not started |
-| GATE-G6 | End-to-end UAT scenarios A to J | Both | E | `Certification` | UAT | Not started |
-| GATE-G7 | Operational readiness: config inventory, secrets, monitoring, alerts, queues, backups, runbooks | CRMS | E | `Certification` | Review | Not started |
-| GATE-G8 | BOA sign-off: Technical Lead, Credit Risk, IC, FC, Programme Owner, Release Authority | BOA | — | `BOA` | Sign-off | Not started |
-| E2E-A | RH-SHF cash: facility → schedule → bank → CBS → GL → mirror → FAC dashboard | Both | E | `Certification` | UAT | Not started |
-| E2E-B | GMP grain: batch → e-WR → valuation → allocation → MC → CBS → GL → balance | Both | E | `Certification` | UAT | Not started |
-| E2E-C | Partial GMP: 30 MT, 20 MT to loan, 10 MT to cash | Both | E | `Certification` | UAT | Not started |
-| E2E-D | Mixed: ₦10m due, ₦7m cash, ₦6m grain, ₦3m excess per source, no negative balance | Both | E | `Certification` | UAT | Not started |
-| E2E-E | Historical: reconstruct → IC/FC → activate → new repayment | CRMS | E | `Certification` | UAT | Not started |
-| E2E-F | CPF | CRMS | E | `Certification` | UAT | Not started |
-| E2E-G | NAPEIFP (bank or virtual account) | CRMS | E | `Certification` | UAT | Not started |
-| E2E-H | Reversal → compensation → restoration → notification | Both | E | `Certification` | UAT | Not started |
-| E2E-I | Timeout → Unknown → read-back → resolution | CRMS | E | `Certification` | UAT | Not started |
-| E2E-J | Security denials, audited | Both | E | `Certification` | UAT | Not started |
-| PHASES | Activation phases 0 disabled to 5 monitoring; read-only shadow first; no automatic expansion | CRMS | E | `Switches`, `Certification` | ActivationGateTests | Not started |
-| SW-1 | LoanRepaymentEngineEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-2 | CashRepaymentPostingEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-3 | GrainRepaymentPostingEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-4 | MixedRepaymentEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-5 | HistoricalFacilityOnboardingEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-6 | FinancialReversalEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-7 | CpfRepaymentAdapterEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-8 | NapeifpRepaymentAdapterEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-9 | PortfolioFinancialReportingEnabled | CRMS | A | `Switches` | ServicingSwitchTests | Not started |
-| SW-AUDIT | Each switch records environment, programme, product, scope, approval ref, activated at/by, deactivation and audit | CRMS | E | `Switches`, `Certification` | ActivationGateTests | Not started |
-| EVREG | Evidence register (issue, requirement, test, environment, commit, migration, expected, actual, result, reviewer, date), reproducible | CRMS | E | `Certification` | Review | Not started |
-| SEVERITY | P0 blockers (duplicate posting, wrong balance, unreconciled, MC bypass, ...); no open P0 at activation | BOA | E | `Certification` | Sign-off | Not started |
-| TS-01 | Suite FinancialCalculationGoldenMaster | CRMS | E | `Certification` | GoldenMasterLiveIntegration | Not started |
-| TS-02 | Suite FacilityBookingIntegration | CRMS | E | `Certification` | BookingRealDbTests | Not started |
-| TS-03 | Suite RepaymentAllocation | CRMS | E | `Certification` | TxnReadbackSimTests | Not started |
-| TS-04 | Suite GrainSettlementExclusivity | Both | E | `Certification` | GrainOffsetRealDbTests | Not started |
-| TS-05 | Suite CashRepaymentReconciliation | CRMS | E | `Certification` | CashRepaymentSimTests | Not started |
-| TS-06 | Suite MixedRepaymentConcurrency | CRMS | E | `Certification` | ReservationRealDbTests | Not started |
-| TS-07 | Suite MakerCheckerSecurity | CRMS | E | `Certification` | MakerCheckerSecuritySuite | Not started |
-| TS-08 | Suite CoreBankingPostingContract (simulator ignores Idempotency-Key like the sandbox) | CRMS | E | `Certification` | PostingOrchestratorSimTests | Not started |
-| TS-09 | Suite GeneralLedgerReconciliation | CRMS | E | `Certification` | GlReadbackTests | Not started |
-| TS-10 | Suite FinancialReversal | CRMS | E | `Certification` | ReversalRealDbTests | Not started |
-| TS-11 | Suite HistoricalOpeningBalance | CRMS | E | `Certification` | HistoricalOnboardingRealDbTests | Not started |
-| TS-12 | Suite CrossProgrammeIntegration | CRMS | E | `Certification` | IntegrationRegressionTests | Not started |
-| TS-13 | Suite FinancialActivationGate | CRMS | E | `Certification` | ActivationGateTests | Not started |
-| MIGCTL | Migration controls: inventory, order, staging test, uniques, no history rewrite, no auto-activation, rollback/forward-fix | CRMS | E | `Certification` | MigrationSafetyTests | Not started |
-| L20-INV | Invariants: principal; receipt = applied + unapplied; quantity = cash + offset + unallocated; mixed ≤ eligible; reversal ≤ reversible; debits = credits | Both | E | `Certification` | AllRealDbSuites | Not started |
-| UAT-001 | Offer without booking: no facility | CRMS | E | `Certification` | UAT | Not started |
-| UAT-002 | Booking: one facility | CRMS | E | `Certification` | UAT | Not started |
-| UAT-003 | Duplicate booking prevented | CRMS | E | `Certification` | UAT | Not started |
-| UAT-004 | Amortisation golden master | CRMS | E | `Certification` | UAT | Not started |
-| UAT-005 | Grace | CRMS | E | `Certification` | UAT | Not started |
-| UAT-006 | Cash: one posting | CRMS | E | `Certification` | UAT | Not started |
-| UAT-007 | Duplicate bank callback once | CRMS | E | `Certification` | UAT | Not started |
-| UAT-008 | Grain: one posting | Both | E | `Certification` | UAT | Not started |
-| UAT-009 | Duplicate e-WR quantity blocked | Portal | — | `Portal` | UAT | Not started |
-| UAT-010 | Partial GMP exclusive | Both | E | `Certification` | UAT | Not started |
-| UAT-011 | Mixed: no over-allocation | CRMS | E | `Certification` | UAT | Not started |
-| UAT-012 | Excess cash: approved treatment | CRMS | E | `Certification` | UAT | Not started |
-| UAT-013 | Excess grain: approved reclassification | Both | E | `Certification` | UAT | Not started |
-| UAT-014 | Timeout held | CRMS | E | `Certification` | UAT | Not started |
-| UAT-015 | Duplicate CBS callback once | CRMS | E | `Certification` | UAT | Not started |
-| UAT-016 | Missing GL: hold | CRMS | E | `Certification` | UAT | Not started |
-| UAT-017 | Self-approval denied | CRMS | E | `Certification` | UAT | Not started |
-| UAT-018 | Unauthorised posting denied | CRMS | E | `Certification` | UAT | Not started |
-| UAT-019 | Reversal: compensation | CRMS | E | `Certification` | UAT | Not started |
-| UAT-020 | Duplicate reversal prevented | CRMS | E | `Certification` | UAT | Not started |
-| UAT-021 | Historical opening certified and reconciled | CRMS | E | `Certification` | UAT | Not started |
-| UAT-022 | Duplicate activation prevented | CRMS | E | `Certification` | UAT | Not started |
-| UAT-023 | CPF borrower | CRMS | E | `Certification` | UAT | Not started |
-| UAT-024 | NAPEIFP ESP | CRMS | E | `Certification` | UAT | Not started |
-| UAT-025 | RH-SHF sync status | Both | E | `Certification` | UAT | Not started |
-| UAT-026 | FAC statement | Both | E | `Certification` | UAT | Not started |
-| UAT-027 | PAR/arrears | CRMS | E | `Certification` | UAT | Not started |
-| UAT-028 | Cross-borrower denied | CRMS | E | `Certification` | UAT | Not started |
-| UAT-029 | Cross-programme denied | CRMS | E | `Certification` | UAT | Not started |
-| UAT-030 | Concurrent repayment: no over-settlement | CRMS | E | `Certification` | UAT | Not started |
-| UAT-031 | Restart | CRMS | E | `Certification` | UAT | Not started |
-| UAT-032 | Event replay | Both | E | `Certification` | UAT | Not started |
-| UAT-033 | Switch off: no activation | CRMS | E | `Certification` | UAT | Not started |
-| UAT-034 | Scoped pilot | CRMS | E | `Certification` | UAT | Not started |
-| UAT-035 | Deactivation blocks posting | CRMS | E | `Certification` | UAT | Not started |
-| UAT-036 | Historical replay | CRMS | E | `Certification` | UAT | Not started |
-| UAT-037 | CBS/GL: no differences | CRMS | E | `Certification` | UAT | Not started |
-| UAT-038 | Audit | CRMS | E | `Certification` | UAT | Not started |
-| DLV-A | Traceability matrix | CRMS | E | `Certification` | Review | Not started |
-| DLV-B | Golden-master workbook | Both | E | `Certification` | GoldenMasterLiveIntegration | Not started |
-| DLV-C | Real-MySQL concurrency evidence | CRMS | E | `Certification` | AllRealDbSuites | Not started |
-| DLV-D | CBS/GL contract evidence (simulator) | CRMS | E | `Certification` | PostingOrchestratorSimTests | Not started |
-| DLV-E | Security/MC evidence | CRMS | E | `Certification` | MakerCheckerSecuritySuite | Not started |
-| DLV-F | Staging UAT report | Both | E | `Certification` | UAT | Not started |
-| DLV-G | Production readiness assessment | CRMS | E | `Certification` | Review | Not started |
-| DLV-H | Activation plan | CRMS | E | `Certification` | Review | Not started |
-| DLV-I | Final financial certification (scope, evidence, residual risks) | BOA | — | `BOA` | Sign-off | Not started |
-| DOD-01 | Release-critical requirements traceable | CRMS | E | `Certification` | Review | Not started |
-| DOD-02 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | Not started |
-| DOD-03 | Calculations independently certified | Both | E | `Certification` | GoldenMasterLiveIntegration | Not started |
-| DOD-04 | Balances reconcile to core banking | CRMS | E | `NightlyRecon` | NightlyReconTests | Not started |
-| DOD-05 | GL reconciliation passes | CRMS | E | `PostingOrchestrator` | GlReadbackTests | Not started |
-| DOD-06 | Duplicate posting prevented | CRMS | E | `PostingOrchestrator` | PostingOrchestratorRealDbTests | Not started |
-| DOD-07 | Cash, grain and mixed pass end-to-end UAT | Both | E | `Certification` | UAT | Not started |
-| DOD-08 | Partial GMP settlement enforced | Both | E | `GrainOffset` | GrainOffsetTests | Not started |
-| DOD-09 | Reversals and exception recovery pass | CRMS | E | `Corrections` | ReversalTests | Not started |
-| DOD-10 | Historical openings certified | CRMS | E | `HistOnboarding` | HistoricalOnboardingTests | Not started |
-| DOD-11 | Maker-checker and security pass | CRMS | E | `ApprovalEngine` | MakerCheckerSecuritySuite | Not started |
-| DOD-12 | Real-database concurrency tests pass | CRMS | E | `Certification` | AllRealDbSuites | Not started |
-| DOD-13 | Unknown outcomes handled safely | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | Not started |
-| DOD-14 | Runbooks and monitoring ready | CRMS | E | `Certification` | Review | Not started |
-| DOD-15 | No open P0 in activation scope | CRMS | E | `Certification` | Review | Not started |
-| DOD-16 | Production switches stay off until authorised | CRMS | E | `Switches` | ServicingSwitchTests | Not started |
-| DOD-17 | BOA accepts staging UAT evidence | BOA | — | `BOA` | Sign-off | Not started |
-| DOD-18 | Final production activation separately approved | BOA | — | `BOA` | Sign-off | Not started |
+| ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
+|---|---|---|---|---|---|---|---|
+| L20-TRACE | Traceability register for LR-001 to LR-019 (this document) with branch, commit, migration, contract, test, result, evidence, defect, decision | CRMS | E | `Certification` | Review | — | Not started |
+| GATE-G1 | Architecture and traceability: every critical requirement maps to a component and a test; switches off by default | CRMS | E | `Certification` | Review | — | Not started |
+| GATE-G2 | Calculations: golden master within rounding policy; schedule, receipt and principal invariants | Both | E | `Certification`, `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
+| GATE-G3 | Real-MySQL concurrency: no duplicate booking, repayment, settlement, reversal or opening activation | CRMS | E | `Certification` | AllRealDbSuites | — | Not started |
+| GATE-G4 | CBS/GL chain programme txn → instruction → CBS → GL → mirror → borrower view; unknowns held | CRMS | E | `Certification`, `PostingOrchestrator` | PostingAuditTraceTests | — | Not started |
+| GATE-G5 | Security and maker-checker: IC/FC, limits, delegation, bypass, cross-borrower and cross-programme denials | CRMS | E | `Certification`, `ApprovalEngine` | MakerCheckerSecuritySuite | — | Not started |
+| GATE-G6 | End-to-end UAT scenarios A to J | Both | E | `Certification` | UAT | — | Not started |
+| GATE-G7 | Operational readiness: config inventory, secrets, monitoring, alerts, queues, backups, runbooks | CRMS | E | `Certification` | Review | — | Not started |
+| GATE-G8 | BOA sign-off: Technical Lead, Credit Risk, IC, FC, Programme Owner, Release Authority | BOA | — | `BOA` | Sign-off | — | Not started |
+| E2E-A | RH-SHF cash: facility → schedule → bank → CBS → GL → mirror → FAC dashboard | Both | E | `Certification` | UAT | — | Not started |
+| E2E-B | GMP grain: batch → e-WR → valuation → allocation → MC → CBS → GL → balance | Both | E | `Certification` | UAT | — | Not started |
+| E2E-C | Partial GMP: 30 MT, 20 MT to loan, 10 MT to cash | Both | E | `Certification` | UAT | — | Not started |
+| E2E-D | Mixed: ₦10m due, ₦7m cash, ₦6m grain, ₦3m excess per source, no negative balance | Both | E | `Certification` | UAT | — | Not started |
+| E2E-E | Historical: reconstruct → IC/FC → activate → new repayment | CRMS | E | `Certification` | UAT | — | Not started |
+| E2E-F | CPF | CRMS | E | `Certification` | UAT | — | Not started |
+| E2E-G | NAPEIFP (bank or virtual account) | CRMS | E | `Certification` | UAT | — | Not started |
+| E2E-H | Reversal → compensation → restoration → notification | Both | E | `Certification` | UAT | — | Not started |
+| E2E-I | Timeout → Unknown → read-back → resolution | CRMS | E | `Certification` | UAT | — | Not started |
+| E2E-J | Security denials, audited | Both | E | `Certification` | UAT | — | Not started |
+| PHASES | Activation phases 0 disabled to 5 monitoring; read-only shadow first; no automatic expansion | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
+| SW-1 | LoanRepaymentEngineEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-2 | CashRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-3 | GrainRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-4 | MixedRepaymentEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-5 | HistoricalFacilityOnboardingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-6 | FinancialReversalEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-7 | CpfRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-8 | NapeifpRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-9 | PortfolioFinancialReportingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-AUDIT | Each switch records environment, programme, product, scope, approval ref, activated at/by, deactivation and audit | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
+| EVREG | Evidence register (issue, requirement, test, environment, commit, migration, expected, actual, result, reviewer, date), reproducible | CRMS | E | `Certification` | Review | — | Not started |
+| SEVERITY | P0 blockers (duplicate posting, wrong balance, unreconciled, MC bypass, ...); no open P0 at activation | BOA | E | `Certification` | Sign-off | — | Not started |
+| TS-01 | Suite FinancialCalculationGoldenMaster | CRMS | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
+| TS-02 | Suite FacilityBookingIntegration | CRMS | E | `Certification` | BookingRealDbTests | — | Not started |
+| TS-03 | Suite RepaymentAllocation | CRMS | E | `Certification` | TxnReadbackSimTests | — | Not started |
+| TS-04 | Suite GrainSettlementExclusivity | Both | E | `Certification` | GrainOffsetRealDbTests | — | Not started |
+| TS-05 | Suite CashRepaymentReconciliation | CRMS | E | `Certification` | CashRepaymentSimTests | — | Not started |
+| TS-06 | Suite MixedRepaymentConcurrency | CRMS | E | `Certification` | ReservationRealDbTests | — | Not started |
+| TS-07 | Suite MakerCheckerSecurity | CRMS | E | `Certification` | MakerCheckerSecuritySuite | — | Not started |
+| TS-08 | Suite CoreBankingPostingContract (simulator ignores Idempotency-Key like the sandbox) | CRMS | E | `Certification` | PostingOrchestratorSimTests | — | Not started |
+| TS-09 | Suite GeneralLedgerReconciliation | CRMS | E | `Certification` | GlReadbackTests | — | Not started |
+| TS-10 | Suite FinancialReversal | CRMS | E | `Certification` | ReversalRealDbTests | — | Not started |
+| TS-11 | Suite HistoricalOpeningBalance | CRMS | E | `Certification` | HistoricalOnboardingRealDbTests | — | Not started |
+| TS-12 | Suite CrossProgrammeIntegration | CRMS | E | `Certification` | IntegrationRegressionTests | — | Not started |
+| TS-13 | Suite FinancialActivationGate | CRMS | E | `Certification` | ActivationGateTests | — | Not started |
+| MIGCTL | Migration controls: inventory, order, staging test, uniques, no history rewrite, no auto-activation, rollback/forward-fix | CRMS | E | `Certification` | MigrationSafetyTests | — | Not started |
+| L20-INV | Invariants: principal; receipt = applied + unapplied; quantity = cash + offset + unallocated; mixed ≤ eligible; reversal ≤ reversible; debits = credits | Both | E | `Certification` | AllRealDbSuites | — | Not started |
+| UAT-001 | Offer without booking: no facility | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-002 | Booking: one facility | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-003 | Duplicate booking prevented | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-004 | Amortisation golden master | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-005 | Grace | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-006 | Cash: one posting | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-007 | Duplicate bank callback once | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-008 | Grain: one posting | Both | E | `Certification` | UAT | — | Not started |
+| UAT-009 | Duplicate e-WR quantity blocked | Portal | — | `Portal` | UAT | — | Not started |
+| UAT-010 | Partial GMP exclusive | Both | E | `Certification` | UAT | — | Not started |
+| UAT-011 | Mixed: no over-allocation | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-012 | Excess cash: approved treatment | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-013 | Excess grain: approved reclassification | Both | E | `Certification` | UAT | — | Not started |
+| UAT-014 | Timeout held | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-015 | Duplicate CBS callback once | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-016 | Missing GL: hold | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-017 | Self-approval denied | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-018 | Unauthorised posting denied | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-019 | Reversal: compensation | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-020 | Duplicate reversal prevented | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-021 | Historical opening certified and reconciled | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-022 | Duplicate activation prevented | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-023 | CPF borrower | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-024 | NAPEIFP ESP | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-025 | RH-SHF sync status | Both | E | `Certification` | UAT | — | Not started |
+| UAT-026 | FAC statement | Both | E | `Certification` | UAT | — | Not started |
+| UAT-027 | PAR/arrears | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-028 | Cross-borrower denied | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-029 | Cross-programme denied | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-030 | Concurrent repayment: no over-settlement | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-031 | Restart | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-032 | Event replay | Both | E | `Certification` | UAT | — | Not started |
+| UAT-033 | Switch off: no activation | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-034 | Scoped pilot | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-035 | Deactivation blocks posting | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-036 | Historical replay | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-037 | CBS/GL: no differences | CRMS | E | `Certification` | UAT | — | Not started |
+| UAT-038 | Audit | CRMS | E | `Certification` | UAT | — | Not started |
+| DLV-A | Traceability matrix | CRMS | E | `Certification` | Review | — | Not started |
+| DLV-B | Golden-master workbook | Both | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
+| DLV-C | Real-MySQL concurrency evidence | CRMS | E | `Certification` | AllRealDbSuites | — | Not started |
+| DLV-D | CBS/GL contract evidence (simulator) | CRMS | E | `Certification` | PostingOrchestratorSimTests | — | Not started |
+| DLV-E | Security/MC evidence | CRMS | E | `Certification` | MakerCheckerSecuritySuite | — | Not started |
+| DLV-F | Staging UAT report | Both | E | `Certification` | UAT | — | Not started |
+| DLV-G | Production readiness assessment | CRMS | E | `Certification` | Review | — | Not started |
+| DLV-H | Activation plan | CRMS | E | `Certification` | Review | — | Not started |
+| DLV-I | Final financial certification (scope, evidence, residual risks) | BOA | — | `BOA` | Sign-off | — | Not started |
+| DOD-01 | Release-critical requirements traceable | CRMS | E | `Certification` | Review | — | Not started |
+| DOD-02 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-03 | Calculations independently certified | Both | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
+| DOD-04 | Balances reconcile to core banking | CRMS | E | `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-05 | GL reconciliation passes | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
+| DOD-06 | Duplicate posting prevented | CRMS | E | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
+| DOD-07 | Cash, grain and mixed pass end-to-end UAT | Both | E | `Certification` | UAT | — | Not started |
+| DOD-08 | Partial GMP settlement enforced | Both | E | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-09 | Reversals and exception recovery pass | CRMS | E | `Corrections` | ReversalTests | — | Not started |
+| DOD-10 | Historical openings certified | CRMS | E | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
+| DOD-11 | Maker-checker and security pass | CRMS | E | `ApprovalEngine` | MakerCheckerSecuritySuite | — | Not started |
+| DOD-12 | Real-database concurrency tests pass | CRMS | E | `Certification` | AllRealDbSuites | — | Not started |
+| DOD-13 | Unknown outcomes handled safely | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
+| DOD-14 | Runbooks and monitoring ready | CRMS | E | `Certification` | Review | — | Not started |
+| DOD-15 | No open P0 in activation scope | CRMS | E | `Certification` | Review | — | Not started |
+| DOD-16 | Production switches stay off until authorised | CRMS | E | `Switches` | ServicingSwitchTests | — | Not started |
+| DOD-17 | BOA accepts staging UAT evidence | BOA | — | `BOA` | Sign-off | — | Not started |
+| DOD-18 | Final production activation separately approved | BOA | — | `BOA` | Sign-off | — | Not started |
 
 ---
 
