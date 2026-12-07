@@ -286,6 +286,15 @@ public enum ServicingExceptionType
     CashRecordMissing,
     /// <summary>Core banking holds a CRMS cash repayment that no bank statement line or suspense item accounts for.</summary>
     CashPostingWithoutBankCredit,
+
+    // Mixed cash and grain repayment (CRMS-LR-011 MX-H, MIX-029). Subject key MIX:{reservation or case id}:{type}.
+    /// <summary>A repayment reservation has held room on the loan past the alert time without reaching core banking.</summary>
+    MixedReservationStale,
+    /// <summary>A consumed reservation and what core banking applied for it differ (amount, or no posting at all).</summary>
+    MixedReservationMismatch,
+    /// <summary>The reservations active on the loan add up to more than core banking says it now owes (a teller or the
+    /// nightly debit got there first): the postings wait and the sources are cut or held.</summary>
+    MixedReservationOverCap,
 }
 
 public enum ServicingExceptionSeverity

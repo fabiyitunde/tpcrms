@@ -11,6 +11,7 @@ public static class ServicingPolicyKeys
     public const string BackdatingAllowed = nameof(BackdatingAllowed);
     public const string ReservationPriority = nameof(ReservationPriority);
     public const string RhshfDebitWindow = nameof(RhshfDebitWindow);
+    public const string RhshfDebitWindowHours = nameof(RhshfDebitWindowHours);
     public const string ExcessGrain = nameof(ExcessGrain);
     public const string BalanceFreshnessHours = nameof(BalanceFreshnessHours);
     public const string ArrearsBuckets = nameof(ArrearsBuckets);
@@ -23,6 +24,7 @@ public static class ServicingPolicyKeys
     public const string CpfBorrower = nameof(CpfBorrower);
     public const string NapeifpBorrower = nameof(NapeifpBorrower);
     public const string HistoricalCutoverDate = nameof(HistoricalCutoverDate);
+    public const string ReservationStaleHours = nameof(ReservationStaleHours);
 
     // Money approvals (CRMS-LR-012). None has a default: BOA sets each one, and until then it is unset.
     public const string ApprovalEscalationThreshold = nameof(ApprovalEscalationThreshold);
@@ -59,6 +61,10 @@ public static class ServicingPolicyKeys
         new(RhshfDebitWindow, "RH-SHF debit window",
             "Hold CRMS postings on RH-SHF loans while core banking's nightly standing-instruction debit runs.",
             typeof(bool), "true"),
+        new(RhshfDebitWindowHours, "RH-SHF debit window hours (Lagos time)",
+            "When core banking's nightly standing-instruction debit may run, as HH:mm-HH:mm Lagos time. While RH-SHF debit window is on, " +
+            "no grain offset is reserved or posted on a loan with an instalment due today or earlier inside these hours (CRMS-LR-011 Dec 4).",
+            typeof(string), "\"22:00-06:00\""),
         new(ExcessGrain, "Excess grain",
             "What happens to grain worth more than the loan can take: cut the quantity to fit and hold the rest.",
             typeof(string), "\"CutAndHold\"", ["CutAndHold"]),
@@ -95,6 +101,10 @@ public static class ServicingPolicyKeys
         new(HistoricalCutoverDate, "Historical cut-over date",
             "Loans booked before this date are onboarded as historical facilities. Not set until the bank decides it.",
             typeof(DateOnly?), "null"),
+        new(ReservationStaleHours, "Repayment reservation alert (hours)",
+            "A repayment reservation held on a loan for longer than this without reaching core banking is raised in the exception register " +
+            "and holds the loan's settlement (CRMS-LR-011 MX-H).",
+            typeof(int), "72"),
         new(ApprovalEscalationThreshold, "Approval escalation threshold (NGN)",
             "Any money action the approval matrix gives fewer than four stages needs all four (IC maker, IC checker, FC maker, FC checker) when its amount is above this. " +
             "Not set until BOA decides it; while unset, nothing is escalated by amount.",

@@ -71,6 +71,9 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.DrawdownConfirmed => "FACILITY_DRAWDOWN_CONFIRMED",
         RhshfCallbackEventType.FacilityReconciled => "FACILITY_RECONCILED",
         RhshfCallbackEventType.PostingStatusChanged => "POSTING_STATUS_CHANGED",
+        RhshfCallbackEventType.RepaymentReserved => "REPAYMENT_RESERVED",
+        RhshfCallbackEventType.ExcessValueDetected => "REPAYMENT_EXCESS_DETECTED",
+        RhshfCallbackEventType.ExcessValueResolved => "REPAYMENT_EXCESS_RESOLVED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 
