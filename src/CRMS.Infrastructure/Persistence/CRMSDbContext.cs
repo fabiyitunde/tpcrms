@@ -277,6 +277,13 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<SV.FacilityReservationLedger> FacilityReservationLedgers => Set<SV.FacilityReservationLedger>();
     public DbSet<SV.ExcessValueCase> ExcessValueCases => Set<SV.ExcessValueCase>();
     public DbSet<SV.MixedRepaymentAudit> MixedRepaymentAudits => Set<SV.MixedRepaymentAudit>();
+    // GMP batch classification and settlement exclusivity (CRMS-LR-007): the portal's grain allocations with their
+    // messages and audit (both appended to a loaded allocation, so both are in the flip below), the exclusivity register
+    // per economic quantity. The per-loan reservations are mixed repayment's (above).
+    public DbSet<Domain.Aggregates.Grain.GrainAllocation> GrainAllocations => Set<Domain.Aggregates.Grain.GrainAllocation>();
+    public DbSet<Domain.Aggregates.Grain.GrainAllocationMessage> GrainAllocationMessages => Set<Domain.Aggregates.Grain.GrainAllocationMessage>();
+    public DbSet<Domain.Aggregates.Grain.GrainAllocationAudit> GrainAllocationAudits => Set<Domain.Aggregates.Grain.GrainAllocationAudit>();
+    public DbSet<Domain.Aggregates.Grain.GrainQuantityLedger> GrainQuantityLedgers => Set<Domain.Aggregates.Grain.GrainQuantityLedger>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -292,6 +299,21 @@ public class CRMSDbContext : DbContext, IUnitOfWork
         // EF Core attaches new entities discovered through collection navigations with non-default
         // GUID keys as Modified (not Added), generating UPDATE for non-existent rows.
         // These types are immutable (append-only), so Modified state always means a new record.
+        // A grain allocation's messages and audit rows are appended to a loaded allocation and never edited (CRMS-LR-007),
+        // except a message's answer, written in the same save as the message itself.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Grain.GrainAllocationMessage>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            var existsInDb = await GrainAllocationMessages.AnyAsync(m => m.Id == entry.Entity.Id, cancellationToken);
+            if (!existsInDb)
+                entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Grain.GrainAllocationAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+
         foreach (var entry in ChangeTracker.Entries<NA.NampStatusHistory>()
             .Where(e => e.State == EntityState.Modified))
         {

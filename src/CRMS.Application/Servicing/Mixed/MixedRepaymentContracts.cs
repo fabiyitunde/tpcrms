@@ -18,6 +18,11 @@ namespace CRMS.Application.Servicing.Mixed;
 /// <param name="AllowPartial">Whether less than asked may be reserved (grain is cut and the rest held, M2). When false and
 /// the loan cannot take all of it, nothing is reserved.</param>
 /// <param name="ArrivedAt">When the source arrived, for ordering sources that arrive together (M3).</param>
+/// <param name="EnablingSwitch">The switch that lets this channel reserve (FinancialSwitchNames). MixedRepaymentEnabled when
+/// not named; the GMP grain allocation intake (CRMS-LR-007) names GrainRepaymentPostingEnabled, so grain offsets share this
+/// one ledger whether or not mixed repayment is on.</param>
+/// <param name="Fit">The most of what is left on the loan this source can take in whole units: grain is cut to whole
+/// kilograms (M2), so the reserved amount is exactly the value of the tonnes that go to the loan. Never more than given.</param>
 public sealed record ReservationRequest(
     ReservationChannel Channel,
     string SourceKey,
@@ -31,7 +36,22 @@ public sealed record ReservationRequest(
     bool AllowPartial = true,
     string? GroupReference = null,
     DateTime? ArrivedAt = null,
-    string? CorrelationId = null);
+    string? CorrelationId = null,
+    string? EnablingSwitch = null,
+    Func<decimal, decimal>? Fit = null);
+
+/// <summary>Why nothing (or less) was reserved, for callers that act on the reason (the grain intake holds its tonnes by it).</summary>
+public static class ReservationHoldCodes
+{
+    public const string DebitWindow = "DEBIT_WINDOW";
+    public const string BalanceUnavailable = "BALANCE_UNAVAILABLE";
+    public const string LoanOnHold = "LOAN_ON_HOLD";
+    public const string NothingFits = "NOTHING_FITS";
+    public const string NotVerified = "NOT_VERIFIED";
+    public const string Currency = "CURRENCY";
+    public const string NoSplit = "NO_SPLIT";
+    public const string Race = "RACE";
+}
 
 public enum ReservationDecision
 {
@@ -53,11 +73,13 @@ public sealed record ReservationOutcome(
     ExcessValueCase? Excess,
     decimal ReservedAmount,
     decimal ExcessAmount,
-    string Message)
+    string Message,
+    string? HoldCode = null)
 {
     public bool Accepted => Decision is ReservationDecision.Reserved or ReservationDecision.Partial or ReservationDecision.Duplicate;
 
-    public static ReservationOutcome No(ReservationDecision decision, string message) => new(decision, null, null, 0, 0, message);
+    public static ReservationOutcome No(ReservationDecision decision, string message, string? holdCode = null) =>
+        new(decision, null, null, 0, 0, message, holdCode);
 }
 
 /// <summary>Who may do what with mixed repayments (CRMS-LR-011 §14). An administrator role gives nothing here.</summary>

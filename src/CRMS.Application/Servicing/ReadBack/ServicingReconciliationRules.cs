@@ -54,7 +54,10 @@ public static class ServicingReconciliationRules
         // The mixed-repayment checks (CRMS-LR-011 MX-H) are the coordination's: the read-back never looks at reservations,
         // so its not finding one again proves nothing. They clear when the coordination finds the condition cured, or a
         // person resolves them.
-        && !IsMixedRepaymentCheck(type);
+        && !IsMixedRepaymentCheck(type)
+        // A GMP allocation's differences (CRMS-LR-007) are found by the grain intake and its worker, never by the read-back:
+        // a read not finding one again proves nothing. The grain offset service clears them itself, or a person resolves them.
+        && !ServicingExceptionScopes.QuantityScoped(type);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);

@@ -50,7 +50,10 @@ public record ServicingPortalEnvelope(
     /// <summary>REPAYMENT_RESERVED (CRMS-LR-011 Stage D): the room a repayment source was given on the loan.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalReservationPayload? Reservation = null,
     /// <summary>REPAYMENT_EXCESS_DETECTED and REPAYMENT_EXCESS_RESOLVED (CRMS-LR-011 Stage G).</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalExcessPayload? Excess = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalExcessPayload? Excess = null,
+    /// <summary>REPAYMENT_RECEIVED, REPAYMENT_HELD and REPAYMENT_REJECTED (CRMS-LR-007): a grain allocation's standing.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Grain.PortalGrainAllocationPayload? GrainAllocation = null);
+
 
 /// <summary>
 /// A repayment source's reservation on the loan (CRMS-LR-011): what it asked for, what the loan could take, in which order

@@ -66,6 +66,10 @@
                 <span class="material-symbols-outlined nav-item-icon">account_balance</span>
                 @if (!Collapsed) { <span class="nav-item-text">Posting queue</span> }
             </NavLink>
+            <NavLink href="/servicing/grain" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">agriculture</span>
+                @if (!Collapsed) { <span class="nav-item-text">Grain intake</span> }
+            </NavLink>
         }
         @if (CanViewPostingMappings)
         {

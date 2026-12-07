@@ -12,6 +12,7 @@ public static class ServicingPolicyKeys
     public const string ReservationPriority = nameof(ReservationPriority);
     public const string RhshfDebitWindow = nameof(RhshfDebitWindow);
     public const string RhshfDebitWindowHours = nameof(RhshfDebitWindowHours);
+    public const string GrainPendingAlertHours = nameof(GrainPendingAlertHours);
     public const string ExcessGrain = nameof(ExcessGrain);
     public const string BalanceFreshnessHours = nameof(BalanceFreshnessHours);
     public const string ArrearsBuckets = nameof(ArrearsBuckets);
@@ -101,6 +102,10 @@ public static class ServicingPolicyKeys
         new(ReservationStaleHours, "Repayment reservation alert (hours)",
             "A repayment reservation held on a loan for longer than this without reaching core banking is raised in the exception register " +
             "and holds the loan's settlement (CRMS-LR-011 MX-H).",
+            typeof(int), "72"),
+        new(GrainPendingAlertHours, "Grain allocation pending alert (hours)",
+            "A grain offset reserved but not posted, or an ordinary sale the portal has not confirmed paid, for longer than this is raised " +
+            "in the exception register (CRMS-LR-007 §10).",
             typeof(int), "72"),
         new(ApprovalEscalationThreshold, "Approval escalation threshold (NGN)",
             "Any money action the approval matrix gives fewer than four stages needs all four (IC maker, IC checker, FC maker, FC checker) when its amount is above this. " +

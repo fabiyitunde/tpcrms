@@ -66,6 +66,13 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
     private Task<bool> EnabledAsync(CreditFacility f, CancellationToken ct) =>
         _switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
+    /// <summary>The per-loan reservation ledger is in use on this loan: mixed repayment is on, or GMP grain offsets
+    /// (CRMS-LR-007) reserve through it while GrainRepaymentPostingEnabled is on. The orchestrator's send-time checks (the
+    /// room reserved ahead, the debit window) apply whenever the ledger is in use.</summary>
+    private async Task<bool> LedgerInUseAsync(CreditFacility f, CancellationToken ct) =>
+        await EnabledAsync(f, ct)
+        || await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
+
     // ── Stage E: the component goes to core banking through the orchestrator ──────────────────────
 
     /// <summary>
@@ -292,7 +299,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
 
     public async Task<decimal> ReservedAheadAsync(FinancialPostingInstruction instruction, CreditFacility facility, CancellationToken ct = default)
     {
-        if (!await EnabledAsync(facility, ct)) return 0m;
+        if (!await LedgerInUseAsync(facility, ct)) return 0m;
         var reservations = await _repo.GetReservationsAsync(facility.Id, ct);
         var own = reservations.FirstOrDefault(r => r.PostingInstructionId == instruction.Id);
         var ahead = 0m;
@@ -313,7 +320,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
         CancellationToken ct = default)
     {
         var grain = instruction.TransactionType == FinancialTransactionType.GrainOffset || instruction.Component == PostingComponent.Grain;
-        if (!grain || facility.Track != FacilityTrack.Rhshf || !await EnabledAsync(facility, ct)) return null;
+        if (!grain || facility.Track != FacilityTrack.Rhshf || !await LedgerInUseAsync(facility, ct)) return null;
         if (!await _policy.GetAsync<bool>(ServicingPolicyKeys.RhshfDebitWindow, ct)) return null;
         var hours = await _policy.GetAsync<string>(ServicingPolicyKeys.RhshfDebitWindowHours, ct);
         return RepaymentWindow.InWindow(Now, hours) && RepaymentWindow.InstalmentDue(loan, Now)
