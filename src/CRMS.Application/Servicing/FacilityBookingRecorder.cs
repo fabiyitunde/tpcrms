@@ -18,7 +18,9 @@ public record FacilityBorrowerIdentifiers(string? Bvn, string? Nin, IReadOnlyLis
 /// <para>
 /// Neither call can stop or fail a booking. The case's own record of the booking is saved first, by
 /// the path itself, exactly as before; the facility is saved after it, separately, and a failure there
-/// is logged and left for the startup back-fill to repair. Money that moved is never reported as a
+/// is logged and left for the startup back-fill to repair: it adds the facility of a disbursed loan
+/// that has none, and completes one left holding no loan (recorded as failed, say) once the case shows
+/// the loan disbursed. Money that moved is never reported as a
 /// failure because the CRMS's new record of it could not be written.
 /// </para>
 /// </summary>
@@ -163,6 +165,9 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
                        ?? await _facilities.GetByReferenceAsync(origin.FacilityReference, ct);
             if (facility is null)
             {
+                if (!CreditFacility.NormaliseCurrency(origin.Currency).Valid)
+                    _logger.LogWarning("Facility {Reference}: currency '{Currency}' is not a three-letter code; NGN is recorded.",
+                        origin.FacilityReference, origin.Currency);
                 var created = CreditFacility.Create(origin);
                 if (created.IsFailure)
                 {
@@ -199,7 +204,7 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex,
-                "Facility {Reference}: booking attempt ({Outcome}, loan {LoanId}) could not be recorded. The case's own record stands; the startup back-fill will add a disbursed loan's facility.",
+                "Facility {Reference}: booking attempt ({Outcome}, loan {LoanId}) could not be recorded. The case's own record stands; once the case shows the loan disbursed, the startup back-fill adds its facility, or completes one left holding no loan.",
                 origin.FacilityReference, attempt.Outcome, attempt.CbsLoanId);
             if (facility is not null)
                 _facilities.Forget(facility);

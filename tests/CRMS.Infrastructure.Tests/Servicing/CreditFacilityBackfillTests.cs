@@ -97,6 +97,51 @@ public class CreditFacilityBackfillTests
     }
 
     [Fact]
+    public async Task AFacilityLeftHoldingNoLoan_IsCompletedFromTheDisbursedCase_OnlyWhereEmpty_AndOnce()
+    {
+        var db = await SeededAsync(nameof(AFacilityLeftHoldingNoLoan_IsCompletedFromTheDisbursedCase_OnlyWhereEmpty_AndOnce));
+        var namp = await db.NampApplications.SingleAsync();
+        var failed = CreditFacility.Create(FacilityOrigins.ForNamp(namp, null)).Value;
+        failed.RecordAttempt(FacilityBookingAttemptFactory.FromFailure("Core Banking unavailable", Guid.NewGuid(), null));
+        db.CreditFacilities.Add(failed);
+        await db.SaveChangesAsync();
+        Assert.Equal(CreditFacilityStatus.BookingFailed, failed.Status);
+        var approved = failed.ApprovedAmount;
+
+        await CreditFacilityBackfill.RunAsync(db, NullLogger.Instance);
+        await CreditFacilityBackfill.RunAsync(db, NullLogger.Instance);
+
+        var stored = await db.CreditFacilities.Include(f => f.Attempts).AsNoTracking().SingleAsync(f => f.Track == FacilityTrack.Namp);
+        Assert.Equal(failed.Id, stored.Id);
+        Assert.Equal(CreditFacilityStatus.Active, stored.Status);
+        Assert.Equal(9002, stored.CbsLoanId);
+        Assert.Equal("LN-009002", stored.CbsLoanAccountNumber);
+        Assert.NotNull(stored.DisbursementDate);
+        Assert.NotNull(stored.BookingDate);
+        Assert.Equal(approved, stored.ApprovedAmount);
+        Assert.Equal([FacilityBookingOutcome.Failed, FacilityBookingOutcome.BackFilled],
+            stored.Attempts.OrderBy(a => a.AttemptNumber).Select(a => a.Outcome));
+        Assert.Equal(3, await db.CreditFacilities.CountAsync());
+    }
+
+    [Fact]
+    public async Task ACaseCurrencyThatIsNotAThreeLetterCode_IsRecordedAsNaira_AndTheRestStillBackFill()
+    {
+        var db = FacilityTestCases.NewDb(nameof(ACaseCurrencyThatIsNotAThreeLetterCode_IsRecordedAsNaira_AndTheRestStillBackFill));
+        var rhshf = FacilityTestCases.RhshfDisbursed(9001, "LN-009001");
+        FacilityTestCases.Set(rhshf, nameof(rhshf.Currency), "Naira");
+        db.RhshfCreditProfiles.Add(rhshf);
+        db.NampApplications.Add(FacilityTestCases.NampDisbursed("NAMP-2026-0001", 9002, "LN-009002"));
+        await db.SaveChangesAsync();
+
+        await CreditFacilityBackfill.RunAsync(db, NullLogger.Instance);
+
+        var facilities = await db.CreditFacilities.ToListAsync();
+        Assert.Equal(2, facilities.Count);
+        Assert.Equal(CreditFacility.DefaultCurrency, facilities.Single(f => f.Track == FacilityTrack.Rhshf).Currency);
+    }
+
+    [Fact]
     public async Task ALoanIdAlreadyHeldElsewhere_IsSkipped_NotGuessedAt()
     {
         var db = FacilityTestCases.NewDb(nameof(ALoanIdAlreadyHeldElsewhere_IsSkipped_NotGuessedAt));

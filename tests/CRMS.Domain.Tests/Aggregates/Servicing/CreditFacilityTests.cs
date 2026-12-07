@@ -182,4 +182,16 @@ public class CreditFacilityTests
     [InlineData("0123456789", "******6789")]
     public void Mask_ShowsOnlyTheLastFour(string? account, string? expected) =>
         Assert.Equal(expected, CreditFacility.Mask(account));
+
+    [Theory]
+    [InlineData("NGN", "NGN", true)]
+    [InlineData(" ngn ", "NGN", true)]
+    [InlineData("usd", "USD", true)]
+    [InlineData("NGN - Naira", "NGN", true)]
+    [InlineData("Naira", "NGN", false)]
+    [InlineData("N", "NGN", false)]
+    [InlineData("", "NGN", false)]
+    [InlineData(null, "NGN", false)]
+    public void Currency_IsAThreeLetterCode_OrNaira(string? given, string code, bool valid) =>
+        Assert.Equal((code, valid), CreditFacility.NormaliseCurrency(given));
 }

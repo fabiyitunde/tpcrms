@@ -141,7 +141,7 @@ public class CreditFacility : AggregateRoot
             ProductId = origin.ProductId,
             CbsProductId = origin.CbsProductId,
             ProductCode = origin.ProductCode,
-            Currency = origin.Currency.Trim().ToUpperInvariant(),
+            Currency = NormaliseCurrency(origin.Currency).Code,
             ApprovedAmount = origin.ApprovedAmount,
             FacilityLimit = origin.FacilityLimit > 0 ? origin.FacilityLimit : origin.ApprovedAmount,
             RepaymentAccountRef = account,
@@ -150,6 +150,23 @@ public class CreditFacility : AggregateRoot
             UpdatedAt = DateTime.UtcNow,
             Version = 1,
         });
+    }
+
+    public const string DefaultCurrency = "NGN";
+
+    /// <summary>
+    /// The facility's currency as a three-letter ISO code, which is all its column holds. A case's own
+    /// currency field allows more ("ngn ", "NGN - Naira"): it is trimmed and upper-cased, and its leading
+    /// three letters taken when they stand alone. Anything else is recorded as NGN, and
+    /// <c>Valid</c> is false so the caller can log it.
+    /// </summary>
+    public static (string Code, bool Valid) NormaliseCurrency(string? currency)
+    {
+        var value = (currency ?? string.Empty).Trim().ToUpperInvariant();
+        var letters = 0;
+        while (letters < value.Length && value[letters] is >= 'A' and <= 'Z')
+            letters++;
+        return letters == 3 ? (value[..3], true) : (DefaultCurrency, false);
     }
 
     /// <summary>The last four digits, the rest starred: what the portal may show the FAC.</summary>
