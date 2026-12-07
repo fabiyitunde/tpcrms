@@ -163,7 +163,7 @@ public class FacilityBookingGate : IFacilityBookingGate
                 "Someone else changed this booking a moment ago. Reload the case to see where it stands. Nothing has been sent to Core Banking.");
 
         if (_events is not null)
-            await _events.RaiseAsync(facility, RhshfCallbackEventType.FacilityBookingSubmitted, booking, ct: ct);
+            await _events.RaiseAsync(facility, RhshfCallbackEventType.BookingSubmitted, booking, ct: ct);
 
         var progressive = booking.DrawdownBasis == FacilityDrawdownBasis.Progressive
                           && await _switches.IsOnAsync(FinancialSwitchNames.FacilityPartialDrawdowns, programme, facility.ProductCode, ct);

@@ -162,7 +162,7 @@ public class RaiseFacilityBookingRequestHandler : IRequestHandler<RaiseFacilityB
         await _uow.SaveChangesAsync(ct);
 
         if (_events is not null)
-            await _events.RaiseAsync(facility, RhshfCallbackEventType.FacilityBookingRequested, booking, ct: ct);
+            await _events.RaiseAsync(facility, RhshfCallbackEventType.BookingRequested, booking, ct: ct);
         return ApplicationResult<FacilityBookingRequestDto>.Success(FacilityBookingRequestDto.From(booking));
     }
 
@@ -272,7 +272,7 @@ public class DecideFacilityBookingRequestHandler : IRequestHandler<DecideFacilit
             return Fail("Someone else changed this booking request a moment ago. Reload it.");
 
         if (_events is not null && booking.Status == FacilityBookingRequestStatus.Approved)
-            await _events.RaiseAsync(facility, RhshfCallbackEventType.FacilityBookingApproved, booking, ct: ct);
+            await _events.RaiseAsync(facility, RhshfCallbackEventType.BookingApproved, booking, ct: ct);
         return ApplicationResult<FacilityBookingRequestDto>.Success(FacilityBookingRequestDto.From(booking));
     }
 }

@@ -344,7 +344,7 @@ public class FacilityDrawdownExecution :
             var counted = facility.ConfirmDrawdown(d.Id, tx.Id, tx.Date, tx.Amount, now);
             await _uow.SaveChangesAsync(ct);
             if (counted && _events is not null)
-                await _events.RaiseAsync(facility, RhshfCallbackEventType.FacilityDrawdownConfirmed, null, drawdown: d, ct: ct);
+                await _events.RaiseAsync(facility, RhshfCallbackEventType.DrawdownConfirmed, null, drawdown: d, ct: ct);
             return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
         }
 

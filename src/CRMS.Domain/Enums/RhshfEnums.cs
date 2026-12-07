@@ -342,13 +342,14 @@ public enum RhshfCallbackEventType
     ScheduleIssued,
     ScheduleAmended,
     /// <summary>The booking lifecycle (CRMS-LR-003 EVT-BK). Raised only while both FacilityBookingEvents and
-    /// ServicingPortalEventsEnabled are on. LoanFacilityBooked is FacilityBooked above.</summary>
-    FacilityBookingRequested,
-    FacilityBookingApproved,
-    FacilityBookingSubmitted,
-    FacilityBookingFailed,
-    FacilityBookingReconciliationRequired,
-    FacilityDrawdownConfirmed,
+    /// ServicingPortalEventsEnabled are on. LoanFacilityBooked is FacilityBooked above. Names kept within the 20
+    /// characters RhshfCallbackAttempts.EventType holds; the portal sees FACILITY_BOOKING_* (ToExternalEventType).</summary>
+    BookingRequested,
+    BookingApproved,
+    BookingSubmitted,
+    BookingFailed,
+    BookingReconRequired,
+    DrawdownConfirmed,
     FacilityReconciled,
 }
 

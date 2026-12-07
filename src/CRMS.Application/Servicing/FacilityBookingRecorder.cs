@@ -241,8 +241,8 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
                 return;
             var type = request.Status switch
             {
-                FacilityBookingRequestStatus.Failed => RhshfCallbackEventType.FacilityBookingFailed,
-                FacilityBookingRequestStatus.PendingReconciliation => RhshfCallbackEventType.FacilityBookingReconciliationRequired,
+                FacilityBookingRequestStatus.Failed => RhshfCallbackEventType.BookingFailed,
+                FacilityBookingRequestStatus.PendingReconciliation => RhshfCallbackEventType.BookingReconRequired,
                 _ => (RhshfCallbackEventType?)null,
             };
             if (type is { } t)

@@ -37,8 +37,8 @@ public class FacilityEventTests
 
         var events = await h.PortalEventsAsync();
         var types = events.Select(e => e.EventType).ToList();
-        Assert.Equal([RhshfCallbackEventType.FacilityBookingRequested, RhshfCallbackEventType.FacilityBookingApproved,
-            RhshfCallbackEventType.FacilityBookingSubmitted], types.Where(t => ServicingPortalEvent.FamilyOf(t) == ServicingPortalEventFamily.Booking).ToList());
+        Assert.Equal([RhshfCallbackEventType.BookingRequested, RhshfCallbackEventType.BookingApproved,
+            RhshfCallbackEventType.BookingSubmitted], types.Where(t => ServicingPortalEvent.FamilyOf(t) == ServicingPortalEventFamily.Booking).ToList());
         Assert.Equal([1, 2, 3], events.Select(e => e.FamilyVersion).ToList());
         Assert.Equal(events.Count, events.Select(e => e.EventId).Distinct().Count());
 
@@ -77,9 +77,9 @@ public class FacilityEventTests
 
         var types = (await h.PortalEventsAsync()).Select(e => e.EventType).ToList();
 
-        Assert.Contains(RhshfCallbackEventType.FacilityBookingReconciliationRequired, types);
+        Assert.Contains(RhshfCallbackEventType.BookingReconRequired, types);
         Assert.Contains(RhshfCallbackEventType.FacilityReconciled, types);
-        Assert.Single(types, t => t == RhshfCallbackEventType.FacilityBookingReconciliationRequired);
+        Assert.Single(types, t => t == RhshfCallbackEventType.BookingReconRequired);
     }
 
     [Fact]
@@ -103,11 +103,11 @@ public class FacilityEventTests
         {
             var facility = (await new Persistence.Repositories.Servicing.CreditFacilityRepository(db).GetByIdAsync(approved.FacilityId))!;
             var request = (await new Persistence.Repositories.Servicing.FacilityBookingRequestRepository(db).GetByIdAsync(approved.Id))!;
-            await h.Events(db).RaiseAsync(facility, RhshfCallbackEventType.FacilityBookingApproved, request);
-            await h.Events(db).RaiseAsync(facility, RhshfCallbackEventType.FacilityBookingApproved, request);
+            await h.Events(db).RaiseAsync(facility, RhshfCallbackEventType.BookingApproved, request);
+            await h.Events(db).RaiseAsync(facility, RhshfCallbackEventType.BookingApproved, request);
         }
 
-        Assert.Single(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.FacilityBookingApproved);
+        Assert.Single(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.BookingApproved);
     }
 
     private sealed class FlakyPartner(int failures) : HttpMessageHandler
