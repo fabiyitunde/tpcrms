@@ -1,15 +1,12 @@
 using CRMS.Domain.Aggregates.Grain;
-using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace CRMS.Infrastructure.Persistence.Repositories.Servicing;
 
 public class GrainAllocationRepository : IGrainAllocationRepository
 {
     private readonly CRMSDbContext _context;
-    private DbContextOptions<CRMSDbContext>? _options;
 
     public GrainAllocationRepository(CRMSDbContext context) => _context = context;
 
@@ -61,7 +58,8 @@ public class GrainAllocationRepository : IGrainAllocationRepository
     public async Task<IReadOnlyList<Guid>> GetIdsToWorkAsync(int take, CancellationToken ct = default) =>
         await _context.GrainAllocations.AsNoTracking()
             .Where(a => (a.Status == GrainAllocationStatus.Held
-                         && (a.HoldReason == GrainHoldReason.DebitWindow || a.HoldReason == GrainHoldReason.BalanceUnavailable))
+                         && (a.HoldReason == GrainHoldReason.DebitWindow || a.HoldReason == GrainHoldReason.BalanceUnavailable
+                             || a.HoldReason == GrainHoldReason.LoanOnHold || a.HoldReason == GrainHoldReason.None))
                         || a.Status == GrainAllocationStatus.Reserved || a.Status == GrainAllocationStatus.Recorded
                         || a.Status == GrainAllocationStatus.AwaitingApproval || a.Status == GrainAllocationStatus.Approved
                         || a.Status == GrainAllocationStatus.Posting || a.Status == GrainAllocationStatus.PostingUnknown
@@ -82,35 +80,6 @@ public class GrainAllocationRepository : IGrainAllocationRepository
 
     public async Task AddLedgerAsync(GrainQuantityLedger ledger, CancellationToken ct = default) =>
         await _context.GrainQuantityLedgers.AddAsync(ledger, ct);
-
-    public Task<RepaymentReservation?> GetReservationAsync(Guid id, CancellationToken ct = default) =>
-        _context.RepaymentReservations.FirstOrDefaultAsync(r => r.Id == id, ct);
-
-    public async Task<IReadOnlyList<RepaymentReservation>> GetReservationsAsync(Guid facilityId, CancellationToken ct = default) =>
-        await _context.RepaymentReservations.Where(r => r.FacilityId == facilityId).OrderBy(r => r.ReservedAt).ToListAsync(ct);
-
-    public async Task AddReservationAsync(RepaymentReservation reservation, CancellationToken ct = default) =>
-        await _context.RepaymentReservations.AddAsync(reservation, ct);
-
-    public async Task<FacilityReservationLedger> GetOrCreateReservationLedgerAsync(Guid facilityId, CancellationToken ct = default)
-    {
-        var existing = await _context.FacilityReservationLedgers.FirstOrDefaultAsync(l => l.FacilityId == facilityId, ct);
-        if (existing is not null) return existing;
-        // Created in a save of its own, as the posting lock is, so the reservation that follows races only on its token.
-        await using (var scratch = new CRMSDbContext(_options ??= (DbContextOptions<CRMSDbContext>)_context.GetService<IDbContextOptions>()))
-        {
-            try
-            {
-                scratch.FacilityReservationLedgers.Add(new FacilityReservationLedger(facilityId));
-                await scratch.SaveChangesAsync(ct);
-            }
-            catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or ArgumentException)
-            {
-                // Another request created it first; either way it exists now.
-            }
-        }
-        return await _context.FacilityReservationLedgers.FirstAsync(l => l.FacilityId == facilityId, ct);
-    }
 
     public async Task<bool> TrySaveAsync(CancellationToken ct = default)
     {

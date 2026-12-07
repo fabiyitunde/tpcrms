@@ -193,14 +193,16 @@ public sealed record GetGrainAllocationDetailQuery(Guid AllocationId, Guid UserI
 public class GetGrainAllocationDetailHandler : IRequestHandler<GetGrainAllocationDetailQuery, ApplicationResult<GrainAllocationDetailDto>>
 {
     private readonly IGrainAllocationRepository _repo;
+    private readonly IRepaymentReservationRepository _reservations;
     private readonly ILoanServicingRepository _servicing;
     private readonly GrainOffsetService _service;
     private readonly IRoleRepository _roles;
 
-    public GetGrainAllocationDetailHandler(IGrainAllocationRepository repo, ILoanServicingRepository servicing, GrainOffsetService service,
-        IRoleRepository roles)
+    public GetGrainAllocationDetailHandler(IGrainAllocationRepository repo, IRepaymentReservationRepository reservations, ILoanServicingRepository servicing,
+        GrainOffsetService service, IRoleRepository roles)
     {
         _repo = repo;
+        _reservations = reservations;
         _servicing = servicing;
         _service = service;
         _roles = roles;
@@ -213,7 +215,7 @@ public class GetGrainAllocationDetailHandler : IRequestHandler<GetGrainAllocatio
             return ApplicationResult<GrainAllocationDetailDto>.Failure("You do not have access to grain allocations.");
         var a = await _repo.GetAsync(q.AllocationId, ct);
         if (a is null) return ApplicationResult<GrainAllocationDetailDto>.Failure("There is no allocation with that id.");
-        var reservation = a.ReservationId is { } rid ? await _repo.GetReservationAsync(rid, ct) : null;
+        var reservation = a.ReservationId is { } rid ? await _reservations.GetReservationAsync(rid, ct) : null;
         var prefix = $"GMP:{a.PortalAllocationId}:";
         var exceptions = (await _servicing.GetExceptionsAsync(a.FacilityId ?? Guid.Empty, ct))
             .Where(x => x.SubjectKey?.StartsWith(prefix, StringComparison.Ordinal) == true)
@@ -239,7 +241,7 @@ public class GetGrainAllocationDetailHandler : IRequestHandler<GetGrainAllocatio
             exceptions, batch,
             CanSendForApproval: act && a.Status == GrainAllocationStatus.Reserved && a.HoldReason == GrainHoldReason.None,
             CanRecheck: act && a.Status == GrainAllocationStatus.Held && a.Route == GmpSettlementRoute.DebtOffset
-                        && a.HoldReason is GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.NothingOutstanding,
+                        && a.HoldReason is GrainHoldReason.None or GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.LoanOnHold,
             CanRaiseReversal: act && a.Status == GrainAllocationStatus.ReversalRequested && a.ReversalApprovalRequestId is null));
     }
 }

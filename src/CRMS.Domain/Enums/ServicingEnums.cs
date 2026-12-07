@@ -269,6 +269,15 @@ public enum ServicingExceptionType
     /// <summary>The GL journal's debits and credits do not balance.</summary>
     PostingUnbalancedJournal,
 
+    // Mixed cash and grain repayment (CRMS-LR-011 MX-H, MIX-029). Subject key MIX:{reservation or case id}:{type}.
+    /// <summary>A repayment reservation has held room on the loan past the alert time without reaching core banking.</summary>
+    MixedReservationStale,
+    /// <summary>A consumed reservation and what core banking applied for it differ (amount, or no posting at all).</summary>
+    MixedReservationMismatch,
+    /// <summary>The reservations active on the loan add up to more than core banking says it now owes (a teller or the
+    /// nightly debit got there first): the postings wait and the sources are cut or held.</summary>
+    MixedReservationOverCap,
+
     // GMP batch classification and settlement exclusivity (CRMS-LR-007 §10). Each is held against the portal's
     // allocation (subject key GMP:{allocation id}:{type}): against its facility when one was found, against no facility
     // otherwise. They hold the allocation's tonnes, never the whole loan, so the approval gate's loan-wide

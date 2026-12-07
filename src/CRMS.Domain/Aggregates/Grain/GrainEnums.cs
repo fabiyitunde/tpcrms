@@ -77,6 +77,8 @@ public enum GrainHoldReason
     NothingOutstanding,
     /// <summary>The batch's accepted quantity disagrees with what an earlier allocation said.</summary>
     QuantityConflict,
+    /// <summary>The loan has an open reconciliation difference (MC-024): nothing is reserved on it until it is resolved.</summary>
+    LoanOnHold,
 }
 
 /// <summary>Why an allocation was refused. Sent to the portal as its upper-case name with underscores.</summary>
@@ -100,4 +102,7 @@ public enum GrainRefusalCode
     PostingRejected,
     ChangedAfterReservation,
     NotEnabled,
+    /// <summary>The per-loan reservation ledger refused the offset (another currency on core banking, a source already
+    /// used for another amount or loan).</summary>
+    ReservationRefused,
 }

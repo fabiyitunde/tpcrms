@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using CRMS.Application.Approvals;
 using CRMS.Application.Posting;
 using CRMS.Application.Servicing;
+using CRMS.Application.Servicing.Mixed;
 using CRMS.Domain.Aggregates.Approvals;
 using CRMS.Domain.Aggregates.Grain;
 using CRMS.Domain.Aggregates.Posting;
@@ -41,8 +41,6 @@ public class GrainOffsetService
     public const string Actor = "Grain offset service";
     public const string PortalActor = "RH-SHF portal";
     private const int MaxSaveAttempts = 3;
-    /// <summary>Lagos, where core banking's business day and its nightly run are set (no daylight saving).</summary>
-    private static readonly TimeSpan Lagos = TimeSpan.FromHours(1);
 
     private readonly IGrainAllocationRepository _repo;
     private readonly ICreditFacilityRepository _facilities;
@@ -53,14 +51,16 @@ public class GrainOffsetService
     private readonly IApprovalRepository _approvals;
     private readonly IFinancialPostingRepository _postings;
     private readonly FinancialPostingOrchestrator _orchestrator;
+    private readonly RepaymentReservationService _reservations;
+    private readonly MixedRepaymentCoordinator _coordination;
     private readonly ServicingPortalEventWriter? _portal;
     private readonly ILogger<GrainOffsetService> _logger;
     private readonly TimeProvider _clock;
 
     public GrainOffsetService(IGrainAllocationRepository repo, ICreditFacilityRepository facilities, IFinancialSwitches switches,
         IServicingPolicy policy, IFineractDirectService cbs, ILoanServicingRepository servicing, IApprovalRepository approvals,
-        IFinancialPostingRepository postings, FinancialPostingOrchestrator orchestrator, ILogger<GrainOffsetService> logger,
-        TimeProvider? clock = null, ServicingPortalEventWriter? portal = null)
+        IFinancialPostingRepository postings, FinancialPostingOrchestrator orchestrator, RepaymentReservationService reservations,
+        MixedRepaymentCoordinator coordination, ILogger<GrainOffsetService> logger, TimeProvider? clock = null, ServicingPortalEventWriter? portal = null)
     {
         _repo = repo;
         _facilities = facilities;
@@ -71,6 +71,8 @@ public class GrainOffsetService
         _approvals = approvals;
         _postings = postings;
         _orchestrator = orchestrator;
+        _reservations = reservations;
+        _coordination = coordination;
         _logger = logger;
         _clock = clock ?? TimeProvider.System;
         _portal = portal;
@@ -102,6 +104,7 @@ public class GrainOffsetService
             var existing = await _repo.GetByPortalIdAsync(portalId, ct);
             GrainAllocation a;
             GrainAllocationMessage message;
+            var reserve = false;
             if (existing is not null)
             {
                 if (existing.MessageFor(revision) is { } seen)
@@ -115,20 +118,27 @@ public class GrainOffsetService
                 var added = a.AddMessage(revision, facts.Route, hash, json, now);
                 if (added.IsFailure) return GrainIntakeResult.Clash(added.Error);
                 message = added.Value;
-                await ApplyRevisionAsync(a, facts, ct);
+                reserve = await ApplyRevisionAsync(a, facts, ct);
             }
             else
             {
                 a = GrainAllocation.Receive(facts, KeyOf(facts), now);
                 message = a.AddMessage(revision, facts.Route, hash, json, now).Value;
                 await _repo.AddAsync(a, ct);
-                await EvaluateAsync(a, facts, ct);
+                reserve = await EvaluateAsync(a, facts, ct);
             }
 
             var answer = GrainVocabulary.Answer(a, revision, false, now);
-            message.Answer(JsonSerializer.Serialize(answer, GrainVocabulary.Json));
+            // An offset that needs room on the loan is saved first, tonnes claimed as held, and reserved after: the per-loan
+            // reservation ledger saves on its own, so the allocation's claim never rides on (or is lost with) its race.
+            if (!reserve) message.Answer(JsonSerializer.Serialize(answer, GrainVocabulary.Json));
             if (await _repo.TrySaveAsync(ct))
             {
+                if (reserve)
+                {
+                    var reserved = await ReserveHeldAsync(a.Id, Actor, revision, ct);
+                    answer = reserved ?? answer;
+                }
                 _logger.LogInformation("Grain allocation {Allocation} r{Revision}: {Outcome} {Status} {Reason}", portalId, revision, answer.Outcome,
                     answer.Status, answer.ReasonCode);
                 return GrainIntakeResult.Ok(answer);
@@ -159,21 +169,22 @@ public class GrainOffsetService
         : GrainQuantityLedger.KeyFor(f.ExchangeOperator, f.WarehouseReceiptNumber, f.BatchReference);
 
     /// <summary>A later revision of an allocation already held. Facts never change once reserved (EX-007).</summary>
-    private async Task ApplyRevisionAsync(GrainAllocation a, GrainAllocationFacts f, CancellationToken ct)
+    /// <returns>True when the allocation now waits for room on the loan (reserved after the save).</returns>
+    private async Task<bool> ApplyRevisionAsync(GrainAllocation a, GrainAllocationFacts f, CancellationToken ct)
     {
         var now = Now;
         switch (f.Route)
         {
             case GmpSettlementRoute.CancelledOrReversed:
                 await CancelOrReverseAsync(a, f.Reason ?? "Cancelled by the portal.", ct);
-                return;
+                return false;
 
             case GmpSettlementRoute.ReconciliationHold when !a.HasPosting && a.Status is GrainAllocationStatus.Reserved
                 or GrainAllocationStatus.AwaitingApproval or GrainAllocationStatus.Approved or GrainAllocationStatus.Recorded:
                 // CL-D: both routes blocked. The tonnes and the reservation stay where they are; nothing is sent.
                 a.HoldInPlace(GrainHoldReason.ReconciliationHold, f.Reason ?? "Held by the portal.", PortalActor, now);
                 await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct);
-                return;
+                return false;
         }
 
         if (a.IsReevaluable)
@@ -188,8 +199,7 @@ public class GrainOffsetService
             }
             a.TakeFacts(f, KeyOf(f));
             a.Hold(GrainHoldReason.None, "Re-evaluated from revision " + a.LatestRevision + ".", PortalActor, now, claimTonnes: false);
-            await EvaluateAsync(a, f, ct);
-            return;
+            return await EvaluateAsync(a, f, ct);
         }
 
         var same = a.Facts.SameMoneyFactsAs(f);
@@ -197,18 +207,18 @@ public class GrainOffsetService
         {
             // The portal lifted its hold: the allocation carries on where it was.
             a.ClearHoldInPlace(PortalActor, now);
-            return;
+            return false;
         }
         if (same && f.Route == GmpSettlementRoute.OrdinarySale && string.Equals(f.SettlementStatus, "CONFIRMED", StringComparison.OrdinalIgnoreCase))
         {
             a.ConfirmSale(f.SettlementReference, PortalActor, now);
             await ClearAsync(a, ct, ServicingExceptionType.GmpPendingCashSettlement);
-            return;
+            return false;
         }
         if (same)
         {
             a.Note("RevisionUnchanged", PortalActor, now, "The facts are the same as before; nothing changed.");
-            return;
+            return false;
         }
 
         // EX-007: no silent reclassification. Nothing about the allocation changes; the portal cancels and sends a new one.
@@ -218,6 +228,7 @@ public class GrainOffsetService
             $"{GrainVocabulary.Classification(a.Route)} {a.RequestedQuantityMt:N3} MT {a.NetValue:N2}",
             $"{GrainVocabulary.Classification(f.Route)} {f.QuantityMt:N3} MT {f.NetValue:N2}",
             $"Allocation {a.PortalAllocationId} came back changed at revision {a.LatestRevision} after it was {a.Status}. Nothing was changed.", ct);
+        return false;
     }
 
     // ═══ Classification and exclusivity ═════════════════════════════════════════════════════════
@@ -226,42 +237,42 @@ public class GrainOffsetService
     /// Evaluates an allocation that holds nothing yet: its route, its party and loan, its tonnes in the register and, for
     /// an offset, the reservation. Ends Refused, Held, Recorded or Reserved, with its tonnes claimed to match.
     /// </summary>
-    private async Task EvaluateAsync(GrainAllocation a, GrainAllocationFacts f, CancellationToken ct)
+    private async Task<bool> EvaluateAsync(GrainAllocation a, GrainAllocationFacts f, CancellationToken ct)
     {
         var now = Now;
         if (!string.Equals(SwitchProgrammes.Canonical(f.Programme), SwitchProgrammes.Rhshf, StringComparison.Ordinal))
         {
             await RefuseAsync(a, GrainRefusalCode.ProgrammeMismatch, $"Grain allocations are taken for RH-SHF only, not {f.Programme} (EX-010).", ct);
-            return;
+            return false;
         }
         switch (f.Route)
         {
             case GmpSettlementRoute.Unclassified:
                 await RefuseAsync(a, GrainRefusalCode.Unclassified,
                     "No settlement route has been approved for these tonnes, so nothing can settle them (CL-C).", ct);
-                return;
+                return false;
             case GmpSettlementRoute.CancelledOrReversed:
                 await RefuseAsync(a, GrainRefusalCode.InvalidRequest, $"There is no allocation {a.PortalAllocationId} to cancel.", ct);
-                return;
+                return false;
         }
         if (!f.AcceptanceConfirmed)
         {
             await RefuseAsync(a, GrainRefusalCode.AcceptanceMissing, $"Batch {f.BatchReference} has no confirmed acceptance; nothing can settle it.", ct,
                 ServicingExceptionType.GmpMissingAcceptance);
-            return;
+            return false;
         }
         if (f.PortalMakerId is { Length: > 0 } maker && string.Equals(maker, f.PortalCheckerId, StringComparison.OrdinalIgnoreCase))
         {
             await RefuseAsync(a, GrainRefusalCode.MakerCheckerSamePerson,
                 $"The same person ({maker}) proposed and approved the allocation; it needs two people (GMP-019).", ct);
-            return;
+            return false;
         }
 
         CreditFacility? facility = null;
         if (f.Route == GmpSettlementRoute.DebtOffset)
         {
             facility = await CheckFacilityAsync(a, f, ct);
-            if (facility is null) return;
+            if (facility is null) return false;
         }
 
         // The exclusivity register (EX-001, EX-002, EX-009, EX-010).
@@ -273,20 +284,20 @@ public class GrainOffsetService
             await RefuseAsync(a, GrainRefusalCode.DuplicateBatchReference,
                 $"Batch {f.BatchReference} is already known with receipt {batchOwner.WarehouseReceiptNumber ?? "none"}; one batch has one receipt.", ct,
                 ServicingExceptionType.GmpDuplicateBatchReference, facility);
-            return;
+            return false;
         }
         if (ledger is not null && !string.Equals(ledger.BatchReference, f.BatchReference.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             await RefuseAsync(a, GrainRefusalCode.ReceiptReused,
                 $"Warehouse receipt {f.ExchangeOperator} {f.WarehouseReceiptNumber} already backs batch {ledger.BatchReference}; it cannot back {f.BatchReference} (EX-002).",
                 ct, ServicingExceptionType.GmpDuplicateWarehouseReceipt, facility);
-            return;
+            return false;
         }
         if (ledger is not null && !string.Equals(ledger.FacId, f.FacId, StringComparison.OrdinalIgnoreCase))
         {
             await RefuseAsync(a, GrainRefusalCode.CrossFac, $"Batch {f.BatchReference} belongs to another FAC; an allocation cannot cross FACs.", ct,
                 ServicingExceptionType.GmpWrongFac, facility);
-            return;
+            return false;
         }
         if (ledger is not null && ledger.AcceptedMt != f.AcceptedQuantityMt)
         {
@@ -296,7 +307,7 @@ public class GrainOffsetService
             await RaiseExceptionAsync(a, ServicingExceptionType.GmpPartialSettlementDiscrepancy, ServicingExceptionSeverity.High,
                 $"{ledger.AcceptedMt:N3} MT accepted", $"{f.AcceptedQuantityMt:N3} MT accepted", a.StatusReason!, ct, facility);
             await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility);
-            return;
+            return false;
         }
         if (ledger is null)
         {
@@ -313,17 +324,17 @@ public class GrainOffsetService
         {
             await RefuseAsync(a, GrainRefusalCode.OverAllocated, claim.Error + " The allocation is refused (EX-009).", ct,
                 ServicingExceptionType.GmpQuantityOverAllocated, facility);
-            return;
+            return false;
         }
 
         switch (f.Route)
         {
             case GmpSettlementRoute.OrdinarySale:
                 a.RecordSale(PortalActor, now);
-                return;
+                return false;
             case GmpSettlementRoute.ReconciliationHold:
                 a.Hold(GrainHoldReason.ReconciliationHold, f.Reason ?? "Held by the portal.", PortalActor, now);
-                return;
+                return false;
         }
 
         // A debt offset.
@@ -334,11 +345,12 @@ public class GrainOffsetService
             await RaiseExceptionAsync(a, ServicingExceptionType.GmpUnapprovedPrice, ServicingExceptionSeverity.Medium, "an approved price",
                 f.PriceReference ?? "none", a.StatusReason!, ct, facility);
             await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility);
-            return;
+            return false;
         }
-        // Claimed as held; ReserveAsync moves what the loan can take onto the offset route and keeps the rest held.
-        a.Hold(GrainHoldReason.None, "Checking what the loan can take.", Actor, now);
-        await ReserveAsync(a, facility!, ledger, ct);
+        // Claimed as held; once saved, the per-loan reservation moves what the loan can take onto the offset route and the
+        // rest stays held (ReserveHeldAsync).
+        a.Hold(GrainHoldReason.None, CheckingText, Actor, now);
+        return true;
     }
 
     /// <summary>The loan the offset names: booked, open, RH-SHF, the FAC's, the facility the portal named (GMP-009, GMP-010, GMP-020).</summary>
@@ -382,121 +394,151 @@ public class GrainOffsetService
 
     // ═══ The reservation (OFFSET-CAP, M2, M3, the debit window) ═════════════════════════════════
 
+    private const string CheckingText = "Checking what the loan can take.";
+
     /// <summary>
-    /// Reserves what the loan can take for a held offset: reads what core banking says the loan owes now, takes off
-    /// what other repayments already reserved, and reserves the rest up to the allocation's value. More than fits is cut
-    /// to whole kilograms and held. Nothing is reserved while core banking cannot be read or during the nightly debit
-    /// window of a loan with an instalment due. The tonnes in <paramref name="ledger"/> are moved to match.
+    /// Asks the per-loan reservation ledger (mixed repayment's <see cref="RepaymentReservationService"/>, the one every
+    /// channel shares) for room on the loan for a held offset, and applies its answer to the allocation and its tonnes.
+    /// The ledger reads what core banking says the loan owes now, takes off what other repayments already reserved (first
+    /// to reserve wins, M3), refuses inside the nightly debit window of a due loan, and cuts the offset to the value of the
+    /// whole kilograms that fit; the rest is an excess case held by policy (M2). The ledger saves on its own; the allocation
+    /// is then read again and saved with the outcome. A lost race leaves the allocation held for the worker, and asking
+    /// again finds the same reservation (one per allocation id), so nothing is reserved twice.
     /// </summary>
-    private async Task ReserveAsync(GrainAllocation a, CreditFacility facility, GrainQuantityLedger ledger, CancellationToken ct)
+    /// <returns>The portal answer for <paramref name="answerRevision"/>, written on its message, when one was given.</returns>
+    private async Task<GrainAllocationAnswerDto?> ReserveHeldAsync(Guid allocationId, string actor, int? answerRevision, CancellationToken ct)
+    {
+        for (var attempt = 1; attempt <= MaxSaveAttempts; attempt++)
+        {
+            var a = await _repo.GetAsync(allocationId, ct);
+            if (a is null || a.Status != GrainAllocationStatus.Held || a.Route != GmpSettlementRoute.DebtOffset || a.FacilityId is not { } fid
+                || a.HoldReason is not (GrainHoldReason.None or GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.LoanOnHold))
+                return null;
+            var facility = await _facilities.GetByIdAsync(fid, ct);
+            if (facility is null) return null;
+            var q = a.RequestedQuantityMt;
+            var v = a.NetValue;
+            var outcome = await _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Grain, a.PortalAllocationId, facility.Id,
+                facility.FacilityReference, a.FacId, v, a.Currency, a.BatchReference, VerificationOf(a), AllowPartial: true,
+                CorrelationId: a.CorrelationId, EnablingSwitch: FinancialSwitchNames.GrainRepaymentPostingEnabled,
+                Fit: available => Fit(q, v, available).Amount), ct);
+
+            // The ledger's own save may have cleared what this context tracked: read everything again before applying.
+            a = await _repo.GetAsync(allocationId, ct);
+            if (a is null || a.Status != GrainAllocationStatus.Held) return null;
+            var ledger = await _repo.GetLedgerAsync(a.EconomicQuantityKey, ct);
+            if (ledger is null) return null;
+            if (actor != Actor) a.Note("Recheck", actor, Now, $"Checked again (was held: {a.HoldReason}).");
+            await ApplyReservationAsync(a, facility, ledger, outcome, ct);
+            GrainAllocationAnswerDto? answer = null;
+            if (answerRevision is { } rev && a.MessageFor(rev) is { AnswerJson: null } m)
+            {
+                answer = GrainVocabulary.Answer(a, rev, false, Now);
+                m.Answer(JsonSerializer.Serialize(answer, GrainVocabulary.Json));
+            }
+            if (await _repo.TrySaveAsync(ct)) return answer ?? GrainVocabulary.Answer(a, a.LatestRevision, false, Now);
+            _repo.Clear();
+        }
+        return null;
+    }
+
+    /// <summary>What verified the grain (Stage B): the portal's accepted batch, receipt, QC, approved price and valuation,
+    /// and the CRMS's own e-WR verification and valuation when they are linked (CRMS-LR-008).</summary>
+    private static string VerificationOf(GrainAllocation a) =>
+        $"GMP {a.BatchReference} e-WR {a.ExchangeOperator ?? "-"}/{a.WarehouseReceiptNumber ?? "-"} QC {a.QcReference ?? "-"} " +
+        $"price {a.PriceReference ?? "-"} valuation {a.ValuationVersion ?? "-"}" +
+        (a.WarehouseReceiptVerificationId is { } wv ? $" WRV {wv:N}" : "") + (a.CommodityValuationLineId is { } cv ? $" VAL {cv:N}" : "");
+
+    private async Task ApplyReservationAsync(GrainAllocation a, CreditFacility facility, GrainQuantityLedger ledger, ReservationOutcome o,
+        CancellationToken ct)
     {
         var now = Now;
-        var read = await _cbs.GetLoanWithTransactionsAsync(facility.CbsLoanId!.Value, ct);
-        if (read.IsFailure || !read.Value.Loan.SummaryReported)
+        if (o.Excess is { } excess) a.RecordExcess(excess.Id, excess.Reference);
+        if (o.Reservation is { } r)
         {
-            KeepHeld(a, GrainHoldReason.BalanceUnavailable,
-                "Core banking could not be read, so what the loan owes is not known. Nothing is assumed; it is checked again shortly.", now);
-            await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility);
+            if (!r.IsActive)
+            {
+                // The allocation id already reserved once and that room was used or let go: the same tonnes never reserve again.
+                await RefuseClaimedAsync(a, ledger, GrainRefusalCode.ReservationRefused,
+                    $"Allocation {a.PortalAllocationId} already had a reservation on the loan ({r.Status}); it is never reserved again. " +
+                    "Cancel it and send a new allocation.", facility, ct);
+                return;
+            }
+            var (mt, value) = Fit(a.RequestedQuantityMt, a.NetValue, r.Amount);
+            if (mt <= 0 || value != r.Amount)
+                throw new InvalidOperationException($"Reservation {r.Id} of {r.Amount:N2} is not the value of whole kilograms of allocation {a.PortalAllocationId}.");
+            a.RecordCap(r.CapBasis, r.OutstandingAtReserve, r.ReservedBeforeAtReserve, r.ReservedAt);
+            var moved = ledger.MoveFromHeld(GmpSettlementRoute.DebtOffset, mt, now);
+            if (moved.IsFailure) throw new InvalidOperationException(moved.Error);
+            var reserved = a.Reserve(r.Id, mt, r.Amount, Actor, now);
+            if (reserved.IsFailure) throw new InvalidOperationException(reserved.Error);
+
+            await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentReceived, ct, facility);
+            if (a.HeldQuantityMt > 0)
+            {
+                await RaiseExceptionAsync(a, ServicingExceptionType.GmpPartialSettlementDiscrepancy, ServicingExceptionSeverity.Low,
+                    $"{a.RequestedQuantityMt:N3} MT worth {a.NetValue:N2}", $"{a.AppliedQuantityMt:N3} MT worth {a.AppliedAmount:N2} taken",
+                    a.StatusReason + (a.ExcessCaseReference is { } x ? $" Excess case {x}." : ""), ct, facility);
+                await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility, partOnly: true);
+            }
+            await ClearAsync(a, ct, ServicingExceptionType.GmpUnapprovedPrice);
             return;
         }
-        var loan = read.Value;
-        if (await InDebitWindowAsync(loan, now, ct))
+
+        switch (o.Decision)
         {
-            KeepHeld(a, GrainHoldReason.DebitWindow,
-                "Core banking's nightly debit may be collecting an instalment due on this loan now; the offset is reserved once the window has passed.", now);
+            case ReservationDecision.Refused:
+                await RefuseClaimedAsync(a, ledger, GrainRefusalCode.ReservationRefused, o.Message, facility, ct);
+                return;
+            case ReservationDecision.Held when o.HoldCode == ReservationHoldCodes.Currency:
+                await RefuseClaimedAsync(a, ledger, GrainRefusalCode.CurrencyMismatch, o.Message, facility, ct);
+                return;
+        }
+        var reason = o.HoldCode switch
+        {
+            ReservationHoldCodes.DebitWindow => GrainHoldReason.DebitWindow,
+            ReservationHoldCodes.BalanceUnavailable => GrainHoldReason.BalanceUnavailable,
+            ReservationHoldCodes.LoanOnHold => GrainHoldReason.LoanOnHold,
+            ReservationHoldCodes.NothingFits => GrainHoldReason.NothingOutstanding,
+            // Lost every race for the loan's room this time: still checking, the worker asks again.
+            ReservationHoldCodes.Race => GrainHoldReason.None,
+            _ => GrainHoldReason.ReconciliationHold,
+        };
+        KeepHeld(a, reason, o.Message, now);
+        if (reason != GrainHoldReason.None)
             await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility);
-            return;
-        }
+    }
 
-        var (basis, basisVersion) = await _policy.GetWithVersionAsync<string>(ServicingPolicyKeys.CapBasis, ct);
-        var outstanding = basis == "DueAndOverdue" ? DueAndOverdue(loan, now) : loan.Loan.Summary.TotalOutstanding;
-        var totals = await _repo.GetOrCreateReservationLedgerAsync(facility.Id, ct);
-        var reservedBefore = totals.ActiveTotal;
-        a.RecordCap(basis, outstanding, reservedBefore, now);
-        var available = Math.Max(0m, outstanding - reservedBefore);
-
-        var (appliedMt, amount) = Fit(a.RequestedQuantityMt, a.NetValue, available);
-        if (appliedMt <= 0 || amount <= 0)
-        {
-            KeepHeld(a, GrainHoldReason.NothingOutstanding,
-                $"The loan owes {outstanding:N2} and {reservedBefore:N2} is already reserved for other repayments, so nothing of this offset can be taken. " +
-                "It is held, never credited.", now);
-            await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility);
-            return;
-        }
-
-        var (rule, ruleVersion) = await _policy.GetWithVersionAsync<string>(ServicingPolicyKeys.ReservationPriority, ct);
-        var reservation = RepaymentReservation.Make(facility.Id, ReservationChannel.Grain, a.PortalAllocationId, amount, a.Currency,
-            rule, ruleVersion, $"{basis} v{basisVersion}", outstanding, reservedBefore, now);
-        totals.Add(reservation, now);
-        await _repo.AddReservationAsync(reservation, ct);
-        var moved = ledger.MoveFromHeld(GmpSettlementRoute.DebtOffset, appliedMt, now);
-        if (moved.IsFailure) throw new InvalidOperationException(moved.Error);
-        var reserved = a.Reserve(reservation.Id, appliedMt, amount, Actor, now);
-        if (reserved.IsFailure) throw new InvalidOperationException(reserved.Error);
-
-        await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentReceived, ct, facility);
-        if (a.HeldQuantityMt > 0)
-        {
-            await RaiseExceptionAsync(a, ServicingExceptionType.GmpPartialSettlementDiscrepancy, ServicingExceptionSeverity.Low,
-                $"{a.RequestedQuantityMt:N3} MT worth {a.NetValue:N2}", $"{a.AppliedQuantityMt:N3} MT worth {a.AppliedAmount:N2} taken",
-                a.StatusReason!, ct, facility);
-            await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct, facility, partOnly: true);
-        }
-        await ClearAsync(a, ct, ServicingExceptionType.GmpUnapprovedPrice);
+    /// <summary>Refuses an allocation whose tonnes were already claimed as held: they are given back first.</summary>
+    private async Task RefuseClaimedAsync(GrainAllocation a, GrainQuantityLedger ledger, GrainRefusalCode code, string reason, CreditFacility facility,
+        CancellationToken ct)
+    {
+        ledger.Release(GmpSettlementRoute.ReconciliationHold, a.HeldQuantityMt, Now);
+        await RefuseAsync(a, code, reason, ct, null, facility);
     }
 
     private static void KeepHeld(GrainAllocation a, GrainHoldReason reason, string text, DateTime at)
     {
-        if (a.Status == GrainAllocationStatus.Held && a.HoldReason == reason) return;
+        if (a.Status == GrainAllocationStatus.Held && a.HoldReason == reason && a.StatusReason == text) return;
         a.Hold(reason, text, Actor, at);
     }
 
     /// <summary>
-    /// M2: the tonnes that fit what the loan can take, to the kilogram, and their value, never more than
-    /// <paramref name="available"/>. All of it when it fits.
+    /// M2: the whole kilograms of an allocation of <paramref name="quantityMt"/> worth <paramref name="netValue"/> that fit in
+    /// <paramref name="available"/>, and their value (to the kobo, rounded down). All of it when it fits. The same answer
+    /// again for its own value (<c>Fit(q, v, Fit(q, v, a).Amount) == Fit(q, v, a)</c>), so a reservation made for that
+    /// value maps back to exactly the same tonnes.
     /// </summary>
     public static (decimal AppliedMt, decimal Amount) Fit(decimal quantityMt, decimal netValue, decimal available)
     {
         if (available <= 0 || quantityMt <= 0 || netValue <= 0) return (0, 0);
         if (netValue <= available) return (quantityMt, netValue);
         var perMt = netValue / quantityMt;
-        var mt = Math.Floor(available / perMt * 1000m) / 1000m;
-        var amount = Math.Min(Math.Floor(mt * perMt * 100m) / 100m, available);
-        return (mt, amount);
-    }
-
-    private static decimal DueAndOverdue(FineractLoanWithTransactions loan, DateTime nowUtc)
-    {
-        var today = DateOnly.FromDateTime(nowUtc + Lagos);
-        return loan.Loan.RepaymentSchedule.Where(p => !p.Complete && DateOnly.FromDateTime(p.DueDate) <= today).Sum(p => p.TotalOutstanding);
-    }
-
-    /// <summary>
-    /// LR-011 Dec 4: inside the debit window hours (Lagos time), on a loan with an instalment due today or earlier,
-    /// core banking's all-or-nothing nightly debit may be collecting it; an offset then could pay the same instalment twice.
-    /// </summary>
-    public async Task<bool> InDebitWindowAsync(FineractLoanWithTransactions loan, DateTime nowUtc, CancellationToken ct)
-    {
-        if (!await _policy.GetAsync<bool>(ServicingPolicyKeys.RhshfDebitWindow, ct)) return false;
-        var hours = await _policy.GetAsync<string>(ServicingPolicyKeys.RhshfDebitWindowHours, ct);
-        if (!InWindow(nowUtc, hours)) return false;
-        var today = DateOnly.FromDateTime(nowUtc + Lagos);
-        return loan.Loan.Summary.TotalOverdue > 0
-               || loan.Loan.RepaymentSchedule.Any(p => !p.Complete && p.TotalOutstanding > 0 && DateOnly.FromDateTime(p.DueDate) <= today);
-    }
-
-    /// <summary>Whether <paramref name="nowUtc"/> falls inside "HH:mm-HH:mm" Lagos time; the window may cross midnight.
-    /// Text that does not read as a window counts as all day, the safe side.</summary>
-    public static bool InWindow(DateTime nowUtc, string? hours)
-    {
-        var parts = (hours ?? "").Split('-', StringSplitOptions.TrimEntries);
-        if (parts.Length != 2
-            || !TimeOnly.TryParseExact(parts[0], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)
-            || !TimeOnly.TryParseExact(parts[1], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to))
-            return true;
-        var local = TimeOnly.FromDateTime(nowUtc + Lagos);
-        return from <= to ? local >= from && local < to : local >= from || local < to;
+        decimal Value(decimal mt) => Math.Floor(mt * perMt * 100m) / 100m;
+        var kg = Math.Floor(available / perMt * 1000m) / 1000m;
+        while (kg + 0.001m <= quantityMt && Value(kg + 0.001m) <= available) kg += 0.001m;
+        while (kg > 0 && Value(kg) > available) kg -= 0.001m;
+        return kg <= 0 ? (0, 0) : (kg, Value(kg));
     }
 
     // ═══ Cancellation and reversal requests from the portal ═════════════════════════════════════
@@ -534,60 +576,38 @@ public class GrainOffsetService
         a.Note("CancelWaits", PortalActor, now, $"The offset is {a.Status}; ask again once core banking has settled it.");
     }
 
+    /// <summary>Gives the allocation's room on the loan back through the one ledger, in the caller's save.</summary>
     private async Task ReleaseReservationAsync(GrainAllocation a, string reason, CancellationToken ct)
     {
-        if (a.ReservationId is not { } id || a.FacilityId is not { } fid) return;
-        var r = await _repo.GetReservationAsync(id, ct);
-        if (r is null || !r.IsActive) return;
-        r.Release(reason, Now);
-        (await _repo.GetOrCreateReservationLedgerAsync(fid, ct)).Remove(r, Now);
+        if (a.ReservationId is not { } id) return;
+        var (ok, message) = await _reservations.ReleaseAsync(id, reason, Actor, null, ct, save: false);
+        if (!ok) _logger.LogWarning("Grain allocation {Allocation}: reservation {Reservation} not released: {Message}", a.PortalAllocationId, id, message);
     }
 
+    /// <summary>Core banking applied the offset: the reservation is consumed through the one ledger, in the caller's save.</summary>
     private async Task ConsumeReservationAsync(GrainAllocation a, CancellationToken ct)
     {
-        if (a.ReservationId is not { } id || a.FacilityId is not { } fid) return;
-        var r = await _repo.GetReservationAsync(id, ct);
-        if (r is null || !r.IsActive) return;
-        r.Consume("Core banking applied the offset", Now);
-        (await _repo.GetOrCreateReservationLedgerAsync(fid, ct)).Remove(r, Now);
+        if (a.ReservationId is { } id) await _reservations.ConsumeConfirmedAsync(id, Actor, ct);
     }
 
     // ═══ Staff actions ══════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Re-checks a held offset now (a window that has passed, core banking readable again, a loan that owes more).</summary>
+    /// <summary>Re-checks a held offset now (a window that has passed, core banking readable again, a loan-wide hold resolved).</summary>
     public async Task<(bool Ok, string Message)> RecheckAsync(Guid allocationId, string actor, CancellationToken ct = default)
     {
-        for (var attempt = 1; attempt <= MaxSaveAttempts; attempt++)
-        {
-            var a = await _repo.GetAsync(allocationId, ct);
-            if (a is null) return (false, "There is no allocation with that id.");
-            if (a.Status != GrainAllocationStatus.Held || a.Route != GmpSettlementRoute.DebtOffset
-                || a.HoldReason is not (GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.NothingOutstanding))
-                return (false, $"Allocation {a.PortalAllocationId} is {a.Status} ({a.HoldReason}); only an offset held for the debit window, " +
-                               "an unreadable balance or a loan with nothing left to take is checked again here.");
-            var r = await TryReserveHeldAsync(a, actor, ct);
-            if (await _repo.TrySaveAsync(ct)) return (true, r);
-            _repo.Clear();
-        }
-        return (false, "Someone else changed the allocation or the loan at the same moment; try again.");
-    }
-
-    private async Task<string> TryReserveHeldAsync(GrainAllocation a, string actor, CancellationToken ct)
-    {
+        var a = await _repo.GetAsync(allocationId, ct);
+        if (a is null) return (false, "There is no allocation with that id.");
+        if (a.Status != GrainAllocationStatus.Held || a.Route != GmpSettlementRoute.DebtOffset
+            || a.HoldReason is not (GrainHoldReason.None or GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.LoanOnHold))
+            return (false, $"Allocation {a.PortalAllocationId} is {a.Status} ({a.HoldReason}); only an offset held for the debit window, " +
+                           "an unreadable balance or a hold on the loan is checked again here.");
         if (!await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
-            return "Grain repayments are switched off.";
-        var facility = a.FacilityId is { } fid ? await _facilities.GetByIdAsync(fid, ct) : null;
-        var ledger = await _repo.GetLedgerAsync(a.EconomicQuantityKey, ct);
-        if (facility is null || ledger is null) return "The allocation's loan or batch could not be found.";
-        if (facility.Status != CreditFacilityStatus.Active)
-        {
-            a.Note("RecheckRefused", actor, Now, $"Facility {facility.FacilityReference} is {facility.Status}.");
-            return $"Facility {facility.FacilityReference} is {facility.Status}.";
-        }
-        var before = a.HoldReason;
-        if (actor != Actor) a.Note("Recheck", actor, Now, $"Checked again (was held: {before}).");
-        await ReserveAsync(a, facility, ledger, ct);
-        return a.Status == GrainAllocationStatus.Reserved ? "Reserved." : $"Still held: {a.StatusReason}";
+            return (false, "Grain repayments are switched off.");
+        var answer = await ReserveHeldAsync(allocationId, actor, null, ct);
+        if (answer is null) return (false, "Someone else changed the allocation or the loan at the same moment; try again.");
+        return answer.Status == GrainVocabulary.Upper(GrainAllocationStatus.Reserved.ToString())
+            ? (true, "Reserved.")
+            : (true, $"Still held: {answer.Message}");
     }
 
     /// <summary>The CRMS's money approval for a reserved offset (LR-012 grain offset: FC maker and FC checker by default),
@@ -691,6 +711,13 @@ public class GrainOffsetService
                 var a = await _repo.GetAsync(id, ct);
                 if (a is null) continue;
                 var before = a.Status;
+                if (before == GrainAllocationStatus.Held)
+                {
+                    // The reservation ledger saves on its own; the allocation is read again and saved with its outcome.
+                    if (await ReserveHeldAsync(id, Actor, null, ct) is { } held && held.Status == GrainVocabulary.Upper(GrainAllocationStatus.Reserved.ToString()))
+                        reserved++;
+                    continue;
+                }
                 var alerted = await StepAsync(a, ct);
                 if (!await _repo.TrySaveAsync(ct)) { _repo.Clear(); continue; }
                 if (alerted) alerts++;
@@ -723,7 +750,7 @@ public class GrainOffsetService
         switch (a.Status)
         {
             case GrainAllocationStatus.Held:
-                await TryReserveHeldAsync(a, Actor, ct);
+                // Handled by ReserveHeldAsync, which saves on its own.
                 return false;
 
             case GrainAllocationStatus.Recorded:
@@ -787,8 +814,11 @@ public class GrainOffsetService
         // The window is checked again right before the posting is raised (MX-WINDOW).
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
         if (read.IsFailure) return;
-        if (await InDebitWindowAsync(read.Value, now, ct))
+        if (await _reservations.InDebitWindowAsync(read.Value, now, ct))
+        {
+            a.Waiting(Actor, now, "Core banking's nightly debit may be collecting an instalment due on this loan now; the offset posts once the window has passed.");
             return;
+        }
         var r = a.ApprovalRequestId is { } rid ? await _approvals.GetRequestAsync(rid, ct) : null;
         if (r is null) return;
         var draft = new PostingInstructionDraft(FinancialTransactionType.GrainOffset, PostingSourceSystem.RhshfPortal, a.PortalAllocationId, facility.Id,
@@ -801,6 +831,14 @@ public class GrainOffsetService
             return;
         }
         a.Posting(submitted.Value.Id, submitted.Value.Reference, Actor, now);
+        // One reservation, one posting (both unique in the database). Saved with the allocation's own change.
+        if (a.ReservationId is { } rid2)
+        {
+            var attached = await _coordination.AttachPostingAsync(rid2, submitted.Value.Id, Actor, ct);
+            if (attached.IsFailure)
+                _logger.LogWarning("Grain allocation {Allocation}: posting {Posting} not tied to reservation {Reservation}: {Error}",
+                    a.PortalAllocationId, submitted.Value.Reference, rid2, attached.Error);
+        }
     }
 
     /// <summary>Follows the orchestrator's instruction: only core banking's read-back moves the allocation on.</summary>

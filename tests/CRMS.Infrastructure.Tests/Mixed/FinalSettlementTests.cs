@@ -1,0 +1,176 @@
+using CRMS.Application.Servicing.Mixed;
+using CRMS.Domain.Aggregates.Approvals;
+using CRMS.Domain.Aggregates.Posting;
+using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
+using CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
+using CRMS.Infrastructure.Tests.Approvals;
+
+namespace CRMS.Infrastructure.Tests.Mixed;
+
+/// <summary>
+/// Final settlement (CRMS-LR-011 MX-SETTLE, MX-OVERPAID): a loan is settled only when core banking closed it, everything
+/// reconciles, nothing is held, no reservation is open and no excess is unresolved; then FACILITY_SETTLED is sent once.
+/// An overpaid loan is Overpaid, its excess a refundable credit, and settles only after a refund four people approved and
+/// core banking confirmed.
+/// </summary>
+public class FinalSettlementTests
+{
+    private static async Task SettleWithCashAndGrainAsync(MixedHarness h)
+    {
+        var l = h.Owed;
+        var cash = decimal.Round(l * 0.4m, 2);
+        foreach (var (channel, key, amount) in new[] { (ReservationChannel.Cash, "BANK-SET", cash), (ReservationChannel.Grain, "ALLOC-SET", l - cash) })
+        {
+            var o = await h.ReserveAsync(channel, key, amount);
+            Assert.Equal(ReservationDecision.Reserved, o.Decision);
+            var posted = await h.PostAsync(o.Reservation!);
+            Assert.True(posted.IsSuccess, posted.Error);
+        }
+        await h.CoordinateAsync();
+    }
+
+    [Fact]
+    public async Task MIX_006_a_mixed_repayment_equal_to_the_debt_makes_the_loan_ready_and_settles_it()
+    {
+        var h = await MixedHarness.StartAsync();
+        await SettleWithCashAndGrainAsync(h);
+        await h.ReconcileLoanAsync();
+
+        var s = await h.SummaryAsync();
+        Assert.Equal(0m, s.Outstanding);
+        Assert.True(s.SettlementReady, string.Join(" ", s.SettlementBlockers));
+        Assert.Equal(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
+        Assert.Single(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.FacilitySettled);
+    }
+
+    [Fact]
+    public async Task MIX_026_and_MX_SETTLE_an_open_reservation_holds_settlement_until_it_is_released()
+    {
+        var h = await MixedHarness.StartAsync();
+        await SettleWithCashAndGrainAsync(h);
+        // Grain for this loan arrived after it was paid off: nothing fits, so nothing is reserved; but an older reservation
+        // still open (here made before the last posting, never posted) holds settlement.
+        RepaymentReservation stray;
+        await using (var db = h.Ctx())
+        {
+            var repo = new Persistence.Repositories.Servicing.RepaymentReservationRepository(db);
+            var ledger = await repo.GetOrCreateReservationLedgerAsync(h.FacilityId);
+            stray = RepaymentReservation.Make(h.FacilityId, ReservationChannel.Cash, "BANK-STRAY", 1_000m, "NGN", "FirstToReserve", 0, "FullOutstanding v0",
+                ledger.CapAmount + 1_000m, ledger.ActiveTotal, h.Clock.Now);
+            Assert.True(ledger.Add(stray, h.Clock.Now).IsSuccess);
+            await repo.AddReservationAsync(stray);
+            Assert.True(await repo.TrySaveAsync());
+        }
+        await h.ReconcileLoanAsync();
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+        var s = await h.SummaryAsync();
+        Assert.False(s.SettlementReady);
+        Assert.Contains(s.SettlementBlockers, b => b.Contains("reservation"));
+        Assert.DoesNotContain(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.FacilitySettled);
+
+        await using (var db = h.Ctx())
+            Assert.True((await h.Reservations(db).ReleaseAsync(stray.Id, "The bank credit was returned to the payer.", "Funmi FC Checker")).Ok);
+        await h.ReconcileLoanAsync();
+        Assert.Equal(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
+        Assert.Single(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.FacilitySettled);
+    }
+
+    [Fact]
+    public async Task MX_SETTLE_a_posting_not_yet_reconciled_holds_settlement()
+    {
+        var h = await MixedHarness.StartAsync();
+        var l = h.Owed;
+        var o = await h.ReserveAsync(ReservationChannel.Cash, "BANK-UNREC", l);
+        var raised = await h.PostAsync(o.Reservation!, sendNow: false);
+        Assert.True(raised.IsSuccess, raised.Error);
+        // Paid off at a branch instead; the CRMS's own posting is still queued.
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, l, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+
+        Assert.Equal(SimLoanStatus.Closed, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+        Assert.Contains((await h.SummaryAsync()).SettlementBlockers, b => b.Contains("not yet reconciled"));
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_a_teller_payment_after_the_offset_overpays_and_the_loan_settles_only_after_an_approved_refund()
+    {
+        var h = await MixedHarness.StartAsync();
+        var l = h.Owed;
+        var grain = decimal.Round(l * 0.6m, 2);
+        var g = await h.ReserveAsync(ReservationChannel.Grain, "ALLOC-OVER", grain);
+        Assert.True((await h.PostAsync(g.Reservation!)).IsSuccess);
+        // The FAC also pays everything in cash at a branch: core banking accepts it and holds the loan OVERPAID (Dec 2).
+        var teller = decimal.Round(l * 0.7m, 2);
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, teller, null, paymentType: SimPaymentType.Cash);
+        Assert.Equal(SimLoanStatus.Overpaid, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        var over = grain + teller - l;
+
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+        var x = Assert.Single(await h.CasesAsync());
+        Assert.Equal(ExcessValueType.Overpayment, x.ExcessType);
+        Assert.Equal(over, x.Amount);
+        Assert.StartsWith("Teller", x.SourceKey); // the excess is the teller's cash, not the grain
+        Assert.NotNull(x.ExceptionId);
+        Assert.DoesNotContain(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.FacilitySettled);
+
+        // A disbursement officer requests the refund; four people approve it; it goes through the orchestrator as FT-009.
+        var proposed = await h.ProposeAsync(x.Id, ExcessTreatment.Refund);
+        Assert.True(proposed.IsSuccess, proposed.Error);
+        await h.ApproveAsync(proposed.Value.ApprovalRequestId!.Value);
+        var done = await h.ExecuteAsync(x.Id);
+        Assert.True(done.IsSuccess, done.Error);
+
+        var refund = Assert.Single(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
+        Assert.Equal(over, refund.Amount);
+        var instruction = await h.PostingAsync((await h.CasesAsync()).Single().PostingInstructionId!.Value);
+        Assert.Equal(FinancialTransactionType.RefundOrExcess, instruction.TransactionType);
+        Assert.Equal(SimLoanStatus.Closed, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        Assert.Equal(ExcessCaseStatus.Resolved, (await h.CasesAsync()).Single().Status);
+
+        await h.ReconcileLoanAsync();
+        Assert.Equal(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
+        var settled = Assert.Single(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.FacilitySettled);
+        Assert.Contains(await h.PortalEventsAsync(), e => e.EventType == RhshfCallbackEventType.ExcessValueResolved);
+        Assert.True((await h.SummaryAsync()).SettlementReady);
+        Assert.NotNull(settled);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_the_refund_is_never_more_than_core_banking_holds_over()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 60_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var x = Assert.Single(await h.CasesAsync());
+        var proposed = await h.ProposeAsync(x.Id, ExcessTreatment.Refund);
+        Assert.True(proposed.IsSuccess, proposed.Error);
+        await h.ApproveAsync(proposed.Value.ApprovalRequestId!.Value);
+        // Part of the overpayment is taken back in core banking before the refund goes.
+        var payment = h.Sim.TransactionsOf(h.P.Loan.Id).Last(t => t.Type == SimTransactionType.Repayment);
+        h.Sim.Undo(h.P.Loan.Id, payment.Id);
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 10_000m, null, paymentType: SimPaymentType.Cash);
+
+        await h.ExecuteAsync(x.Id);
+        Assert.DoesNotContain(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
+        Assert.NotEqual(ExcessCaseStatus.Resolved, (await h.CasesAsync()).Single().Status);
+        Assert.NotEqual(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_with_mixed_repayment_off_an_overpaid_loan_is_left_as_before()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Switches.On.Remove(FinancialSwitchNames.MixedRepaymentEnabled);
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+        Assert.Empty(await h.CasesAsync());
+    }
+}

@@ -334,6 +334,32 @@ public class CreditFacility : AggregateRoot
     }
 
     /// <summary>
+    /// Core banking holds more than the loan owed (OVERPAID, CRMS-LR-011 MX-OVERPAID): the facility is Overpaid, not
+    /// settled, until the refund is done. Only an active facility moves. True when this call moved it.
+    /// </summary>
+    public bool MarkOverpaidFromCoreBanking()
+    {
+        if (Status != CreditFacilityStatus.Active)
+            return false;
+        Status = CreditFacilityStatus.Overpaid;
+        Touch();
+        return true;
+    }
+
+    /// <summary>
+    /// An overpaid loan whose refund core banking confirmed, and which core banking then closed with everything
+    /// reconciled and nothing open (MX-SETTLE): settled. The caller checks all of it. True when this call settled it.
+    /// </summary>
+    public bool MarkSettledAfterRefund()
+    {
+        if (Status != CreditFacilityStatus.Overpaid)
+            return false;
+        Status = CreditFacilityStatus.Settled;
+        Touch();
+        return true;
+    }
+
+    /// <summary>
     /// Records that the standing-instruction history was read without error up to <paramref name="through"/>.
     /// Never moves back. Not a change to the loan, so the facility's version is left alone and a booking
     /// recorded at the same moment is not refused because of it.

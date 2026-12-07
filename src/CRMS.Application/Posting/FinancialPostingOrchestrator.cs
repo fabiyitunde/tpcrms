@@ -50,13 +50,15 @@ public class FinancialPostingOrchestrator
     private readonly TimeProvider _clock;
     private readonly ILoanServicingSync? _sync;
     private readonly ServicingPortalEventWriter? _portal;
+    private readonly IRepaymentCoordination? _coordination;
 
     public FinancialPostingOrchestrator(
         IFinancialPostingRepository postings, ICreditFacilityRepository facilities, IApprovalRepository approvals, IApprovalGate gate,
         IFinancialSwitches switches, IFineractDirectService cbs, ILoanServicingRepository servicing, GlReconciliationService gl,
         PostingSettings settings, ILogger<FinancialPostingOrchestrator> logger, TimeProvider? clock = null,
-        ILoanServicingSync? sync = null, ServicingPortalEventWriter? portal = null)
+        ILoanServicingSync? sync = null, ServicingPortalEventWriter? portal = null, IRepaymentCoordination? coordination = null)
     {
+        _coordination = coordination;
         _postings = postings;
         _facilities = facilities;
         _approvals = approvals;
@@ -177,6 +179,18 @@ public class FinancialPostingOrchestrator
             return Result.Failure<FinancialPostingInstruction>($"Waiting: core banking could not be read before sending ({read.Error}).");
         var others = (await _postings.GetForFacilityAsync(facility.Id, ct)).Where(o => o.Id != i.Id && o.IsInFlight && o.Rule.ReducesObligation)
             .Sum(o => o.Amount);
+        if (_coordination is not null && i.Rule.ReducesObligation)
+        {
+            // CRMS-LR-011: the RH-SHF debit window holds a grain offset back without failing it, and what other sources
+            // reserved ahead of this one counts against the loan like a posting in flight (first to reserve wins).
+            if (await _coordination.WaitReasonAsync(i, facility, read.Value, ct) is { } wait)
+            {
+                i.Note("Held", Actor, Now, "Waiting: " + wait);
+                await _postings.TrySaveAsync(ct);
+                return Result.Failure<FinancialPostingInstruction>("Waiting: " + wait);
+            }
+            others += await _coordination.ReservedAheadAsync(i, facility, ct);
+        }
         problems.AddRange(PostingReadiness.AgainstLoan(i, facility, read.Value, others));
         if (problems.Count > 0)
             return await BlockAsync(i, facility, string.Join(" ", problems), ct);

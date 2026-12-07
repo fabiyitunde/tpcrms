@@ -1,9 +1,9 @@
 using CRMS.Domain.Aggregates.Grain;
-using CRMS.Domain.Aggregates.Servicing;
 
 namespace CRMS.Domain.Interfaces;
 
-/// <summary>The grain allocations the portal sent (CRMS-LR-007), the exclusivity register and the per-loan reservations.</summary>
+/// <summary>The grain allocations the portal sent (CRMS-LR-007), and the exclusivity register. The per-loan
+/// reservations are mixed repayment's one ledger (IRepaymentReservationRepository).</summary>
 public interface IGrainAllocationRepository
 {
     Task<GrainAllocation?> GetAsync(Guid id, CancellationToken ct = default);
@@ -15,7 +15,8 @@ public interface IGrainAllocationRepository
     /// <summary>The staff queue: newest first, without children.</summary>
     Task<IReadOnlyList<GrainAllocation>> GetQueueAsync(IReadOnlyCollection<GrainAllocationStatus>? statuses, string? search, int take,
         CancellationToken ct = default);
-    /// <summary>Ids the worker follows: held for a window or an unreadable balance, awaiting approval, approved, posting,
+    /// <summary>Ids the worker follows: held while the loan's room is checked (the debit window, an unreadable balance,
+    /// a loan-wide hold, or a reservation not yet applied), reserved, recorded, awaiting approval, approved, posting,
     /// posted not yet reconciled, reversal requested.</summary>
     Task<IReadOnlyList<Guid>> GetIdsToWorkAsync(int take, CancellationToken ct = default);
     Task AddAsync(GrainAllocation allocation, CancellationToken ct = default);
@@ -24,11 +25,6 @@ public interface IGrainAllocationRepository
     Task<GrainQuantityLedger?> GetLedgerByBatchAsync(string batchReference, CancellationToken ct = default);
     Task AddLedgerAsync(GrainQuantityLedger ledger, CancellationToken ct = default);
 
-    Task<RepaymentReservation?> GetReservationAsync(Guid id, CancellationToken ct = default);
-    Task<IReadOnlyList<RepaymentReservation>> GetReservationsAsync(Guid facilityId, CancellationToken ct = default);
-    Task AddReservationAsync(RepaymentReservation reservation, CancellationToken ct = default);
-    /// <summary>The loan's reservation total row, created (in its own save) the first time it is asked for.</summary>
-    Task<FacilityReservationLedger> GetOrCreateReservationLedgerAsync(Guid facilityId, CancellationToken ct = default);
 
     /// <summary>Saves; false when a unique index or a concurrency token lost a race (the tracker is then cleared).</summary>
     Task<bool> TrySaveAsync(CancellationToken ct = default);

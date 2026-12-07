@@ -126,7 +126,21 @@ public class GrainAllocation : AggregateRoot
     public string? SettlementReference { get; private set; }
     public string? Reason { get; private set; }
 
+    /// <summary>The per-loan reservation (mixed repayment's RepaymentReservation, the one ledger every channel shares).</summary>
     public Guid? ReservationId { get; private set; }
+    /// <summary>The excess-value case for the part above what the loan could take (M2: held by policy, never posted).</summary>
+    public Guid? ExcessCaseId { get; private set; }
+    public string? ExcessCaseReference { get; private set; }
+
+    // ── Evidence links (CRMS-LR-008 #12, checked by LR-009 #13 before posting) ───────────────────────
+    /// <summary>The CRMS's own e-WR verification this allocation rests on (#12 WarehouseReceiptVerification.Id).</summary>
+    public Guid? WarehouseReceiptVerificationId { get; private set; }
+    /// <summary>SHA-256 of the verification's facts when linked; #13's pre-posting recheck compares it again.</summary>
+    public string? WarehouseReceiptVerificationFingerprint { get; private set; }
+    /// <summary>The approved valuation line the offset's value rests on (#12 CommodityValuationLine.Id).</summary>
+    public Guid? CommodityValuationLineId { get; private set; }
+    /// <summary>SHA-256 of the valuation when linked; a changed valuation stops the posting (#13).</summary>
+    public string? CommodityValuationFingerprint { get; private set; }
     public Guid? ApprovalRequestId { get; private set; }
     public string? ApprovalReference { get; private set; }
     public Guid? PostingInstructionId { get; private set; }
@@ -334,6 +348,41 @@ public class GrainAllocation : AggregateRoot
             ? $"Cut to {appliedMt:N3} MT ({appliedAmount:N2}), what the loan can take; {HeldQuantityMt:N3} MT ({HeldAmount:N2}) is held."
             : null;
         Log("Reserved", from.ToString(), $"{appliedMt:N3} MT / {appliedAmount:N2}", actor, at, StatusReason);
+        return Result.Success();
+    }
+
+    /// <summary>The part above what the loan could take was recorded as an excess-value case (held by policy, M2).</summary>
+    public void RecordExcess(Guid caseId, string caseReference)
+    {
+        if (ExcessCaseId is not null) return;
+        ExcessCaseId = caseId;
+        ExcessCaseReference = caseReference;
+    }
+
+    /// <summary>
+    /// Links the CRMS's own e-WR verification and commodity valuation (CRMS-LR-008) with their fingerprints. Set once per
+    /// link: a different verification or valuation later is a change the pre-posting recheck (LR-009) refuses, never a
+    /// silent swap.
+    /// </summary>
+    public Result LinkEvidence(Guid? verificationId, string? verificationFingerprint, Guid? valuationLineId, string? valuationFingerprint,
+        string actor, DateTime at)
+    {
+        if (verificationId is { } v && WarehouseReceiptVerificationId is { } hadV && hadV != v)
+            return Result.Failure($"Allocation {PortalAllocationId} already rests on verification {hadV}.");
+        if (valuationLineId is { } l && CommodityValuationLineId is { } hadL && hadL != l)
+            return Result.Failure($"Allocation {PortalAllocationId} already rests on valuation {hadL}.");
+        if (verificationId is not null)
+        {
+            WarehouseReceiptVerificationId = verificationId;
+            WarehouseReceiptVerificationFingerprint = verificationFingerprint?.Trim();
+        }
+        if (valuationLineId is not null)
+        {
+            CommodityValuationLineId = valuationLineId;
+            CommodityValuationFingerprint = valuationFingerprint?.Trim();
+        }
+        Log("EvidenceLinked", null, $"{verificationId} / {valuationLineId}", actor, at, null);
+        Touch(at);
         return Result.Success();
     }
 

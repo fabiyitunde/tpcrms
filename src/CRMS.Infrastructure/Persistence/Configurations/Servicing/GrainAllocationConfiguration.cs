@@ -64,9 +64,14 @@ public class GrainAllocationConfiguration : IEntityTypeConfiguration<GrainAlloca
         builder.Property(x => x.PostingReference).HasMaxLength(40);
         builder.Property(x => x.CbsTransactionReference).HasMaxLength(40);
         builder.Property(x => x.CorrelationId).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.ExcessCaseReference).HasMaxLength(40);
+        builder.Property(x => x.WarehouseReceiptVerificationFingerprint).HasMaxLength(64);
+        builder.Property(x => x.CommodityValuationFingerprint).HasMaxLength(64);
         builder.Property(x => x.Version).IsConcurrencyToken();
 
         builder.HasIndex(x => x.PortalAllocationId).IsUnique();
+        // One allocation per reservation on the loan: a reservation never covers two allocations' tonnes.
+        builder.HasIndex(x => x.ReservationId).IsUnique();
         builder.HasIndex(x => x.Reference).IsUnique();
         // One allocation per approval and per posting: an approval or a posting can never settle two allocations.
         builder.HasIndex(x => x.ApprovalRequestId).IsUnique();
@@ -152,41 +157,3 @@ public class GrainQuantityLedgerConfiguration : IEntityTypeConfiguration<GrainQu
     }
 }
 
-public class RepaymentReservationConfiguration : IEntityTypeConfiguration<RepaymentReservation>
-{
-    public void Configure(EntityTypeBuilder<RepaymentReservation> builder)
-    {
-        builder.ToTable("RepaymentReservations");
-        builder.HasKey(x => x.Id);
-        builder.Property(x => x.Channel).IsRequired().HasConversion<string>().HasMaxLength(20);
-        builder.Property(x => x.SourceKey).IsRequired().HasMaxLength(120);
-        builder.Property(x => x.Amount).HasPrecision(18, 2);
-        builder.Property(x => x.Currency).IsRequired().HasMaxLength(3);
-        builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
-        builder.Property(x => x.PriorityRule).IsRequired().HasMaxLength(40);
-        builder.Property(x => x.CapBasis).IsRequired().HasMaxLength(30);
-        builder.Property(x => x.OutstandingAtReserve).HasPrecision(18, 2);
-        builder.Property(x => x.ReservedBeforeAtReserve).HasPrecision(18, 2);
-        builder.Property(x => x.CloseReason).HasMaxLength(300);
-        builder.Property(x => x.Version).IsConcurrencyToken();
-        // One reservation per source: the same allocation or cash receipt can never reserve twice.
-        builder.HasIndex(x => new { x.Channel, x.SourceKey }).IsUnique();
-        builder.HasIndex(x => new { x.FacilityId, x.Status });
-        builder.HasOne<CreditFacility>().WithMany().HasForeignKey(x => x.FacilityId).OnDelete(DeleteBehavior.Restrict);
-        builder.Ignore(x => x.IsActive);
-    }
-}
-
-public class FacilityReservationLedgerConfiguration : IEntityTypeConfiguration<FacilityReservationLedger>
-{
-    public void Configure(EntityTypeBuilder<FacilityReservationLedger> builder)
-    {
-        builder.ToTable("FacilityReservationLedgers", t =>
-            t.HasCheckConstraint("CK_FacilityReservationLedgers_NonNegative", "`ActiveTotal` >= 0 AND `ActiveCount` >= 0"));
-        builder.HasKey(x => x.FacilityId);
-        builder.Property(x => x.FacilityId).ValueGeneratedNever();
-        builder.Property(x => x.ActiveTotal).HasPrecision(18, 2);
-        builder.Property(x => x.Version).IsConcurrencyToken();
-        builder.HasOne<CreditFacility>().WithMany().HasForeignKey(x => x.FacilityId).OnDelete(DeleteBehavior.Restrict);
-    }
-}
