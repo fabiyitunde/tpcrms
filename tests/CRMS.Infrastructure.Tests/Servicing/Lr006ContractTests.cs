@@ -531,6 +531,35 @@ public class Lr006ContractTests
         Assert.Equal("FACILITY_BOOKED", JsonDocument.Parse(bodies[^1]).RootElement.GetProperty("eventType").GetString());
     }
 
+    [Fact]
+    public async Task L6_ORDER_and_L6_IDS_Every_update_is_schema_version_1_with_its_family_version_programme_and_participant_type()
+    {
+        var h = Harness(nameof(L6_ORDER_and_L6_IDS_Every_update_is_schema_version_1_with_its_family_version_programme_and_participant_type), Contract);
+        h.Repay(1_000_000m, new DateOnly(2026, 10, 1));
+        await h.ReadAsync();
+        h.Sim.AddCharge(h.Loan.Id, new DateOnly(2026, 11, 1), 1_000m);
+        await h.ReadAsync();
+
+        var events = h.PortalEvents();
+        Assert.NotEmpty(events);
+        foreach (var e in events)
+        {
+            var p = Payload(e);
+            // The portal holds anything above version 1 unapplied until it knows it; every update today is 1.
+            Assert.Equal(ServicingPortalEvent.SchemaVersion, p.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(1, ServicingPortalEvent.SchemaVersion);
+            Assert.Equal(ServicingPortalVocabulary.Family(e.Family), p.GetProperty("family").GetString());
+            Assert.Equal(e.FamilyVersion, p.GetProperty("familyVersion").GetInt32());
+            Assert.Equal("RH-SHF-DRY-2026", p.GetProperty("programme").GetString());
+            Assert.Equal("FAC", p.GetProperty("participantType").GetString());
+            Assert.Equal(h.Facility.FacilityReference, p.GetProperty("facilityReference").GetString());
+            Assert.False(p.TryGetProperty("borrowerName", out _)); // names are never keys, and never sent
+        }
+        // Each family counts from 1 with no gap.
+        foreach (var family in events.GroupBy(e => e.Family))
+            Assert.Equal(Enumerable.Range(1, family.Count()), family.Select(e => e.FamilyVersion).OrderBy(v => v));
+    }
+
     private static IEnumerable<string> PropertyNames(JsonElement e) => e.ValueKind switch
     {
         JsonValueKind.Object => e.EnumerateObject().SelectMany(p => PropertyNames(p.Value).Prepend(p.Name)),
