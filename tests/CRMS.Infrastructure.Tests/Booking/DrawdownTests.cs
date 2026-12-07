@@ -101,19 +101,179 @@ public class DrawdownTests
             .Handle(new DecideFacilityDrawdownCommand(facilityId, drawdownId, approve, approve ? null : "Not this season.", who, BookingHarness.Name(who)));
     }
 
-    private static FacilityDrawdownExecution Execution(BookingHarness h, Persistence.CRMSDbContext db) => new(new CreditFacilityRepository(db),
-        new ApprovalRepository(db), h.ApprovalGate(db), h.Cbs(), h.Switches, h.RoleRepo(), db, NullLogger<FacilityDrawdownExecution>.Instance, h.Events(db));
+    private static FacilityDrawdownExecution Execution(BookingHarness h, Persistence.CRMSDbContext db, Domain.Interfaces.IFineractDirectService? cbs = null,
+        int settleMinutes = 15) => new(new CreditFacilityRepository(db),
+        new ApprovalRepository(db), h.ApprovalGate(db), cbs ?? h.Cbs(), h.Switches, h.RoleRepo(), db, NullLogger<FacilityDrawdownExecution>.Instance, h.Events(db),
+        new Application.Posting.PostingSettings { UnknownSettleMinutes = settleMinutes });
 
-    private static async Task<ApplicationResult<FacilityDrawdownDto>> SendAsync(BookingHarness h, Guid facilityId, Guid drawdownId)
+    private static async Task<ApplicationResult<FacilityDrawdownDto>> SendAsync(BookingHarness h, Guid facilityId, Guid drawdownId,
+        Domain.Interfaces.IFineractDirectService? cbs = null)
     {
         await using var db = h.Ctx();
-        return await Execution(h, db).Handle(new ExecuteFacilityDrawdownCommand(facilityId, drawdownId, BookingHarness.Officer, "Dayo Disbursement"));
+        return await Execution(h, db, cbs).Handle(new ExecuteFacilityDrawdownCommand(facilityId, drawdownId, BookingHarness.Officer, "Dayo Disbursement"));
     }
 
-    private static async Task<ApplicationResult<FacilityDrawdownDto>> ResolveAsync(BookingHarness h, Guid facilityId, Guid drawdownId)
+    private static async Task<ApplicationResult<FacilityDrawdownDto>> ResolveAsync(BookingHarness h, Guid facilityId, Guid drawdownId, Guid? by = null)
     {
         await using var db = h.Ctx();
-        return await Execution(h, db).Handle(new ResolveFacilityDrawdownCommand(facilityId, drawdownId, BookingHarness.Officer, "Dayo Disbursement"));
+        var who = by ?? BookingHarness.Officer;
+        return await Execution(h, db).Handle(new ResolveFacilityDrawdownCommand(facilityId, drawdownId, who, BookingHarness.Name(who)));
+    }
+
+    private static async Task<ApplicationResult<FacilityDrawdownDto>> ConcludeAsync(BookingHarness h, Guid facilityId, Guid drawdownId,
+        (Guid Id, int Version) approval, int settleMinutes = 0, Guid? by = null, Domain.Interfaces.IFineractDirectService? cbs = null)
+    {
+        await using var db = h.Ctx();
+        var who = by ?? BookingHarness.Gm;
+        return await Execution(h, db, cbs, settleMinutes).Handle(new ConcludeFacilityDrawdownNotDisbursedCommand(facilityId, drawdownId,
+            approval.Id, approval.Version, who, BookingHarness.Name(who)));
+    }
+
+    /// <summary>A "Resolving an unknown posting" request, with evidence, decided by the FC maker and the FC checker.</summary>
+    private static async Task<(Guid Id, int Version)> ResolutionApprovedAsync(BookingHarness h, Guid facilityId, decimal amount, string subject)
+    {
+        Guid id;
+        await using (var db = h.Ctx())
+        {
+            var raised = await h.CreateApproval(db).Handle(new Application.Approvals.CreateApprovalRequestCommand(
+                Domain.Aggregates.Approvals.ApprovalActionType.UnknownPostingResolution, facilityId, null, amount,
+                "Core banking confirms the drawdown never arrived", BookingHarness.Officer, BookingHarness.Name(BookingHarness.Officer),
+                SubjectReference: subject));
+            Assert.True(raised.IsSuccess, raised.Error);
+            id = raised.Data!.Id;
+        }
+        await using (var db = h.Ctx())
+        {
+            var evidence = await new Application.Approvals.AddApprovalEvidenceHandler(new ApprovalRepository(db), h.Routing(db), h.Switches,
+                    new Approvals.MemoryFileStorage(), NullLogger<Application.Approvals.AddApprovalEvidenceHandler>.Instance, h.Clock)
+                .Handle(new Application.Approvals.AddApprovalEvidenceCommand(id, "Core banking statement", "statement.pdf", "application/pdf",
+                    "no disbursement"u8.ToArray(), null, BookingHarness.Officer, BookingHarness.Name(BookingHarness.Officer)));
+            Assert.True(evidence.IsSuccess, evidence.Error);
+        }
+        await using (var db = h.Ctx())
+            Assert.True((await h.SubmitApproval(db).Handle(new Application.Approvals.SubmitApprovalRequestCommand(id, BookingHarness.Officer, "Officer"))).IsSuccess);
+        foreach (var (stage, outcome, who) in new[]
+                 {
+                     (Domain.Aggregates.Approvals.ApprovalStage.FinancialControlMaker, Domain.Aggregates.Approvals.ApprovalDecisionOutcome.Recommend, BookingHarness.FcMaker),
+                     (Domain.Aggregates.Approvals.ApprovalStage.FinancialControlChecker, Domain.Aggregates.Approvals.ApprovalDecisionOutcome.Approve, BookingHarness.FcChecker),
+                 })
+        {
+            var version = (await h.ApprovalAsync(id))!.Version;
+            await using var db = h.Ctx();
+            var decided = await h.DecideApproval(db).Handle(new Application.Approvals.DecideApprovalCommand(id, stage, outcome, version, null, who,
+                BookingHarness.Name(who)));
+            Assert.True(decided.IsSuccess, decided.Error);
+        }
+        var approved = (await h.ApprovalAsync(id))!;
+        Assert.Equal(Domain.Aggregates.Approvals.ApprovalRequestStatus.Approved, approved.Status);
+        return (id, approved.Version);
+    }
+
+    /// <summary>An approved drawdown sent while core banking loses the answer and cannot be read back: pending reconciliation.</summary>
+    private static async Task<(BookingHarness H, Guid FacilityId, Guid DrawdownId)> UnclearDrawdownAsync(string name)
+    {
+        var h = await ProgressiveBookedAsync(name);
+        var id = (await h.FacilityAsync())!.Id;
+        var asked = await AskAsync(h, id, 350_000_000m);
+        await DecideAsync(h, id, asked.Data!.Id, approve: true);
+        h.Sim.RejectNext("disburse", System.Net.HttpStatusCode.GatewayTimeout, "Gateway timeout.");
+        Assert.False((await SendAsync(h, id, asked.Data.Id)).IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.PendingReconciliation, (await h.FacilityAsync())!.FindDrawdown(asked.Data.Id)!.Status);
+        return (h, id, asked.Data.Id);
+    }
+
+    /// <summary>Core banking as the simulator has it, except that a disbursement is parked for core banking's own checker.</summary>
+    private static Domain.Interfaces.IFineractDirectService ParksDisbursements(BookingHarness h)
+    {
+        var real = h.Cbs();
+        var cbs = new Moq.Mock<Domain.Interfaces.IFineractDirectService>();
+        cbs.Setup(c => c.GetLoanWithTransactionsAsync(Moq.It.IsAny<long>(), Moq.It.IsAny<CancellationToken>()))
+            .Returns((long id, CancellationToken ct) => real.GetLoanWithTransactionsAsync(id, ct));
+        cbs.Setup(c => c.DisburseTrancheAsync(Moq.It.IsAny<Domain.Interfaces.FineractTrancheRequest>(), Moq.It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult(Domain.Common.Result.Success(new Domain.Interfaces.FineractTrancheResult(false, false, true,
+                "Core banking is holding the drawdown for approval by a second user there (request 41)."))));
+        return cbs.Object;
+    }
+
+    [Fact]
+    public async Task BI_06_A_read_back_that_does_not_find_the_drawdown_never_concludes_it_failed()
+    {
+        var (h, id, drawdownId) = await UnclearDrawdownAsync(nameof(BI_06_A_read_back_that_does_not_find_the_drawdown_never_concludes_it_failed));
+
+        var resolved = await ResolveAsync(h, id, drawdownId);
+
+        Assert.False(resolved.IsSuccess);
+        Assert.Contains("two-person approval", resolved.Error);
+        Assert.Equal(FacilityDrawdownStatus.PendingReconciliation, (await h.FacilityAsync())!.FindDrawdown(drawdownId)!.Status);
+    }
+
+    [Fact]
+    public async Task BI_06_Reading_a_drawdown_back_needs_a_booking_or_finance_role()
+    {
+        var (h, id, drawdownId) = await UnclearDrawdownAsync(nameof(BI_06_Reading_a_drawdown_back_needs_a_booking_or_finance_role));
+
+        var byAdmin = await ResolveAsync(h, id, drawdownId, BookingHarness.Admin);
+        var byLoanOfficer = await ResolveAsync(h, id, drawdownId, BookingHarness.LoanOfficer);
+
+        Assert.False(byAdmin.IsSuccess);
+        Assert.False(byLoanOfficer.IsSuccess);
+        Assert.Contains("can read a drawdown back", byAdmin.Error);
+    }
+
+    [Fact]
+    public async Task BI_06_Two_people_conclude_an_unclear_drawdown_was_never_disbursed_only_after_the_settle_time()
+    {
+        var (h, id, drawdownId) = await UnclearDrawdownAsync(nameof(BI_06_Two_people_conclude_an_unclear_drawdown_was_never_disbursed_only_after_the_settle_time));
+        var approval = await ResolutionApprovedAsync(h, id, 350_000_000m, drawdownId.ToString());
+
+        var tooSoon = await ConcludeAsync(h, id, drawdownId, approval, settleMinutes: 15);
+        var byOfficer = await ConcludeAsync(h, id, drawdownId, approval, by: BookingHarness.Officer);
+        Assert.False(tooSoon.IsSuccess);
+        Assert.Contains("minutes ago", tooSoon.Error);
+        Assert.False(byOfficer.IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.PendingReconciliation, (await h.FacilityAsync())!.FindDrawdown(drawdownId)!.Status);
+
+        var concluded = await ConcludeAsync(h, id, drawdownId, approval);
+
+        Assert.True(concluded.IsSuccess, concluded.Error);
+        Assert.Equal(FacilityDrawdownStatus.Failed, concluded.Data!.Status);
+        Assert.Equal(FacilityDrawdownExecution.ResolutionKey((await h.FacilityAsync())!.FindDrawdown(drawdownId)!),
+            (await h.ApprovalAsync(approval.Id))!.ExecutionClaimKey);
+    }
+
+    [Fact]
+    public async Task BI_06_A_resolution_approved_for_another_drawdown_concludes_nothing()
+    {
+        var (h, id, drawdownId) = await UnclearDrawdownAsync(nameof(BI_06_A_resolution_approved_for_another_drawdown_concludes_nothing));
+        var approval = await ResolutionApprovedAsync(h, id, 350_000_000m, Guid.NewGuid().ToString());
+
+        var concluded = await ConcludeAsync(h, id, drawdownId, approval);
+
+        Assert.False(concluded.IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.PendingReconciliation, (await h.FacilityAsync())!.FindDrawdown(drawdownId)!.Status);
+    }
+
+    [Fact]
+    public async Task BI_06_A_drawdown_core_banking_holds_for_its_own_approval_is_never_concluded_failed()
+    {
+        var h = await ProgressiveBookedAsync(nameof(BI_06_A_drawdown_core_banking_holds_for_its_own_approval_is_never_concluded_failed));
+        var id = (await h.FacilityAsync())!.Id;
+        var asked = await AskAsync(h, id, 350_000_000m);
+        await DecideAsync(h, id, asked.Data!.Id, approve: true);
+        var parks = ParksDisbursements(h);
+
+        var sent = await SendAsync(h, id, asked.Data.Id, parks);
+        Assert.False(sent.IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.AwaitingCoreBankingApproval, (await h.FacilityAsync())!.FindDrawdown(asked.Data.Id)!.Status);
+        var approval = await ResolutionApprovedAsync(h, id, 350_000_000m, asked.Data.Id.ToString());
+
+        var concluded = await ConcludeAsync(h, id, asked.Data.Id, approval, cbs: parks);
+        var resent = await SendAsync(h, id, asked.Data.Id, parks);
+
+        Assert.False(concluded.IsSuccess);
+        Assert.Contains("second user there", concluded.Error);
+        Assert.False(resent.IsSuccess);
+        Assert.Equal(FacilityDrawdownStatus.AwaitingCoreBankingApproval, (await h.FacilityAsync())!.FindDrawdown(asked.Data.Id)!.Status);
     }
 
     private static async Task<FacilityDrawdownDto> DrawAsync(BookingHarness h, Guid facilityId, decimal amount)

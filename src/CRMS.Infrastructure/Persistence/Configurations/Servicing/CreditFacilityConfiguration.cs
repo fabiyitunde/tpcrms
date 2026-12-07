@@ -105,6 +105,7 @@ public class FacilityDrawdownConfiguration : IEntityTypeConfiguration<FacilityDr
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(30);
         builder.Property(x => x.Note).HasMaxLength(1000);
         builder.Ignore(x => x.IsOpen);
+        builder.Ignore(x => x.AwaitsCoreBanking);
 
         builder.HasIndex(x => x.ExternalId).IsUnique();
         builder.HasIndex(x => new { x.CreditFacilityId, x.Sequence }).IsUnique();

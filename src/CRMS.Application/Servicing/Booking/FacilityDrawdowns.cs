@@ -1,6 +1,8 @@
 using CRMS.Application.Approvals;
 using CRMS.Application.Common;
+using CRMS.Application.Posting;
 using CRMS.Domain.Aggregates.Approvals;
+using CRMS.Domain.Constants;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
@@ -218,9 +220,17 @@ public record ExecuteFacilityDrawdownCommand(Guid FacilityId, Guid DrawdownId, G
 public record ResolveFacilityDrawdownCommand(Guid FacilityId, Guid DrawdownId, Guid UserId, string UserName)
     : IRequest<ApplicationResult<FacilityDrawdownDto>>;
 
+/// <summary>
+/// Two people concluded that a drawdown whose answer was unclear never reached the loan: names the approved
+/// "Resolving an unknown posting" request (and its version) whose subject is the drawdown. Sends nothing.
+/// </summary>
+public record ConcludeFacilityDrawdownNotDisbursedCommand(Guid FacilityId, Guid DrawdownId, Guid ResolutionApprovalId,
+    int ResolutionApprovalVersion, Guid UserId, string UserName) : IRequest<ApplicationResult<FacilityDrawdownDto>>;
+
 public class FacilityDrawdownExecution :
     IRequestHandler<ExecuteFacilityDrawdownCommand, ApplicationResult<FacilityDrawdownDto>>,
-    IRequestHandler<ResolveFacilityDrawdownCommand, ApplicationResult<FacilityDrawdownDto>>
+    IRequestHandler<ResolveFacilityDrawdownCommand, ApplicationResult<FacilityDrawdownDto>>,
+    IRequestHandler<ConcludeFacilityDrawdownNotDisbursedCommand, ApplicationResult<FacilityDrawdownDto>>
 {
     private readonly ICreditFacilityRepository _facilities;
     private readonly IApprovalRepository _approvals;
@@ -231,10 +241,12 @@ public class FacilityDrawdownExecution :
     private readonly IUnitOfWork _uow;
     private readonly ILogger<FacilityDrawdownExecution> _logger;
     private readonly IFacilityBookingEvents? _events;
+    private readonly PostingSettings _settings;
+    private readonly TimeProvider? _clock;
 
     public FacilityDrawdownExecution(ICreditFacilityRepository facilities, IApprovalRepository approvals, IApprovalGate approvalGate,
         IFineractDirectService cbs, IFinancialSwitches switches, IRoleRepository roles, IUnitOfWork uow,
-        ILogger<FacilityDrawdownExecution> logger, IFacilityBookingEvents? events = null)
+        ILogger<FacilityDrawdownExecution> logger, IFacilityBookingEvents? events = null, PostingSettings? settings = null, TimeProvider? clock = null)
     {
         _facilities = facilities;
         _approvals = approvals;
@@ -245,6 +257,8 @@ public class FacilityDrawdownExecution :
         _uow = uow;
         _logger = logger;
         _events = events;
+        _settings = settings ?? new PostingSettings();
+        _clock = clock;
     }
 
     public async Task<ApplicationResult<FacilityDrawdownDto>> Handle(ExecuteFacilityDrawdownCommand request, CancellationToken ct = default)
@@ -258,7 +272,7 @@ public class FacilityDrawdownExecution :
             return Fail(DrawdownSteps.Off);
         if (d.Status is FacilityDrawdownStatus.Confirmed)
             return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
-        if (d.Status is FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation)
+        if (d.AwaitsCoreBanking)
             return Fail("This drawdown was already sent and core banking's answer is not settled. Read it back; it is never sent twice.");
         if (d.Status is not (FacilityDrawdownStatus.Approved or FacilityDrawdownStatus.Failed))
             return Fail($"A drawdown that is {d.Status} cannot be sent.");
@@ -323,7 +337,7 @@ public class FacilityDrawdownExecution :
 
         var answer = await _cbs.DisburseTrancheAsync(new FineractTrancheRequest(loanId, d.Amount, d.ValueDate, d.ExternalId), ct);
         if (answer.IsFailure)
-            return await SettleAsync(facility, d, "Core banking could not be asked: " + answer.Error, ct);
+            return await SettleAsync(facility, d, "Core banking could not be asked: " + answer.Error, false, ct);
         var a = answer.Value;
         if (!a.Accepted && !a.OutcomeUnknown && !a.AwaitingCoreBankingApproval)
         {
@@ -332,12 +346,20 @@ public class FacilityDrawdownExecution :
             return Fail($"Core banking did not disburse the drawdown: {a.Error}");
         }
         return await SettleAsync(facility, d,
-            a.AwaitingCoreBankingApproval || a.OutcomeUnknown ? a.Error ?? "Core banking did not answer." : null, ct);
+            a.AwaitingCoreBankingApproval || a.OutcomeUnknown ? a.Error ?? "Core banking did not answer." : null, a.AwaitingCoreBankingApproval, ct);
     }
 
     /// <summary>The disbursement core banking holds under the drawdown's own reference, if any.</summary>
     private static FineractLoanTransaction? Disbursement(FineractLoanWithTransactions loan, FacilityDrawdown d) =>
         loan.Transactions.FirstOrDefault(t => t.ExternalId == d.ExternalId && t.TypeId == FineractLoanTransaction.Disbursement && !t.ManuallyReversed);
+
+    /// <summary>Who may read an unclear drawdown back: the track's booking maker, Financial Control or GM Finance.</summary>
+    public static IReadOnlyList<string> ReadBackRoles(FacilityTrack track) =>
+        [BookingRoles.MakerRole(track), Roles.FinancialControlMaker, Roles.FinancialControlChecker, Roles.GMFinance];
+
+    /// <summary>Who may conclude, under a two-person approval, that an unclear drawdown never reached the loan (as for
+    /// an unknown posting).</summary>
+    public static readonly IReadOnlyList<string> ConcludeRoles = [Roles.FinancialControlChecker, Roles.GMFinance];
 
     public async Task<ApplicationResult<FacilityDrawdownDto>> Handle(ResolveFacilityDrawdownCommand request, CancellationToken ct = default)
     {
@@ -347,18 +369,104 @@ public class FacilityDrawdownExecution :
             return ApplicationResult<FacilityDrawdownDto>.Failure("Drawdown not found.");
         if (!await DrawdownSteps.OnAsync(_switches, facility, ct))
             return ApplicationResult<FacilityDrawdownDto>.Failure(DrawdownSteps.Off);
-        if (d.Status is not (FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation))
+        if (!await BookingRoles.HoldsAsync(_roles, request.UserId, ReadBackRoles(facility.Track), ct))
+            return ApplicationResult<FacilityDrawdownDto>.Failure(
+                $"Only a {BookingRoles.MakerRole(facility.Track)}, Financial Control or GM Finance can read a drawdown back.");
+        if (!d.AwaitsCoreBanking)
             return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
-        return await SettleAsync(facility, d, null, ct, resolving: true);
+        return await SettleAsync(facility, d, null, false, ct);
     }
 
     /// <summary>
-    /// Reads the loan back and settles the drawdown by its reference: found, it is counted (once); not found and
-    /// core banking's answer was unclear, it waits as pending reconciliation; not found when resolving, nothing
-    /// moved, so it is marked failed and may be sent again under the same reference.
+    /// Two people concluded that a drawdown whose answer was unclear never reached the loan, as for an unknown posting
+    /// (CRMS-LR-013): an approved "Resolving an unknown posting" request for this facility and the drawdown's amount,
+    /// whose subject names the drawdown, decided by people other than its raiser; the person concluding is Financial
+    /// Control's checker or GM Finance. Only once the settle time (Posting:UnknownSettleMinutes) has passed since the
+    /// send, never while core banking holds it for its own approval, and only if a fresh read-back still does not show
+    /// it. It is then Failed, and may be sent again under the same reference. Sends nothing.
+    /// </summary>
+    public async Task<ApplicationResult<FacilityDrawdownDto>> Handle(ConcludeFacilityDrawdownNotDisbursedCommand request, CancellationToken ct = default)
+    {
+        static ApplicationResult<FacilityDrawdownDto> Fail(string e) => ApplicationResult<FacilityDrawdownDto>.Failure(e);
+        var facility = await _facilities.GetByIdAsync(request.FacilityId, ct);
+        var d = facility?.FindDrawdown(request.DrawdownId);
+        if (facility is null || d is null)
+            return Fail("Drawdown not found.");
+        if (!await DrawdownSteps.OnAsync(_switches, facility, ct))
+            return Fail(DrawdownSteps.Off);
+        if (!await BookingRoles.HoldsAsync(_roles, request.UserId, ConcludeRoles, ct))
+            return Fail("Only a Financial Control checker or GM Finance can conclude that a drawdown was never disbursed.");
+        if (d.Status == FacilityDrawdownStatus.AwaitingCoreBankingApproval)
+            return Fail("Core banking holds this drawdown for approval by a second user there, so it may still be disbursed. " +
+                        "Approve or reject it in core banking, then read it back.");
+        if (d.Status != FacilityDrawdownStatus.PendingReconciliation)
+            return Fail($"Only a drawdown pending reconciliation can be concluded as not disbursed; this one is {d.Status}.");
+        var now = _clock?.GetUtcNow().UtcDateTime ?? DateTime.UtcNow;
+        if (d.SubmittedAt is not { } sentAt || now - sentAt < _settings.UnknownSettle)
+            return Fail($"The drawdown was sent less than {_settings.UnknownSettle.TotalMinutes:0} minutes ago, and core banking may still show it. Read it back later.");
+
+        var approval = await _approvals.ReadRequestAsync(request.ResolutionApprovalId, ct);
+        if (approval is null || approval.ActionType != ApprovalActionType.UnknownPostingResolution)
+            return Fail("Name an approved request to resolve an unknown outcome (Resolving an unknown posting) for this drawdown.");
+        if (!NamesDrawdown(approval.SubjectReference, d))
+            return Fail($"The resolution approval is for {approval.SubjectReference ?? "nothing named"}, not drawdown {d.ExternalId}.");
+        var key = ResolutionKey(d);
+        var verified = await _approvalGate.VerifyAsync(request.ResolutionApprovalId, request.ResolutionApprovalVersion, d.Amount, facility.Id,
+            ApprovalActionType.UnknownPostingResolution, ct, key);
+        if (!verified.IsEligible)
+            return Fail((verified.Outcome == ApprovalGateOutcome.ReconciliationHold
+                ? "The loan is held while its records and core banking disagree: "
+                : "The resolution approval does not hold: ") + string.Join(" ", verified.Problems));
+
+        // A fresh read-back first: if core banking shows it now, it is counted and the approval is not used.
+        var loan = await _cbs.GetLoanWithTransactionsAsync(facility.CbsLoanId!.Value, ct);
+        if (loan.IsFailure)
+            return Fail($"Core banking could not be read back, so nothing was concluded: {loan.Error}");
+        if (Disbursement(loan.Value, d) is not null)
+            return await SettleAsync(facility, d, null, false, ct);
+
+        if (approval.ExecutionClaimKey != key)
+        {
+            var claimed = await _approvalGate.ClaimExecutionAsync(request.ResolutionApprovalId, request.ResolutionApprovalVersion, key, ct);
+            if (claimed.IsFailure)
+                return Fail(claimed.Error);
+        }
+        var concluded = facility.ChangeDrawdown(d.Id, x => x.ConcludeNotDisbursed(request.ResolutionApprovalId,
+            "Read back after the settle time: core banking holds no disbursement under this reference, and two people concluded it was never " +
+            "disbursed. It may be sent again under the same reference."));
+        if (concluded.IsFailure)
+            return Fail(concluded.Error);
+        try
+        {
+            await _uow.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _facilities.Forget(facility);
+            return Fail("Someone else changed this drawdown a moment ago. Reload it.");
+        }
+        _logger.LogWarning("Facility {Reference}: drawdown {Drawdown} concluded as never disbursed under approval {Approval} by {User}.",
+            facility.FacilityReference, d.ExternalId, request.ResolutionApprovalId, request.UserName);
+        return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
+    }
+
+    /// <summary>The execution key a drawdown's not-disbursed resolution claims its approval under.</summary>
+    public static string ResolutionKey(FacilityDrawdown d) => $"RESOLVE-DRAW:{d.Id:N}";
+
+    /// <summary>The resolution approval's subject names this drawdown: its id or its reference.</summary>
+    public static bool NamesDrawdown(string? subject, FacilityDrawdown d) =>
+        subject?.Trim() is { Length: > 0 } s
+        && (string.Equals(s, d.Id.ToString(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s, d.Id.ToString("N"), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s, d.ExternalId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Reads the loan back and settles the drawdown by its reference: found, it is counted (once). Not found, it is
+    /// never concluded here: a drawdown just sent waits as pending reconciliation, or as awaiting core banking's own
+    /// approval when core banking said so. Concluding that it was never disbursed takes two people (above).
     /// </summary>
     private async Task<ApplicationResult<FacilityDrawdownDto>> SettleAsync(CreditFacility facility, FacilityDrawdown d, string? unclear,
-        CancellationToken ct, bool resolving = false)
+        bool awaitingCoreBankingApproval, CancellationToken ct)
     {
         var loan = await _cbs.GetLoanWithTransactionsAsync(facility.CbsLoanId!.Value, ct);
         var tx = loan.IsSuccess ? Disbursement(loan.Value, d) : null;
@@ -372,18 +480,18 @@ public class FacilityDrawdownExecution :
             return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
         }
 
-        if (resolving && loan.IsSuccess)
-        {
-            facility.ChangeDrawdown(d.Id, x => x.MarkFailed("Read back: core banking holds no disbursement under this reference. It may be sent again under the same one."));
-            await _uow.SaveChangesAsync(ct);
-            return ApplicationResult<FacilityDrawdownDto>.Success(FacilityDrawdownDto.From(d));
-        }
-
         if (d.Status == FacilityDrawdownStatus.Submitted)
-            facility.ChangeDrawdown(d.Id, x => x.MarkUnconfirmed(unclear ?? (loan.IsFailure ? $"The loan could not be read back: {loan.Error}" : "Not yet shown by core banking.")));
+        {
+            var note = unclear ?? (loan.IsFailure ? $"The loan could not be read back: {loan.Error}" : "Not yet shown by core banking.");
+            facility.ChangeDrawdown(d.Id, x => awaitingCoreBankingApproval ? x.MarkAwaitingCoreBankingApproval(note) : x.MarkUnconfirmed(note));
+        }
         await _uow.SaveChangesAsync(ct);
-        _logger.LogWarning("Facility {Reference}: drawdown {Drawdown} not confirmed by core banking; pending reconciliation.", facility.FacilityReference, d.ExternalId);
-        return ApplicationResult<FacilityDrawdownDto>.Failure(
-            "Core banking did not confirm the drawdown. It is pending reconciliation: read it back later; it is never sent twice.");
+        _logger.LogWarning("Facility {Reference}: drawdown {Drawdown} not shown by core banking; {Status}.", facility.FacilityReference, d.ExternalId, d.Status);
+        return d.Status == FacilityDrawdownStatus.AwaitingCoreBankingApproval
+            ? ApplicationResult<FacilityDrawdownDto>.Failure(
+                "Core banking holds the drawdown for approval by a second user there. Approve or reject it in core banking, then read it back; it is never sent twice.")
+            : ApplicationResult<FacilityDrawdownDto>.Failure(
+                "Core banking did not confirm the drawdown. It is pending reconciliation: read it back later; it is never sent twice. " +
+                "Concluding that it was never disbursed needs a two-person approval.");
     }
 }

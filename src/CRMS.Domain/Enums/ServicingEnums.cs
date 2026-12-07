@@ -117,6 +117,9 @@ public enum FacilityDrawdownStatus
     PendingReconciliation,
     /// <summary>Core banking refused it; nothing moved.</summary>
     Failed,
+    /// <summary>Core banking parked the disbursement for approval by a second user there. It may still be disbursed,
+    /// so it is resolved only by reading it back, never concluded as not disbursed while it waits.</summary>
+    AwaitingCoreBankingApproval,
 }
 
 // ── Core banking read-back, balance projection and reconciliation (CRMS-LR-005, LR-006, LR-010) ──

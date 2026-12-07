@@ -41,7 +41,11 @@ public class FacilityDrawdown : Entity
     public string? Note { get; private set; }
 
     public bool IsOpen => Status is FacilityDrawdownStatus.AwaitingApproval or FacilityDrawdownStatus.Approved
-        or FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation;
+        or FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation or FacilityDrawdownStatus.AwaitingCoreBankingApproval;
+
+    /// <summary>Sent, and core banking's answer not settled: read it back; it is never sent again.</summary>
+    public bool AwaitsCoreBanking => Status is FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation
+        or FacilityDrawdownStatus.AwaitingCoreBankingApproval;
 
     private FacilityDrawdown() { }
 
@@ -124,12 +128,40 @@ public class FacilityDrawdown : Entity
         return Result.Success();
     }
 
+    /// <summary>Core banking parked the disbursement for a second user there (its own maker-checker): it may still
+    /// be disbursed, so it is never concluded as not disbursed while it waits.</summary>
+    public Result MarkAwaitingCoreBankingApproval(string note)
+    {
+        if (Status != FacilityDrawdownStatus.Submitted)
+            return Result.Failure($"A drawdown that is {Status} was not waiting on core banking.");
+        Status = FacilityDrawdownStatus.AwaitingCoreBankingApproval;
+        Note = note;
+        return Result.Success();
+    }
+
+    /// <summary>Core banking refused the send outright (a clear validation or business-rule refusal): nothing moved.</summary>
     public Result MarkFailed(string note)
     {
-        if (Status is not (FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation))
-            return Result.Failure($"A drawdown that is {Status} was not waiting on core banking.");
+        if (Status != FacilityDrawdownStatus.Submitted)
+            return Result.Failure($"A drawdown that is {Status} was not just sent to core banking.");
         Status = FacilityDrawdownStatus.Failed;
         Note = note;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Two people concluded, under the named approval and after a read-back that still did not show it, that a
+    /// drawdown whose answer was unclear never reached the loan. Only a drawdown pending reconciliation; never one
+    /// core banking holds for its own approval.
+    /// </summary>
+    public Result ConcludeNotDisbursed(Guid resolutionApprovalId, string note)
+    {
+        if (Status != FacilityDrawdownStatus.PendingReconciliation)
+            return Result.Failure(Status == FacilityDrawdownStatus.AwaitingCoreBankingApproval
+                ? "Core banking holds this drawdown for approval by a second user there, so it may still be disbursed. Approve or reject it in core banking, then read it back."
+                : $"A drawdown that is {Status} is not pending reconciliation.");
+        Status = FacilityDrawdownStatus.Failed;
+        Note = $"{note} (resolution approval {resolutionApprovalId})";
         return Result.Success();
     }
 

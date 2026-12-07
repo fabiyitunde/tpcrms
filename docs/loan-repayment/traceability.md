@@ -260,6 +260,14 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
 - LR-012 (MC-024): a booking retry and a drawdown resend pass their own claim key to the approval gate, as postings
   do, so a retry of the same instruction is not a second use but is still held while the loan has an open
   reconciliation difference.
+- LR-003 (BI-06): reading an unclear drawdown back never concludes it failed, and needs the track's booking officer,
+  Financial Control or GM Finance. Concluding that it was never disbursed is a separate step (`conclude-not-disbursed`)
+  for an FC checker or GM Finance, naming a "Resolving an unknown posting" approval (FC maker and FC checker, neither the
+  raiser) whose subject is the drawdown; it is refused before `Posting:UnknownSettleMinutes` has passed since the send,
+  refused while core banking holds the drawdown for its own approval (new drawdown status
+  `AwaitingCoreBankingApproval`, stored by name, no migration), and a fresh read-back that finds it counts it instead.
+  Open: core banking's pending-command list (`/makercheckers`) is not read, so a drawdown core banking's own checker
+  rejected stays `AwaitingCoreBankingApproval` in the CRMS, holding its share of the limit, with no way out yet.
 
 #### Wave B: LR-004 schedules (lr/schedules)
 

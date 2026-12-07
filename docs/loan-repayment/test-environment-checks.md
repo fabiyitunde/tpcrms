@@ -813,7 +813,10 @@ track and basis as numbers: RH-SHF is `2`, Progressive is `1`.
 4. GM: approves it (My approvals, or the decision call). Officer: `POST .../drawdowns/{drawdownId}/send`.
 5. Officer: `POST .../drawdowns/{drawdownId}/send` again. Expected: nothing new is sent. If an answer was lost,
    `POST .../drawdowns/{drawdownId}/resolve` reads it back. A drawdown core banking answered with a server or gateway
-   error, or with "externalId must be unique", shows `PendingReconciliation`, never `Failed`.
+   error, or with "externalId must be unique", shows `PendingReconciliation`, never `Failed`. A read-back that does not
+   find it leaves it pending; only `POST .../drawdowns/{drawdownId}/conclude-not-disbursed` by an FC checker or GM, naming
+   a "Resolving an unknown posting" request two other people approved with the drawdown's id as its subject, and only
+   after `Posting:UnknownSettleMinutes`, marks it `Failed`. Signed in as a Loan Officer, `resolve` is refused (403).
 6. Repeat 3 and 4 for a second ₦1,000. Then ask for one above the undrawn limit: refused.
 
 ```sql

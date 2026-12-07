@@ -152,7 +152,7 @@ public class GetFacilityReconciliationHandler : IRequestHandler<GetFacilityRecon
             .Select(x => new FacilityReconciliationItemDto(x.Id, x.ExceptionType.ToString(), x.Severity.ToString(), x.Status.ToString(), x.Expected,
                 x.Actual, x.Detail, x.Owner, x.FirstSeenAt, x.LastSeenAt)).ToList();
         var reconciled = differences.All(d => d.Status != nameof(ServicingExceptionStatus.Open))
-                         && f.Drawdowns.All(d => d.Status is not (FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation))
+                         && f.Drawdowns.All(d => !d.AwaitsCoreBanking)
                          && f.Status is not (CreditFacilityStatus.PendingReconciliation or CreditFacilityStatus.BookingPending);
         return ApplicationResult<FacilityReconciliationDto>.Success(new(DrawdownSteps.View(f),
             requests.Select(r => FacilityBookingRequestDto.From(r)).ToList(), differences, reconciled));

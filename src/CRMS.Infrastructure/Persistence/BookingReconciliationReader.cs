@@ -113,7 +113,7 @@ public class BookingReconciliationReader : IBookingReconciliationReader
 
         // 6. Utilisation awaiting reconciliation: drawdowns sent but not confirmed, or approved and not sent.
         var utilisation = facilities.SelectMany(f => f.Drawdowns
-                .Where(d => d.Status is FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation or FacilityDrawdownStatus.Approved)
+                .Where(d => d.AwaitsCoreBanking || d.Status == FacilityDrawdownStatus.Approved)
                 .Select(d => Fac(f, $"Drawdown {d.Sequence} {d.Status}",
                     d.Status == FacilityDrawdownStatus.Approved ? BookingDashboardText.Crms : BookingDashboardText.CoreBanking, BookingDashboardText.BookingOfficer,
                     d.Status == FacilityDrawdownStatus.Approved ? $"Drawdown {d.ExternalId} approved, not yet sent." : d.Note ?? $"Drawdown {d.ExternalId} not yet confirmed by core banking.",

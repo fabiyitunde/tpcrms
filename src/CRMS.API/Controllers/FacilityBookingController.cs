@@ -200,14 +200,39 @@ public class FacilityBookingController : ControllerBase
     }
 
     /// <summary>Read a drawdown back from core banking.</summary>
-    /// <remarks>For a drawdown whose answer was unclear. Sends nothing.</remarks>
+    /// <remarks>
+    /// For a drawdown whose answer was unclear. Counts it once core banking shows it under its reference; otherwise it
+    /// stays pending reconciliation (or awaiting core banking's own approval). Never concludes that it was not
+    /// disbursed, and sends nothing. For the booking officer of the track, Financial Control and GM Finance.
+    /// </remarks>
     [HttpPost("facilities/{id:guid}/drawdowns/{drawdownId:guid}/resolve")]
+    [Authorize(Roles = "DisbursementOfficer,DeploymentOfficer,FinancialControlMaker,FinancialControlChecker,GMFinance")]
     [ProducesResponseType(typeof(FacilityDrawdownDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ResolveDrawdown(Guid id, Guid drawdownId, CancellationToken ct)
     {
         if (Who() is not { } user) return Unauthorized(Err("Sign in again."));
         var r = await H<FacilityDrawdownExecution>().Handle(new ResolveFacilityDrawdownCommand(id, drawdownId, user.Id, user.Name), ct);
+        return r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
+    }
+
+    /// <summary>Conclude that an unclear drawdown was never disbursed.</summary>
+    /// <remarks>
+    /// Needs a "Resolving an unknown posting" request approved by two people, for this loan and the drawdown's amount,
+    /// whose subject is the drawdown's id or reference. Refused before the settle time has passed since the send,
+    /// while core banking holds the drawdown for its own approval, or if a fresh read-back shows it (it is then
+    /// counted). Marks it failed, so it may be sent again under the same reference. Sends nothing. Financial Control
+    /// checker or GM Finance only.
+    /// </remarks>
+    [HttpPost("facilities/{id:guid}/drawdowns/{drawdownId:guid}/conclude-not-disbursed")]
+    [Authorize(Roles = "FinancialControlChecker,GMFinance")]
+    [ProducesResponseType(typeof(FacilityDrawdownDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ConcludeDrawdownNotDisbursed(Guid id, Guid drawdownId, [FromBody] DrawdownResolutionBody body, CancellationToken ct)
+    {
+        if (Who() is not { } user) return Unauthorized(Err("Sign in again."));
+        var r = await H<FacilityDrawdownExecution>().Handle(new ConcludeFacilityDrawdownNotDisbursedCommand(id, drawdownId,
+            body.ResolutionApprovalId, body.ResolutionApprovalVersion, user.Id, user.Name), ct);
         return r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
     }
 
@@ -315,6 +340,9 @@ public record DrawdownBody(decimal Amount, DateOnly? ValueDate, string? Utilisat
 
 /// <summary>A decision on a drawdown or a link.</summary>
 public record DrawdownDecisionBody(bool Approve, string? Reason);
+
+/// <summary>The approved "Resolving an unknown posting" request, and the version approved, that settles an unclear drawdown.</summary>
+public record DrawdownResolutionBody(Guid ResolutionApprovalId, int ResolutionApprovalVersion);
 
 /// <summary>The case, its cycle (RH-SHF) and the core banking loan to link.</summary>
 public record LinkBody(FacilityTrack Track, Guid SourceId, int? Cycle, long CbsLoanId, string Reason);
