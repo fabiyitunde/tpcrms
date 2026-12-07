@@ -14,7 +14,7 @@ namespace CRMS.Infrastructure.Tests;
 /// The CRMS's own schedule, used only when core banking cannot answer, charges each instalment the
 /// interest of its whole repayment period (CRMSQA#8). It used to charge one month's interest whatever
 /// the interval, so a quarterly loan showed about a third of its interest. The fix sits behind
-/// Servicing:PerPeriodEstimateRate, off by default.
+/// the PerPeriodEstimateRate financial switch, off by default.
 /// </summary>
 public class EstimateScheduleTests
 {

@@ -8,7 +8,7 @@ namespace CRMS.Infrastructure.Tests.Corporate;
 /// <summary>
 /// Letters describe the repayment of the product core banking books, not a fixed "Monthly, Equal
 /// Instalments (EMI)", and say when the schedule is the CRMS's estimate (CRMSQA#8). Behind
-/// Servicing:ProductMethodWording, off by default.
+/// the ProductMethodWording financial switch, off by default.
 /// </summary>
 public class OfferWordingTests
 {

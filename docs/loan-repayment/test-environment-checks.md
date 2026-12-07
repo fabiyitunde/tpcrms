@@ -20,11 +20,12 @@ SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033
   sessions.
 - Click through the menu. Do not paste page addresses: a pasted address on a signed-in page lands
   on the dashboard.
-- Settings on TEST (`/opt/crms/.env`) that some checks need, all off by default:
-  `Servicing__CorporateConditionsPrecedentGate=true` (check F),
-  `Servicing__ClaimStageBeforeBooking=true` (check F, booking half).
-- Switches in **Administration > Financial Controls** that some checks need: `ServicingReadBackEnabled`
-  (check C, Repayments tab), `ServicingReconciliationEnabled` (check C, Run now),
+- Switches in **Administration > Financial Controls** that some checks need, all off by default and
+  each turned on by one person and approved by another. These used to be `.env` settings; a
+  `Servicing__...` line in `/opt/crms/.env` no longer has any effect.
+  `CorporateConditionsPrecedentGate` (check F), `ClaimStageBeforeBooking` (check F, booking half),
+  `ServicingReadBackEnabled` (check C, Repayments tab and Run now), `ServicingReconciliationEnabled`
+  (check C, Run now),
   `ServicingPortalEventsEnabled` (check D).
 
 Record the result of each check (pass / fail, date, who) in the QA issue it belongs to.
@@ -271,7 +272,7 @@ the booked principal is what Core Banking booked, not copied from the approved E
 
 ## F. Corporate: an unmet mandatory condition precedent refuses acceptance and booking (FIX-03)
 
-**Set-up.** `Servicing__CorporateConditionsPrecedentGate=true` on TEST. A corporate application at
+**Set-up.** The `CorporateConditionsPrecedentGate` switch on under Financial Controls on TEST. A corporate application at
 Offer Generated whose disbursement checklist has a mandatory **condition precedent** still pending
 (neither satisfied nor waived).
 
