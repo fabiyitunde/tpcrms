@@ -1152,3 +1152,48 @@ WHERE FacilityId = '<the test loan>' AND EventType = 'FacilitySettled' GROUP BY 
 
 Expected: four decisions by four different users, none of them the requester or the proposer; one `RefundOrExcess`
 instruction for exactly the overpaid amount, `Reconciled`; the facility `Settled`; one FACILITY_SETTLED.
+
+## EWR. Warehouse receipts: one record per receipt, one live pledge, one live valuation per allocation, notices once (LR-008 EWR-006, EWR-011, EWR-019, WR-006, WR-008, QCONS, DOD-08, DOD-09, DOD-12)
+
+**Before.** The three switches under **Warehouse receipts and commodity valuation** read Off on first deploy
+(`CommodityReceiptVerificationEnabled`, `CommodityValuationEnabled`, `WarehouseReceiptPledgesEnabled`). Turn the first
+two on for RH-SHF with two admins (check G), and the settings **Receipt verification freshness (hours)** (24),
+**Commodity price age limit (days)** (7) and **Grain offset valuation tolerance (NGN)** (0) are listed on **Servicing
+policy**. Valuing and pledging also need the LR-007 allocation register wired (`IGrainAllocationLookup`); until #11 is
+merged they answer "not connected", which is the expected result.
+
+**Real-database tests.** On a machine with Docker, `CRMS_REALDB_TESTS=1 dotnet test --filter "FullyQualifiedName~CommodityRealDbTests"`
+runs the five races against MySQL. Otherwise, on TEST, through the API with two IC and two FC test users:
+
+1. Register the same receipt (`POST /api/crms/commodity/receipts`, same `exchangeCode` and `receiptNumber`) from two
+   sessions at once, one with another `ownerPartyId`. Expected: one row; the other answer refuses it as a duplicate.
+2. Relay the same notice twice at once (`POST /v1/warehouse-receipts/notices` with the portal key, same `source` and
+   `eventId`). Expected: one `ReceiptStatusNotices` row, one `StatusNoticeApplied` history line, the second answer
+   `duplicate: true`.
+3. With an approved price and a verified 30 MT receipt, value two allocations of 20 MT each from two sessions at once.
+   Expected: one saves; the receipt's `ValuedTonnes` is 20.
+4. Ask for two pledges of the same verified receipt at once. Expected: one live pledge.
+
+```sql
+SELECT ReceiptKey, COUNT(*) FROM WarehouseReceiptVerifications GROUP BY ReceiptKey HAVING COUNT(*) > 1;          -- none
+SELECT LiveReceiptKey, COUNT(*) FROM WarehouseReceiptPledges WHERE LiveReceiptKey IS NOT NULL
+  GROUP BY LiveReceiptKey HAVING COUNT(*) > 1;                                                                    -- none
+SELECT LiveGrainAllocationId, COUNT(*) FROM CommodityValuations WHERE LiveGrainAllocationId IS NOT NULL
+  GROUP BY LiveGrainAllocationId HAVING COUNT(*) > 1;                                                             -- none
+SELECT Source, EventId, COUNT(*) FROM ReceiptStatusNotices GROUP BY Source, EventId HAVING COUNT(*) > 1;          -- none
+SELECT r.ReceiptKey, r.AcceptedTonnes, r.ValuedTonnes,
+       (SELECT COALESCE(SUM(v.Tonnes),0) FROM CommodityValuations v
+         WHERE v.ReceiptId = r.Id AND v.Status IN ('PendingApproval','Approved','ReleasePending','Settled')) AS Live
+FROM WarehouseReceiptVerifications r
+WHERE r.ValuedTonnes > COALESCE(r.AcceptedTonnes,0) OR r.ValuedTonnes <>
+      (SELECT COALESCE(SUM(v.Tonnes),0) FROM CommodityValuations v
+        WHERE v.ReceiptId = r.Id AND v.Status IN ('PendingApproval','Approved','ReleasePending','Settled'));       -- none
+SHOW INDEX FROM WarehouseReceiptVerifications WHERE Key_name LIKE '%ReceiptKey%';                                  -- Non_unique = 0
+SHOW INDEX FROM WarehouseReceiptPledges WHERE Key_name LIKE '%LiveReceiptKey%';                                    -- Non_unique = 0
+SHOW INDEX FROM CommodityValuations WHERE Key_name LIKE '%LiveGrainAllocationId%';                                 -- Non_unique = 0
+SHOW INDEX FROM ReceiptStatusNotices WHERE Key_name LIKE '%Source%';                                               -- Non_unique = 0
+```
+
+**Click-through for two-person rules.** As IC maker, record a manual verification with a scan; as the same user try to
+confirm it (refused); as an IC checker confirm it (Verified, the scan's SHA-256 on the receipt). As an admin, try any
+confirm or approve (refused: an administrator holds none of these roles).

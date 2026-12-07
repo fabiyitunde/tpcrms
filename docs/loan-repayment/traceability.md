@@ -646,7 +646,7 @@ issue in the last section, because codes such as BD-01 and G1 repeat across issu
 | INV-06 | Only verified accepted grain with valid e-WR is valued | Portal | — | `Portal` | Portal suite | — | Not started |
 | INV-07 | GMP price controlled and versioned | Portal | — | `Portal` | Portal suite | — | Not started |
 | INV-08 | Financial approval precedes posting | CRMS | B | `ApprovalGate.VerifyAsync`, `ClaimExecutionAsync`; `FinancialPostingOrchestrator` | ApprovalGateTests.MC_008_posting_before_approvals_is_blocked, MC_009_and_STG_6_posting_after_approvals_is_eligible_and_names_what_it_rests_on; PostingOrchestratorTests.CBS_001_* | 21c60b24, ce4f7ac4 | Pass (test) |
-| INV-09 | One e-WR value cannot give both payout and repayment | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
+| INV-09 | One e-WR value cannot give both payout and repayment | Both | C | `WarehouseReceiptVerification.ClaimForValuation`, `WarehouseReceiptPledge` | CommodityValuationTests.EWR_018_*, EWR_019_*, ReceiptPledgeTests.WR_006_and_WR_008_* | edc83072, a761d0bb | Partial: the CRMS never values the same tonnes twice nor pledges valued grain (tests pass, lr/ewr); the route exclusivity is LR-007 (#11) |
 | INV-10 | One repayment event cannot post twice | CRMS | B | unique source, approval and key indexes on `FinancialPostingInstructions`; externalId stored before sending; `PostingFacilityLock` | PostingOrchestratorTests.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting, CBS_007_*, CBS_008_*; PostingOrchestratorRealDbTests (skipped without Docker) | ce4f7ac4, 7979bee3 | Built, needs TEST check: check L (in-memory and simulator tests pass; the race needs MySQL) |
 | INV-11 | Partial repayment supported | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change; PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
 | INV-12 | Excess value never creates a negative debt | CRMS | C | `RepaymentReservationService`, `FacilityReservationLedger` (cap), `PostingReadiness` | ReservationTests.MIX_R009_a_loan_is_never_reserved_below_zero, MixedRepaymentDomainTests.MX_CALC_*, PostingOrchestratorTests.CBS_R006_a_repayment_above_what_the_loan_owes_is_stopped_before_core_banking_could_make_it_overpaid | 6aaa55e5, fb1ab654, ce4f7ac4 | Pass (test) |
@@ -1202,70 +1202,80 @@ the PM on 16 Nov. The PM's ten mandatory staging tests for that rule are ST-01 t
 
 ## LR-008 (#12): exchange and e-WR verification and commodity valuation
 
-Exchange checks, receipts, grades, quantities and prices sit with the portal and BOA. The CRMS never
-values grain; it receives only the authorised offset amount.
+BOA approved building everything the issue specifies, so the CRMS now keeps its own record of each e-WR
+(`WarehouseReceiptVerification`), two-person commodity prices (`CommodityPriceVersion`), the value of each LR-007
+allocation (`CommodityValuation`, attached to `GrainAllocation` by id, never a second allocation register), and
+warehouse receipt pledges (`WarehouseReceiptPledge`), behind three switches that are off
+(`CommodityReceiptVerificationEnabled`, `CommodityValuationEnabled`, `WarehouseReceiptPledgesEnabled`). No exchange
+offers a receipt interface yet (E1), so the only adapter is the manual one: one IC officer records what the receipt
+shows with the evidence fingerprinted (SHA-256), a second confirms. Money is still capped and reserved only by
+`RepaymentReservationService` and posted only by the LR-013 orchestrator. Where the portal also checks a rule, its
+half has no evidence here. Tests: `tests/CRMS.Infrastructure.Tests/Commodity/` (ReceiptVerificationTests,
+CommodityValuationTests, ReceiptPledgeTests), `tests/CRMS.Domain.Tests/Aggregates/Commodity/CommodityMathTests`,
+real MySQL in `RealDb/CommodityRealDbTests` (check EWR). Commits on lr/ewr: 93aae158, faa66328, 8894b18b, 5413a18d,
+a3c9e4cd, edc83072, a761d0bb.
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| WR-001 | Receipt authenticity verified with the registry | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-002 | Ownership and entitlement verified | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-003 | Warehouse custody verified | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-004 | Authoritative accepted quantity used | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-005 | Grade and quality verified | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-006 | Encumbered receipt not free for settlement; CRMS records pledges only if BOA takes receipts as security | Both | C | `GrainOffset` | Review | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
-| WR-007 | Ineligible receipt status held or rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-008 | No duplicate use of receipt quantity | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-009 | Verification freshness revalidated before settlement | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-010 | Provider unavailable: pending, never approved | Portal | — | `Portal` | Portal suite | — | Not started |
-| ACC-REC | Declared, delivered, weighed, accepted, rejected, receipted, allocated, available kept distinct | Portal | — | `Portal` | Portal suite | — | Not started |
-| QCONS | Qa = Qc + Ql + Qu; reject Qc + Ql > Qa, transactionally | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-001 | Approved price source, no hardcoded prices | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-002 | Route-specific prices where authorised | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-003 | Immutable price version on every valuation | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-004 | Canonical quantity unit, no float conversion | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-005 | Gross = quantity × price | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-006 | Only approved grade adjustments | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-007 | Only authorised, itemised deductions | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-008 | Net = gross − adjustments − deductions | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-009 | Approved currency and precision | Both | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_019_*, PostingOrchestratorTests.CBS_016_and_CBS_R005_a_posting_in_the_wrong_currency_is_blocked | fb1ab654, ce4f7ac4 | Partial: a non-naira reservation or posting is refused (tests pass); the valuation precision (#12) is not on loan-repayment |
-| VAL-010 | Valuation never reduces a loan; only the confirmed posting does | CRMS | C | `RepaymentReservation`, `LoanBalanceProjection` | MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting | fb1ab654 | Partial: nothing reduces the loan before core banking confirms the posting (test passes); the valuation (#12) is not on loan-repayment |
-| EWR-001 | Valid receipt verified | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-002 | Unknown receipt rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-003 | Wrong owner held | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-004 | Cancelled receipt ineligible | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-005 | Pledged receipt held | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-006 | Duplicate receipt: no duplicate quantity | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-007 | Declared 30 MT, accepted 28 MT: only 28 eligible | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-008 | Wrong commodity rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-009 | Wrong grade rejected or repriced | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-010 | Exchange timeout: pending | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-011 | Duplicate webhook applied once | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-012 | Out-of-order webhook reconciled | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-013 | Stale verification needs reverification | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-014 | Missing price blocks valuation | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-015 | Expired price version rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-016 | Different sale/offset prices give route values | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-017 | 20 MT offset + 10 MT cash against 30 MT | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-018 | Allocations above accepted quantity rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-019 | Concurrent allocations: no over-allocation | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-020 | Wrong facility rejected (no open loan for that FAC) | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_017_*, PostingOrchestratorTests.CBS_003_and_CBS_R003_a_posting_for_the_wrong_facility_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and the posting refuse a facility that is not the FAC's open loan (tests pass); the e-WR route (#12) is not on loan-repayment |
-| EWR-021 | Offset above the debt: whole instruction refused with the maximum; portal holds excess | Both | C | `RepaymentReservationService` (ExcessGrain cut-and-hold, M2) | ReservationTests.MX_XGRAIN_* | fb1ab654 | Partial: under the agreed default (M2, cut and hold) the CRMS reserves only what fits and tells the portal the most it can take (test passes); the e-WR route (#12) is not on loan-repayment |
-| EWR-022 | Maker self-approval denied | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-023 | Cross-FAC access denied (FAC must own the case) | CRMS | C | `RhshfMixedRepaymentController`, `RhshfServicingController` | MixedRepaymentRequestTests.M1_another_FACs_portal_request_and_one_while_switched_off_reserve_nothing, PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9c59edeb, 9ca871b | Partial: another FAC's requests are refused (tests pass); the e-WR route (#12) is not on loan-repayment |
-| EWR-024 | Verification reversal keeps history | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
-| EWR-025 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
-| DOD-01 | Exchange integrations assessed | Portal | — | `Portal` | Review | — | Not started |
-| DOD-02 | Receipt authenticity verified | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-03 | Ownership and encumbrances checked | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-04 | Accepted quantities authoritative | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-05 | Prices versioned | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-06 | Route-specific valuations accurate | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-07 | Partial settlement supported | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
-| DOD-08 | Duplicate receipt use prevented | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-09 | Concurrent allocations within accepted quantity | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-10 | Maker-checker enforced | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-11 | Verification evidence immutable | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-12 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
+| WR-001 | Receipt authenticity verified with the registry | Both | C | `WarehouseReceiptVerification`, `IExchangeReceiptVerifier` | ReceiptVerificationTests.EWR_001_and_WR_001_*, WR_001_an_exchange_answer_with_the_facts_* | faa66328, a3c9e4cd | Pass (test): exchange answer or two-officer manual verification with fingerprinted evidence; no exchange adapter exists (E1); portal half not evidenced |
+| WR-002 | Ownership and entitlement verified | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_003_and_WR_002_*, EWR_001_and_WR_002_* | a3c9e4cd | Pass (test): entitlement not confirmed holds the receipt; portal half not evidenced |
+| WR-003 | Warehouse custody verified | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_001_and_WR_002_WR_003_WR_005_* | a3c9e4cd | Pass (test): grain in another warehouse than the batch went to is held; portal half not evidenced |
+| WR-004 | Authoritative accepted quantity used | Both | C | `WarehouseReceiptVerification` | ReceiptVerificationTests.EWR_007_and_WR_004_and_ACC_REC_* | a3c9e4cd | Pass (test): only the accepted tonnes are valued; portal half not evidenced |
+| WR-005 | Grade and quality verified | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_009_and_WR_005_* | a3c9e4cd | Pass (test): grade recorded at verification; a grade with no approved price is refused (E4 grade list is BOA's); portal half not evidenced |
+| WR-006 | Encumbered receipt not free for settlement; CRMS records pledges only if BOA takes receipts as security | Both | C | `WarehouseReceiptPledge`, `WarehouseReceiptVerification.Evaluate` | ReceiptPledgeTests.WR_006_*, ReceiptVerificationTests.EWR_005_and_WR_006_*, CommodityRealDbTests.WR_006_* | faa66328, a761d0bb | Pass (test): encumbered receipts held; pledge register with two officers to pledge and release, pledged once, never both security and settlement grain; unique live pledge on real MySQL is check EWR |
+| WR-007 | Ineligible receipt status held or rejected | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_004_and_WR_007_*, WR_007_* | a3c9e4cd | Pass (test): cancelled/expired ineligible, suspended/disputed held; portal half not evidenced |
+| WR-008 | No duplicate use of receipt quantity | Both | C | `WarehouseReceiptVerification` (unique key, `ClaimForValuation`) | ReceiptVerificationTests.EWR_006_and_WR_008_*, ReceiptPledgeTests.WR_006_and_WR_008_* | a3c9e4cd, a761d0bb | Pass (test): one record per (exchange, receipt), tonnes valued once; the route exclusivity itself is LR-007's register; unique key on real MySQL is check EWR |
+| WR-009 | Verification freshness revalidated before settlement | Both | C | `ReceiptVerificationFreshnessHours`, `CommodityOffsetEvidence` | ReceiptVerificationTests.EWR_013_and_WR_009_*, CommodityValuationTests.WR_009_* | edc83072 | Pass (test): default 24 hours (E5 is BOA's); stale blocks valuation, pledge, the portal reservation and the recheck before posting |
+| WR-010 | Provider unavailable: pending, never approved | Both | C | `VerifyReceiptWithExchangeHandler` | ReceiptVerificationTests.EWR_010_and_WR_010_*, WR_010_* | a3c9e4cd | Pass (test): timeout and unreliable answers leave the receipt pending |
+| ACC-REC | Declared, delivered, weighed, accepted, rejected, receipted, allocated, available kept distinct | Both | C | `WarehouseReceiptVerification` | ReceiptVerificationTests.EWR_007_and_WR_004_and_ACC_REC_*, ACC_REC_* | a3c9e4cd | Partial: declared, delivered, accepted, rejected, valued and available kept apart; weighed (QC) stays the portal's; portal half not evidenced |
+| QCONS | Qa = Qc + Ql + Qu; reject Qc + Ql > Qa, transactionally | Both | C | `WarehouseReceiptVerification.Revision` (concurrency token), `CommodityQuantities` | CommodityValuationTests.EWR_017_and_QCONS_*, EWR_018_and_QCONS_*, EWR_019_*, CommodityRealDbTests.EWR_019_* | edc83072 | Pass (test): valuations never pass the accepted tonnes; real MySQL is check EWR; the route claim itself is LR-007's register |
+| VAL-001 | Approved price source, no hardcoded prices | Both | C | `CommodityPriceVersion`, `CommodityPriceRules` | CommodityValuationTests.EWR_014_and_VAL_001_* | edc83072 | Pass (test): no price is coded; nothing values without an approved version |
+| VAL-002 | Route-specific prices where authorised | Both | C | `CommodityPriceVersion.Route` | CommodityValuationTests.EWR_016_and_VAL_002_* | edc83072 | Pass (test) |
+| VAL-003 | Immutable price version on every valuation | Both | C | `CommodityPriceVersion`, `CommodityValuation` | CommodityValuationTests.EWR_015_and_VAL_003_*, VAL_003_* | edc83072 | Pass (test): two FC officers; a change is a new version; the value and its fingerprint never move |
+| VAL-004 | Canonical quantity unit, no float conversion | Both | C | `CommodityMath` | CommodityMathTests.VAL_004_*, CommodityValuationTests.VAL_004_* | a761d0bb | Pass (test): tonnes decimal(18,3), whole kilograms |
+| VAL-005 | Gross = quantity × price | Both | C | `CommodityMath.Gross` | CommodityMathTests.VAL_005_and_VAL_009_*, CommodityValuationTests.VAL_005_* | a761d0bb | Pass (test) |
+| VAL-006 | Only approved grade adjustments | Both | C | `CommodityPriceVersion.Grade`, `CommodityValuationItem` | ReceiptVerificationTests.EWR_009_and_WR_005_*, CommodityValuationTests.VAL_005_VAL_006_* | edc83072 | Pass (test): a grade is its own approved price line; itemised adjustments approved with the valuation by a second FC officer |
+| VAL-007 | Only authorised, itemised deductions | Both | C | `CommodityValuationItem` | CommodityValuationTests.VAL_005_VAL_006_VAL_007_VAL_008_* | edc83072 | Pass (test) |
+| VAL-008 | Net = gross − adjustments − deductions | Both | C | `CommodityValuationFigures` | CommodityMathTests.VAL_008_*, CommodityValuationTests.VAL_005_* | a761d0bb | Pass (test) |
+| VAL-009 | Approved currency and precision | Both | C | `CommodityPriceVersion`, `CommodityMath`, `RepaymentReservationService`, `PostingReadiness` | CommodityValuationTests.VAL_009_*, CommodityMathTests.VAL_005_and_VAL_009_*, MixedRepaymentTests.MIX_019_*, PostingOrchestratorTests.CBS_016_* | edc83072, fb1ab654, ce4f7ac4 | Pass (test): NGN only, money to the kobo, half to even |
+| VAL-010 | Valuation never reduces a loan; only the confirmed posting does | CRMS | C | `CommodityValuation`, `RepaymentReservation`, `LoanBalanceProjection` | CommodityValuationTests.VAL_010_*, MixedRepaymentTests.MX_D_and_MIX_R005_* | edc83072, fb1ab654 | Pass (test) |
+| EWR-001 | Valid receipt verified | Both | C | `WarehouseReceiptVerification` | ReceiptVerificationTests.EWR_001_* | a3c9e4cd | Pass (test) |
+| EWR-002 | Unknown receipt rejected | Both | C | `VerifyReceiptWithExchangeHandler` | ReceiptVerificationTests.EWR_002_* | a3c9e4cd | Pass (test): against a scripted exchange; no real adapter exists (E1) |
+| EWR-003 | Wrong owner held | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_003_and_WR_002_* | a3c9e4cd | Pass (test) |
+| EWR-004 | Cancelled receipt ineligible | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_004_and_WR_007_* | a3c9e4cd | Pass (test) |
+| EWR-005 | Pledged receipt held | Both | C | `WarehouseReceiptVerification.Evaluate`, `WarehouseReceiptPledge` | ReceiptVerificationTests.EWR_005_and_WR_006_*, ReceiptPledgeTests.WR_006_a_receipt_is_pledged_by_one_* | a3c9e4cd, a761d0bb | Pass (test) |
+| EWR-006 | Duplicate receipt: no duplicate quantity | Both | C | unique `ReceiptKey` | ReceiptVerificationTests.EWR_006_and_WR_008_*, CommodityRealDbTests.EWR_006_* | a3c9e4cd, a761d0bb | Built, needs TEST check: in memory the handler refuses it (test passes); the unique index only on real MySQL (check EWR) |
+| EWR-007 | Declared 30 MT, accepted 28 MT: only 28 eligible | Both | C | `WarehouseReceiptVerification` | ReceiptVerificationTests.EWR_007_* | a3c9e4cd | Pass (test) |
+| EWR-008 | Wrong commodity rejected | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_008_* | a3c9e4cd | Pass (test) |
+| EWR-009 | Wrong grade rejected or repriced | Both | C | `WarehouseReceiptVerification.Evaluate` | ReceiptVerificationTests.EWR_009_* | a3c9e4cd | Pass (test) |
+| EWR-010 | Exchange timeout: pending | Both | C | `VerifyReceiptWithExchangeHandler` | ReceiptVerificationTests.EWR_010_and_WR_010_* | a3c9e4cd | Pass (test) |
+| EWR-011 | Duplicate webhook applied once | Both | C | `ReceiptStatusNotice` (unique source, event id), `RhshfWarehouseReceiptsController` | ReceiptVerificationTests.EWR_011_*, CommodityRealDbTests.EWR_011_* | 8894b18b, a3c9e4cd | Built, needs TEST check: applied once in memory (tests pass); the unique index only on real MySQL (check EWR) |
+| EWR-012 | Out-of-order webhook reconciled | Both | C | `WarehouseReceiptVerification.ApplyNotice` | ReceiptVerificationTests.EWR_012_* | a3c9e4cd | Pass (test) |
+| EWR-013 | Stale verification needs reverification | Both | C | `ReceiptVerificationFreshnessHours` | ReceiptVerificationTests.EWR_013_and_WR_009_* | a3c9e4cd | Pass (test) |
+| EWR-014 | Missing price blocks valuation | Both | C | `CommodityPriceRules` | CommodityValuationTests.EWR_014_* | edc83072 | Pass (test) |
+| EWR-015 | Expired price version rejected | Both | C | `CommodityPriceRules`, `CommodityPriceMaxAgeDays` | CommodityValuationTests.EWR_015_* | edc83072 | Pass (test) |
+| EWR-016 | Different sale/offset prices give route values | Both | C | `CommodityValuation` | CommodityValuationTests.EWR_016_* | edc83072 | Pass (test): 20 MT × ₦400,000 and 10 MT × ₦420,000 |
+| EWR-017 | 20 MT offset + 10 MT cash against 30 MT | Both | C | `CommodityValuation`, `CommodityQuantities` | CommodityValuationTests.EWR_017_* | edc83072 | Pass (test) |
+| EWR-018 | Allocations above accepted quantity rejected | Both | C | `WarehouseReceiptVerification.ClaimForValuation` | CommodityValuationTests.EWR_018_* | edc83072 | Pass (test) |
+| EWR-019 | Concurrent allocations: no over-allocation | Both | C | receipt concurrency token, unique `LiveGrainAllocationId` | CommodityValuationTests.EWR_019_*, CommodityRealDbTests.EWR_019_* | edc83072, a761d0bb | Built, needs TEST check: the in-memory concurrency token refuses the second save (test passes); real MySQL is check EWR |
+| EWR-020 | Wrong facility rejected (no open loan for that FAC) | CRMS | C | `CommodityFacilityRules`, `RepaymentReservationService`, `PostingReadiness` | CommodityValuationTests.EWR_020_*, MixedRepaymentTests.MIX_017_*, PostingOrchestratorTests.CBS_003_* | edc83072, fb1ab654, ce4f7ac4 | Pass (test) |
+| EWR-021 | Offset above the debt: whole instruction refused with the maximum; portal holds excess | Both | C | `RepaymentReservationService` (ExcessGrain cut-and-hold, M2) | CommodityValuationTests.EWR_021_*, ReservationTests.MX_XGRAIN_* | edc83072, fb1ab654 | Pass (test): under the agreed default (M2) the valued offset is cut to what the loan owes and the excess held; nothing posted |
+| EWR-022 | Maker self-approval denied | Both | C | `CommodityRoles`, every two-person step | ReceiptVerificationTests.EWR_022_*, CommodityValuationTests.EWR_022_*, VAL_003_and_EWR_022_*, ReceiptPledgeTests.WR_006_* | a3c9e4cd, edc83072 | Pass (test): by user id, no SystemAdmin way round |
+| EWR-023 | Cross-FAC access denied (FAC must own the case) | CRMS | C | `RequestCommodityValuationHandler`, `GetReceiptEligibilityHandler`, `RhshfMixedRepaymentController` | CommodityValuationTests.EWR_023_*, ReceiptPledgeTests.EWR_023_*, MixedRepaymentRequestTests.M1_* | edc83072, a761d0bb, 9c59edeb | Pass (test) |
+| EWR-024 | Verification reversal keeps history | Both | C | `WarehouseReceiptVerificationEvent` (append-only) | ReceiptVerificationTests.EWR_024_* | a3c9e4cd | Pass (test) |
+| EWR-025 | Historical reconciliation reconstructable | Both | C | `GetReceiptHistoryHandler` | ReceiptVerificationTests.EWR_025_* | a3c9e4cd | Pass (test) |
+| DOD-01 | Exchange integrations assessed | Portal | — | `Assessment` | Review | — | Done (CRMSQA reply): #12 replies; no exchange offers a receipt interface (E1) |
+| DOD-02 | Receipt authenticity verified | Both | C | see WR-001 | see WR-001 | faa66328 | Pass (test): see WR-001 |
+| DOD-03 | Ownership and encumbrances checked | Both | C | see WR-002, WR-006 | see WR-002, WR-006 | a3c9e4cd | Pass (test) |
+| DOD-04 | Accepted quantities authoritative | Both | C | see WR-004 | see WR-004 | a3c9e4cd | Pass (test) |
+| DOD-05 | Prices versioned | Both | C | see VAL-003 | see VAL-003 | edc83072 | Pass (test) |
+| DOD-06 | Route-specific valuations accurate | Both | C | see VAL-002, EWR-016 | see EWR-016 | edc83072 | Pass (test) |
+| DOD-07 | Partial settlement supported | Both | C | `CommodityValuation` per LR-007 allocation | CommodityValuationTests.EWR_017_and_QCONS_and_DOD_07_*, DOD_07_* | edc83072 | Pass (test): the route split itself is LR-007's |
+| DOD-08 | Duplicate receipt use prevented | Both | C | see WR-008, EWR-006 | see EWR-006 | a3c9e4cd | Built, needs TEST check: see EWR-006 |
+| DOD-09 | Concurrent allocations within accepted quantity | Both | C | see EWR-019 | see EWR-019 | edc83072 | Built, needs TEST check: see EWR-019 |
+| DOD-10 | Maker-checker enforced | Both | C | `CommodityRoles` | see EWR-022, ReceiptVerificationTests.DOD_10_* | a3c9e4cd | Pass (test) |
+| DOD-11 | Verification evidence immutable | Both | C | `EvidenceSha256`, append-only history | ReceiptVerificationTests.EWR_024_and_DOD_11_* | a3c9e4cd | Pass (test) |
+| DOD-12 | Real-database tests pass | Both | C | `CommodityRealDbTests` | CommodityRealDbTests | a761d0bb | Built, needs TEST check: written, not run (no Docker here); check EWR repeats them on TEST |
 | DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
