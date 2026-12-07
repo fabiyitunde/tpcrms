@@ -128,7 +128,7 @@ public class ServicingReconciliationJob
         if (_gl is not null
             && await _switches.IsOnAsync(FinancialSwitchNames.GlReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
         {
-            var differences = await _gl.CheckMirroredAsync(facility, DateTime.UtcNow, ct);
+            var differences = await _gl.CheckMirroredAsync(facility, _gl.Now, ct);
             await _uow.SaveChangesAsync(ct);
             if (differences > 0)
                 _logger.LogWarning("Servicing reconciliation: facility {Facility} has {Count} GL journal differences", facility.FacilityReference, differences);

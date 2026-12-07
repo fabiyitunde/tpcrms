@@ -74,16 +74,20 @@ public class GlReconciliationService
     private readonly ILoanServicingRepository _servicing;
     private readonly PostingExceptions _exceptions;
     private readonly PostingSettings _settings;
+    private readonly TimeProvider _clock;
 
     public GlReconciliationService(IFineractDirectService cbs, IFinancialPostingRepository postings, ILoanServicingRepository servicing,
-        PostingSettings settings)
+        PostingSettings settings, TimeProvider? clock = null)
     {
         _cbs = cbs;
         _postings = postings;
         _servicing = servicing;
         _exceptions = new PostingExceptions(servicing);
         _settings = settings;
+        _clock = clock ?? TimeProvider.System;
     }
+
+    public DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
     /// <summary>
     /// Checks one transaction's journal. <paramref name="transactionReversed"/> means the journal should hold the original
