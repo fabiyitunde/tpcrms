@@ -1,0 +1,46 @@
+using CRMS.Domain.Aggregates.Posting;
+
+namespace CRMS.Domain.Interfaces;
+
+/// <summary>
+/// The posting orchestrator's records (CRMS-LR-013): instructions with their attempts, confirmations and audit,
+/// the account mappings, the GL checks and the per-loan posting locks. Nothing here deletes: an instruction is
+/// never removed and a confirmed one never changes back.
+/// </summary>
+public interface IFinancialPostingRepository
+{
+    /// <summary>An instruction with its attempts, confirmations and audit, tracked.</summary>
+    Task<FinancialPostingInstruction?> GetAsync(Guid id, CancellationToken ct = default);
+    Task<FinancialPostingInstruction?> GetByReferenceAsync(string reference, CancellationToken ct = default);
+    /// <summary>The instruction for one source transaction of one type, if raised already (one effective posting per instruction).</summary>
+    Task<FinancialPostingInstruction?> FindBySourceAsync(PostingSourceSystem source, string sourceTransactionId, FinancialTransactionType type,
+        CancellationToken ct = default);
+    Task<FinancialPostingInstruction?> FindByApprovalAsync(Guid approvalRequestId, CancellationToken ct = default);
+    /// <summary>The reversal raised for a core banking transaction, if any (one per transaction).</summary>
+    Task<FinancialPostingInstruction?> FindReversalOfAsync(long cbsLoanId, long cbsTransactionId, CancellationToken ct = default);
+    Task<IReadOnlyList<FinancialPostingInstruction>> GetForFacilityAsync(Guid facilityId, CancellationToken ct = default);
+    /// <summary>The queue: newest first, without children.</summary>
+    Task<IReadOnlyList<FinancialPostingInstruction>> GetQueueAsync(IReadOnlyCollection<PostingStatus>? statuses, Guid? facilityId, int take,
+        CancellationToken ct = default);
+    /// <summary>Instructions the worker still has something to do for: queued, in flight, or confirmed and not reconciled.</summary>
+    Task<IReadOnlyList<Guid>> GetIdsToWorkAsync(int take, CancellationToken ct = default);
+    Task AddAsync(FinancialPostingInstruction instruction, CancellationToken ct = default);
+
+    /// <summary>Saves the unit of work; false when the database refused it (a unique index or a concurrency token lost a race),
+    /// and then every unsaved change is forgotten.</summary>
+    Task<bool> TrySaveAsync(CancellationToken ct = default);
+
+    Task<PostingFacilityLock> GetOrCreateLockAsync(Guid facilityId, CancellationToken ct = default);
+
+    Task<PostingAccountMapping?> GetMappingAsync(Guid id, CancellationToken ct = default);
+    /// <summary>The mapping in force for a type: the programme's own, else the all-programmes one.</summary>
+    Task<PostingAccountMapping?> GetActiveMappingAsync(FinancialTransactionType type, string? programme, CancellationToken ct = default);
+    Task<PostingAccountMapping?> GetActiveMappingExactAsync(FinancialTransactionType type, string programmeKey, CancellationToken ct = default);
+    Task<IReadOnlyList<PostingAccountMapping>> GetMappingsAsync(CancellationToken ct = default);
+    Task<int> GetLatestMappingVersionAsync(FinancialTransactionType type, string programmeKey, CancellationToken ct = default);
+    Task AddMappingAsync(PostingAccountMapping mapping, CancellationToken ct = default);
+
+    Task<GlPostingReconciliation?> GetGlAsync(long cbsLoanId, long cbsTransactionId, GlEntryKind kind, CancellationToken ct = default);
+    Task<IReadOnlyList<GlPostingReconciliation>> GetGlForFacilityAsync(Guid facilityId, CancellationToken ct = default);
+    Task AddGlAsync(GlPostingReconciliation gl, CancellationToken ct = default);
+}

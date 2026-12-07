@@ -42,7 +42,9 @@ public record ServicingPortalEnvelope(
     /// <summary>SCHEDULE_ACTIVATED (CRMS-LR-004 EVT-SCH): the recorded schedule version. Named apart from
     /// <c>schedule</c>, which SCHEDULE_ISSUED and SCHEDULE_AMENDED carry (CRMS-LR-006).</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleVersionPayload? ActiveSchedule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleSupersededPayload? ScheduleSuperseded = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleSupersededPayload? ScheduleSuperseded = null,
+    /// <summary>POSTING_STATUS_CHANGED (CRMS-LR-013 Stage I).</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalPostingPayload? Posting = null);
 
 /// <summary>
 /// SCHEDULE_ACTIVATED (CRMS-LR-004 EVT-SCH): the schedule core banking now holds for the loan, as the CRMS
@@ -224,6 +226,7 @@ public static class ServicingPortalVocabulary
         ServicingPortalEventFamily.Balance => "BALANCE",
         ServicingPortalEventFamily.Facility => "FACILITY",
         ServicingPortalEventFamily.Schedule => "SCHEDULE",
+        ServicingPortalEventFamily.Posting => "POSTING",
         _ => family.ToString().ToUpperInvariant(),
     };
 
@@ -387,3 +390,32 @@ public class ServicingPortalEventWriter
         knownKeys.Add(key);
     }
 }
+
+/// <summary>
+/// A posting the CRMS made on the loan (CRMS-LR-013 Stage I, PT-PENDING, PT-REFS). The approval, core banking, GL and
+/// reconciliation statuses are sent apart; <c>confirmed</c> is true only once the posting is reconciled (core banking
+/// and its GL both confirmed it and the CRMS's record holds it). Anything else, including a posting core banking holds
+/// whose GL is still pending, is to be shown as pending with BOA. <c>sourceTransactionId</c> is what the originating
+/// programme sent (for a grain offset, the portal's allocation id).
+/// </summary>
+public record PortalPostingPayload(
+    Guid InstructionId,
+    string InstructionReference,
+    string TransactionType,
+    string TransactionTypeCode,
+    string SourceSystem,
+    string SourceTransactionId,
+    decimal Amount,
+    string Currency,
+    DateOnly ValueDate,
+    DateOnly? PostingDate,
+    string Stage,
+    string PostingStatus,
+    string ApprovalStatus,
+    string GlStatus,
+    string ReconciliationStatus,
+    bool Confirmed,
+    string? CbsReference,
+    string? GlReference,
+    string? ReversesCbsReference,
+    DateTime? ReconciledAt);

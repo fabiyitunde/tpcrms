@@ -341,6 +341,10 @@ public enum RhshfCallbackEventType
     FacilityClosed,
     ScheduleIssued,
     ScheduleAmended,
+    /// <summary>A posting the CRMS made on the loan moved on (CRMS-LR-013 Stage I): its instruction id, core banking and GL
+    /// references and the separate approval, core banking, GL and reconciliation statuses. Only Reconciled means confirmed.
+    /// Raised only while both PostingOrchestratorEnabled and ServicingPortalEventsEnabled are on.</summary>
+    PostingStatusChanged,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

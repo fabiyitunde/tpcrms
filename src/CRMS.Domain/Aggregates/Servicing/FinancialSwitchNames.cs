@@ -58,6 +58,10 @@ public static class FinancialSwitchNames
     public const string WebhookSigningKeyRotation = nameof(WebhookSigningKeyRotation);
     public const string WebhookV1SignatureRetired = nameof(WebhookV1SignatureRetired);
 
+    // Core banking / GL posting and confirmation (CRMS-LR-013, CRMSQA#17).
+    public const string PostingOrchestratorEnabled = nameof(PostingOrchestratorEnabled);
+    public const string GlReconciliationEnabled = nameof(GlReconciliationEnabled);
+
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
     {
@@ -70,6 +74,7 @@ public static class FinancialSwitchNames
         public const string ProductConfiguration = "Product configuration";
         public const string Schedules = "Schedules";
         public const string PortalContract = "Portal contract and webhook security";
+        public const string Posting = "Core banking posting";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -260,6 +265,21 @@ public static class FinancialSwitchNames
             "only the timestamped V2 signature is sent. Turn on only after both teams confirm the portal checks V2 on every update.",
             StandardDeactivation + " V1 is sent again from the next update.",
             Groups.PortalContract),
+
+        new(PostingOrchestratorEnabled, "Posting to core banking",
+            "The CRMS may send approved money postings (repayments, grain offsets, charges, adjustments, refunds, settlements and, with " +
+            "Financial reversals on, reversals) to core banking, each once, under its own reference, and confirms each by reading the loan " +
+            "and its GL journal back. Each type also needs the Loan repayment engine and, where it has one, its own switch (Cash repayment " +
+            "posting, Grain repayment posting, Mixed cash and grain repayment, Financial reversals). It also records core banking's own " +
+            "disbursements and interest postings against the loan for the GL check. Off, nothing is sent and the posting queue only shows what is there.",
+            StandardDeactivation + " Instructions already queued wait; one whose outcome is unknown is still resolved by reading the loan back, never by sending it again.",
+            Groups.Posting),
+        new(GlReconciliationEnabled, "GL check in the nightly reconciliation",
+            "The nightly reconciliation also reads core banking's GL journal for every loan transaction the CRMS mirrors and raises an " +
+            "exception when the journal is missing, unbalanced, duplicated or for a different amount. Needs Servicing reconciliation on. " +
+            "Off, the nightly run compares loan figures only, as before.",
+            StandardDeactivation,
+            Groups.Posting),
     ];
 
     public static Definition? Find(string name) =>
