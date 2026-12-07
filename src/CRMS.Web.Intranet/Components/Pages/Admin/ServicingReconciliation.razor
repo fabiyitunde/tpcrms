@@ -46,6 +46,16 @@ else
         </div>
     }
 
+    @if (overview.ReconciliationSwitchOn && outbox is { } ob && (ob.Waiting > 0 || ob.GivenUp > 0 || ob.LastSentAt is not null))
+    {
+        @* Lag on the updates to the portal (CRMS-LR-006 L6-PERF). *@
+        <div class="alert @(ob.GivenUp > 0 ? "alert-warning" : "alert-info") mb-4">
+            Updates to the RH-SHF portal waiting to go: @ob.Waiting@(ob.OldestWaitingSince is { } since ? $", the oldest since {since.ToLocalTime():dd MMM HH:mm}" : "").
+            Given up after every retry: @ob.GivenUp.
+            @(ob.LastSentAt is { } sent ? $"Last delivered {sent.ToLocalTime():dd MMM HH:mm}." : "")
+        </div>
+    }
+
     <div class="card mb-4">
         <div class="card-header"><h3 class="card-title" style="margin: 0;">Open differences (@overview.OpenExceptions.Count)</h3></div>
         <div class="card-body">
@@ -251,6 +261,7 @@ else
     private string? rebuildDecisionNote;
     private ProjectionReplayDto? replay;
     private IReadOnlyList<ProjectionRebuildDto> pendingRebuilds = [];
+    private CRMS.Domain.Interfaces.ServicingOutboxHealth? outbox;
 
     private bool IsAdmin => AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false;
     private bool CanResolve => AuthService.CurrentUser?.HasAnyRole("RiskManager", "GMFinance") ?? false;
@@ -276,6 +287,7 @@ else
         overview = await AppService.GetServicingReconciliationOverviewAsync();
         // Sequential on purpose: one DbContext per circuit.
         pendingRebuilds = await AppService.GetPendingProjectionRebuildsAsync();
+        outbox = await AppService.GetServicingOutboxHealthAsync();
         loading = false;
     }
 

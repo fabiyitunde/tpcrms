@@ -115,6 +115,23 @@ public partial class ApplicationService
         RunControlAsync<RejectServicingExceptionResolveHandler>("rejecting a reconciliation resolution", (handler, user) =>
             handler.Handle(new RejectServicingExceptionResolveCommand(exceptionId, reason, user.Id, user.FullName)));
 
+    /// <summary>How far behind the updates to the portal are (CRMS-LR-006 L6-PERF). Null on any error.</summary>
+    public async Task<CRMS.Domain.Interfaces.ServicingOutboxHealth?> GetServicingOutboxHealthAsync()
+    {
+        try
+        {
+            using var scope = _sp.CreateScope();
+            var result = await scope.ServiceProvider.GetRequiredService<GetServicingOutboxHealthHandler>()
+                .Handle(new GetServicingOutboxHealthQuery());
+            return result.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the servicing outbox");
+            return null;
+        }
+    }
+
     // ── Rebuilding a balance from the stored transactions (CRMS-LR-005 SL-API) ──────────────────────
 
     public async Task<ProjectionReplayDto?> GetProjectionReplayAsync(string facilityReference)

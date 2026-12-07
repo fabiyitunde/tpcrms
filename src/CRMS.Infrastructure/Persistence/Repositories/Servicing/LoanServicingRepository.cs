@@ -188,6 +188,40 @@ public class LoanServicingRepository : ILoanServicingRepository
     public async Task AddPortalEventAsync(ServicingPortalEvent ev, CancellationToken ct = default)
         => await _context.ServicingPortalEvents.AddAsync(ev, ct);
 
+    public async Task<IReadOnlyList<(string FacilityReference, long? CbsLoanId)>> GetBookedCasesWithoutFacilityAsync(CancellationToken ct = default)
+    {
+        var rows = await (from d in _context.RhshfDisbursements.AsNoTracking()
+                          join p in _context.RhshfCreditProfiles.AsNoTracking() on d.RhshfCreditProfileId equals p.Id
+                          where d.Status == RhshfDisbursementStatus.Booked
+                                && !_context.CreditFacilities.Any(f => f.Track == FacilityTrack.Rhshf && f.SourceId == d.RhshfCreditProfileId && f.Cycle == d.CycleNumber)
+                          select new { p.Reference, d.CycleNumber, d.FineractLoanId })
+            .ToListAsync(ct);
+        return rows.Select(r => (Application.Servicing.FacilityOrigins.RhshfReference(r.Reference, r.CycleNumber), r.FineractLoanId))
+            .Distinct().ToList();
+    }
+
+    public async Task<IReadOnlyList<ServicingReconciliationException>> GetOpenExceptionsOfTypeAsync(ServicingExceptionType type, CancellationToken ct = default)
+        => await _context.ServicingReconciliationExceptions
+            .Where(x => x.ExceptionType == type && x.Status == ServicingExceptionStatus.Open)
+            .ToListAsync(ct);
+
+    public async Task<ServicingOutboxHealth> GetOutboxHealthAsync(CancellationToken ct = default)
+    {
+        var servicing = _context.RhshfCallbackAttempts.AsNoTracking()
+            .Where(a => a.ServicingPortalEventId != null || a.EventType == RhshfCallbackEventType.FacilityBooked);
+        var waiting = servicing.Where(a => !a.Succeeded && a.NextRetryAt != null);
+        var count = await waiting.CountAsync(ct);
+        var oldest = await waiting.MinAsync(a => (DateTime?)a.EventOccurredAt, ct);
+        // Given up: the last attempt failed and nothing is scheduled, with no success for the same event.
+        var givenUp = await servicing
+            .Where(a => !a.Succeeded && a.NextRetryAt == null && a.SentAt != null)
+            .Select(a => a.EventId).Distinct()
+            .Where(id => !servicing.Any(b => b.EventId == id && (b.Succeeded || b.NextRetryAt != null)))
+            .CountAsync(ct);
+        var last = await servicing.Where(a => a.Succeeded).MaxAsync(a => a.SentAt, ct);
+        return new ServicingOutboxHealth(count, oldest, givenUp, last);
+    }
+
     public async Task AddRebuildAsync(ProjectionRebuildRequest request, CancellationToken ct = default)
         => await _context.ServicingProjectionRebuilds.AddAsync(request, ct);
 

@@ -91,3 +91,17 @@ public class RequestPortalRefreshHandler : IRequestHandler<RequestPortalRefreshC
         new(f.FacilityReference, read, requestId, message, p?.AsOf, p?.ProjectionVersion,
             ServicingPortalVocabulary.Status(p?.ReconciliationStatus ?? ServicingReconciliationStatus.Unavailable), next);
 }
+
+/// <summary>Admin > Servicing Reconciliation: how far behind the updates to the portal are (CRMS-LR-006 L6-PERF):
+/// how many wait to go and since when, how many the retries gave up on, and when one last went.</summary>
+public record GetServicingOutboxHealthQuery : IRequest<ApplicationResult<ServicingOutboxHealth>>;
+
+public class GetServicingOutboxHealthHandler : IRequestHandler<GetServicingOutboxHealthQuery, ApplicationResult<ServicingOutboxHealth>>
+{
+    private readonly ILoanServicingRepository _repo;
+
+    public GetServicingOutboxHealthHandler(ILoanServicingRepository repo) => _repo = repo;
+
+    public async Task<ApplicationResult<ServicingOutboxHealth>> Handle(GetServicingOutboxHealthQuery query, CancellationToken ct = default) =>
+        ApplicationResult<ServicingOutboxHealth>.Success(await _repo.GetOutboxHealthAsync(ct));
+}

@@ -1087,6 +1087,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetPortalRepaymentAllocationHandler>();
         services.AddScoped<Application.Servicing.GetPortalReconciliationHandler>();
         services.AddScoped<Application.Servicing.RequestPortalRefreshHandler>();
+        services.AddScoped<Application.Servicing.GetServicingOutboxHealthHandler>();
         services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
 
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx

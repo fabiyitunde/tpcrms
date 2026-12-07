@@ -92,6 +92,7 @@ public class ServicingReconciliationJob
                 run.Count(counts);
                 await _uow.SaveChangesAsync(ct);
             }
+            await CheckBookedCasesHaveFacilitiesAsync(runId, ct);
             run.Finish(DateTime.UtcNow);
             await _uow.SaveChangesAsync(ct);
         }
@@ -104,6 +105,31 @@ public class ServicingReconciliationJob
             await _uow.SaveChangesAsync(CancellationToken.None);
         }
         return run;
+    }
+
+    /// <summary>
+    /// CRMS-LR-006 L6-RECDET: every RH-SHF case core banking holds a booked loan for must have a facility record.
+    /// One with none is held as an exception against its case and cycle, never created here (the start-up
+    /// back-fill or a person does that); once it has one, the exception clears itself.
+    /// </summary>
+    private async Task CheckBookedCasesHaveFacilitiesAsync(Guid runId, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var missing = await _repo.GetBookedCasesWithoutFacilityAsync(ct);
+        var open = await _repo.GetOpenExceptionsOfTypeAsync(ServicingExceptionType.FacilityMissing, ct);
+        foreach (var (reference, loanId) in missing)
+        {
+            var detail = $"The case is recorded as booked in core banking{(loanId is { } id ? $" as loan {id}" : "")}, but the CRMS holds no facility for it.";
+            var held = open.FirstOrDefault(x => x.SubjectKey == reference);
+            if (held is not null)
+                held.SeenAgain("a facility record", "none", detail, ServicingExceptionSeverity.High, runId, now);
+            else
+                await _repo.AddExceptionAsync(ServicingReconciliationException.Open(Guid.Empty, reference, ServicingExceptionType.FacilityMissing,
+                    ServicingExceptionSeverity.High, "a facility record", "none", detail, runId, now, subjectKey: reference), ct);
+        }
+        foreach (var x in open.Where(x => missing.All(m => m.FacilityReference != x.SubjectKey)))
+            x.Clear(runId, now);
+        await _uow.SaveChangesAsync(ct);
     }
 }
 

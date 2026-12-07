@@ -164,6 +164,9 @@ public enum ServicingExceptionType
     FacilityAmountMismatch,
     /// <summary>The facility was booked on an offer that is not the case's accepted offer for the cycle.</summary>
     FacilityOfferVersionMismatch,
+    /// <summary>A case booked in core banking (an RH-SHF disbursement recorded as booked) has no facility record
+    /// (CRMS-LR-006 L6-RECDET). Held against no facility: its reference is the case and cycle.</summary>
+    FacilityMissing,
 }
 
 public enum ServicingExceptionSeverity
