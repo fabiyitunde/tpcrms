@@ -614,8 +614,9 @@ public class FinancialPostingOrchestrator
                     i.Note("Recovered", Actor, Now, "Found still sending after a restart; reading the loan back, not sending again.");
                     r = await ResolveAsync(id, ct);
                 }
-                else if (i.Status is PostingStatus.Sent or PostingStatus.Unknown)
-                    r = await ResolveAsync(id, ct);
+                else if (i.Status is PostingStatus.Sent or PostingStatus.Unknown or PostingStatus.Rejected)
+                    r = await ResolveAsync(id, ct); // Rejected: only one still holding its loan's lock is listed; the read-back frees it
+
                 else if (i.Status == PostingStatus.Queued)
                 {
                     r = await SendAsync(id, ct);

@@ -315,6 +315,39 @@ public class PostingOrchestratorTests
     }
 
     [Fact]
+    public async Task CBS_009_a_rejected_posting_whose_read_back_failed_does_not_hold_the_loan_for_ever()
+    {
+        var h = await PostingHarness.StartAsync();
+        h.Sim.RejectNext("repayment", System.Net.HttpStatusCode.BadRequest, "The parameter `transactionAmount` is invalid.");
+        var inner = h.Sim.CreateFineractDirectService();
+        var cbs = new ScriptedCoreBanking(inner);
+        // Core banking refuses the posting, then cannot be read back straight after.
+        cbs.OnPost = async r =>
+        {
+            var answer = await inner.PostLoanTransactionAsync(r);
+            cbs.ReadsDown = true;
+            return answer;
+        };
+        var first = await h.SubmitAsync(h.Draft(FinancialTransactionType.CashRepayment, Pay,
+            await h.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-1"), "BANK-1"));
+        await h.SendAsync(first.Value.Id, cbs);
+        Assert.Equal(PostingStatus.Rejected, (await h.ReadAsync(first.Value.Id)).Status);
+
+        var second = await h.SubmitAsync(h.Draft(FinancialTransactionType.CashRepayment, Pay,
+            await h.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-2"), "BANK-2"));
+        var waits = await h.SendAsync(second.Value.Id);
+        Assert.False(waits.IsSuccess);
+
+        // Core banking can be read again: the worker reads the rejected posting back, frees the loan, and sends the next.
+        cbs.OnPost = null;
+        cbs.ReadsDown = false;
+        await h.WorkAsync(cbs);
+
+        Assert.Equal(PostingStatus.Confirmed, (await h.ReadAsync(second.Value.Id)).Status);
+        Assert.Equal(PostingStatus.Rejected, (await h.ReadAsync(first.Value.Id)).Status);
+    }
+
+    [Fact]
     public async Task CBS_009_core_banking_rejects_the_posting_and_no_repayment_is_confirmed()
     {
         var h = await PostingHarness.StartAsync();

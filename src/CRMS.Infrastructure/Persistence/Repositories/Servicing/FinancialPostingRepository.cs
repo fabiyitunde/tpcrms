@@ -55,6 +55,8 @@ public class FinancialPostingRepository : IFinancialPostingRepository
         await _context.FinancialPostingInstructions.AsNoTracking()
             .Where(i => i.Status == PostingStatus.Queued || i.Status == PostingStatus.Sending || i.Status == PostingStatus.Sent
                         || i.Status == PostingStatus.Unknown
+                        // A refusal whose read-back failed still holds the loan: read it back again until it frees it.
+                        || (i.Status == PostingStatus.Rejected && _context.PostingFacilityLocks.Any(l => l.HolderInstructionId == i.Id))
                         || ((i.Status == PostingStatus.Confirmed || i.Status == PostingStatus.Reversed)
                             && i.ReconciliationStatus == PostingReconciliationStatus.NotReconciled))
             .OrderBy(i => i.CreatedAt).Select(i => i.Id).Take(Math.Clamp(take, 1, 500)).ToListAsync(ct);
