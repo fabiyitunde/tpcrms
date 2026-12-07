@@ -54,7 +54,7 @@ public class PostingAccountMapping : AggregateRoot
             .Select(s => long.TryParse(s, out var v) ? v : 0).Where(v => v > 0).ToList();
 
     public static string ProgrammeKey(string? programme) =>
-        string.IsNullOrWhiteSpace(programme) ? AllProgrammes : programme.Trim().ToUpperInvariant();
+        Servicing.SwitchProgrammes.Specific(programme) ?? AllProgrammes;
 
     public static Result<PostingAccountMapping> Propose(FinancialTransactionType type, string? programme, int version, string currency,
         long? paymentTypeId, long? chargeId, long? debitGlAccountId, IEnumerable<long>? creditGlAccountIds, string description,

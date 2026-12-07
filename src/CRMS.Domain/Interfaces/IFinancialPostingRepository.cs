@@ -35,7 +35,8 @@ public interface IFinancialPostingRepository
     Task<PostingFacilityLock> GetOrCreateLockAsync(Guid facilityId, CancellationToken ct = default);
 
     Task<PostingAccountMapping?> GetMappingAsync(Guid id, CancellationToken ct = default);
-    /// <summary>The mapping in force for a type: the programme's own, else the all-programmes one.</summary>
+    /// <summary>The mapping in force for a type: the programme's own (its specific code, then its canonical code, as
+    /// <see cref="CRMS.Domain.Aggregates.Servicing.SwitchProgrammes.LookupChain(string?)"/> orders them), else the all-programmes one.</summary>
     Task<PostingAccountMapping?> GetActiveMappingAsync(FinancialTransactionType type, string? programme, CancellationToken ct = default);
     Task<PostingAccountMapping?> GetActiveMappingExactAsync(FinancialTransactionType type, string programmeKey, CancellationToken ct = default);
     Task<IReadOnlyList<PostingAccountMapping>> GetMappingsAsync(CancellationToken ct = default);

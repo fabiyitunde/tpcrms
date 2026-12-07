@@ -36,7 +36,7 @@ public static class PostingReadiness
 
         // CBS-024: programmes are kept apart.
         var programme = ApprovalProgrammes.Of(facility);
-        if (!string.Equals(ApprovalRoles.NormaliseProgramme(i.Programme) ?? i.Programme, programme, StringComparison.OrdinalIgnoreCase))
+        if (!SwitchProgrammes.Covers(i.Programme, programme))
             problems.Add($"The instruction comes from programme {i.Programme}, but the facility belongs to {programme}.");
         if (i.SourceSystem == PostingSourceSystem.RhshfPortal && facility.Track != FacilityTrack.Rhshf)
             problems.Add("The RH-SHF portal can only send postings for RH-SHF facilities.");
@@ -68,7 +68,7 @@ public static class PostingReadiness
                 problems.Add($"The approval names borrower {ab}, not the facility's legal borrower.");
             if (!string.Equals(approval.Currency, i.Currency, StringComparison.OrdinalIgnoreCase))
                 problems.Add($"The approval is in {approval.Currency}, the instruction in {i.Currency}.");
-            if (!string.Equals(approval.Programme, programme, StringComparison.OrdinalIgnoreCase))
+            if (!SwitchProgrammes.Covers(approval.Programme, programme))
                 problems.Add($"The approval was raised for programme {approval.Programme}, the facility belongs to {programme}.");
             if (approval.Amount < i.Amount)
                 problems.Add($"The posting is for {i.Amount:N2}, more than the {approval.Amount:N2} approved.");

@@ -108,9 +108,15 @@ public class FinancialPostingRepository : IFinancialPostingRepository
     public Task<PostingAccountMapping?> GetMappingAsync(Guid id, CancellationToken ct = default) =>
         _context.PostingAccountMappings.FirstOrDefaultAsync(m => m.Id == id, ct);
 
-    public async Task<PostingAccountMapping?> GetActiveMappingAsync(FinancialTransactionType type, string? programme, CancellationToken ct = default) =>
-        await GetActiveMappingExactAsync(type, PostingAccountMapping.ProgrammeKey(programme), ct)
-        ?? await GetActiveMappingExactAsync(type, PostingAccountMapping.AllProgrammes, ct);
+    public async Task<PostingAccountMapping?> GetActiveMappingAsync(FinancialTransactionType type, string? programme, CancellationToken ct = default)
+    {
+        // Most specific first (CRMS-LR-013): the programme's own code (RH-SHF-DRY-2026), then its canonical code (RHSHF),
+        // then all programmes. Sequential: one DbContext.
+        foreach (var key in Domain.Aggregates.Servicing.SwitchProgrammes.LookupChain(programme))
+            if (await GetActiveMappingExactAsync(type, key, ct) is { } own)
+                return own;
+        return await GetActiveMappingExactAsync(type, PostingAccountMapping.AllProgrammes, ct);
+    }
 
     public Task<PostingAccountMapping?> GetActiveMappingExactAsync(FinancialTransactionType type, string programmeKey, CancellationToken ct = default) =>
         _context.PostingAccountMappings
