@@ -374,3 +374,45 @@ HAVING COUNT(*) > 1;
 ```
 
 Expected: no rows.
+
+## H. Product versions: one code, one active version and one open change per product (CRMS-LR-002 SEC-01, SEC-02, SEC-09, CP-15, AC-11)
+
+Needs the LR-002 migration (tables `LoanProductVersions`, `ProgrammeProductMappings`,
+`ProductConfigurationChanges`, `ProductTermsExceptions`). The automated version is
+`ProductVersionRealDbTests`, which runs only with `CRMS_REALDB_TESTS=1` and Docker.
+
+1. Confirm the indexes exist:
+
+```sql
+SHOW INDEX FROM LoanProducts WHERE Key_name LIKE '%Code%';
+SHOW INDEX FROM LoanProductVersions;
+SHOW INDEX FROM ProgrammeProductMappings;
+```
+
+Expected: `LoanProducts.Code` unique; on `LoanProductVersions` unique indexes on
+(`LoanProductId`, `VersionNumber`), (`LoanProductId`, `ActiveMarker`) and (`LoanProductId`, `OpenMarker`);
+on `ProgrammeProductMappings` a unique index on (`ProgrammeCode`, `LoanProductId`, `OpenMarker`).
+
+2. With the switch **Product versions and programme mappings** on for one test product (two people, Admin >
+Financial Controls, scope the product code), two administrators open Admin > Product Versions in two
+browsers and press **Propose and send for approval** on the same product at the same moment. Expected: one
+succeeds, the other is told a version is already waiting.
+
+3. Two checkers (neither the maker) press **Approve** on that version at the same moment. Expected: one
+succeeds, the other is told the product was changed a moment ago. Then:
+
+```sql
+SELECT LoanProductId, COUNT(*) AS Active
+FROM LoanProductVersions
+WHERE Status = 'Active'
+GROUP BY LoanProductId
+HAVING COUNT(*) > 1;
+
+SELECT SubjectId, Action, COUNT(*) AS Copies
+FROM ProductConfigurationChanges
+WHERE Action = 'VersionApproved'
+GROUP BY SubjectId, Action
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows from either query. Turn the switch back off afterwards (A asks, B approves).

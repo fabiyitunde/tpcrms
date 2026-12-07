@@ -10,7 +10,7 @@ using CRMS.Domain.ValueObjects;
 
 namespace CRMS.Application.Tests.Rhshf;
 
-public class RatifyRhshfCaseHandlerTests
+public partial class RatifyRhshfCaseHandlerTests
 {
     private const decimal TotalEopValue = 51_500_000.00m;
 

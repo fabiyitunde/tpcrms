@@ -24,7 +24,7 @@ namespace CRMS.Application.Tests.Booking;
 /// for corporate, held) before core banking is asked to book rather than after. Each is behind a
 /// financial switch, so every test states which way the switch is set.
 /// </summary>
-public class CorporateAndNampBookingOrderTests
+public partial class CorporateAndNampBookingOrderTests
 {
     private static readonly Guid Officer = Guid.NewGuid();
 

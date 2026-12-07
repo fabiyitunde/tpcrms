@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 
 namespace CRMS.Application.Tests.Rhshf;
 
-public class BookRhshfDisbursementHandlerTests
+public partial class BookRhshfDisbursementHandlerTests
 {
     private const decimal TotalEopValue = 51_500_000.00m;
 
