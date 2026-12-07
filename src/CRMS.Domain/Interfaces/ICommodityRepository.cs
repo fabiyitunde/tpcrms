@@ -3,10 +3,10 @@ using CRMS.Domain.Aggregates.Commodity;
 namespace CRMS.Domain.Interfaces;
 
 /// <summary>
-/// Warehouse receipt verifications, commodity prices, route allocations with their valuations, pledges and the
+/// Warehouse receipt verifications, commodity prices, valuations of LR-007 allocations, pledges and the
 /// exchange notices (CRMS-LR-008). The database holds the duplicate guards: one record per receipt key, one live
-/// pledge per receipt, one allocation per portal allocation id, one notice per (source, event id); and each
-/// receipt's revision is its concurrency token, so two allocations cannot both take the same tonnes.
+/// pledge per receipt, one live valuation per LR-007 allocation, one notice per (source, event id); and each
+/// receipt's revision is its concurrency token, so two valuations cannot both claim the same tonnes.
 /// </summary>
 public interface ICommodityRepository
 {
@@ -26,12 +26,11 @@ public interface ICommodityRepository
     Task<bool> AnyApprovedPriceForGradeAsync(string programme, string commodity, string grade, CancellationToken ct = default);
     Task AddPriceAsync(CommodityPriceVersion price, CancellationToken ct = default);
 
-    Task<CommodityAllocation?> GetAllocationAsync(Guid id, CancellationToken ct = default);
-    Task<CommodityAllocation?> GetAllocationByExternalIdAsync(string externalAllocationId, CancellationToken ct = default);
-    Task<IReadOnlyList<CommodityAllocation>> GetAllocationsForReceiptAsync(Guid receiptId, CancellationToken ct = default);
-    /// <summary>Loan-offset allocations on a facility still claiming its debt: pending, approved or waiting for release.</summary>
-    Task<IReadOnlyList<CommodityAllocation>> GetOpenOffsetAllocationsAsync(Guid facilityId, CancellationToken ct = default);
-    Task AddAllocationAsync(CommodityAllocation allocation, CancellationToken ct = default);
+    Task<CommodityValuation?> GetValuationAsync(Guid id, CancellationToken ct = default);
+    /// <summary>The live valuation (pending, approved, release pending or settled) of an LR-007 allocation, if any.</summary>
+    Task<CommodityValuation?> GetLiveValuationForAllocationAsync(Guid grainAllocationId, CancellationToken ct = default);
+    Task<IReadOnlyList<CommodityValuation>> GetValuationsForReceiptAsync(Guid receiptId, CancellationToken ct = default);
+    Task AddValuationAsync(CommodityValuation valuation, CancellationToken ct = default);
 
     Task<WarehouseReceiptPledge?> GetPledgeAsync(Guid id, CancellationToken ct = default);
     Task<WarehouseReceiptPledge?> GetLivePledgeAsync(string receiptKey, CancellationToken ct = default);

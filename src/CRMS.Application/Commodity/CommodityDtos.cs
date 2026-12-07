@@ -7,22 +7,25 @@ public record WarehouseReceiptDto(
     Guid Id, string ReceiptKey, string ExchangeCode, string ReceiptNumber, string Programme, string? GmpBatchReference,
     string OwnerPartyId, string OwnerName, string Commodity, string DeclaredGrade, string? Grade, string? ExpectedWarehouseCode,
     string? WarehouseCode, decimal DeclaredTonnes, decimal? DeliveredTonnes, decimal? AcceptedTonnes, decimal? RejectedTonnes,
-    decimal AllocatedTonnes, decimal AvailableTonnes, DateOnly? IssueDate, DateOnly? ExpiryDate, string RegistryStatus,
+    decimal ValuedTonnes, decimal AvailableTonnes, DateOnly? IssueDate, DateOnly? ExpiryDate, string RegistryStatus,
     string OwnershipStatus, string EncumbranceStatus, string Status, string Source, string? HoldReason, DateTime? VerifiedAt,
     string? VerificationReference, string? EvidenceSha256, string? EvidenceReference, int EvidenceVersion, string CorrelationId,
-    string PendingAction, string? PendingBy, DateTime? PendingAt, string? PendingReason, int Revision)
+    string PendingAction, string? PendingBy, DateTime? PendingAt, string? PendingReason, int Revision,
+    decimal? OffsetPricePerTonne = null, decimal? OffsetValueAtVerification = null, decimal? SalePricePerTonne = null,
+    decimal? SaleValueAtVerification = null, DateTime? ValuationFixedAt = null, string? VerificationFingerprint = null)
 {
     public static WarehouseReceiptDto From(WarehouseReceiptVerification r) => new(
         r.Id, r.ReceiptKey, r.ExchangeCode, r.ReceiptNumber, r.Programme, r.GmpBatchReference, r.OwnerPartyId, r.OwnerName, r.Commodity,
         r.DeclaredGrade, r.Grade, r.ExpectedWarehouseCode, r.WarehouseCode, r.DeclaredTonnes, r.DeliveredTonnes, r.AcceptedTonnes,
-        r.RejectedTonnes, r.AllocatedTonnes, r.AvailableTonnes, r.IssueDate, r.ExpiryDate, r.RegistryStatus.ToString(),
+        r.RejectedTonnes, r.ValuedTonnes, r.AvailableTonnes, r.IssueDate, r.ExpiryDate, r.RegistryStatus.ToString(),
         r.OwnershipStatus.ToString(), r.EncumbranceStatus.ToString(), r.Status.ToString(), r.Source.ToString(), r.HoldReason, r.VerifiedAt,
         r.VerificationReference, r.EvidenceSha256, r.EvidenceReference, r.EvidenceVersion, r.CorrelationId, r.PendingAction.ToString(),
-        r.PendingByName, r.PendingAt, r.PendingReason, r.Revision);
+        r.PendingByName, r.PendingAt, r.PendingReason, r.Revision, r.OffsetPricePerTonne, r.OffsetValueAtVerification, r.SalePricePerTonne,
+        r.SaleValueAtVerification, r.ValuationFixedAt, r.VerificationFingerprint);
 }
 
 public record ReceiptHistoryLineDto(int Sequence, string Action, string? FromStatus, string ToStatus, string Actor, string? Detail,
-    decimal? AcceptedTonnes, decimal AllocatedTonnes, string? EvidenceSha256, int EvidenceVersion, DateTime OccurredAt);
+    decimal? AcceptedTonnes, decimal ValuedTonnes, string? EvidenceSha256, int EvidenceVersion, DateTime OccurredAt);
 
 public record CommodityPriceDto(
     Guid Id, string Programme, string Commodity, string Grade, string Route, int Version, string Currency, string Unit, decimal PricePerTonne,
@@ -36,24 +39,24 @@ public record CommodityPriceDto(
         p.CheckerName, p.DecidedAt, p.RejectionReason, p.SupersededByVersion, p.Revision);
 }
 
-public record CommodityValuationLineDto(string Kind, string Code, string Description, decimal Amount);
+public record CommodityValuationItemDto(string Kind, string Code, string Description, decimal Amount);
 
-/// <summary>A route allocation with its valuation as fixed when it was raised.</summary>
-public record CommodityAllocationDto(
-    Guid Id, Guid ReceiptId, string ReceiptKey, string Route, string? ExternalAllocationId, Guid? FacilityId, string? FacilityReference,
-    decimal Tonnes, string Commodity, string Grade, Guid PriceVersionId, int PriceVersion, decimal PricePerTonne, DateOnly PriceDate,
-    string PriceSource, string Currency, decimal GrossValue, decimal AdjustmentsTotal, decimal DeductionsTotal, decimal NetValue,
-    IReadOnlyList<CommodityValuationLineDto> Lines, DateTime ValuedAt, decimal? OutstandingAtCheck, DateTime? OutstandingCheckedAt,
-    string Status, string MakerName, DateTime RaisedAt, string? CheckerName, DateTime? DecidedAt, string? DecisionNote,
-    string? ReleaseRequestedBy, string? ReleaseReason, DateTime? ReleasedAt, string? SettlementReference, DateTime? SettledAt,
-    string CorrelationId, int Revision)
+/// <summary>The valuation of one LR-007 allocation, as fixed when it was raised.</summary>
+public record CommodityValuationDto(
+    Guid Id, Guid GrainAllocationId, string PortalAllocationId, Guid ReceiptId, string ReceiptKey, string Route, Guid? FacilityId,
+    string? FacilityReference, decimal Tonnes, string Commodity, string Grade, Guid PriceVersionId, int PriceVersion, decimal PricePerTonne,
+    DateOnly PriceDate, string PriceSource, string Currency, decimal GrossValue, decimal AdjustmentsTotal, decimal DeductionsTotal, decimal NetValue,
+    IReadOnlyList<CommodityValuationItemDto> Items, DateTime ValuedAt, string? Fingerprint, string Status, string MakerName, DateTime RaisedAt,
+    string? CheckerName, DateTime? DecidedAt, string? DecisionNote, string? ReleaseRequestedBy, string? ReleaseReason, DateTime? ReleasedAt,
+    string? SettlementReference, DateTime? SettledAt, string CorrelationId, int Revision)
 {
-    public static CommodityAllocationDto From(CommodityAllocation a) => new(
-        a.Id, a.ReceiptId, a.ReceiptKey, a.Route.ToString(), a.ExternalAllocationId, a.FacilityId, a.FacilityReference, a.Tonnes, a.Commodity,
-        a.Grade, a.PriceVersionId, a.PriceVersion, a.PricePerTonne, a.PriceDate, a.PriceSource, a.Currency, a.GrossValue, a.AdjustmentsTotal,
-        a.DeductionsTotal, a.NetValue, a.Lines.Select(l => new CommodityValuationLineDto(l.Kind.ToString(), l.Code, l.Description, l.Amount)).ToList(),
-        a.ValuedAt, a.OutstandingAtCheck, a.OutstandingCheckedAt, a.Status.ToString(), a.MakerName, a.RaisedAt, a.CheckerName, a.DecidedAt,
-        a.DecisionNote, a.ReleaseRequestedBy, a.ReleaseReason, a.ReleasedAt, a.SettlementReference, a.SettledAt, a.CorrelationId, a.Revision);
+    public static CommodityValuationDto From(CommodityValuation a) => new(
+        a.Id, a.GrainAllocationId, a.PortalAllocationId, a.ReceiptId, a.ReceiptKey, a.Route.ToString(), a.FacilityId, a.FacilityReference, a.Tonnes,
+        a.Commodity, a.Grade, a.PriceVersionId, a.PriceVersion, a.PricePerTonne, a.PriceDate, a.PriceSource, a.Currency, a.GrossValue,
+        a.AdjustmentsTotal, a.DeductionsTotal, a.NetValue,
+        a.Items.Select(l => new CommodityValuationItemDto(l.Kind.ToString(), l.Code, l.Description, l.Amount)).ToList(), a.ValuedAt, a.Fingerprint,
+        a.Status.ToString(), a.MakerName, a.RaisedAt, a.CheckerName, a.DecidedAt, a.DecisionNote, a.ReleaseRequestedBy, a.ReleaseReason,
+        a.ReleasedAt, a.SettlementReference, a.SettledAt, a.CorrelationId, a.Revision);
 }
 
 /// <summary>A valuation worked out but not stored (Preview valuation): nothing is reserved or approved.</summary>
@@ -81,7 +84,7 @@ public record ReceiptNoticeResultDto(string Outcome, bool Duplicate, string? Rec
 /// verified, verified recently enough, not pledged, and how much is still free.
 /// </summary>
 public record ReceiptEligibilityDto(string ReceiptKey, string Status, bool Verified, bool Fresh, DateTime? VerifiedAt, DateTime? FreshUntil,
-    bool Pledged, decimal? AcceptedTonnes, decimal AllocatedTonnes, decimal AvailableTonnes, bool Eligible, IReadOnlyList<string> Reasons);
+    bool Pledged, decimal? AcceptedTonnes, decimal ValuedTonnes, decimal AvailableTonnes, bool Eligible, IReadOnlyList<string> Reasons);
 
 /// <summary>The quantity identity Qa = Qc + Ql + Qu, worked out from the allocations themselves (§8, QCONS).</summary>
 public record ReceiptQuantityReconciliationDto(decimal Accepted, decimal OrdinarySale, decimal LoanOffset, decimal Unallocated,
@@ -89,5 +92,5 @@ public record ReceiptQuantityReconciliationDto(decimal Accepted, decimal Ordinar
 
 /// <summary>Everything that happened to a receipt, in order (EWR-024, EWR-025).</summary>
 public record ReceiptHistoryDto(WarehouseReceiptDto Receipt, IReadOnlyList<ReceiptHistoryLineDto> History,
-    IReadOnlyList<CommodityAllocationDto> Allocations, IReadOnlyList<ReceiptPledgeDto> Pledges, IReadOnlyList<ReceiptNoticeDto> Notices,
+    IReadOnlyList<CommodityValuationDto> Valuations, IReadOnlyList<ReceiptPledgeDto> Pledges, IReadOnlyList<ReceiptNoticeDto> Notices,
     ReceiptQuantityReconciliationDto Quantities);

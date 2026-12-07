@@ -112,7 +112,7 @@ public class CommodityExceptionWriter
         ReceiptFindingType.WrongGrade => r.Grade ?? "",
         ReceiptFindingType.WrongWarehouse => r.WarehouseCode ?? "",
         ReceiptFindingType.QuantityMismatch => $"{r.AcceptedTonnes:0.###} MT accepted",
-        ReceiptFindingType.SettlementQuantityConflict => $"{r.AllocatedTonnes:0.###} MT allocated of {r.AcceptedTonnes:0.###} MT",
+        ReceiptFindingType.SettlementQuantityConflict => $"{r.ValuedTonnes:0.###} MT valued of {r.AcceptedTonnes:0.###} MT",
         _ => $"{r.RegistryStatus}, {r.EncumbranceStatus}, owner {r.OwnershipStatus}",
     };
 }
@@ -162,48 +162,6 @@ public static class CommodityPriceRules
     }
 }
 
-/// <summary>How much a loan offset may be, from the loan as core banking holds it now (EWR-021).</summary>
-public sealed record CommodityOffsetCapacity(decimal Outstanding, decimal ClaimedByOtherOffsets, decimal Maximum, string Basis, DateTime ReadAt);
-
-/// <summary>
-/// The debt a grain offset may not pass: what the loan owes now, read live from core banking (the agreed cap
-/// basis, full outstanding by default), less what other unsettled offsets on the loan already claim. Never the
-/// CRMS's own snapshot, and never a guess: when core banking cannot be read, there is no capacity.
-/// </summary>
-public class CommodityOffsetCap
-{
-    private readonly IFineractDirectService _cbs;
-    private readonly ICommodityRepository _commodity;
-    private readonly IServicingPolicy _policy;
-    private readonly TimeProvider _clock;
-
-    public CommodityOffsetCap(IFineractDirectService cbs, ICommodityRepository commodity, IServicingPolicy policy, TimeProvider? clock = null)
-    {
-        _cbs = cbs;
-        _commodity = commodity;
-        _policy = policy;
-        _clock = clock ?? TimeProvider.System;
-    }
-
-    public async Task<Result<CommodityOffsetCapacity>> ReadAsync(CreditFacility facility, Guid? excludingAllocationId, CancellationToken ct)
-    {
-        if (facility.CbsLoanId is not { } loanId)
-            return Result.Failure<CommodityOffsetCapacity>($"Facility {facility.FacilityReference} has no loan in core banking.");
-        var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
-        if (read.IsFailure)
-            return Result.Failure<CommodityOffsetCapacity>($"Core banking could not be read, so what the loan owes is not known: {read.Error}");
-        var s = read.Value.Loan.Summary;
-        if (!read.Value.Loan.SummaryReported)
-            return Result.Failure<CommodityOffsetCapacity>("Core banking gave no summary for the loan, so what it owes is not known.");
-        var basis = await _policy.GetAsync<string>(ServicingPolicyKeys.CapBasis, ct);
-        var owed = basis == "DueAndOverdue" ? s.TotalOverdue : s.TotalOutstanding;
-        var claimed = (await _commodity.GetOpenOffsetAllocationsAsync(facility.Id, ct))
-            .Where(a => a.Id != excludingAllocationId && a.Status != CommodityAllocationStatus.Settled)
-            .Sum(a => a.NetValue);
-        return Result.Success(new CommodityOffsetCapacity(owed, claimed, Math.Max(0, owed - claimed), basis, _clock.GetUtcNow().UtcDateTime));
-    }
-}
-
 /// <summary>
 /// The facility checks every loan offset and pledge makes (EWR-020, EWR-023): an open loan, of the receipt's
 /// programme, whose borrower is the FAC that owns the grain.
@@ -245,4 +203,24 @@ public static class CommodityAccess
         userId == Guid.Empty ? [] : (await roles.GetUserRolesAsync(userId, ct)).Select(r => r.Name).ToList();
 
     public const string NotAllowed = "Only Internal Control, Financial Control, risk management, GM Finance and audit can see warehouse receipts and valuations.";
+}
+
+/// <summary>
+/// Fixes a receipt's valuation when it is verified ("valuation fixed and stored at verification time"): the accepted
+/// tonnes at the approved, current price of each route for the verified grade. A route with no usable price is left
+/// empty; nothing is guessed. The figures are stored on the receipt and never worked out again.
+/// </summary>
+public static class VerificationValuation
+{
+    public static async Task FixAsync(ICommodityRepository repo, IServicingPolicy policy, WarehouseReceiptVerification r, DateTime now,
+        CancellationToken ct)
+    {
+        if (r.Status != ReceiptVerificationStatus.Verified || r.Grade is null) return;
+        var today = DateOnly.FromDateTime(now);
+        var maxAge = await policy.GetAsync<int>(ServicingPolicyKeys.CommodityPriceMaxAgeDays, ct);
+        async Task<CommodityPriceVersion?> PriceFor(CommodityRoute route) =>
+            CommodityPriceRules.InForce(await repo.GetPriceLineAsync(r.Programme, r.Commodity, r.Grade, route, ct), today, maxAge, null,
+                $"{r.Commodity} grade {r.Grade} ({route})").Price;
+        r.FixValuationAtVerification(await PriceFor(CommodityRoute.LoanOffset), await PriceFor(CommodityRoute.OrdinarySale), now);
+    }
 }

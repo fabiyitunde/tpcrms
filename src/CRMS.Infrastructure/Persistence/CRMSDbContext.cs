@@ -283,8 +283,8 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptVerification> WarehouseReceiptVerifications => Set<Domain.Aggregates.Commodity.WarehouseReceiptVerification>();
     public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptVerificationEvent> WarehouseReceiptVerificationEvents => Set<Domain.Aggregates.Commodity.WarehouseReceiptVerificationEvent>();
     public DbSet<Domain.Aggregates.Commodity.CommodityPriceVersion> CommodityPriceVersions => Set<Domain.Aggregates.Commodity.CommodityPriceVersion>();
-    public DbSet<Domain.Aggregates.Commodity.CommodityAllocation> CommodityAllocations => Set<Domain.Aggregates.Commodity.CommodityAllocation>();
-    public DbSet<Domain.Aggregates.Commodity.CommodityValuationLine> CommodityValuationLines => Set<Domain.Aggregates.Commodity.CommodityValuationLine>();
+    public DbSet<Domain.Aggregates.Commodity.CommodityValuation> CommodityValuations => Set<Domain.Aggregates.Commodity.CommodityValuation>();
+    public DbSet<Domain.Aggregates.Commodity.CommodityValuationItem> CommodityValuationItems => Set<Domain.Aggregates.Commodity.CommodityValuationItem>();
     public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptPledge> WarehouseReceiptPledges => Set<Domain.Aggregates.Commodity.WarehouseReceiptPledge>();
     public DbSet<Domain.Aggregates.Commodity.ReceiptStatusNotice> ReceiptStatusNotices => Set<Domain.Aggregates.Commodity.ReceiptStatusNotice>();
 
@@ -636,7 +636,7 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             entry.State = EntityState.Added;
         }
         // Valuation lines are written with their allocation and never edited; listed for the same reason.
-        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Commodity.CommodityValuationLine>()
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Commodity.CommodityValuationItem>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

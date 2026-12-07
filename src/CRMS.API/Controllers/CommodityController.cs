@@ -9,8 +9,8 @@ namespace CRMS.API.Controllers;
 
 /// <summary>
 /// Warehouse receipts and commodity valuation (CRMS-LR-008): e-WR verification, by an exchange where it has an
-/// interface and otherwise by one IC officer with a second confirming, the two-person commodity prices, route
-/// allocations valued at the approved price and approved by a second FC officer, and receipts pledged as loan
+/// interface and otherwise by one IC officer with a second confirming, the two-person commodity prices, the
+/// valuation of each GMP allocation (CRMS-LR-007) at the approved price, approved by a second FC officer, and receipts pledged as loan
 /// security. Every role is read from the database at the moment of the call; an administrator role gives nothing
 /// here. Nothing here moves money or changes a loan: a grain offset is posted only through the posting workflow.
 /// </summary>
@@ -32,10 +32,10 @@ public class CommodityController : ControllerBase
     private readonly DecideCommodityPriceHandler _decidePrice;
     private readonly GetCommodityPricesHandler _prices;
     private readonly PreviewCommodityValuationHandler _preview;
-    private readonly RequestCommodityAllocationHandler _allocate;
-    private readonly DecideCommodityAllocationHandler _decideAllocation;
-    private readonly RequestAllocationReleaseHandler _release;
-    private readonly DecideAllocationReleaseHandler _decideRelease;
+    private readonly RequestCommodityValuationHandler _value;
+    private readonly DecideCommodityValuationHandler _decideValuation;
+    private readonly RequestValuationReleaseHandler _release;
+    private readonly DecideValuationReleaseHandler _decideRelease;
     private readonly RequestReceiptPledgeHandler _pledge;
     private readonly ReceiptPledgeDecisionHandler _pledgeDecision;
     private readonly ReconcileCommodityReceiptsHandler _reconcile;
@@ -44,8 +44,8 @@ public class CommodityController : ControllerBase
         RecordManualReceiptVerificationHandler record, DecideManualReceiptVerificationHandler decideManual, RequestReceiptReversalHandler reverse,
         DecideReceiptReversalHandler decideReversal, GetWarehouseReceiptsHandler receipts, GetReceiptHistoryHandler history,
         GetReceiptEligibilityHandler eligibility, ProposeCommodityPriceHandler propose, DecideCommodityPriceHandler decidePrice,
-        GetCommodityPricesHandler prices, PreviewCommodityValuationHandler preview, RequestCommodityAllocationHandler allocate,
-        DecideCommodityAllocationHandler decideAllocation, RequestAllocationReleaseHandler release, DecideAllocationReleaseHandler decideRelease,
+        GetCommodityPricesHandler prices, PreviewCommodityValuationHandler preview, RequestCommodityValuationHandler value,
+        DecideCommodityValuationHandler decideValuation, RequestValuationReleaseHandler release, DecideValuationReleaseHandler decideRelease,
         RequestReceiptPledgeHandler pledge, ReceiptPledgeDecisionHandler pledgeDecision, ReconcileCommodityReceiptsHandler reconcile)
     {
         _register = register;
@@ -61,8 +61,8 @@ public class CommodityController : ControllerBase
         _decidePrice = decidePrice;
         _prices = prices;
         _preview = preview;
-        _allocate = allocate;
-        _decideAllocation = decideAllocation;
+        _value = value;
+        _decideValuation = decideValuation;
         _release = release;
         _decideRelease = decideRelease;
         _pledge = pledge;
@@ -105,7 +105,7 @@ public class CommodityController : ControllerBase
     /// <remarks>
     /// The receipt, every step in order with the quantities as they stood and the evidence fingerprint, every allocation with its
     /// valuation as fixed, every pledge, every exchange notice, and the quantity identity (accepted = cash + offset + unallocated)
-    /// worked out from the allocations. Nothing in it is ever changed afterwards.
+    /// worked out from the valuations. Nothing in it is ever changed afterwards.
     /// </remarks>
     [HttpGet("receipts/{id:guid}")]
     [ProducesResponseType(typeof(ReceiptHistoryDto), StatusCodes.Status200OK)]
@@ -185,7 +185,7 @@ public class CommodityController : ControllerBase
         DecideManualAsync(id, false, body, ct);
 
     /// <summary>Ask for a verification to be reversed.</summary>
-    /// <remarks>IC maker. Refused while any of the receipt is allocated or pledged. The history is kept whole.</remarks>
+    /// <remarks>IC maker. Refused while any of the receipt is valued or pledged. The history is kept whole.</remarks>
     [HttpPost("receipts/{id:guid}/reversal")]
     [ProducesResponseType(typeof(WarehouseReceiptDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
@@ -206,8 +206,8 @@ public class CommodityController : ControllerBase
         return Answer(await _decideReversal.Handle(new DecideReceiptReversalCommand(id, body.Confirm, body.Note, body.RowVersion, u.Id, u.Name), ct));
     }
 
-    /// <summary>Check every receipt's quantities against its allocations.</summary>
-    /// <remarks>Raises a reconciliation difference for each receipt whose allocated total does not match its allocations or passes what was accepted. Changes no quantity. Answers how many differ.</remarks>
+    /// <summary>Check every receipt's quantities against its valuations.</summary>
+    /// <remarks>Raises a reconciliation difference for each receipt whose valued total does not match its valuations or passes what was accepted. Changes no quantity. Answers how many differ.</remarks>
     [HttpPost("receipts/reconcile")]
     [ProducesResponseType(typeof(int), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
@@ -259,7 +259,7 @@ public class CommodityController : ControllerBase
         return Answer(await _decidePrice.Handle(new DecideCommodityPriceCommand(id, body.Approve, body.Note, body.RowVersion, u.Id, u.Name), ct));
     }
 
-    // ── Valuation and allocation ───────────────────────────────────────────────────────────────
+    // ── Valuation ───────────────────────────────────────────────────────────────────────────
 
     /// <summary>Preview a valuation.</summary>
     /// <remarks>What tonnes of a verified receipt would be worth on a route today: the approved price in force, gross, itemised adjustments and deductions, net. Stores and reserves nothing.</remarks>
@@ -272,66 +272,67 @@ public class CommodityController : ControllerBase
         return Answer(await _preview.Handle(new PreviewCommodityValuationQuery(id, body.Route, body.Tonnes, Lines(body.Lines), body.PriceVersionId, u.Id), ct));
     }
 
-    /// <summary>Allocate tonnes of a receipt to a route, valued now.</summary>
+    /// <summary>Value a GMP allocation against its verified receipt.</summary>
     /// <remarks>
-    /// FC maker. The receipt must be verified within the freshness window and not pledged. The valuation is fixed now, from the
-    /// approved price in force, and never worked out again. The tonnes are reserved at once, so two allocations can never take the
-    /// same tonnes. A LoanOffset names an open loan of the grain's own FAC, and its net value may not pass what core banking says the
-    /// loan owes now (less other unsettled offsets): a larger one is refused whole with the maximum. `externalAllocationId`, when
-    /// sent, makes a repeat return the same allocation. Waits for a different FC checker; moves no money.
+    /// FC maker. `grainAllocationId` is the CRMS's record of the allocation the portal sent (CRMS-LR-007); its route, tonnes, FAC
+    /// and loan are taken from it, and it must name this receipt, of the same FAC. The receipt must be verified within the
+    /// freshness window and not pledged. The value is fixed now from the approved price in force for the route and never worked
+    /// out again; the tonnes are claimed on the receipt at once, so the same tonnes are never valued twice. A LoanOffset must be on
+    /// an open loan of the grain's own FAC. The same allocation again returns its live valuation. Waits for a different FC
+    /// checker; moves no money and caps nothing: the loan's reservation does that, against core banking's live outstanding.
     /// </remarks>
-    [HttpPost("receipts/{id:guid}/allocations")]
-    [ProducesResponseType(typeof(CommodityAllocationDto), StatusCodes.Status200OK)]
+    [HttpPost("receipts/{id:guid}/valuations")]
+    [ProducesResponseType(typeof(CommodityValuationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Allocate(Guid id, [FromBody] AllocationRequest body, CancellationToken ct)
+    public async Task<IActionResult> Value(Guid id, [FromBody] ValueAllocationRequest body, CancellationToken ct)
     {
         if (Who() is not { } u) return Unauthorized(Err("Sign in again."));
-        return Answer(await _allocate.Handle(new RequestCommodityAllocationCommand(id, body.Route, body.Tonnes, body.FacilityId, Lines(body.Lines),
-            body.PriceVersionId, body.ExternalAllocationId, body.CorrelationId, u.Id, u.Name), ct));
+        return Answer(await _value.Handle(new RequestCommodityValuationCommand(body.GrainAllocationId, id, Lines(body.Lines), body.PriceVersionId,
+            body.CorrelationId, u.Id, u.Name), ct));
     }
 
-    /// <summary>Approve or reject an allocation and its valuation.</summary>
+    /// <summary>Approve or reject a valuation.</summary>
     /// <remarks>
-    /// FC checker, never the maker. The receipt must still be verified and fresh and not pledged, and an offset must still fit the loan
-    /// as core banking holds it now. Rejecting returns the tonnes. Approving changes no loan; the offset is posted only through the
-    /// posting workflow.
+    /// FC checker, never the maker. The receipt must still be verified, fresh and not pledged, and an offset still on an open loan
+    /// of the FAC. Rejecting returns the tonnes. Approving fixes the valuation's fingerprint and changes no loan; the offset is
+    /// posted only through the posting workflow.
     /// </remarks>
-    [HttpPost("allocations/{id:guid}/decision")]
-    [ProducesResponseType(typeof(CommodityAllocationDto), StatusCodes.Status200OK)]
+    [HttpPost("valuations/{id:guid}/decision")]
+    [ProducesResponseType(typeof(CommodityValuationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> DecideAllocation(Guid id, [FromBody] CommodityApproveRequest body, CancellationToken ct)
+    public async Task<IActionResult> DecideValuation(Guid id, [FromBody] CommodityApproveRequest body, CancellationToken ct)
     {
         if (Who() is not { } u) return Unauthorized(Err("Sign in again."));
-        return Answer(await _decideAllocation.Handle(new DecideCommodityAllocationCommand(id, body.Approve, body.Note, body.RowVersion, u.Id, u.Name), ct));
+        return Answer(await _decideValuation.Handle(new DecideCommodityValuationCommand(id, body.Approve, body.Note, body.RowVersion, u.Id, u.Name), ct));
     }
 
-    /// <summary>Ask for an approved allocation to be released.</summary>
-    /// <remarks>FC maker. A settled allocation is never released. The tonnes stay reserved until a second person confirms.</remarks>
-    [HttpPost("allocations/{id:guid}/release")]
-    [ProducesResponseType(typeof(CommodityAllocationDto), StatusCodes.Status200OK)]
+    /// <summary>Ask for an approved valuation to be released.</summary>
+    /// <remarks>FC maker, when its allocation was cancelled before settlement. A settled valuation is never released. The tonnes stay claimed until a second person confirms.</remarks>
+    [HttpPost("valuations/{id:guid}/release")]
+    [ProducesResponseType(typeof(CommodityValuationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Release(Guid id, [FromBody] CommodityReasonRequest body, CancellationToken ct)
     {
         if (Who() is not { } u) return Unauthorized(Err("Sign in again."));
-        return Answer(await _release.Handle(new RequestAllocationReleaseCommand(id, body.Reason ?? string.Empty, u.Id, u.Name), ct));
+        return Answer(await _release.Handle(new RequestValuationReleaseCommand(id, body.Reason ?? string.Empty, u.Id, u.Name), ct));
     }
 
-    /// <summary>Confirm or turn down an allocation's release.</summary>
+    /// <summary>Confirm or turn down a valuation's release.</summary>
     /// <remarks>FC checker, never the person who asked. Confirming returns the tonnes to the receipt.</remarks>
-    [HttpPost("allocations/{id:guid}/release/decision")]
-    [ProducesResponseType(typeof(CommodityAllocationDto), StatusCodes.Status200OK)]
+    [HttpPost("valuations/{id:guid}/release/decision")]
+    [ProducesResponseType(typeof(CommodityValuationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> DecideRelease(Guid id, [FromBody] CommodityConfirmRequest body, CancellationToken ct)
     {
         if (Who() is not { } u) return Unauthorized(Err("Sign in again."));
-        return Answer(await _decideRelease.Handle(new DecideAllocationReleaseCommand(id, body.Confirm, body.RowVersion, u.Id, u.Name), ct));
+        return Answer(await _decideRelease.Handle(new DecideValuationReleaseCommand(id, body.Confirm, body.RowVersion, u.Id, u.Name), ct));
     }
 
     // ── Pledges ────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>Record a receipt as security for a loan.</summary>
     /// <remarks>
-    /// IC maker. The receipt must be verified within the freshness window, have nothing allocated, and belong to the loan's own FAC.
+    /// IC maker. The receipt must be verified within the freshness window, have nothing valued or allocated for settlement, and belong to the loan's own FAC.
     /// A receipt is pledged once; while the pledge is live none of it can be allocated. Waits for a different IC checker.
     /// </remarks>
     [HttpPost("receipts/{id:guid}/pledges")]
@@ -382,8 +383,8 @@ public class CommodityController : ControllerBase
         return Answer(await _decideManual.Handle(new DecideManualReceiptVerificationCommand(id, confirm, body?.Note, body?.RowVersion, u.Id, u.Name), ct));
     }
 
-    private static List<CommodityValuationLineInput> Lines(IReadOnlyList<ValuationLineRequest>? lines) =>
-        (lines ?? []).Select(l => new CommodityValuationLineInput(l.Kind, l.Code ?? string.Empty, l.Description ?? string.Empty, l.Amount)).ToList();
+    private static List<CommodityValuationItemInput> Lines(IReadOnlyList<ValuationLineRequest>? lines) =>
+        (lines ?? []).Select(l => new CommodityValuationItemInput(l.Kind, l.Code ?? string.Empty, l.Description ?? string.Empty, l.Amount)).ToList();
 
     private IActionResult Answer<T>(Application.Common.ApplicationResult<T> r) => r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
 
@@ -423,14 +424,13 @@ public record ProposePriceRequest(string? Programme, string Commodity, string Gr
     string PriceSource, string? SourceReference, DateOnly PriceDate, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string Reason);
 
 /// <summary>One itemised adjustment or deduction.</summary>
-public record ValuationLineRequest(CommodityValuationLineKind Kind, string? Code, string? Description, decimal Amount);
+public record ValuationLineRequest(CommodityValuationItemKind Kind, string? Code, string? Description, decimal Amount);
 
 /// <summary>Tonnes to value on a route; optionally the price version to use (it must still be in force).</summary>
 public record ValuationRequest(CommodityRoute Route, decimal Tonnes, IReadOnlyList<ValuationLineRequest>? Lines, Guid? PriceVersionId);
 
-/// <summary>An allocation to raise. `facilityId` for a LoanOffset only.</summary>
-public record AllocationRequest(CommodityRoute Route, decimal Tonnes, Guid? FacilityId, IReadOnlyList<ValuationLineRequest>? Lines,
-    Guid? PriceVersionId, string? ExternalAllocationId, string? CorrelationId);
+/// <summary>The GMP allocation (CRMS-LR-007) to value, with any itemised adjustments and deductions; optionally the price version to use.</summary>
+public record ValueAllocationRequest(Guid GrainAllocationId, IReadOnlyList<ValuationLineRequest>? Lines, Guid? PriceVersionId, string? CorrelationId);
 
 /// <summary>A pledge to record: the facility it secures and the tonnes pledged.</summary>
 public record PledgeRequest(Guid FacilityId, decimal Tonnes, string? Reason);

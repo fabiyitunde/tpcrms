@@ -112,13 +112,15 @@ public class VerifyReceiptWithExchangeHandler : IRequestHandler<VerifyReceiptWit
     private readonly IExchangeReceiptVerifiers _verifiers;
     private readonly CommodityExceptionWriter _exceptions;
     private readonly CommoditySettings _settings;
+    private readonly IServicingPolicy _policy;
     private readonly ILogger<VerifyReceiptWithExchangeHandler> _logger;
     private readonly TimeProvider _clock;
 
     public VerifyReceiptWithExchangeHandler(ICommodityRepository repo, IRoleRepository roles, IFinancialSwitches switches,
-        IExchangeReceiptVerifiers verifiers, CommodityExceptionWriter exceptions, CommoditySettings settings,
+        IExchangeReceiptVerifiers verifiers, CommodityExceptionWriter exceptions, CommoditySettings settings, IServicingPolicy policy,
         ILogger<VerifyReceiptWithExchangeHandler> logger, TimeProvider? clock = null)
     {
+        _policy = policy;
         _repo = repo;
         _roles = roles;
         _switches = switches;
@@ -181,6 +183,7 @@ public class VerifyReceiptWithExchangeHandler : IRequestHandler<VerifyReceiptWit
             case ExchangeAnswerOutcome.Found:
                 var priced = await _repo.AnyApprovedPriceForGradeAsync(r.Programme, r.Commodity, CommodityMath.Normalise(answer.Facts!.Grade), ct);
                 var eval = r.ApplyExchangeFacts(answer.Facts, answer.AnswerSha256!, answer.Reference, priced, now);
+                await VerificationValuation.FixAsync(_repo, _policy, r, now, ct);
                 await _exceptions.RaiseAsync(r, eval.Findings, now, ct);
                 break;
             default:
@@ -273,9 +276,12 @@ public class DecideManualReceiptVerificationHandler : IRequestHandler<DecideManu
     private readonly CommodityExceptionWriter _exceptions;
     private readonly TimeProvider _clock;
 
+    private readonly IServicingPolicy _policy;
+
     public DecideManualReceiptVerificationHandler(ICommodityRepository repo, IRoleRepository roles, IFinancialSwitches switches,
-        CommodityExceptionWriter exceptions, TimeProvider? clock = null)
+        CommodityExceptionWriter exceptions, IServicingPolicy policy, TimeProvider? clock = null)
     {
+        _policy = policy;
         _repo = repo;
         _roles = roles;
         _switches = switches;
@@ -297,6 +303,7 @@ public class DecideManualReceiptVerificationHandler : IRequestHandler<DecideManu
             var priced = grade is not null && await _repo.AnyApprovedPriceForGradeAsync(r.Programme, r.Commodity, CommodityMath.Normalise(grade), ct);
             var confirmed = r.ConfirmManualVerification(c.UserId, c.UserName, roles, priced, now, c.RowVersion);
             if (confirmed.IsFailure) return ApplicationResult<WarehouseReceiptDto>.Failure(confirmed.Error);
+            await VerificationValuation.FixAsync(_repo, _policy, r, now, ct);
             await _exceptions.RaiseAsync(r, confirmed.Value.Findings, now, ct);
         }
         else

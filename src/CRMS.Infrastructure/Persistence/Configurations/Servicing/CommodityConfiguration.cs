@@ -7,7 +7,7 @@ namespace CRMS.Infrastructure.Persistence.Configurations.Servicing;
 
 // Exchange and e-WR verification and commodity valuation (CRMS-LR-008). Enums by name; money decimal(18,2); tonnes
 // decimal(18,3); contractual dates DateOnly; audit times UTC. The database holds the guards: one record per receipt
-// key, one live pledge per receipt, one allocation per portal allocation id, one notice per (source, event id), one
+// key, one live pledge per receipt, one live valuation per LR-007 allocation, one notice per (source, event id), one
 // price per line and version; and the receipt's revision is its concurrency token (QCONS, EWR-019).
 
 public class WarehouseReceiptVerificationConfiguration : IEntityTypeConfiguration<WarehouseReceiptVerification>
@@ -32,7 +32,12 @@ public class WarehouseReceiptVerificationConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.DeliveredTonnes).HasPrecision(18, 3);
         builder.Property(x => x.AcceptedTonnes).HasPrecision(18, 3);
         builder.Property(x => x.RejectedTonnes).HasPrecision(18, 3);
-        builder.Property(x => x.AllocatedTonnes).HasPrecision(18, 3);
+        builder.Property(x => x.ValuedTonnes).HasPrecision(18, 3);
+        builder.Property(x => x.OffsetPricePerTonne).HasPrecision(18, 2);
+        builder.Property(x => x.OffsetValueAtVerification).HasPrecision(18, 2);
+        builder.Property(x => x.SalePricePerTonne).HasPrecision(18, 2);
+        builder.Property(x => x.SaleValueAtVerification).HasPrecision(18, 2);
+        builder.Property(x => x.VerificationFingerprint).HasMaxLength(64);
         builder.Property(x => x.RegistryStatus).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.OwnershipStatus).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.EncumbranceStatus).IsRequired().HasConversion<string>().HasMaxLength(20);
@@ -80,7 +85,7 @@ public class WarehouseReceiptVerificationEventConfiguration : IEntityTypeConfigu
         builder.Property(x => x.ActorName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.Detail).HasMaxLength(2000);
         builder.Property(x => x.AcceptedTonnes).HasPrecision(18, 3);
-        builder.Property(x => x.AllocatedTonnes).HasPrecision(18, 3);
+        builder.Property(x => x.ValuedTonnes).HasPrecision(18, 3);
         builder.Property(x => x.EvidenceSha256).HasMaxLength(64);
         builder.HasIndex(x => new { x.ReceiptId, x.Sequence }).IsUnique();
     }
@@ -112,17 +117,17 @@ public class CommodityPriceVersionConfiguration : IEntityTypeConfiguration<Commo
     }
 }
 
-public class CommodityAllocationConfiguration : IEntityTypeConfiguration<CommodityAllocation>
+public class CommodityValuationConfiguration : IEntityTypeConfiguration<CommodityValuation>
 {
-    public void Configure(EntityTypeBuilder<CommodityAllocation> builder)
+    public void Configure(EntityTypeBuilder<CommodityValuation> builder)
     {
-        builder.ToTable("CommodityAllocations");
+        builder.ToTable("CommodityValuations");
         builder.HasKey(x => x.Id);
+        builder.Property(x => x.PortalAllocationId).IsRequired().HasMaxLength(64);
         builder.Property(x => x.ReceiptKey).IsRequired().HasMaxLength(100);
         builder.Property(x => x.Programme).IsRequired().HasMaxLength(60);
         builder.Property(x => x.OwnerPartyId).IsRequired().HasMaxLength(100);
         builder.Property(x => x.Route).IsRequired().HasConversion<string>().HasMaxLength(20);
-        builder.Property(x => x.ExternalAllocationId).HasMaxLength(120);
         builder.Property(x => x.FacilityReference).HasMaxLength(100);
         builder.Property(x => x.Tonnes).HasPrecision(18, 3);
         builder.Property(x => x.Commodity).IsRequired().HasMaxLength(60);
@@ -134,7 +139,7 @@ public class CommodityAllocationConfiguration : IEntityTypeConfiguration<Commodi
         builder.Property(x => x.AdjustmentsTotal).HasPrecision(18, 2);
         builder.Property(x => x.DeductionsTotal).HasPrecision(18, 2);
         builder.Property(x => x.NetValue).HasPrecision(18, 2);
-        builder.Property(x => x.OutstandingAtCheck).HasPrecision(18, 2);
+        builder.Property(x => x.Fingerprint).HasMaxLength(64);
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.MakerName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.CheckerName).HasMaxLength(200);
@@ -145,26 +150,29 @@ public class CommodityAllocationConfiguration : IEntityTypeConfiguration<Commodi
         builder.Property(x => x.CorrelationId).IsRequired().HasMaxLength(64);
         builder.Property(x => x.Revision).IsConcurrencyToken();
 
-        // MySQL lets many rows hold NULL in a unique index: allocations raised by staff carry no portal id.
-        builder.HasIndex(x => x.ExternalAllocationId).IsUnique();
+        // One live valuation per LR-007 allocation: the allocation id is held while the valuation is live and NULL once it
+        // is rejected or released (MySQL lets many rows hold NULL in a unique index). The allocation is LR-007's
+        // GrainAllocation; it is named by id only, so the two builds stay separate tables with no second allocation register.
+        builder.HasIndex(x => x.LiveGrainAllocationId).IsUnique();
+        builder.HasIndex(x => x.GrainAllocationId);
         builder.HasIndex(x => x.ReceiptId);
         builder.HasIndex(x => new { x.FacilityId, x.Status });
         builder.HasOne<WarehouseReceiptVerification>().WithMany().HasForeignKey(x => x.ReceiptId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<CommodityPriceVersion>().WithMany().HasForeignKey(x => x.PriceVersionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<CreditFacility>().WithMany().HasForeignKey(x => x.FacilityId).OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.AllocationId).OnDelete(DeleteBehavior.Restrict);
-        builder.Navigation(x => x.Lines).UsePropertyAccessMode(PropertyAccessMode.Field).HasField("_lines");
+        builder.HasMany(x => x.Items).WithOne().HasForeignKey(l => l.ValuationId).OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(x => x.Items).UsePropertyAccessMode(PropertyAccessMode.Field).HasField("_items");
         builder.Ignore(x => x.DomainEvents);
         builder.Ignore(x => x.HoldsQuantity);
     }
 }
 
-public class CommodityValuationLineConfiguration : IEntityTypeConfiguration<CommodityValuationLine>
+public class CommodityValuationItemConfiguration : IEntityTypeConfiguration<CommodityValuationItem>
 {
-    public void Configure(EntityTypeBuilder<CommodityValuationLine> builder)
+    public void Configure(EntityTypeBuilder<CommodityValuationItem> builder)
     {
-        builder.ToTable("CommodityValuationLines");
+        builder.ToTable("CommodityValuationItems");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Kind).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.Code).IsRequired().HasMaxLength(40);

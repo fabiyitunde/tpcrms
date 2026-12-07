@@ -52,8 +52,8 @@ public class WarehouseReceiptPledge : AggregateRoot
             return Result.Failure<WarehouseReceiptPledge>("Only an IC maker can record a warehouse receipt pledge.");
         if (!CommodityMath.IsTonnes(tonnes))
             return Result.Failure<WarehouseReceiptPledge>("The pledged quantity must be more than zero tonnes, to the kilogram.");
-        if (receipt.AllocatedTonnes > 0)
-            return Result.Failure<WarehouseReceiptPledge>($"{receipt.AllocatedTonnes:0.###} MT of the receipt is already allocated. A receipt is used once: as security or for settlement, not both.");
+        if (receipt.ValuedTonnes > 0)
+            return Result.Failure<WarehouseReceiptPledge>($"{receipt.ValuedTonnes:0.###} MT of the receipt is already allocated. A receipt is used once: as security or for settlement, not both.");
         if (tonnes > (receipt.AcceptedTonnes ?? 0))
             return Result.Failure<WarehouseReceiptPledge>($"Only {receipt.AcceptedTonnes ?? 0:0.###} MT was accepted on the receipt.");
         if (string.IsNullOrWhiteSpace(reason)) return Result.Failure<WarehouseReceiptPledge>("Give the reason for the pledge (the security condition it meets).");

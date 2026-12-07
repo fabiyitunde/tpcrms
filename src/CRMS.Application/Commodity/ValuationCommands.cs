@@ -95,12 +95,12 @@ public class DecideCommodityPriceHandler : IRequestHandler<DecideCommodityPriceC
     }
 }
 
-// ── Valuation and allocation (§7 to §9) ─────────────────────────────────────────────────────────
+// ── Valuation of an LR-007 allocation (§7 to §9) ────────────────────────────────────────────────
 
 public sealed record PreviewCommodityValuationQuery(Guid ReceiptId, CommodityRoute Route, decimal Tonnes,
-    IReadOnlyList<CommodityValuationLineInput>? Lines, Guid? PriceVersionId, Guid UserId) : IRequest<ApplicationResult<CommodityValuationPreviewDto>>;
+    IReadOnlyList<CommodityValuationItemInput>? Lines, Guid? PriceVersionId, Guid UserId) : IRequest<ApplicationResult<CommodityValuationPreviewDto>>;
 
-/// <summary>Works out what an allocation would be worth today, from the approved price in force. Stores and reserves nothing.</summary>
+/// <summary>Works out what tonnes of a verified receipt would be worth today, from the approved price in force. Stores nothing.</summary>
 public class PreviewCommodityValuationHandler : IRequestHandler<PreviewCommodityValuationQuery, ApplicationResult<CommodityValuationPreviewDto>>
 {
     private readonly ICommodityRepository _repo;
@@ -141,222 +141,233 @@ public class PreviewCommodityValuationHandler : IRequestHandler<PreviewCommodity
     }
 }
 
-public sealed record RequestCommodityAllocationCommand(Guid ReceiptId, CommodityRoute Route, decimal Tonnes, Guid? FacilityId,
-    IReadOnlyList<CommodityValuationLineInput>? Lines, Guid? PriceVersionId, string? ExternalAllocationId, string? CorrelationId,
-    Guid UserId, string UserName) : IRequest<ApplicationResult<CommodityAllocationDto>>;
+public sealed record RequestCommodityValuationCommand(Guid GrainAllocationId, Guid ReceiptId, IReadOnlyList<CommodityValuationItemInput>? Lines,
+    Guid? PriceVersionId, string? CorrelationId, Guid UserId, string UserName) : IRequest<ApplicationResult<CommodityValuationDto>>;
 
 /// <summary>
-/// An FC maker allocates tonnes of a verified receipt to a route, valued then and there at the approved price
-/// in force (VAL-003). The tonnes are reserved at once (QCONS): the receipt's concurrency token means two
-/// allocations raised together cannot both take the same tonnes (EWR-019). A loan offset must name an open
-/// loan of the grain's own FAC (EWR-020, EWR-023), and its net value may not pass what core banking says the
-/// loan owes now, less other unsettled offsets: a larger one is refused whole, with the maximum, and the excess
-/// stays with the portal (EWR-021). Nothing here moves money (VAL-010).
+/// An FC maker values an allocation the portal sent (GrainAllocation, CRMS-LR-007) against the verified receipt it
+/// draws on, at the approved price in force for its route (VAL-002, VAL-003). The route, tonnes, FAC and loan are the
+/// allocation's own; the receipt must be the one it names, of the same FAC (EWR-023), verified, fresh (EWR-013) and not
+/// pledged (EWR-005). The tonnes are claimed on the receipt at once, so the same tonnes are never valued twice (EWR-018,
+/// EWR-019). A loan offset must be on an open loan of the grain's own FAC (EWR-020). Nothing here moves money or caps an
+/// offset (VAL-010): the per-loan reservation does that when the offset is reserved, against core banking's live outstanding.
 /// </summary>
-public class RequestCommodityAllocationHandler : IRequestHandler<RequestCommodityAllocationCommand, ApplicationResult<CommodityAllocationDto>>
+public class RequestCommodityValuationHandler : IRequestHandler<RequestCommodityValuationCommand, ApplicationResult<CommodityValuationDto>>
 {
     private readonly ICommodityRepository _repo;
+    private readonly IGrainAllocationLookup _allocations;
     private readonly ICreditFacilityRepository _facilities;
     private readonly IRoleRepository _roles;
     private readonly IFinancialSwitches _switches;
     private readonly IServicingPolicy _policy;
-    private readonly CommodityOffsetCap _cap;
     private readonly CommodityExceptionWriter _exceptions;
     private readonly TimeProvider _clock;
 
-    public RequestCommodityAllocationHandler(ICommodityRepository repo, ICreditFacilityRepository facilities, IRoleRepository roles,
-        IFinancialSwitches switches, IServicingPolicy policy, CommodityOffsetCap cap, CommodityExceptionWriter exceptions, TimeProvider? clock = null)
+    public RequestCommodityValuationHandler(ICommodityRepository repo, IGrainAllocationLookup allocations, ICreditFacilityRepository facilities,
+        IRoleRepository roles, IFinancialSwitches switches, IServicingPolicy policy, CommodityExceptionWriter exceptions, TimeProvider? clock = null)
     {
         _repo = repo;
+        _allocations = allocations;
         _facilities = facilities;
         _roles = roles;
         _switches = switches;
         _policy = policy;
-        _cap = cap;
         _exceptions = exceptions;
         _clock = clock ?? TimeProvider.System;
     }
 
-    public async Task<ApplicationResult<CommodityAllocationDto>> Handle(RequestCommodityAllocationCommand c, CancellationToken ct = default)
+    public async Task<ApplicationResult<CommodityValuationDto>> Handle(RequestCommodityValuationCommand c, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(c.ExternalAllocationId)
-            && await _repo.GetAllocationByExternalIdAsync(c.ExternalAllocationId.Trim(), ct) is { } repeat)
-            return repeat.ReceiptId == c.ReceiptId && repeat.Route == c.Route && repeat.Tonnes == c.Tonnes
-                ? ApplicationResult<CommodityAllocationDto>.Success(CommodityAllocationDto.From(repeat))
-                : ApplicationResult<CommodityAllocationDto>.Failure($"Allocation id {c.ExternalAllocationId} was already used for another allocation.");
-
         var r = await _repo.GetReceiptAsync(c.ReceiptId, ct);
-        if (r is null) return ApplicationResult<CommodityAllocationDto>.Failure("There is no such receipt.");
+        if (r is null) return ApplicationResult<CommodityValuationDto>.Failure("There is no such receipt.");
         if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityReceiptVerificationEnabled, r.Programme, null, ct)
             || !await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, r.Programme, null, ct))
-            return ApplicationResult<CommodityAllocationDto>.Failure(CommodityGate.ValuationOff);
+            return ApplicationResult<CommodityValuationDto>.Failure(CommodityGate.ValuationOff);
         var roles = await CommodityAccess.RolesAsync(_roles, c.UserId, ct);
         if (!CommodityRoles.Holds(roles, CommodityRoles.ValuationMakers))
-            return ApplicationResult<CommodityAllocationDto>.Failure("Only an FC maker can allocate grain and value it.");
+            return ApplicationResult<CommodityValuationDto>.Failure("Only an FC maker can value grain.");
 
+        // The same allocation again: the first valuation answers, and nothing is claimed twice.
+        if (await _repo.GetLiveValuationForAllocationAsync(c.GrainAllocationId, ct) is { } live)
+            return live.ReceiptId == c.ReceiptId
+                ? ApplicationResult<CommodityValuationDto>.Success(CommodityValuationDto.From(live))
+                : ApplicationResult<CommodityValuationDto>.Failure($"Allocation {live.PortalAllocationId} is already valued against receipt {live.ReceiptKey}.");
+
+        if (!_allocations.Wired)
+            return ApplicationResult<CommodityValuationDto>.Failure(
+                "The GMP allocation register (CRMS-LR-007) is not connected in this environment, so no allocation can be valued.");
+        var a = await _allocations.FindAsync(c.GrainAllocationId, ct);
+        if (a is null) return ApplicationResult<CommodityValuationDto>.Failure("There is no such GMP allocation.");
         var now = _clock.GetUtcNow().UtcDateTime;
+
+        var refusal = AllocationRefusal(a, r);
+        if (refusal is { } rf)
+        {
+            await _exceptions.RaiseAsync(r, rf.Type, rf.Expected, rf.Actual, rf.Message, now, ct);
+            await _repo.TrySaveAsync(ct);
+            return ApplicationResult<CommodityValuationDto>.Failure(rf.Message);
+        }
         if (await _repo.GetLivePledgeAsync(r.ReceiptKey, ct) is { } pledge)
-            return ApplicationResult<CommodityAllocationDto>.Failure(
+            return ApplicationResult<CommodityValuationDto>.Failure(
                 $"The receipt is pledged as security for {pledge.FacilityReference}. It is held until the pledge is released.");
         var freshness = await _policy.GetAsync<int>(ServicingPolicyKeys.ReceiptVerificationFreshnessHours, ct);
         if (r.Status != ReceiptVerificationStatus.Verified || r.Grade is null)
-            return ApplicationResult<CommodityAllocationDto>.Failure($"The receipt is {r.Status}{(r.HoldReason is null ? "" : $": {r.HoldReason}")}. Only verified grain can be allocated.");
+            return ApplicationResult<CommodityValuationDto>.Failure($"The receipt is {r.Status}{(r.HoldReason is null ? "" : $": {r.HoldReason}")}. Only verified grain can be valued.");
         if (!r.IsFresh(now, freshness))
-            return ApplicationResult<CommodityAllocationDto>.Failure(
+            return ApplicationResult<CommodityValuationDto>.Failure(
                 $"The receipt was last verified on {r.VerifiedAt:dd MMM yyyy HH:mm} UTC, more than {freshness} hours ago. Verify it again first.");
 
+        var route = a.Route!.Value;
         var today = DateOnly.FromDateTime(now);
-        var price = CommodityPriceRules.InForce(await _repo.GetPriceLineAsync(r.Programme, r.Commodity, r.Grade, c.Route, ct), today,
-            await _policy.GetAsync<int>(ServicingPolicyKeys.CommodityPriceMaxAgeDays, ct), c.PriceVersionId, $"{r.Commodity} grade {r.Grade} ({c.Route})");
+        var price = CommodityPriceRules.InForce(await _repo.GetPriceLineAsync(r.Programme, r.Commodity, r.Grade, route, ct), today,
+            await _policy.GetAsync<int>(ServicingPolicyKeys.CommodityPriceMaxAgeDays, ct), c.PriceVersionId, $"{r.Commodity} grade {r.Grade} ({route})");
         if (!price.Found)
         {
             await _exceptions.RaiseAsync(r, price.Problem!.Value, "An approved, current price", "None usable", price.Message!, now, ct);
             await _repo.TrySaveAsync(ct);
-            return ApplicationResult<CommodityAllocationDto>.Failure(price.Message!);
+            return ApplicationResult<CommodityValuationDto>.Failure(price.Message!);
         }
 
         CreditFacility? facility = null;
-        if (c.Route == CommodityRoute.LoanOffset)
+        if (route == CommodityRoute.LoanOffset)
         {
-            if (c.FacilityId is not { } fid) return ApplicationResult<CommodityAllocationDto>.Failure("Name the loan the offset repays.");
-            facility = await _facilities.GetByIdAsync(fid, ct);
-            if (CommodityFacilityRules.OffsetRefusal(facility, r) is { } refusal)
+            facility = a.FacilityId is { } fid ? await _facilities.GetByIdAsync(fid, ct) : null;
+            if (CommodityFacilityRules.OffsetRefusal(facility, r) is { } wrong)
             {
                 await _exceptions.RaiseAsync(r, ServicingExceptionType.CommodityWrongFacility, $"An open loan of {r.OwnerPartyId}",
-                    facility?.FacilityReference ?? fid.ToString(), refusal, now, ct);
+                    facility?.FacilityReference ?? a.FacilityId?.ToString() ?? "none", wrong, now, ct);
                 await _repo.TrySaveAsync(ct);
-                return ApplicationResult<CommodityAllocationDto>.Failure(refusal);
+                return ApplicationResult<CommodityValuationDto>.Failure(wrong);
             }
         }
 
-        var raised = CommodityAllocation.Raise(r, c.Route, c.Tonnes, price.Price!, c.Lines ?? [], facility?.Id, facility?.FacilityReference,
-            c.ExternalAllocationId, c.CorrelationId ?? string.Empty, c.UserId, c.UserName, roles, now);
-        if (raised.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(raised.Error);
-        var a = raised.Value;
-
-        if (facility is not null)
+        var raised = CommodityValuation.Raise(r, a.Id, a.PortalAllocationId, route, a.QuantityMt, price.Price!, c.Lines ?? [], facility?.Id,
+            facility?.FacilityReference, c.CorrelationId ?? string.Empty, c.UserId, c.UserName, roles, now);
+        if (raised.IsFailure) return ApplicationResult<CommodityValuationDto>.Failure(raised.Error);
+        var v = raised.Value;
+        var claimed = r.ClaimForValuation(v.Tonnes, v.Id, route, c.UserId, c.UserName, now, freshness);
+        if (claimed.IsFailure)
         {
-            var cap = await _cap.ReadAsync(facility, null, ct);
-            if (cap.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(cap.Error);
-            if (a.NetValue > cap.Value.Maximum)
-                return ApplicationResult<CommodityAllocationDto>.Failure(CapRefusal(a, cap.Value));
-            a.RecordCapCheck(cap.Value.Outstanding, cap.Value.ReadAt);
+            await _exceptions.RaiseAsync(r, ServicingExceptionType.CommoditySettlementQuantityConflict, $"{r.AvailableTonnes:0.###} MT free to value",
+                $"{v.Tonnes:0.###} MT asked for by allocation {a.PortalAllocationId}", claimed.Error, now, ct);
+            await _repo.TrySaveAsync(ct);
+            return ApplicationResult<CommodityValuationDto>.Failure(claimed.Error);
         }
-
-        var reserved = r.Reserve(c.Tonnes, a.Id, c.Route, c.UserId, c.UserName, now, freshness);
-        if (reserved.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(reserved.Error);
-        await _repo.AddAllocationAsync(a, ct);
+        await _repo.AddValuationAsync(v, ct);
         return await _repo.TrySaveAsync(ct)
-            ? ApplicationResult<CommodityAllocationDto>.Success(CommodityAllocationDto.From(a))
-            : ApplicationResult<CommodityAllocationDto>.Failure(
-                "Someone else allocated from this receipt at the same moment, so nothing was reserved. Reload to see what is still free, and try again.");
+            ? ApplicationResult<CommodityValuationDto>.Success(CommodityValuationDto.From(v))
+            : ApplicationResult<CommodityValuationDto>.Failure(
+                "Someone else valued grain from this receipt, or this allocation, at the same moment, so nothing was claimed. Reload and try again.");
     }
 
-    internal static string CapRefusal(CommodityAllocation a, CommodityOffsetCapacity cap)
+    internal sealed record Refusal(ServicingExceptionType Type, string Expected, string Actual, string Message);
+
+    /// <summary>The allocation and the receipt must describe the same grain of the same FAC (EWR-008, EWR-023, §15).</summary>
+    internal static Refusal? AllocationRefusal(GrainAllocationView a, WarehouseReceiptVerification r)
     {
-        var netPerTonne = a.NetValue / a.Tonnes;
-        var fit = netPerTonne <= 0 ? 0m : Math.Floor(cap.Maximum / netPerTonne * 1000m) / 1000m;
-        return $"The offset of {a.NetValue:N2} is more than the loan can take. Core banking says it owes {cap.Outstanding:N2}" +
-               (cap.ClaimedByOtherOffsets > 0 ? $", of which {cap.ClaimedByOtherOffsets:N2} is already claimed by other grain offsets" : "") +
-               $", so the most this offset can be is {cap.Maximum:N2} (about {fit:0.###} MT at this valuation). The whole offset is refused; " +
-               "the excess stays with the portal, unallocated or for a cash sale.";
+        if (a.Route is null)
+            return new(ServicingExceptionType.CommodityReconciliationMismatch, "OrdinarySale or DebtOffset", "no settlement route",
+                $"Allocation {a.PortalAllocationId} has no approved settlement route; only a sale or an offset is valued.");
+        if (!string.Equals(a.FacId.Trim(), r.OwnerPartyId, StringComparison.Ordinal))
+            return new(ServicingExceptionType.ReceiptWrongOwner, r.OwnerPartyId, a.FacId,
+                $"Allocation {a.PortalAllocationId} is for FAC {a.FacId}, but receipt {r.ReceiptKey} is {r.OwnerPartyId}'s. One FAC's grain never values another's allocation.");
+        if (string.IsNullOrWhiteSpace(a.WarehouseReceiptNumber)
+            || CommodityMath.ReceiptKey(a.ExchangeOperator ?? string.Empty, a.WarehouseReceiptNumber) != r.ReceiptKey)
+            return new(ServicingExceptionType.CommodityReconciliationMismatch, r.ReceiptKey, $"{a.ExchangeOperator}:{a.WarehouseReceiptNumber}",
+                $"Allocation {a.PortalAllocationId} names receipt {a.ExchangeOperator}:{a.WarehouseReceiptNumber}, not {r.ReceiptKey}.");
+        if (a.Commodity is { Length: > 0 } com && CommodityMath.Normalise(com) != r.Commodity)
+            return new(ServicingExceptionType.ReceiptWrongCommodity, r.Commodity, com,
+                $"Allocation {a.PortalAllocationId} is for {CommodityMath.Normalise(com)}, but the receipt holds {r.Commodity}.");
+        if (!CommodityMath.IsTonnes(a.QuantityMt))
+            return new(ServicingExceptionType.CommodityReconciliationMismatch, "Whole kilograms above zero", $"{a.QuantityMt}",
+                $"Allocation {a.PortalAllocationId} is for {a.QuantityMt} MT, which is not a quantity that can be valued.");
+        return null;
     }
 }
 
-public sealed record DecideCommodityAllocationCommand(Guid AllocationId, bool Approve, string? Note, int? RowVersion, Guid UserId, string UserName)
-    : IRequest<ApplicationResult<CommodityAllocationDto>>;
+public sealed record DecideCommodityValuationCommand(Guid ValuationId, bool Approve, string? Note, int? RowVersion, Guid UserId, string UserName)
+    : IRequest<ApplicationResult<CommodityValuationDto>>;
 
 /// <summary>
-/// A different FC officer approves or rejects an allocation and its valuation (EWR-022: never the maker). The
-/// receipt must still be verified and fresh, not pledged, and an offset must still fit the loan read live.
-/// Rejecting returns the tonnes. Approving moves no money and changes no loan (VAL-010).
+/// A different FC officer approves or rejects a valuation (EWR-022: never the maker, by user id, with no role that
+/// bypasses it). To approve, the receipt must still be verified, fresh and not pledged, and an offset still on an open
+/// loan of the FAC. Rejecting returns the tonnes. Approving fixes the valuation's fingerprint; it moves no money (VAL-010).
 /// </summary>
-public class DecideCommodityAllocationHandler : IRequestHandler<DecideCommodityAllocationCommand, ApplicationResult<CommodityAllocationDto>>
+public class DecideCommodityValuationHandler : IRequestHandler<DecideCommodityValuationCommand, ApplicationResult<CommodityValuationDto>>
 {
     private readonly ICommodityRepository _repo;
     private readonly ICreditFacilityRepository _facilities;
     private readonly IRoleRepository _roles;
     private readonly IFinancialSwitches _switches;
     private readonly IServicingPolicy _policy;
-    private readonly CommodityOffsetCap _cap;
     private readonly TimeProvider _clock;
 
-    public DecideCommodityAllocationHandler(ICommodityRepository repo, ICreditFacilityRepository facilities, IRoleRepository roles,
-        IFinancialSwitches switches, IServicingPolicy policy, CommodityOffsetCap cap, TimeProvider? clock = null)
+    public DecideCommodityValuationHandler(ICommodityRepository repo, ICreditFacilityRepository facilities, IRoleRepository roles,
+        IFinancialSwitches switches, IServicingPolicy policy, TimeProvider? clock = null)
     {
         _repo = repo;
         _facilities = facilities;
         _roles = roles;
         _switches = switches;
         _policy = policy;
-        _cap = cap;
         _clock = clock ?? TimeProvider.System;
     }
 
-    public async Task<ApplicationResult<CommodityAllocationDto>> Handle(DecideCommodityAllocationCommand c, CancellationToken ct = default)
+    public async Task<ApplicationResult<CommodityValuationDto>> Handle(DecideCommodityValuationCommand c, CancellationToken ct = default)
     {
-        var a = await _repo.GetAllocationAsync(c.AllocationId, ct);
-        if (a is null) return ApplicationResult<CommodityAllocationDto>.Failure("There is no such allocation.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, a.Programme, null, ct))
-            return ApplicationResult<CommodityAllocationDto>.Failure(CommodityGate.ValuationOff);
-        var r = await _repo.GetReceiptAsync(a.ReceiptId, ct);
-        if (r is null) return ApplicationResult<CommodityAllocationDto>.Failure("The allocation's receipt is missing.");
+        var v = await _repo.GetValuationAsync(c.ValuationId, ct);
+        if (v is null) return ApplicationResult<CommodityValuationDto>.Failure("There is no such valuation.");
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, v.Programme, null, ct))
+            return ApplicationResult<CommodityValuationDto>.Failure(CommodityGate.ValuationOff);
+        var r = await _repo.GetReceiptAsync(v.ReceiptId, ct);
+        if (r is null) return ApplicationResult<CommodityValuationDto>.Failure("The valuation's receipt is missing.");
         var roles = await CommodityAccess.RolesAsync(_roles, c.UserId, ct);
         var now = _clock.GetUtcNow().UtcDateTime;
 
         if (!c.Approve)
         {
-            var rejected = a.Reject(c.UserId, c.UserName, roles, c.Note ?? string.Empty, now, c.RowVersion);
-            if (rejected.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(rejected.Error);
-            r.Unreserve(a.Tonnes, a.Id, c.UserId, c.UserName, "rejected", now);
+            var rejected = v.Reject(c.UserId, c.UserName, roles, c.Note ?? string.Empty, now, c.RowVersion);
+            if (rejected.IsFailure) return ApplicationResult<CommodityValuationDto>.Failure(rejected.Error);
+            r.ReleaseValuation(v.Tonnes, v.Id, c.UserId, c.UserName, "rejected", now);
         }
         else
         {
-            if (c.UserId == a.MakerUserId)
-                return ApplicationResult<CommodityAllocationDto>.Failure("The person who raised the allocation cannot approve it. A second person must.");
+            if (c.UserId == v.MakerUserId)
+                return ApplicationResult<CommodityValuationDto>.Failure("The person who raised the valuation cannot approve it. A second person must.");
             var freshness = await _policy.GetAsync<int>(ServicingPolicyKeys.ReceiptVerificationFreshnessHours, ct);
             if (!r.IsFresh(now, freshness))
-                return ApplicationResult<CommodityAllocationDto>.Failure(r.Status == ReceiptVerificationStatus.Verified
+                return ApplicationResult<CommodityValuationDto>.Failure(r.Status == ReceiptVerificationStatus.Verified
                     ? $"The receipt was last verified on {r.VerifiedAt:dd MMM yyyy HH:mm} UTC, more than {freshness} hours ago. Verify it again before approving."
-                    : $"The receipt is now {r.Status}{(r.HoldReason is null ? "" : $": {r.HoldReason}")}. The allocation cannot be approved.");
+                    : $"The receipt is now {r.Status}{(r.HoldReason is null ? "" : $": {r.HoldReason}")}. The valuation cannot be approved.");
             if (await _repo.GetLivePledgeAsync(r.ReceiptKey, ct) is not null)
-                return ApplicationResult<CommodityAllocationDto>.Failure("The receipt has been pledged as security since; the allocation cannot be approved.");
-            if (a.Route == CommodityRoute.LoanOffset && a.FacilityId is { } fid)
-            {
-                var facility = await _facilities.GetByIdAsync(fid, ct);
-                if (CommodityFacilityRules.OffsetRefusal(facility, r) is { } refusal)
-                    return ApplicationResult<CommodityAllocationDto>.Failure(refusal);
-                var cap = await _cap.ReadAsync(facility!, a.Id, ct);
-                if (cap.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(cap.Error);
-                if (a.NetValue > cap.Value.Maximum)
-                    return ApplicationResult<CommodityAllocationDto>.Failure(RequestCommodityAllocationHandler.CapRefusal(a, cap.Value)
-                        + " Reject this allocation; a smaller one can be raised.");
-                a.RecordCapCheck(cap.Value.Outstanding, cap.Value.ReadAt);
-            }
-            var approved = a.Approve(c.UserId, c.UserName, roles, c.Note, now, c.RowVersion);
-            if (approved.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(approved.Error);
+                return ApplicationResult<CommodityValuationDto>.Failure("The receipt has been pledged as security since; the valuation cannot be approved.");
+            if (v.Route == CommodityRoute.LoanOffset && v.FacilityId is { } fid
+                && CommodityFacilityRules.OffsetRefusal(await _facilities.GetByIdAsync(fid, ct), r) is { } refusal)
+                return ApplicationResult<CommodityValuationDto>.Failure(refusal);
+            var approved = v.Approve(c.UserId, c.UserName, roles, c.Note, now, c.RowVersion);
+            if (approved.IsFailure) return ApplicationResult<CommodityValuationDto>.Failure(approved.Error);
         }
         return await _repo.TrySaveAsync(ct)
-            ? ApplicationResult<CommodityAllocationDto>.Success(CommodityAllocationDto.From(a))
-            : ApplicationResult<CommodityAllocationDto>.Failure("The allocation or its receipt changed while you were deciding. Reload and check it again.");
+            ? ApplicationResult<CommodityValuationDto>.Success(CommodityValuationDto.From(v))
+            : ApplicationResult<CommodityValuationDto>.Failure("The valuation or its receipt changed while you were deciding. Reload and check it again.");
     }
 }
 
-public sealed record RequestAllocationReleaseCommand(Guid AllocationId, string Reason, Guid UserId, string UserName)
-    : IRequest<ApplicationResult<CommodityAllocationDto>>;
+public sealed record RequestValuationReleaseCommand(Guid ValuationId, string Reason, Guid UserId, string UserName)
+    : IRequest<ApplicationResult<CommodityValuationDto>>;
 
-public sealed record DecideAllocationReleaseCommand(Guid AllocationId, bool Confirm, int? RowVersion, Guid UserId, string UserName)
-    : IRequest<ApplicationResult<CommodityAllocationDto>>;
+public sealed record DecideValuationReleaseCommand(Guid ValuationId, bool Confirm, int? RowVersion, Guid UserId, string UserName)
+    : IRequest<ApplicationResult<CommodityValuationDto>>;
 
-/// <summary>An FC maker asks for an approved, unsettled allocation to be released; its tonnes stay reserved until a second person confirms.</summary>
-public class RequestAllocationReleaseHandler : IRequestHandler<RequestAllocationReleaseCommand, ApplicationResult<CommodityAllocationDto>>
+/// <summary>An FC maker asks for an approved, unsettled valuation to be released (its allocation was cancelled); its tonnes stay claimed until a second person confirms.</summary>
+public class RequestValuationReleaseHandler : IRequestHandler<RequestValuationReleaseCommand, ApplicationResult<CommodityValuationDto>>
 {
     private readonly ICommodityRepository _repo;
     private readonly IRoleRepository _roles;
     private readonly IFinancialSwitches _switches;
     private readonly TimeProvider _clock;
 
-    public RequestAllocationReleaseHandler(ICommodityRepository repo, IRoleRepository roles, IFinancialSwitches switches, TimeProvider? clock = null)
+    public RequestValuationReleaseHandler(ICommodityRepository repo, IRoleRepository roles, IFinancialSwitches switches, TimeProvider? clock = null)
     {
         _repo = repo;
         _roles = roles;
@@ -364,29 +375,29 @@ public class RequestAllocationReleaseHandler : IRequestHandler<RequestAllocation
         _clock = clock ?? TimeProvider.System;
     }
 
-    public async Task<ApplicationResult<CommodityAllocationDto>> Handle(RequestAllocationReleaseCommand c, CancellationToken ct = default)
+    public async Task<ApplicationResult<CommodityValuationDto>> Handle(RequestValuationReleaseCommand c, CancellationToken ct = default)
     {
-        var a = await _repo.GetAllocationAsync(c.AllocationId, ct);
-        if (a is null) return ApplicationResult<CommodityAllocationDto>.Failure("There is no such allocation.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, a.Programme, null, ct))
-            return ApplicationResult<CommodityAllocationDto>.Failure(CommodityGate.ValuationOff);
-        var asked = a.RequestRelease(c.UserId, c.UserName, await CommodityAccess.RolesAsync(_roles, c.UserId, ct), c.Reason, _clock.GetUtcNow().UtcDateTime);
-        if (asked.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(asked.Error);
+        var v = await _repo.GetValuationAsync(c.ValuationId, ct);
+        if (v is null) return ApplicationResult<CommodityValuationDto>.Failure("There is no such valuation.");
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, v.Programme, null, ct))
+            return ApplicationResult<CommodityValuationDto>.Failure(CommodityGate.ValuationOff);
+        var asked = v.RequestRelease(c.UserId, c.UserName, await CommodityAccess.RolesAsync(_roles, c.UserId, ct), c.Reason, _clock.GetUtcNow().UtcDateTime);
+        if (asked.IsFailure) return ApplicationResult<CommodityValuationDto>.Failure(asked.Error);
         return await _repo.TrySaveAsync(ct)
-            ? ApplicationResult<CommodityAllocationDto>.Success(CommodityAllocationDto.From(a))
-            : ApplicationResult<CommodityAllocationDto>.Failure("The allocation changed meanwhile. Reload and try again.");
+            ? ApplicationResult<CommodityValuationDto>.Success(CommodityValuationDto.From(v))
+            : ApplicationResult<CommodityValuationDto>.Failure("The valuation changed meanwhile. Reload and try again.");
     }
 }
 
 /// <summary>A second FC officer confirms the release (the tonnes return to the receipt) or turns it down.</summary>
-public class DecideAllocationReleaseHandler : IRequestHandler<DecideAllocationReleaseCommand, ApplicationResult<CommodityAllocationDto>>
+public class DecideValuationReleaseHandler : IRequestHandler<DecideValuationReleaseCommand, ApplicationResult<CommodityValuationDto>>
 {
     private readonly ICommodityRepository _repo;
     private readonly IRoleRepository _roles;
     private readonly IFinancialSwitches _switches;
     private readonly TimeProvider _clock;
 
-    public DecideAllocationReleaseHandler(ICommodityRepository repo, IRoleRepository roles, IFinancialSwitches switches, TimeProvider? clock = null)
+    public DecideValuationReleaseHandler(ICommodityRepository repo, IRoleRepository roles, IFinancialSwitches switches, TimeProvider? clock = null)
     {
         _repo = repo;
         _roles = roles;
@@ -394,23 +405,23 @@ public class DecideAllocationReleaseHandler : IRequestHandler<DecideAllocationRe
         _clock = clock ?? TimeProvider.System;
     }
 
-    public async Task<ApplicationResult<CommodityAllocationDto>> Handle(DecideAllocationReleaseCommand c, CancellationToken ct = default)
+    public async Task<ApplicationResult<CommodityValuationDto>> Handle(DecideValuationReleaseCommand c, CancellationToken ct = default)
     {
-        var a = await _repo.GetAllocationAsync(c.AllocationId, ct);
-        if (a is null) return ApplicationResult<CommodityAllocationDto>.Failure("There is no such allocation.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, a.Programme, null, ct))
-            return ApplicationResult<CommodityAllocationDto>.Failure(CommodityGate.ValuationOff);
+        var v = await _repo.GetValuationAsync(c.ValuationId, ct);
+        if (v is null) return ApplicationResult<CommodityValuationDto>.Failure("There is no such valuation.");
+        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, v.Programme, null, ct))
+            return ApplicationResult<CommodityValuationDto>.Failure(CommodityGate.ValuationOff);
         var now = _clock.GetUtcNow().UtcDateTime;
-        var decided = a.DecideRelease(c.Confirm, c.UserId, c.UserName, await CommodityAccess.RolesAsync(_roles, c.UserId, ct), now, c.RowVersion);
-        if (decided.IsFailure) return ApplicationResult<CommodityAllocationDto>.Failure(decided.Error);
+        var decided = v.DecideRelease(c.Confirm, c.UserId, c.UserName, await CommodityAccess.RolesAsync(_roles, c.UserId, ct), now, c.RowVersion);
+        if (decided.IsFailure) return ApplicationResult<CommodityValuationDto>.Failure(decided.Error);
         if (c.Confirm)
         {
-            var r = await _repo.GetReceiptAsync(a.ReceiptId, ct);
-            r?.Unreserve(a.Tonnes, a.Id, c.UserId, c.UserName, $"released: {a.ReleaseReason}", now);
+            var r = await _repo.GetReceiptAsync(v.ReceiptId, ct);
+            r?.ReleaseValuation(v.Tonnes, v.Id, c.UserId, c.UserName, $"released: {v.ReleaseReason}", now);
         }
         return await _repo.TrySaveAsync(ct)
-            ? ApplicationResult<CommodityAllocationDto>.Success(CommodityAllocationDto.From(a))
-            : ApplicationResult<CommodityAllocationDto>.Failure("The allocation or its receipt changed meanwhile. Reload and check it again.");
+            ? ApplicationResult<CommodityValuationDto>.Success(CommodityValuationDto.From(v))
+            : ApplicationResult<CommodityValuationDto>.Failure("The valuation or its receipt changed meanwhile. Reload and check it again.");
     }
 }
 
@@ -430,16 +441,18 @@ public class RequestReceiptPledgeHandler : IRequestHandler<RequestReceiptPledgeC
     private readonly IRoleRepository _roles;
     private readonly IFinancialSwitches _switches;
     private readonly IServicingPolicy _policy;
+    private readonly IGrainAllocationLookup _allocations;
     private readonly TimeProvider _clock;
 
     public RequestReceiptPledgeHandler(ICommodityRepository repo, ICreditFacilityRepository facilities, IRoleRepository roles,
-        IFinancialSwitches switches, IServicingPolicy policy, TimeProvider? clock = null)
+        IFinancialSwitches switches, IServicingPolicy policy, IGrainAllocationLookup allocations, TimeProvider? clock = null)
     {
         _repo = repo;
         _facilities = facilities;
         _roles = roles;
         _switches = switches;
         _policy = policy;
+        _allocations = allocations;
         _clock = clock ?? TimeProvider.System;
     }
 
@@ -457,6 +470,11 @@ public class RequestReceiptPledgeHandler : IRequestHandler<RequestReceiptPledgeC
                 : $"The receipt is {r.Status}; only a verified receipt can be taken as security.");
         if (await _repo.GetLivePledgeAsync(r.ReceiptKey, ct) is { } live)
             return ApplicationResult<ReceiptPledgeDto>.Failure($"The receipt is already pledged to {live.FacilityReference}. A receipt is pledged once.");
+        // A receipt is pledged or used for settlement, never both: the LR-007 register must hold none of it.
+        if (!_allocations.Wired)
+            return ApplicationResult<ReceiptPledgeDto>.Failure("The GMP allocation register (CRMS-LR-007) is not connected, so it cannot be shown that none of this receipt is already allocated.");
+        if (await _allocations.ClaimedTonnesAsync(r.ExchangeCode, r.ReceiptNumber, ct) is var claimed && claimed > 0)
+            return ApplicationResult<ReceiptPledgeDto>.Failure($"{claimed:0.###} MT of the receipt is already allocated for settlement. A receipt is used once: as security or for settlement, not both.");
         var facility = await _facilities.GetByIdAsync(c.FacilityId, ct);
         if (CommodityFacilityRules.PledgeRefusal(facility, r) is { } refusal)
             return ApplicationResult<ReceiptPledgeDto>.Failure(refusal);

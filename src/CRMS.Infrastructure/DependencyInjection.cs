@@ -1201,10 +1201,12 @@ public static class DependencyInjection
         services.AddSingleton(configuration.GetSection(Application.Commodity.CommoditySettings.SectionName)
             .Get<Application.Commodity.CommoditySettings>() ?? new Application.Commodity.CommoditySettings());
         services.AddScoped<ICommodityRepository, Persistence.Repositories.Servicing.CommodityRepository>();
+        // The LR-007 allocation register as the e-WR side reads it. Until #11 (GrainAllocation) is wired here, this stand-in
+        // knows no allocation, so nothing is valued and no pledge is taken.
+        services.AddScoped<Application.Commodity.IGrainAllocationLookup, Application.Commodity.UnwiredGrainAllocationLookup>();
         services.AddSingleton<Application.Commodity.IExchangeReceiptVerifier, Application.Commodity.ManualReceiptVerifier>();
         services.AddSingleton<Application.Commodity.IExchangeReceiptVerifiers, Application.Commodity.ExchangeReceiptVerifiers>();
         services.AddScoped<Application.Commodity.CommodityExceptionWriter>();
-        services.AddScoped<Application.Commodity.CommodityOffsetCap>();
         services.AddScoped<Application.Commodity.CommodityOffsetEvidence>();
         services.AddScoped<Application.Commodity.RegisterWarehouseReceiptHandler>();
         services.AddScoped<Application.Commodity.VerifyReceiptWithExchangeHandler>();
@@ -1216,10 +1218,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Commodity.ProposeCommodityPriceHandler>();
         services.AddScoped<Application.Commodity.DecideCommodityPriceHandler>();
         services.AddScoped<Application.Commodity.PreviewCommodityValuationHandler>();
-        services.AddScoped<Application.Commodity.RequestCommodityAllocationHandler>();
-        services.AddScoped<Application.Commodity.DecideCommodityAllocationHandler>();
-        services.AddScoped<Application.Commodity.RequestAllocationReleaseHandler>();
-        services.AddScoped<Application.Commodity.DecideAllocationReleaseHandler>();
+        services.AddScoped<Application.Commodity.RequestCommodityValuationHandler>();
+        services.AddScoped<Application.Commodity.DecideCommodityValuationHandler>();
+        services.AddScoped<Application.Commodity.RequestValuationReleaseHandler>();
+        services.AddScoped<Application.Commodity.DecideValuationReleaseHandler>();
         services.AddScoped<Application.Commodity.RequestReceiptPledgeHandler>();
         services.AddScoped<Application.Commodity.ReceiptPledgeDecisionHandler>();
         services.AddScoped<Application.Commodity.GetWarehouseReceiptsHandler>();

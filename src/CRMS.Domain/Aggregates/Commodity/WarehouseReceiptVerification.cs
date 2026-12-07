@@ -50,9 +50,10 @@ public sealed record ReceiptEvaluation(ReceiptVerificationStatus Status, IReadOn
 /// be registered twice and its quantity never counted twice (EWR-006).
 /// <para>
 /// Quantities are kept apart (ACC-REC): what the FAC declared, what the exchange or warehouse accepted, what
-/// was rejected, and what is allocated. Only the accepted quantity can be allocated (EWR-007), and the
-/// allocated total can never pass it (QCONS, EWR-018): <see cref="Reserve"/> refuses, and <see cref="Revision"/>
-/// is the row's concurrency token, so two allocations read from the same version cannot both save (EWR-019).
+/// was rejected, and what is valued. Only the accepted quantity can be valued (EWR-007), the valued total can
+/// never pass it (EWR-018): <see cref="ClaimForValuation"/> refuses, and <see cref="Revision"/> is the row's
+/// concurrency token, so two valuations read from the same version cannot both save (EWR-019). The tonnes each
+/// route takes stay in the LR-007 exclusivity register; this only stops the same tonnes being valued twice.
 /// </para>
 /// <para>
 /// A receipt is verified either by an authoritative exchange answer, or by a manual verification recorded by
@@ -86,8 +87,8 @@ public class WarehouseReceiptVerification : AggregateRoot
     public decimal? AcceptedTonnes { get; private set; }
     /// <summary>Declared less accepted: traceable, never valued (§5).</summary>
     public decimal? RejectedTonnes { get; private set; }
-    /// <summary>Tonnes held by allocations that are pending, approved or settled. Never more than <see cref="AcceptedTonnes"/>.</summary>
-    public decimal AllocatedTonnes { get; private set; }
+    /// <summary>Tonnes held by valuations that are pending, approved or settled. Never more than <see cref="AcceptedTonnes"/>.</summary>
+    public decimal ValuedTonnes { get; private set; }
 
     public DateOnly? IssueDate { get; private set; }
     public DateOnly? ExpiryDate { get; private set; }
@@ -127,13 +128,26 @@ public class WarehouseReceiptVerification : AggregateRoot
     public string RegisteredByName { get; private set; } = string.Empty;
     public DateTime RegisteredAt { get; private set; }
 
+    // The valuation fixed when the receipt was verified: the accepted tonnes at the approved price in force that day,
+    // per route, stored then and never worked out again (a later price change does not move it). Null when no price
+    // was in force for the route. Valuing an allocation later uses the price in force then, recorded on its own row.
+    public Guid? OffsetPriceVersionId { get; private set; }
+    public decimal? OffsetPricePerTonne { get; private set; }
+    public decimal? OffsetValueAtVerification { get; private set; }
+    public Guid? SalePriceVersionId { get; private set; }
+    public decimal? SalePricePerTonne { get; private set; }
+    public decimal? SaleValueAtVerification { get; private set; }
+    public DateTime? ValuationFixedAt { get; private set; }
+    /// <summary>SHA-256 of the verified facts (<see cref="ComputeFingerprint"/>), set each time the receipt is verified.</summary>
+    public string? VerificationFingerprint { get; private set; }
+
     /// <summary>Concurrency token, up by one on every change.</summary>
     public int Revision { get; private set; }
 
     private readonly List<WarehouseReceiptVerificationEvent> _history = [];
     public IReadOnlyCollection<WarehouseReceiptVerificationEvent> History => _history.AsReadOnly();
 
-    public decimal AvailableTonnes => Math.Max(0, (AcceptedTonnes ?? 0) - AllocatedTonnes);
+    public decimal AvailableTonnes => Math.Max(0, (AcceptedTonnes ?? 0) - ValuedTonnes);
 
     private WarehouseReceiptVerification() { }
 
@@ -343,8 +357,8 @@ public class WarehouseReceiptVerification : AggregateRoot
             return Result.Failure("A step is already waiting for a second officer on this receipt.");
         if (Status is not (ReceiptVerificationStatus.Verified or ReceiptVerificationStatus.Held))
             return Result.Failure("Only a verified or held receipt can have its verification reversed.");
-        if (AllocatedTonnes > 0)
-            return Result.Failure($"{AllocatedTonnes:0.###} MT of this receipt is allocated. Release the allocations first; a settled one is never undone.");
+        if (ValuedTonnes > 0)
+            return Result.Failure($"{ValuedTonnes:0.###} MT of this receipt is valued for settlement. Release those valuations first; a settled one is never undone.");
         if (hasLivePledge)
             return Result.Failure("The receipt is pledged as security. Release the pledge first.");
         if (string.IsNullOrWhiteSpace(reason)) return Result.Failure("Give the reason for the reversal.");
@@ -375,8 +389,8 @@ public class WarehouseReceiptVerification : AggregateRoot
             Revision++;
             return Result.Success();
         }
-        if (AllocatedTonnes > 0)
-            return Result.Failure("Part of the receipt was allocated after the reversal was asked for. Release it first.");
+        if (ValuedTonnes > 0)
+            return Result.Failure("Part of the receipt was valued after the reversal was asked for. Release it first.");
         SetStatus(ReceiptVerificationStatus.Reversed, reason);
         VerifiedAt = null;
         Record(ReceiptHistoryAction.ReversalConfirmed, before, userId, userName,
@@ -432,9 +446,9 @@ public class WarehouseReceiptVerification : AggregateRoot
             VerifiedAt = null;
         }
 
-        if (findings.Count > 0 && AllocatedTonnes > 0)
+        if (findings.Count > 0 && ValuedTonnes > 0)
             findings.Add(new(ReceiptFindingType.SettlementQuantityConflict,
-                $"{AllocatedTonnes:0.###} MT is allocated from a receipt the exchange now reports {RegistryStatus}, {EncumbranceStatus}."));
+                $"{ValuedTonnes:0.###} MT is valued for settlement from a receipt the exchange now reports {RegistryStatus}, {EncumbranceStatus}."));
 
         Record(ReceiptHistoryAction.StatusNoticeApplied, before, null, source,
             $"Notice {eventId} (sequence {sequence}): {RegistryStatus}, {EncumbranceStatus}; now {Status}.", at);
@@ -444,34 +458,76 @@ public class WarehouseReceiptVerification : AggregateRoot
 
     // ── Quantity (QCONS) ───────────────────────────────────────────────────────────────────────
 
-    /// <summary>Holds tonnes for an allocation. Refused when the receipt is not freshly verified or the tonnes are not there.</summary>
-    public Result Reserve(decimal tonnes, Guid allocationId, CommodityRoute route, Guid? userId, string actor, DateTime at, int freshnessHours)
+    /// <summary>Claims tonnes for a valuation. Refused when the receipt is not freshly verified or the tonnes are not there.</summary>
+    public Result ClaimForValuation(decimal tonnes, Guid valuationId, CommodityRoute route, Guid? userId, string actor, DateTime at, int freshnessHours)
     {
         if (!CommodityMath.IsTonnes(tonnes))
             return Result.Failure("The quantity must be more than zero tonnes, to the kilogram.");
         if (Status != ReceiptVerificationStatus.Verified)
-            return Result.Failure($"The receipt is {Status}, not verified, so none of it can be allocated.");
+            return Result.Failure($"The receipt is {Status}, not verified, so none of it can be valued.");
         if (!IsFresh(at, freshnessHours))
-            return Result.Failure($"The receipt was verified on {VerifiedAt:dd MMM yyyy HH:mm} UTC, more than {freshnessHours} hours ago. Verify it again before allocating.");
+            return Result.Failure($"The receipt was verified on {VerifiedAt:dd MMM yyyy HH:mm} UTC, more than {freshnessHours} hours ago. Verify it again before valuing it.");
         if (tonnes > AvailableTonnes)
-            return Result.Failure($"Only {AvailableTonnes:0.###} MT of the {AcceptedTonnes:0.###} MT accepted is unallocated; {tonnes:0.###} MT cannot be allocated.");
-        AllocatedTonnes += tonnes;
-        Record(ReceiptHistoryAction.QuantityReserved, Status, userId, actor, $"{tonnes:0.###} MT reserved for {route} allocation {allocationId}.", at);
+            return Result.Failure($"Only {AvailableTonnes:0.###} MT of the {AcceptedTonnes:0.###} MT accepted is not yet valued; {tonnes:0.###} MT cannot be valued.");
+        ValuedTonnes += tonnes;
+        Record(ReceiptHistoryAction.QuantityReserved, Status, userId, actor, $"{tonnes:0.###} MT claimed for {route} valuation {valuationId}.", at);
         Revision++;
         return Result.Success();
     }
 
-    public void Unreserve(decimal tonnes, Guid allocationId, Guid? userId, string actor, string why, DateTime at)
+    public void ReleaseValuation(decimal tonnes, Guid valuationId, Guid? userId, string actor, string why, DateTime at)
     {
-        AllocatedTonnes = Math.Max(0, AllocatedTonnes - tonnes);
-        Record(ReceiptHistoryAction.QuantityReleased, Status, userId, actor, $"{tonnes:0.###} MT of allocation {allocationId} released: {why}", at);
+        ValuedTonnes = Math.Max(0, ValuedTonnes - tonnes);
+        Record(ReceiptHistoryAction.QuantityReleased, Status, userId, actor, $"{tonnes:0.###} MT of valuation {valuationId} released: {why}", at);
         Revision++;
     }
 
-    public void NoteSettled(decimal tonnes, Guid allocationId, string reference, DateTime at)
+    public void NoteSettled(decimal tonnes, Guid valuationId, string reference, DateTime at)
     {
-        Record(ReceiptHistoryAction.QuantitySettled, Status, null, "Settlement", $"{tonnes:0.###} MT of allocation {allocationId} settled ({reference}).", at);
+        Record(ReceiptHistoryAction.QuantitySettled, Status, null, "Settlement", $"{tonnes:0.###} MT of valuation {valuationId} settled ({reference}).", at);
         Revision++;
+    }
+
+    /// <summary>
+    /// Fixes the receipt's valuation at the moment it is verified: the accepted tonnes at each route's approved price in
+    /// force (null when none is). Called once per verification; the figures are kept as they were.
+    /// </summary>
+    public Result FixValuationAtVerification(CommodityPriceVersion? offsetPrice, CommodityPriceVersion? salePrice, DateTime at)
+    {
+        if (Status != ReceiptVerificationStatus.Verified || AcceptedTonnes is not { } qa || Grade is null)
+            return Result.Failure("Only a verified receipt has its valuation fixed.");
+        foreach (var p in new[] { offsetPrice, salePrice })
+            if (p is not null && (p.Commodity != Commodity || p.Grade != Grade || p.Programme != Programme))
+                return Result.Failure($"Price version {p.Version} is not for {Commodity} grade {Grade}.");
+        OffsetPriceVersionId = offsetPrice?.Id;
+        OffsetPricePerTonne = offsetPrice?.PricePerTonne;
+        OffsetValueAtVerification = offsetPrice is null ? null : CommodityMath.Gross(qa, offsetPrice.PricePerTonne);
+        SalePriceVersionId = salePrice?.Id;
+        SalePricePerTonne = salePrice?.PricePerTonne;
+        SaleValueAtVerification = salePrice is null ? null : CommodityMath.Gross(qa, salePrice.PricePerTonne);
+        ValuationFixedAt = at;
+        Record(ReceiptHistoryAction.ValuationFixed, Status, null, "Valuation",
+            $"{qa:0.###} MT valued at verification: offset {(offsetPrice is null ? "no approved price" : $"v{offsetPrice.Version} {OffsetValueAtVerification:N2}")}, " +
+            $"sale {(salePrice is null ? "no approved price" : $"v{salePrice.Version} {SaleValueAtVerification:N2}")}.", at);
+        Revision++;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// SHA-256 (lower-case hex) of the verified facts: the receipt, owner, commodity, grade, warehouse, accepted tonnes,
+    /// statuses, the evidence fingerprint and version and when it was verified. A re-verification, a reversal or a
+    /// notice that changes any of them changes it, so a grain offset holding the old one is stopped before posting.
+    /// </summary>
+    public string ComputeFingerprint()
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var parts = new object?[]
+        {
+            ReceiptKey, OwnerPartyId, Commodity, Grade, WarehouseCode, AcceptedTonnes?.ToString("0.000", inv),
+            RegistryStatus, OwnershipStatus, EncumbranceStatus, Status, EvidenceSha256, EvidenceVersion, VerifiedAt?.ToString("O", inv),
+        };
+        var text = string.Join("|", parts.Select(p => Convert.ToString(p, inv)));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     }
 
     public void NotePledge(bool recorded, Guid pledgeId, string detail, Guid? userId, string actor, DateTime at)
@@ -516,8 +572,8 @@ public class WarehouseReceiptVerification : AggregateRoot
             held.Add(new(ReceiptFindingType.QuantityMismatch, $"{facts.AcceptedTonnes:0.###} MT accepted is more than the {DeclaredTonnes:0.###} MT declared."));
         if (facts.DeliveredTonnes is { } delivered && facts.AcceptedTonnes > delivered)
             held.Add(new(ReceiptFindingType.QuantityMismatch, $"{facts.AcceptedTonnes:0.###} MT accepted is more than the {delivered:0.###} MT delivered."));
-        if (facts.AcceptedTonnes < AllocatedTonnes)
-            held.Add(new(ReceiptFindingType.SettlementQuantityConflict, $"{AllocatedTonnes:0.###} MT is already allocated, more than the {facts.AcceptedTonnes:0.###} MT now accepted."));
+        if (facts.AcceptedTonnes < ValuedTonnes)
+            held.Add(new(ReceiptFindingType.SettlementQuantityConflict, $"{ValuedTonnes:0.###} MT is already valued, more than the {facts.AcceptedTonnes:0.###} MT now accepted."));
 
         var status = rejected.Count > 0 ? ReceiptVerificationStatus.Rejected
             : ineligible.Count > 0 ? ReceiptVerificationStatus.Ineligible
@@ -547,6 +603,7 @@ public class WarehouseReceiptVerification : AggregateRoot
         VerifiedAt = eval.Status == ReceiptVerificationStatus.Verified ? at : null;
         if (source == ReceiptVerificationSource.Exchange) VerificationReference = reference;
         SetStatus(eval.Status, eval.Findings.Count == 0 ? null : string.Join(" ", eval.Findings.Select(f => f.Message)));
+        VerificationFingerprint = Status == ReceiptVerificationStatus.Verified ? ComputeFingerprint() : null;
     }
 
     private string? CheckSecondOfficer(ReceiptPendingAction action, Guid userId, IEnumerable<string> roles, int? expectedRevision, string verb)
@@ -583,6 +640,7 @@ public class WarehouseReceiptVerification : AggregateRoot
     private void SetStatus(ReceiptVerificationStatus status, string? reason)
     {
         Status = status;
+        if (status != ReceiptVerificationStatus.Verified) VerificationFingerprint = null;
         HoldReason = reason is { Length: > 2000 } ? reason[..2000] : reason;
     }
 
@@ -614,7 +672,7 @@ public class WarehouseReceiptVerificationEvent : Entity
     public string ActorName { get; private set; } = string.Empty;
     public string? Detail { get; private set; }
     public decimal? AcceptedTonnes { get; private set; }
-    public decimal AllocatedTonnes { get; private set; }
+    public decimal ValuedTonnes { get; private set; }
     public string? EvidenceSha256 { get; private set; }
     public int EvidenceVersion { get; private set; }
     public DateTime OccurredAt { get; private set; }
@@ -635,7 +693,7 @@ public class WarehouseReceiptVerificationEvent : Entity
             ActorName = actor.Length > 200 ? actor[..200] : actor,
             Detail = detail is { Length: > 2000 } ? detail[..2000] : detail,
             AcceptedTonnes = r.AcceptedTonnes,
-            AllocatedTonnes = r.AllocatedTonnes,
+            ValuedTonnes = r.ValuedTonnes,
             EvidenceSha256 = evidenceSha256,
             EvidenceVersion = r.EvidenceVersion,
             OccurredAt = at,

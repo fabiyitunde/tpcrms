@@ -110,10 +110,12 @@ public enum ReceiptHistoryAction
     PledgeRecorded,
     PledgeCleared,
     DuplicateRefused,
+    /// <summary>The valuation fixed at verification (accepted tonnes at the approved prices in force).</summary>
+    ValuationFixed,
 }
 
 /// <summary>Where one route allocation of a receipt's quantity stands (§7, §8).</summary>
-public enum CommodityAllocationStatus
+public enum CommodityValuationStatus
 {
     /// <summary>Raised by the maker; its tonnes are already reserved so a concurrent request cannot take them.</summary>
     PendingApproval,
@@ -127,7 +129,7 @@ public enum CommodityAllocationStatus
 }
 
 /// <summary>An itemised line on a valuation (VAL-006, VAL-007).</summary>
-public enum CommodityValuationLineKind
+public enum CommodityValuationItemKind
 {
     /// <summary>An approved quality or grade adjustment.</summary>
     Adjustment,

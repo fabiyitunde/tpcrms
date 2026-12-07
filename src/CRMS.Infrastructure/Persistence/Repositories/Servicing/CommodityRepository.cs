@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CRMS.Infrastructure.Persistence.Repositories.Servicing;
 
-/// <summary>Warehouse receipts, prices, allocations, pledges and notices (CRMS-LR-008). Collections load with split queries.</summary>
+/// <summary>Warehouse receipts, prices, valuations, pledges and notices (CRMS-LR-008). Collections load with split queries.</summary>
 public class CommodityRepository : ICommodityRepository
 {
     private readonly CRMSDbContext _context;
@@ -55,26 +55,19 @@ public class CommodityRepository : ICommodityRepository
     public async Task AddPriceAsync(CommodityPriceVersion price, CancellationToken ct = default) =>
         await _context.CommodityPriceVersions.AddAsync(price, ct);
 
-    private IQueryable<CommodityAllocation> Allocations => _context.CommodityAllocations.Include(a => a.Lines).AsSplitQuery();
+    private IQueryable<CommodityValuation> Valuations => _context.CommodityValuations.Include(a => a.Items).AsSplitQuery();
 
-    public Task<CommodityAllocation?> GetAllocationAsync(Guid id, CancellationToken ct = default) =>
-        Allocations.FirstOrDefaultAsync(a => a.Id == id, ct);
+    public Task<CommodityValuation?> GetValuationAsync(Guid id, CancellationToken ct = default) =>
+        Valuations.FirstOrDefaultAsync(a => a.Id == id, ct);
 
-    public Task<CommodityAllocation?> GetAllocationByExternalIdAsync(string externalAllocationId, CancellationToken ct = default) =>
-        Allocations.FirstOrDefaultAsync(a => a.ExternalAllocationId == externalAllocationId, ct);
+    public Task<CommodityValuation?> GetLiveValuationForAllocationAsync(Guid grainAllocationId, CancellationToken ct = default) =>
+        Valuations.FirstOrDefaultAsync(a => a.LiveGrainAllocationId == grainAllocationId, ct);
 
-    public async Task<IReadOnlyList<CommodityAllocation>> GetAllocationsForReceiptAsync(Guid receiptId, CancellationToken ct = default) =>
-        await Allocations.Where(a => a.ReceiptId == receiptId).ToListAsync(ct);
+    public async Task<IReadOnlyList<CommodityValuation>> GetValuationsForReceiptAsync(Guid receiptId, CancellationToken ct = default) =>
+        await Valuations.Where(a => a.ReceiptId == receiptId).ToListAsync(ct);
 
-    public async Task<IReadOnlyList<CommodityAllocation>> GetOpenOffsetAllocationsAsync(Guid facilityId, CancellationToken ct = default) =>
-        await _context.CommodityAllocations
-            .Where(a => a.FacilityId == facilityId && a.Route == CommodityRoute.LoanOffset
-                        && (a.Status == CommodityAllocationStatus.PendingApproval || a.Status == CommodityAllocationStatus.Approved
-                            || a.Status == CommodityAllocationStatus.ReleasePending))
-            .ToListAsync(ct);
-
-    public async Task AddAllocationAsync(CommodityAllocation allocation, CancellationToken ct = default) =>
-        await _context.CommodityAllocations.AddAsync(allocation, ct);
+    public async Task AddValuationAsync(CommodityValuation valuation, CancellationToken ct = default) =>
+        await _context.CommodityValuations.AddAsync(valuation, ct);
 
     public Task<WarehouseReceiptPledge?> GetPledgeAsync(Guid id, CancellationToken ct = default) =>
         _context.WarehouseReceiptPledges.FirstOrDefaultAsync(p => p.Id == id, ct);
@@ -109,7 +102,7 @@ public class CommodityRepository : ICommodityRepository
         }
         catch (DbUpdateException)
         {
-            // A unique index (receipt key, live pledge, portal allocation id, notice id) or the receipt's revision lost
+            // A unique index (receipt key, live pledge, live valuation per allocation, notice id) or the receipt's revision lost
             // a race. The loser writes nothing.
             _context.ChangeTracker.Clear();
             return false;
