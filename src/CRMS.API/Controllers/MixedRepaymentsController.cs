@@ -25,15 +25,17 @@ public class MixedRepaymentsController : ControllerBase
     private readonly ProposeExcessTreatmentHandler _propose;
     private readonly ExecuteExcessTreatmentHandler _execute;
     private readonly SubmitMixedComponentHandler _component;
+    private readonly ReserveCashSourceHandler _reserveCash;
 
     public MixedRepaymentsController(GetMixedRepaymentSummaryHandler summary, GetMixedRepaymentAuditHandler audit, ProposeExcessTreatmentHandler propose,
-        ExecuteExcessTreatmentHandler execute, SubmitMixedComponentHandler component)
+        ExecuteExcessTreatmentHandler execute, SubmitMixedComponentHandler component, ReserveCashSourceHandler reserveCash)
     {
         _summary = summary;
         _audit = audit;
         _propose = propose;
         _execute = execute;
         _component = component;
+        _reserveCash = reserveCash;
     }
 
     /// <summary>How a loan is being repaid, by cash and by grain.</summary>
@@ -63,6 +65,25 @@ public class MixedRepaymentsController : ControllerBase
         if (Who() is not { } user) return Unauthorized(Err("Sign in again."));
         var r = await _audit.Handle(new GetMixedRepaymentAuditQuery(facilityId, user.Id), ct);
         return r.IsSuccess ? Ok(r.Data) : StatusCode(StatusCodes.Status403Forbidden, Err(r.Error!));
+    }
+
+    /// <summary>Reserve a verified cash credit on the loan.</summary>
+    /// <remarks>
+    /// Registers a bank credit seen on the collection route (its statement line as `sourceKey`, the bank's reference as
+    /// `bankReference`) and reserves it against what core banking says the loan owes now, after what other repayments
+    /// already reserved. The same `sourceKey` again reserves nothing new. Cash above what fits is recorded as an excess
+    /// case for an approved treatment. Nothing is paid by a reservation; it is posted from the manual-match approval.
+    /// Internal Control maker, Financial Control maker or disbursement officer.
+    /// </remarks>
+    [HttpPost("reservations")]
+    [ProducesResponseType(typeof(ReservationOutcomeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ReserveCash(Guid facilityId, [FromBody] CashReservationRequest body, CancellationToken ct)
+    {
+        if (Who() is not { } user) return Unauthorized(Err("Sign in again."));
+        var r = await _reserveCash.Handle(new ReserveCashSourceCommand(facilityId, body.SourceKey, body.Amount, body.Currency ?? "NGN", body.BankReference,
+            body.BorrowerId, user.Id, user.Name), ct);
+        return r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
     }
 
     /// <summary>Post a reservation as a mixed-repayment component.</summary>
@@ -132,3 +153,6 @@ public record ExcessTreatmentRequest(ExcessTreatment Treatment, string? Note);
 
 /// <summary>For a cash treatment the collection route carried out: its payment reference.</summary>
 public record ExcessExecutionRequest(string? CarriedOutReference);
+
+/// <summary>A verified cash credit to reserve: the statement line's id, the bank's reference, the amount and currency.</summary>
+public record CashReservationRequest(string SourceKey, decimal Amount, string? Currency, string BankReference, string? BorrowerId = null);

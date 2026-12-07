@@ -162,11 +162,24 @@ public class RepaymentReservationService
         var (basis, basisVersion) = await _policy.GetWithVersionAsync<string>(ServicingPolicyKeys.CapBasis, ct);
         var outstanding = basis == "DueAndOverdue" ? RepaymentWindow.DueAndOverdue(loan, now) : loan.Loan.Summary.TotalOutstanding;
         var ledger = await _repo.GetOrCreateReservationLedgerAsync(facility.Id, ct);
+        var existingReservations = await _repo.GetReservationsAsync(facility.Id, ct);
+        var postings = await _postings.GetForFacilityAsync(facility.Id, ct);
+        // A reservation whose posting core banking already confirmed is in the outstanding just read: it is consumed now,
+        // in this save, so it is not counted twice (the coordination pass adds core banking's split later).
+        foreach (var done in existingReservations.Where(r => r.IsActive && r.PostingInstructionId is not null))
+        {
+            var i = postings.FirstOrDefault(p => p.Id == done.PostingInstructionId);
+            if (i is not { Status: PostingStatus.Confirmed or PostingStatus.Reversed, ExternalTransactionReference: { } cbsRef }) continue;
+            done.Consume($"Core banking applied it as transaction {cbsRef} (posting {i.Reference}).", now);
+            done.RecordConfirmation(cbsRef, null);
+            ledger.Remove(done, now);
+            await AuditAsync(facility.Id, MixedRepaymentAudit.ReservationEntity, done.Id, "Consumed", RepaymentReservationStatus.Active.ToString(),
+                done.Status.ToString(), done.Amount, Actor, null, now, done.CorrelationId, done.CloseReason, ct);
+        }
         // Postings already on their way that no reservation covers (another route) count against the loan too.
-        var reservedPostings = (await _repo.GetReservationsAsync(facility.Id, ct)).Where(r => r.PostingInstructionId is not null)
+        var reservedPostings = existingReservations.Where(r => r.PostingInstructionId is not null)
             .Select(r => r.PostingInstructionId!.Value).ToHashSet();
-        var unreserved = (await _postings.GetForFacilityAsync(facility.Id, ct))
-            .Where(i => i.IsOutstandingClaim && !reservedPostings.Contains(i.Id)).Sum(i => i.Amount);
+        var unreserved = postings.Where(i => i.IsOutstandingClaim && !reservedPostings.Contains(i.Id)).Sum(i => i.Amount);
         var reservedBefore = ledger.ActiveTotal + unreserved;
         // MX-CALC: A = min(R, L); E = max(0, R - L), with L what is left after earlier reservations. Never below zero (MIX-R009).
         var available = Math.Max(0m, outstanding - reservedBefore);

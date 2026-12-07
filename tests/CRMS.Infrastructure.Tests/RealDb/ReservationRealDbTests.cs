@@ -11,7 +11,7 @@ namespace CRMS.Infrastructure.Tests.RealDb;
 /// concurrency token and the cap's check constraint on the loan's total, the unique source per channel and the
 /// transaction that makes a losing save write nothing behave as in production only on the real engine. Skipped unless
 /// CRMS_REALDB_TESTS=1 with Docker running; the same guards are checked by hand on TEST
-/// (docs/loan-repayment/test-environment-checks.md, check M).
+/// (docs/loan-repayment/test-environment-checks.md, check MX).
 /// </summary>
 [Collection(MySqlRealDbCollection.Name)]
 public class ReservationRealDbTests

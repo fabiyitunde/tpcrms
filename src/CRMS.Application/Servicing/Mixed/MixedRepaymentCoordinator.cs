@@ -163,22 +163,28 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
                 consumed++;
                 await AuditAsync(r.FacilityId, MixedRepaymentAudit.ReservationEntity, r.Id, "Consumed", RepaymentReservationStatus.Active.ToString(),
                     r.Status.ToString(), r.Amount, Actor, null, now, r.CorrelationId, r.CloseReason, ct);
-                await _events.ReservedAsync(facility, r, null, now, ct);
-                // What core banking actually applied, from its confirmation; the instruction's own amount is what was approved.
-                var applied = i.Confirmations.LastOrDefault(c => c.CbsReference == cbsRef)?.ConfirmedAmount ?? i.Amount;
-                if (applied != r.Amount)
-                {
-                    await exceptions.RaiseAsync(facility, Key(r.Id, ServicingExceptionType.MixedReservationMismatch), ServicingExceptionType.MixedReservationMismatch,
-                        ServicingExceptionSeverity.High, $"{r.Amount:N2} reserved", $"{applied:N2} applied",
-                        $"Reservation #{r.Sequence} ({r.Channel} {r.SourceKey}) was for {r.Amount:N2}; core banking applied {applied:N2} " +
-                        $"as {cbsRef} (posting {i.Reference}).", now, ct);
-                    raised++;
-                }
             }
             else if (r.Status == RepaymentReservationStatus.Consumed && r.CbsTransactionReference is { } cr && r.PrincipalPortion is null
                      && SplitOf(events, cr) is { } late)
             {
+                // Consumed when a later reservation found its posting confirmed; the split follows once the mirror holds it.
                 r.RecordConfirmation(cr, late);
+            }
+
+            if (r.Status == RepaymentReservationStatus.Consumed && r.CbsTransactionReference is { } applied)
+            {
+                // Told once (the event's key), however the reservation came to be consumed.
+                await _events.ReservedAsync(facility, r, null, now, ct);
+                // What core banking actually applied, from its confirmation; the instruction's own amount is what was approved.
+                var amountApplied = i.Confirmations.LastOrDefault(c => c.CbsReference == applied)?.ConfirmedAmount ?? i.Amount;
+                if (amountApplied != r.Amount)
+                {
+                    await exceptions.RaiseAsync(facility, Key(r.Id, ServicingExceptionType.MixedReservationMismatch), ServicingExceptionType.MixedReservationMismatch,
+                        ServicingExceptionSeverity.High, $"{r.Amount:N2} reserved", $"{amountApplied:N2} applied",
+                        $"Reservation #{r.Sequence} ({r.Channel} {r.SourceKey}) was for {r.Amount:N2}; core banking applied {amountApplied:N2} " +
+                        $"as {applied} (posting {i.Reference}).", now, ct);
+                    raised++;
+                }
             }
             else if (r.IsActive && (i.Status == PostingStatus.Failed
                      // A refusal still holding the loan's lock has not been read back yet: the orchestrator settles it first.
@@ -284,8 +290,10 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
         {
             // Reserved before this one (or, for a posting no reservation covers, any reservation: it was promised first).
             if (own is not null && r.Sequence >= own.Sequence) continue;
-            // A posting already in flight is counted by the orchestrator itself.
-            if (r.PostingInstructionId is { } pid && await _postings.GetAsync(pid, ct) is { IsInFlight: true }) continue;
+            // Only room not yet sent counts: a posting in flight is counted by the orchestrator itself, a confirmed one is
+            // already in core banking's outstanding, and a failed one is about to be released.
+            if (r.PostingInstructionId is { } pid && await _postings.GetAsync(pid, ct) is { } p
+                && p.Status is not (PostingStatus.Draft or PostingStatus.Approved or PostingStatus.Queued)) continue;
             ahead += r.Amount;
         }
         return ahead;

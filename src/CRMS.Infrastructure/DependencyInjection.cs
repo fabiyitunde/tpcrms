@@ -1192,6 +1192,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.Mixed.ExecuteExcessTreatmentHandler>();
         services.AddScoped<Application.Servicing.Mixed.SubmitMixedComponentHandler>();
         services.AddScoped<Application.Servicing.Mixed.GetPortalMixedRepaymentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ReservePortalGrainHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ReserveCashSourceHandler>();
         services.AddHostedService<BackgroundServices.MixedRepaymentBackgroundService>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;

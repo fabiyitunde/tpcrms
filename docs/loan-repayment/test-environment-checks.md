@@ -900,3 +900,54 @@ Expected: no rows from the first and third queries; every attempt ends `Succeede
 Servicing Reconciliation shows no updates waiting. The portal team confirms each update was accepted and
 de-duplicated on `eventId`, and that nothing about the facility arrived before `FACILITY_BOOKED`. If the portal is to
 see only one schedule pair, turn `ScheduleVersionsEnabled` on together with `ServicingPortalLifecycleUpdates`.
+
+## MX. Mixed repayment: one reservation per source, never more than owed, settled only when all is reconciled (LR-011 MIX-R004, MIX-R006, MIX-011, MIX-012, MIX-013, MIX-026, MIX-027, MIX-029, MX-CONC, MX-SETTLE, MX-OVERPAID, DOD-12)
+
+Needs the LR-011 tables (RepaymentReservations, FacilityReservationLedgers, ExcessValueCases, MixedRepaymentAudits)
+migrated, the LR-013 setup of check L, approved account mappings for FT-004 and FT-009, and **Mixed cash and grain
+repayment** (`MixedRepaymentEnabled`) plus **Cash repayment posting** and **Grain repayment posting** turned on for
+RH-SHF on TEST by two people. Use one RH-SHF test loan in the TEST core banking only, and small amounts. Note what core
+banking says the loan owes (L) before you start.
+
+1. On two hosts at the same moment, reserve a cash credit for 70% of L
+   (`POST /api/crms/facilities/{id}/mixed-repayment/reservations`, as an IC maker) and a grain offset for 60% of L
+   (`POST /v1/credit-profiles/{reference}/mixed-repayment/reservations`, with the portal key) on the same loan. Then
+   send the same grain `allocationId` from both hosts at once.
+2. Post both reservations (`POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post`, from completed
+   approvals), restarting the intranet container while one is being sent; wait for the posting and coordination
+   workers on the other host.
+3. On a second test loan: post a grain component, then pay the rest plus a little more at a branch in core banking.
+   Run the loan's reconciliation, propose the refund, approve it through all four stages and carry it out. Run the
+   reconciliation again.
+
+```sql
+-- Never more reserved than owed, and the running total agrees with the rows (MIX-R004, MIX-013).
+SELECT l.FacilityId, l.ActiveTotal, l.CapAmount,
+       (SELECT COALESCE(SUM(r.Amount), 0) FROM RepaymentReservations r
+        WHERE r.FacilityId = l.FacilityId AND r.Status = 'Active') AS ActiveRows
+FROM FacilityReservationLedgers l
+WHERE l.ActiveTotal > l.CapAmount
+   OR l.ActiveTotal <> (SELECT COALESCE(SUM(r.Amount), 0) FROM RepaymentReservations r
+                        WHERE r.FacilityId = l.FacilityId AND r.Status = 'Active');
+
+-- One reservation per source and channel, one per posting (MIX-R006, MIX-011, MIX-012).
+SELECT Channel, SourceKey, COUNT(*) FROM RepaymentReservations GROUP BY Channel, SourceKey HAVING COUNT(*) > 1;
+SELECT PostingInstructionId, COUNT(*) FROM RepaymentReservations
+WHERE PostingInstructionId IS NOT NULL GROUP BY PostingInstructionId HAVING COUNT(*) > 1;
+
+-- The database refuses a total above the cap (MX-CONC). Expect an error naming CK_FacilityReservationLedgers_WithinCap.
+UPDATE FacilityReservationLedgers SET ActiveTotal = CapAmount + 1 WHERE FacilityId = '<the test loan>';
+
+-- Reserved sources still open, and the overpaid loan's case and status (MX-SETTLE, MX-OVERPAID).
+SELECT Channel, SourceKey, Amount, RequestedAmount, Status, Sequence, PriorityRule, PriorityRuleVersion, PostingInstructionId
+FROM RepaymentReservations WHERE FacilityId = '<the test loan>' ORDER BY Sequence;
+SELECT Reference, ExcessType, Amount, Status, Treatment, PostingInstructionId FROM ExcessValueCases
+WHERE FacilityId = '<the second loan>';
+SELECT Status FROM CreditFacilities WHERE Id = '<the second loan>';
+```
+
+Expected: no rows from the first three SELECTs and an error from the UPDATE; on the first loan the two reservations
+add up to L at most (the later one cut, with an excess case naming it), each posted once, and core banking holds
+one transaction for each. On the second loan the facility is `Overpaid` with an open Overpayment case until the
+refund, then the case is `Resolved`, core banking shows one credit balance refund for the overpaid amount, the loan
+is closed, the facility `Settled`, and the portal received FACILITY_SETTLED once.

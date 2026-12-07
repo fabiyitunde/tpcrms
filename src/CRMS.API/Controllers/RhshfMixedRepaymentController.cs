@@ -20,13 +20,15 @@ namespace CRMS.API.Controllers;
 public class RhshfMixedRepaymentController : ControllerBase
 {
     private readonly GetPortalMixedRepaymentHandler _summary;
+    private readonly ReservePortalGrainHandler _reserve;
     private readonly RhshfSettings _settings;
     private readonly ILogger<RhshfMixedRepaymentController> _logger;
 
-    public RhshfMixedRepaymentController(GetPortalMixedRepaymentHandler summary, IOptions<RhshfSettings> settings,
+    public RhshfMixedRepaymentController(GetPortalMixedRepaymentHandler summary, ReservePortalGrainHandler reserve, IOptions<RhshfSettings> settings,
         ILogger<RhshfMixedRepaymentController> logger)
     {
         _summary = summary;
+        _reserve = reserve;
         _settings = settings.Value;
         _logger = logger;
     }
@@ -55,6 +57,42 @@ public class RhshfMixedRepaymentController : ControllerBase
             return Unauthorized(new { error = "unauthorized", message = "Invalid or missing API key." });
         }
         var result = await _summary.Handle(new GetPortalMixedRepaymentQuery(new PortalServicingRequest(reference, facId ?? "", cycle)), ct);
+        if (result.Data is not null) return Ok(result.Data);
+        return NotFound(new
+        {
+            error = result.Refusal == PortalServicingRefusal.NotEnabled ? "not_enabled" : "not_found",
+            message = result.Message,
+        });
+    }
+
+    /// <summary>Reserve a grain offset on the loan before fixing its quantity.</summary>
+    /// <remarks>
+    /// The CRMS's per-loan reservation (CRMS-LR-011 M1). Send it at allocation approval, keyed on your `allocationId`, with
+    /// the amount the offset is worth and `verificationReference` naming the verified grain facts it rests on. The CRMS
+    /// reads what core banking says the loan owes now, takes off what other repayments already reserved, and reserves all,
+    /// part or none of the amount: `decision` is RESERVED, PARTIAL, HELD or DUPLICATE. On PARTIAL, cut the offset's
+    /// quantity to fit `reserved` (rounded down) and hold the rest; `excess` is the value above what the loan can take and is
+    /// never posted. HELD reserves nothing (core banking unreadable, an open difference on the loan, the nightly debit
+    /// window on or after a due date, nothing left owing, another currency, or no verification). The same `allocationId`
+    /// again reserves nothing new and returns the first answer as DUPLICATE; another amount for it is refused. Nothing is
+    /// paid by a reservation: only REPAYMENT_CONFIRMED is a repayment. `not_enabled` while the bank has not switched mixed
+    /// repayment on.
+    /// </remarks>
+    [HttpPost("reservations")]
+    [ProducesResponseType(typeof(ReservationOutcomeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Reserve(string reference, [FromBody] PortalGrainReservationRequest? body, CancellationToken ct)
+    {
+        if (!IsAuthorized())
+        {
+            _logger.LogWarning("RH-SHF grain reservation: invalid API key from {RemoteIp}", HttpContext.Connection.RemoteIpAddress);
+            return Unauthorized(new { error = "unauthorized", message = "Invalid or missing API key." });
+        }
+        if (body is null || string.IsNullOrWhiteSpace(body.FacId) || string.IsNullOrWhiteSpace(body.AllocationId))
+            return BadRequest(new { error = "missing_field", message = "facId and allocationId are required." });
+        var result = await _reserve.Handle(new ReservePortalGrainCommand(reference, body), ct);
         if (result.Data is not null) return Ok(result.Data);
         return NotFound(new
         {
