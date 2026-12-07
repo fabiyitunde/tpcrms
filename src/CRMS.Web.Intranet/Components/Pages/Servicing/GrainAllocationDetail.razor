@@ -1,0 +1,239 @@
+@page "/servicing/grain/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@using CRMS.Application.Grain
+
+<PageTitle>Grain allocation - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <a href="/servicing/grain" class="ga-back">&larr; Grain intake</a>
+        <h1 class="page-title">@(detail?.Row.AllocationId ?? "Grain allocation")</h1>
+        @if (detail is { } d)
+        {
+            <p class="page-subtitle">@d.Row.Classification, batch @d.Row.BatchReference, @d.Row.RequestedQuantityMt.ToString("N3") MT
+                worth @d.Currency @d.Row.NetValue.ToString("N2"). CRMS reference @d.Row.Reference.</p>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (detail is null)
+{
+    <div class="alert alert-danger">@(error ?? "The allocation could not be loaded.")</div>
+}
+else
+{
+    var r = detail.Row;
+    <div class="ga-statuses mb-4">
+        <div class="card ga-stat"><div class="ga-label">Outcome</div><span class="badge @GrainIntake.Badge(r.Outcome)">@r.Outcome</span></div>
+        <div class="card ga-stat"><div class="ga-label">Status</div>@r.Status</div>
+        <div class="card ga-stat"><div class="ga-label">Held for</div>@(detail.HoldReason ?? "-")</div>
+        <div class="card ga-stat"><div class="ga-label">Refused for</div>@(detail.RefusalCode ?? "-")</div>
+        <div class="card ga-stat"><div class="ga-label">Core banking</div>@(r.CbsReference ?? "not posted")</div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(detail.StatusReason))
+    {
+        <div class="alert alert-warning mb-4">@detail.StatusReason</div>
+    }
+
+    <div class="ga-actions mb-4">
+        @if (detail.CanSendForApproval)
+        {
+            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.SendForApproval)">Send for approval</button>
+        }
+        @if (detail.CanRecheck)
+        {
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.Recheck)">Check the loan again</button>
+        }
+        @if (detail.CanRaiseReversal)
+        {
+            <button class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.RaiseReversal)">Raise the reversal</button>
+        }
+    </div>
+
+    <div class="ga-columns">
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Tonnes and money</h3></div>
+            <div class="card-body ga-grid">
+                <div><span class="ga-label">Requested</span>@r.RequestedQuantityMt.ToString("N3") MT, @detail.Currency @r.NetValue.ToString("N2")</div>
+                <div><span class="ga-label">To the loan</span>@r.AppliedQuantityMt.ToString("N3") MT, @detail.Currency @r.AppliedAmount.ToString("N2")</div>
+                <div><span class="ga-label">Held, never credited</span>@r.HeldQuantityMt.ToString("N3") MT, @detail.Currency @r.HeldAmount.ToString("N2")
+                    @if (detail.ExcessCaseReference is { } xc) { <span class="ga-muted">(excess case @xc)</span> }</div>
+                <div><span class="ga-label">Value</span>@detail.ValuePerMt.ToString("N2") per MT, gross @detail.GrossValue.ToString("N2"), deductions @detail.Deductions.ToString("N2")</div>
+                <div><span class="ga-label">Price</span>@(detail.PriceReference ?? "-") @(detail.PriceApproved ? "(approved)" : "(not approved)") valuation @(detail.ValuationVersion ?? "-")</div>
+                <div><span class="ga-label">Cap check</span>
+                    @if (detail.CapCheckedAt is { } at)
+                    {
+                        <span>owed @detail.OutstandingAtCheck?.ToString("N2"), reserved before @detail.ReservedBeforeAtCheck?.ToString("N2"),
+                            most it could take @detail.MaximumAmountAtCheck?.ToString("N2") (@detail.CapBasis, @at.ToLocalTime().ToString("dd MMM HH:mm"))</span>
+                    }
+                    else { <span>not checked</span> }
+                </div>
+                <div><span class="ga-label">Confirmed by core banking</span>@(detail.ConfirmedAmount is { } c ? $"{c:N2} on {detail.ConfirmedAt?.ToLocalTime():dd MMM HH:mm}" : "no")</div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Batch and loan</h3></div>
+            <div class="card-body ga-grid">
+                <div><span class="ga-label">FAC</span>@r.FacId</div>
+                <div><span class="ga-label">Loan</span>@(r.CaseReference ?? "-") @(detail.Cycle is { } cy ? $"cycle {cy}" : "") @(r.FacilityReference ?? "")</div>
+                <div><span class="ga-label">Batch</span>@r.BatchReference, accepted @detail.AcceptedQuantityMt.ToString("N3") MT, QC @(detail.QcReference ?? "-")</div>
+                <div><span class="ga-label">e-WR</span>@(r.WarehouseReceipt ?? "-")</div>
+                <div><span class="ga-label">CRMS e-WR verification</span>@(detail.WarehouseReceiptVerificationId?.ToString() ?? "not linked")</div>
+                <div><span class="ga-label">CRMS valuation</span>@(detail.CommodityValuationLineId?.ToString() ?? "not linked")</div>
+                <div><span class="ga-label">Portal maker / checker</span>@(detail.PortalMaker ?? "-") / @(detail.PortalChecker ?? "-")</div>
+                <div><span class="ga-label">Approval</span>@if (detail.ApprovalRequestId is { } ar) { <a href="/approvals/@ar">@(r.ApprovalReference ?? ar.ToString())</a> } else { <span>-</span> }</div>
+                <div><span class="ga-label">Posting</span>@if (detail.PostingInstructionId is { } pi) { <a href="/servicing/postings/@pi">@(r.PostingReference ?? pi.ToString())</a> } else { <span>-</span> }</div>
+                @if (detail.Reservation is { } res)
+                {
+                    <div><span class="ga-label">Reservation on the loan</span>#@res.Id.ToString("N")[..8] @res.Amount.ToString("N2") @res.Status
+                        (@res.PriorityRule v@(res.PriorityRuleVersion), owed @res.OutstandingAtReserve.ToString("N2"))</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (detail.Batch is { } b)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Batch @b.BatchReference @(b.Balanced ? "balances" : "does not balance")</h3></div>
+            <div class="card-body">
+                <div class="ga-grid">
+                    <div><span class="ga-label">Accepted</span>@b.AcceptedMt.ToString("N3") MT</div>
+                    <div><span class="ga-label">Cash sale</span>@b.CashMt.ToString("N3") MT</div>
+                    <div><span class="ga-label">Debt offset</span>@b.OffsetMt.ToString("N3") MT</div>
+                    <div><span class="ga-label">Held</span>@b.HeldMt.ToString("N3") MT</div>
+                    <div><span class="ga-label">Unallocated</span>@b.UnallocatedMt.ToString("N3") MT</div>
+                    <div><span class="ga-label">Confirmed offset</span>@b.ConfirmedOffsetMt.ToString("N3") MT, @b.ConfirmedOffsetAmount.ToString("N2")</div>
+                </div>
+                @foreach (var diff in b.Differences)
+                {
+                    <div class="alert alert-danger mt-2">@diff</div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (detail.Exceptions.Count > 0)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Exceptions</h3></div>
+            <div class="card-body table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Type</th><th>Severity</th><th>Status</th><th>Expected</th><th>Found</th><th>Detail</th><th>Last seen</th></tr></thead>
+                    <tbody>
+                        @foreach (var x in detail.Exceptions)
+                        {
+                            <tr><td>@x.Type</td><td>@x.Severity</td><td>@x.Status</td><td>@x.Expected</td><td>@x.Actual</td><td>@x.Detail</td>
+                                <td>@x.LastSeenAt.ToLocalTime().ToString("dd MMM HH:mm")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Messages from the portal</h3></div>
+        <div class="card-body table-wrapper">
+            <table class="table">
+                <thead><tr><th>Revision</th><th>Route</th><th>Received</th><th>Fingerprint</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var m in detail.Messages)
+                    {
+                        <tr>
+                            <td>@m.Revision</td><td>@m.Classification</td><td>@m.ReceivedAt.ToLocalTime().ToString("dd MMM HH:mm:ss")</td>
+                            <td class="ga-mono">@m.PayloadHash[..16]</td>
+                            <td><button class="btn btn-secondary btn-sm" @onclick="() => shown = shown == m.Revision ? null : m.Revision">@(shown == m.Revision ? "Hide" : "Show")</button></td>
+                        </tr>
+                        @if (shown == m.Revision)
+                        {
+                            <tr><td colspan="5"><pre class="ga-pre">@m.PayloadJson</pre><pre class="ga-pre">@(m.AnswerJson ?? "(no answer recorded)")</pre></td></tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">History</h3></div>
+        <div class="card-body table-wrapper">
+            <table class="table">
+                <thead><tr><th>#</th><th>When</th><th>What</th><th>From</th><th>To</th><th>Who</th><th>Note</th></tr></thead>
+                <tbody>
+                    @foreach (var h in detail.Audit)
+                    {
+                        <tr><td>@h.Sequence</td><td>@h.At.ToLocalTime().ToString("dd MMM HH:mm:ss")</td><td>@h.Action</td><td>@h.OldValue</td><td>@h.NewValue</td>
+                            <td>@h.Actor</td><td>@h.Note</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<style>
+    .ga-back { font-size: 13px; }
+    .ga-statuses { display: flex; gap: 10px; flex-wrap: wrap; }
+    .ga-stat { padding: 10px 14px; min-width: 140px; }
+    .ga-label { display: block; color: var(--gray-500); font-size: 12px; }
+    .ga-muted { color: var(--gray-500); font-size: 12px; }
+    .ga-mono { font-family: monospace; font-size: 12px; }
+    .ga-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; font-size: 13px; }
+    .ga-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+    .ga-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ga-pre { white-space: pre-wrap; font-size: 11px; max-height: 300px; overflow: auto; background: var(--gray-50); padding: 8px; }
+</style>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? message;
+    private bool messageOk;
+    private int? shown;
+    private GrainAllocationDetailDto? detail;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetGrainAllocationAsync(Id);
+        detail = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task ActAsync(GrainAllocationAction action)
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            // The handler reads the allocation fresh; the page reloads after, never acting on what it loaded earlier.
+            var r = await AppService.ActOnGrainAllocationAsync(Id, action);
+            messageOk = r.Success;
+            message = r.Success ? r.Data : r.Error;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

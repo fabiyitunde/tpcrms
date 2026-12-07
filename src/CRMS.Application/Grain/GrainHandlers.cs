@@ -163,7 +163,10 @@ public sealed record GrainAllocationDetailDto(
     GrainBatchReconciliationDto? Batch,
     bool CanSendForApproval,
     bool CanRecheck,
-    bool CanRaiseReversal);
+    bool CanRaiseReversal,
+    string? ExcessCaseReference = null,
+    Guid? WarehouseReceiptVerificationId = null,
+    Guid? CommodityValuationLineId = null);
 
 public sealed record GetGrainIntakeQueueQuery(Guid UserId, IReadOnlyCollection<GrainAllocationStatus>? Statuses = null, string? Search = null, int Take = 200)
     : IRequest<ApplicationResult<IReadOnlyList<GrainAllocationRowDto>>>;
@@ -242,7 +245,9 @@ public class GetGrainAllocationDetailHandler : IRequestHandler<GetGrainAllocatio
             CanSendForApproval: act && a.Status == GrainAllocationStatus.Reserved && a.HoldReason == GrainHoldReason.None,
             CanRecheck: act && a.Status == GrainAllocationStatus.Held && a.Route == GmpSettlementRoute.DebtOffset
                         && a.HoldReason is GrainHoldReason.None or GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.LoanOnHold,
-            CanRaiseReversal: act && a.Status == GrainAllocationStatus.ReversalRequested && a.ReversalApprovalRequestId is null));
+            CanRaiseReversal: act && a.Status == GrainAllocationStatus.ReversalRequested && a.ReversalApprovalRequestId is null,
+            ExcessCaseReference: a.ExcessCaseReference, WarehouseReceiptVerificationId: a.WarehouseReceiptVerificationId,
+            CommodityValuationLineId: a.CommodityValuationLineId));
     }
 }
 

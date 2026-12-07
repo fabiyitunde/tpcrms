@@ -1,0 +1,138 @@
+@page "/servicing/grain"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@inject NavigationManager Nav
+@using CRMS.Application.Grain
+@using CRMS.Domain.Aggregates.Grain
+
+<PageTitle>Grain intake - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Grain intake</h1>
+        <p class="page-subtitle">
+            Allocations of GMP batches the RH-SHF portal approved, one row per portal allocation id. The portal keeps the batches,
+            receipts and tonnes; the CRMS acts only on a debt offset. The same tonnes can never be both paid in cash and set against
+            a loan. An offset is cut to what the loan owes, the rest held, and it counts only once core banking posts it.
+        </p>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (view is null)
+{
+    <div class="alert alert-danger">@(error ?? "The grain allocations could not be loaded.")</div>
+}
+else
+{
+    @if (!view.GrainOn)
+    {
+        <div class="alert alert-warning mb-4">
+            Grain repayments are switched off for RH-SHF (Admin &gt; Financial Controls, "Grain repayment posting"). The portal's
+            allocations are refused and nothing is reserved or posted until two people turn it on.
+        </div>
+    }
+
+    <div class="gi-filters mb-4">
+        @foreach (var f in Filters)
+        {
+            <button class="btn btn-sm @(filter == f.Key ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(f.Key)">@f.Key</button>
+        }
+        <input class="form-control form-control-sm gi-search" placeholder="Allocation id, batch, e-WR, FAC or case" @bind="search" @bind:event="oninput"
+               @onkeydown="@(async e => { if (e.Key == "Enter") await LoadAsync(); })" />
+        <button class="btn btn-sm btn-secondary" @onclick="LoadAsync">Search</button>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            @if (view.Allocations.Count == 0)
+            {
+                <div class="gi-muted">No allocations here.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Allocation</th><th>Route</th><th>Status</th><th>Batch</th><th>e-WR</th><th>FAC / case</th>
+                                <th class="text-right">Tonnes</th><th class="text-right">To the loan</th><th class="text-right">Held</th><th>Changed</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in view.Allocations)
+                            {
+                                <tr style="cursor: pointer;" @onclick="@(() => Nav.NavigateTo($"/servicing/grain/{a.Id}"))">
+                                    <td class="gi-mono">@a.AllocationId <span class="gi-muted">r@(a.Revision)</span></td>
+                                    <td>@a.Classification</td>
+                                    <td><span class="badge @Badge(a.Outcome)">@a.Status</span> @if (a.ReasonCode is { } rc) { <span class="gi-muted">@rc</span> }</td>
+                                    <td class="gi-mono">@a.BatchReference</td>
+                                    <td class="gi-mono">@(a.WarehouseReceipt ?? "-")</td>
+                                    <td>@a.FacId @(a.CaseReference is { } c ? $"/ {c}" : "")</td>
+                                    <td class="text-right">@a.RequestedQuantityMt.ToString("N3")</td>
+                                    <td class="text-right">@(a.AppliedAmount > 0 ? a.AppliedAmount.ToString("N2") : "-")</td>
+                                    <td class="text-right">@(a.HeldQuantityMt > 0 ? $"{a.HeldQuantityMt:N3} MT" : "-")</td>
+                                    <td>@a.LastChangedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .gi-muted { color: var(--gray-500); font-size: 12px; }
+    .gi-mono { font-family: monospace; font-size: 12px; }
+    .gi-filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .gi-search { max-width: 280px; }
+</style>
+
+@code {
+    private static readonly Dictionary<string, GrainAllocationStatus[]?> Filters = new()
+    {
+        ["All"] = null,
+        ["Held"] = [GrainAllocationStatus.Held],
+        ["Reserved"] = [GrainAllocationStatus.Reserved],
+        ["With approvers"] = [GrainAllocationStatus.AwaitingApproval, GrainAllocationStatus.Approved],
+        ["Posting"] = [GrainAllocationStatus.Posting, GrainAllocationStatus.PostingUnknown, GrainAllocationStatus.Posted],
+        ["Reconciled"] = [GrainAllocationStatus.Reconciled],
+        ["Sales"] = [GrainAllocationStatus.Recorded, GrainAllocationStatus.CashSettled],
+        ["Refused or rejected"] = [GrainAllocationStatus.Refused, GrainAllocationStatus.PostingRejected],
+        ["Cancelled or reversed"] = [GrainAllocationStatus.Cancelled, GrainAllocationStatus.ReversalRequested, GrainAllocationStatus.Reversed],
+    };
+
+    private bool loading = true;
+    private string filter = "All";
+    private string? search;
+    private string? error;
+    private GrainIntakeView? view;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetGrainIntakeQueueAsync(Filters[filter], search);
+        view = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task FilterAsync(string key)
+    {
+        filter = key;
+        await LoadAsync();
+    }
+
+    internal static string Badge(string outcome) => outcome switch
+    {
+        "ACCEPTED" => "badge-success",
+        "HELD" => "badge-warning",
+        "REJECTED" => "badge-danger",
+        _ => "badge-gray",
+    };
+}
