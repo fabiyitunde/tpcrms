@@ -147,6 +147,13 @@ while ScheduleVersionsEnabled is on, SCHEDULE_ISSUED/AMENDED while it is off (Lr
 Schedule amendments keep their own two-person approval (not the LR-012 money matrix); see the LR-004 GOV row.
 The Wave A summary counts above were not recomputed for Wave B.
 
+lr/booking and lr/posting followed, in that order, with a second additive migration, LoanRepaymentWaveB2 (10 new
+tables for booking requests, their events, drawdowns and the posting records; two nullable columns on
+CreditFacilities). TEST checks: K booking requests (LR-003), L postings (LR-013; the posting branch called it K, now
+renumbered). The two branches share the LR-012 approval engine: bookings and drawdowns are matrix actions decided on
+My Approvals, and postings run only from approved money actions. The posting queue offers only actions that map to a
+posting type, so a booking approval never appears there. The registry has 43 switches.
+
 ### Wave B: LR-004 schedules (lr/schedules)
 
 Built 2026-12-07 on `lr/schedules` (0da824a to 3da15ce); design and the golden-master reconciliation in
