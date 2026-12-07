@@ -10755,8 +10755,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<int>("Cycle")
                         .HasColumnType("int");
 
+                    b.Property<DateOnly?>("DebitHistoryReadThrough")
+                        .HasColumnType("date");
+
                     b.Property<DateOnly?>("DisbursementDate")
                         .HasColumnType("date");
+
+                    b.Property<bool?>("DisbursementDateFromCoreBanking")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<decimal?>("DrawnPrincipal")
                         .HasPrecision(18, 2)
@@ -11468,6 +11474,70 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.ToTable("ServicingDebitFailures", (string)null);
                 });
 
+            modelBuilder.Entity("CRMS.Domain.Aggregates.Servicing.ServicingExceptionResolutionStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Actual")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid>("ExceptionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Expected")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExceptionId", "OccurredAt");
+
+                    b.ToTable("ServicingExceptionResolutionSteps", (string)null);
+                });
+
             modelBuilder.Entity("CRMS.Domain.Aggregates.Servicing.ServicingPolicyVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11701,12 +11771,29 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("varchar(2000)");
 
+                    b.Property<DateTime?>("ResolutionRequestedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ResolutionRequestedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid?>("ResolutionRequestedByUserId")
+                        .HasColumnType("char(36)");
+
                     b.Property<DateTime?>("ResolvedAt")
                         .HasColumnType("datetime(6)");
 
                     b.Property<string>("ResolvedBy")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
 
                     b.Property<string>("Severity")
                         .IsRequired()
@@ -13791,6 +13878,15 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CRMS.Domain.Aggregates.Servicing.ServicingExceptionResolutionStep", b =>
+                {
+                    b.HasOne("CRMS.Domain.Aggregates.Servicing.ServicingReconciliationException", null)
+                        .WithMany("ResolutionSteps")
+                        .HasForeignKey("ExceptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CRMS.Domain.Aggregates.StatementAnalysis.BankStatement", b =>
                 {
                     b.OwnsOne("CRMS.Domain.Aggregates.StatementAnalysis.CashflowSummary", "CashflowSummary", b1 =>
@@ -14205,6 +14301,11 @@ namespace CRMS.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CRMS.Domain.Aggregates.Servicing.FinancialSwitch", b =>
                 {
                     b.Navigation("Changes");
+                });
+
+            modelBuilder.Entity("CRMS.Domain.Aggregates.Servicing.ServicingReconciliationException", b =>
+                {
+                    b.Navigation("ResolutionSteps");
                 });
 
             modelBuilder.Entity("CRMS.Domain.Aggregates.StatementAnalysis.BankStatement", b =>
