@@ -56,7 +56,8 @@ ORDER BY MigrationId;
 
 Expected: `20261205054146_LoanRepaymentWaveA1`, `20261205063056_LoanRepaymentWaveA2`,
 `20261207002504_LoanRepaymentWaveA3`, `20261207010717_LoanRepaymentWaveA4`,
-`20261207061452_LoanRepaymentWaveB1` and `20261207074118_LoanRepaymentWaveB2`, as far as the
+`20261207061452_LoanRepaymentWaveB1`, `20261207074118_LoanRepaymentWaveB2`,
+`20261207134547_LoanRepaymentWaveC2` and `20261207161355_LoanRepaymentWaveC3` (there is no C1), as far as the
 deployed build carries them. One row each. In the start-up log of the deploy, an "Applying migration"
 line for each new one; the exit code alone proves nothing.
 
@@ -67,7 +68,7 @@ SELECT COUNT(*) AS Switches FROM FinancialSwitches;
 
 Expected: no rows from the first (the intranet and the API seed the switches together at start-up;
 a duplicate insert is refused and dropped), and 24 switches with the Wave A build or 43 with the
-Wave B build (check M lists them). Fewer means the start-up seeding
+Wave B build (check M lists them), or 49 with the Wave C build (check T). Fewer means the start-up seeding
 failed: look in the start-up log for `Servicing controls could not be seeded`. Start-up carries on
 regardless, and a switch with no row reads off.
 
@@ -991,19 +992,31 @@ RH-SHF debit window on with its hours, reversed grain not reallocated without it
 route off, payment notices non-binding, and the reservation stale hours (72). **Admin > Approval Matrix**: the version
 in force (or its seeded default) routes Grain offset to FC maker then FC checker, Manual collection match to IC maker
 then IC checker, and Suspense allocation, Refund, Reversal, Adjustment and Settlement correction through all four stages.
+Reservation release routes to FC maker then FC checker.
+
+The other six Wave C switches read Off too: **Warehouse receipts: verification**, **Commodity prices and valuation**
+and **Warehouse receipts as loan security** (group Warehouse receipts and commodity valuation, #12), and **Cash:
+collection-account route**, **Cash: payment notices from the portal** and **Cash: where to pay, on the portal** (group
+Cash repayments, #14). Servicing policy also lists the grain allocation pending alert (72 hours), receipt verification
+freshness (24 hours), commodity price age limit (7 days), grain offset valuation tolerance (NGN 0) and collection
+excess treatment (hold in suspense).
 
 ```sql
 SELECT Name, IsOn, Environment, ProgrammeScope, ProductScope, PendingIsOn
 FROM FinancialSwitches
 WHERE Name IN ('MixedRepaymentEnabled','CashRepaymentPostingEnabled','GrainRepaymentPostingEnabled',
-  'LoanRepaymentEngineEnabled','PostingOrchestratorEnabled','ApprovalEngineEnabled')
+  'LoanRepaymentEngineEnabled','PostingOrchestratorEnabled','ApprovalEngineEnabled',
+  'CommodityReceiptVerificationEnabled','CommodityValuationEnabled','WarehouseReceiptPledgesEnabled',
+  'CashCollectionAccountRoute','CashPaymentNotices','CashHowToPayOnPortal')
 ORDER BY Name;
 
 -- The settings Wave C reads, latest version of each.
 SELECT p.`Key`, p.Version, p.Status, p.ValueJson
 FROM ServicingPolicyVersions p
 WHERE p.`Key` IN ('CapBasis','BackdatingAllowed','ReservationPriority','RhshfDebitWindow','RhshfDebitWindowHours',
-  'ExcessGrain','ReversedGrainReallocation','CollectionAccountRoute','PaymentNotices','ReservationStaleHours')
+  'ExcessGrain','ReversedGrainReallocation','CollectionAccountRoute','PaymentNotices','ReservationStaleHours',
+  'GrainPendingAlertHours','ReceiptVerificationFreshnessHours','CommodityPriceMaxAgeDays','CommodityValuationTolerance',
+  'CollectionExcessTreatment')
 ORDER BY p.`Key`, p.Version;
 
 -- Who turned the switch on: two different people.
@@ -1127,7 +1140,7 @@ Needs `ServicingReadBackEnabled`, `ServicingReconciliationEnabled` and `Servicin
 3. Post a small teller repayment straight to the first loan in core banking, then press **Refresh from core banking**.
    Expected: it appears once, marked Teller, apart from any grain offset from check U.
 
-**Waiting for #14 (the collection-account route, behind its own switch, off).** Import a TEST bank statement twice
+**The collection-account route (#14, now built; check CASH walks it step by step).** Import a TEST bank statement twice
 (expected: each line once, never posted by the import); a line naming the facility reference is matched; a line with no
 reference goes to suspense and is never posted; a manual match needs an IC maker and a different IC checker (the maker,
 and an administrator, refused); a match reserves its amount as a cash reservation before posting; a suspense allocation
@@ -1154,6 +1167,50 @@ WHERE Channel = 'Cash' ORDER BY ReservedAt DESC LIMIT 5;
 Expected: one row per core banking transaction with `Revision = 0` and the right channel; one failed-debit row
 (`Copies = 1`) and one portal update for it; for #14, two different deciders per request and a cash reservation, keyed
 on the statement line, for every matched line.
+
+## CASH. The collection-account route: a BOA statement imported, matched, approved by two, posted once and reconciled three ways (LR-010 CH-A, CH-B, CH-F, CS-PARTIAL, CS-OVER, CS-RECON3, CS-IDEM, CT-03, CT-06, CT-07, DOD-02, DOD-04, DOD-05, DOD-06, DOD-08, DOD-12)
+
+**Before.** `CashCollectionAccountRoute` (environment-wide) on with two admins (check G), and the Servicing policy
+setting **Collection-account route** at On (both are needed; either off and nothing is imported or moved).
+`ApprovalEngineEnabled`, `PostingOrchestratorEnabled` and `CashRepaymentPostingEnabled` on for RH-SHF, an approved cash
+(FT-002) account mapping, and `ServicingPortalEventsEnabled` on. Two IC users (maker and checker), two more for the
+four-stage suspense allocation, and a TEST loan with L left to pay.
+
+**Real-database tests.** On a machine with Docker, `CRMS_REALDB_TESTS=1 dotnet test --filter
+"FullyQualifiedName~CollectionRouteRealDbTests"` runs the five races against MySQL. Otherwise, on TEST:
+
+1. **Staff > Cash statement imports**: an IC user registers the BOA collection account; a second IC user approves it.
+   Import a real BOA TEST statement (CSV or MT940) with three credits: one naming the loan's facility reference
+   (amount below L), one with no reference, and one for more than what is then left. Import the same file again.
+   Expected: one import (the second refused as the same file), each line once, nothing posted by the import.
+2. **Cash match queue**: the first line is Matched. **Put forward**; the IC maker records the match and a different IC
+   checker approves it (the maker, and an administrator, refused). Within five minutes the posting worker sends it.
+   Expected: one repayment in core banking with the `CRMS-PI-...` external id, the Repayments tab shows it once, and the
+   line reads Reconciled (bank credit, core banking posting and CRMS record agree). CT-03 and CS-PARTIAL: the rest
+   stays owing.
+3. **Cash suspense**: the line with no reference waits there, never posted. Allocate it to the loan: it needs all four
+   stages.
+4. The third line: core banking takes what is owed; the rest is held in suspense as excess (BOA, Dec 4), never posted.
+5. Import a second statement with a credit that names the loan but leave it unmatched past the grace period, then run
+   the nightly reconciliation. Expected: a `Cash*` exception, still open after the next nightly read-back.
+6. On two hosts at once, import the same line from two files and put the same matched line forward. Expected: one line,
+   one reservation.
+
+```sql
+SELECT FileSha256, COUNT(*) FROM CashStatementImports GROUP BY FileSha256 HAVING COUNT(*) > 1;                 -- none
+SELECT BankCode, AccountNumber, LineReference, ValueDate, Amount, COUNT(*) FROM CashStatementLines
+  GROUP BY BankCode, AccountNumber, LineReference, ValueDate, Amount HAVING COUNT(*) > 1;                       -- none
+SELECT StatementLineId, COUNT(*) FROM RepaymentReservations WHERE StatementLineId IS NOT NULL
+  GROUP BY StatementLineId HAVING COUNT(*) > 1;                                                                 -- none
+SELECT PostingInstructionId, COUNT(*) FROM CashStatementLines WHERE PostingInstructionId IS NOT NULL
+  GROUP BY PostingInstructionId HAVING COUNT(*) > 1;                                                            -- none
+SELECT ExceptionType, Status, SubjectKey FROM ServicingReconciliationExceptions
+  WHERE ExceptionType LIKE 'Cash%' ORDER BY FirstSeenAt DESC LIMIT 10;                                          -- step 5 open
+SHOW INDEX FROM RepaymentReservations WHERE Key_name = 'IX_RepaymentReservations_StatementLineId';             -- Non_unique = 0
+```
+
+Expected: no rows from the first four queries; step 5's exception open. Record the ids in the register's LR-010 rows.
+The three cash screens have not yet been opened in a browser; this check is also their first click-through.
 
 ## W. Mixed reservation race through the real routes (LR-011 MIX-013, MIX-R004, MX-CONC, MX-PRIO; LR-005 SL-T09, SL-X4; LR-007 GMP-021)
 
@@ -1212,8 +1269,9 @@ instruction for exactly the overpaid amount, `Reconciled`; the facility `Settled
 (`CommodityReceiptVerificationEnabled`, `CommodityValuationEnabled`, `WarehouseReceiptPledgesEnabled`). Turn the first
 two on for RH-SHF with two admins (check G), and the settings **Receipt verification freshness (hours)** (24),
 **Commodity price age limit (days)** (7) and **Grain offset valuation tolerance (NGN)** (0) are listed on **Servicing
-policy**. Valuing and pledging also need the LR-007 allocation register wired (`IGrainAllocationLookup`); until #11 is
-merged they answer "not connected", which is the expected result.
+policy**. Valuing and pledging read the LR-007 allocation register itself (`GrainAllocationRegisterLookup` over
+`GrainAllocations` and `GrainQuantityLedgers`), so a valuation names a GMP allocation the portal sent (check GMP) by its
+CRMS id.
 
 **Real-database tests.** On a machine with Docker, `CRMS_REALDB_TESTS=1 dotnet test --filter "FullyQualifiedName~CommodityRealDbTests"`
 runs the five races against MySQL. Otherwise, on TEST, through the API with two IC and two FC test users:
