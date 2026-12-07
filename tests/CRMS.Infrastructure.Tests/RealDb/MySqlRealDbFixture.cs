@@ -20,8 +20,8 @@ namespace CRMS.Infrastructure.Tests.RealDb;
 /// step finds nothing to do.
 /// </para>
 /// <para>
-/// When Docker is not running the fixture records why, and every test using it is skipped rather
-/// than failed. Start Docker Desktop to run them.
+/// The tests run only when CRMS_REALDB_TESTS=1; otherwise, or when Docker is not running, the fixture
+/// records why and every test using it is skipped rather than failed.
 /// </para>
 /// </summary>
 public sealed class MySqlRealDbFixture : IAsyncLifetime
@@ -38,8 +38,21 @@ public sealed class MySqlRealDbFixture : IAsyncLifetime
 
     private static readonly MySqlServerVersion ServerVersion = new(new Version(8, 0, 36));
 
+    /// <summary>Set to 1 to let these tests start a MySQL container. Unset, they never touch Docker.</summary>
+    public const string OptInVariable = "CRMS_REALDB_TESTS";
+
     public async Task InitializeAsync()
     {
+        // Opt-in only: on a machine where Docker exhausts memory, even probing for it must not happen
+        // during an ordinary test run. The same guards are checked by hand on the TEST environment
+        // instead (docs/loan-repayment/test-environment-checks.md).
+        if (Environment.GetEnvironmentVariable(OptInVariable) != "1")
+        {
+            SkipReason = $"Real-MySQL tests are off. Set {OptInVariable}=1 with Docker running to include them; " +
+                         "otherwise use docs/loan-repayment/test-environment-checks.md on TEST.";
+            return;
+        }
+
         try
         {
             _container = new MySqlBuilder()
@@ -74,8 +87,11 @@ public sealed class MySqlRealDbFixture : IAsyncLifetime
     /// </summary>
     private static async Task<IReadOnlyList<string>> ApplyUnmigratedModelAsync(CRMSDbContext db)
     {
-        var snapshot = db.GetService<IMigrationsAssembly>().ModelSnapshot?.Model;
-        if (snapshot is null) return [];
+        // A fresh snapshot instance: MigrateAsync has already finalized the shared one's model, and a
+        // finalized model cannot be finalized again.
+        var shared = db.GetService<IMigrationsAssembly>().ModelSnapshot;
+        if (shared is null) return [];
+        IModel snapshot = ((ModelSnapshot)Activator.CreateInstance(shared.GetType())!).Model;
         if (snapshot is IMutableModel mutable) snapshot = mutable.FinalizeModel();
         snapshot = db.GetService<IModelRuntimeInitializer>().Initialize(snapshot);
 
