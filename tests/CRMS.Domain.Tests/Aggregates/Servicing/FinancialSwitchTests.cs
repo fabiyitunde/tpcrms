@@ -190,12 +190,13 @@ public class FinancialSwitchTests
     }
 
     [Fact]
-    public void All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure()
+    public void All_twenty_four_switches_are_catalogued_with_a_label_description_and_deactivation_procedure()
     {
-        // The twelve repayment-module and servicing switches, and the eleven booking, estimate and core
-        // banking fact corrections that were configuration flags before (CRMSQA#6-#9).
-        Assert.Equal(23, FinancialSwitchNames.All.Count);
-        Assert.Equal(23, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
+        // The twelve repayment-module and servicing switches, the eleven booking, estimate and core
+        // banking fact corrections that were configuration flags before (CRMSQA#6-#9), and the Farmer 360
+        // check at booking.
+        Assert.Equal(24, FinancialSwitchNames.All.Count);
+        Assert.Equal(24, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
         Assert.All(FinancialSwitchNames.All, d =>
         {
             Assert.False(string.IsNullOrWhiteSpace(d.Label));
@@ -222,5 +223,22 @@ public class FinancialSwitchTests
     public void Each_former_flag_is_a_switch_under_its_heading(string name, string group)
     {
         Assert.Equal(group, FinancialSwitchNames.Find(name)?.Group);
+    }
+
+    [Fact]
+    public void The_former_flags_and_the_exposure_check_are_environment_wide_and_the_rest_may_be_scoped()
+    {
+        // These are read with no programme or product, so a scope would show On and read Off.
+        string[] wide =
+        [
+            FinancialSwitchNames.RhshfBookOnAcceptedOfferTerms, FinancialSwitchNames.CorporateConditionsPrecedentGate,
+            FinancialSwitchNames.ClaimStageBeforeBooking, FinancialSwitchNames.FacilityExposureCheckAtBooking,
+            FinancialSwitchNames.PerPeriodEstimateRate, FinancialSwitchNames.CoreBankingScheduleDownload,
+            FinancialSwitchNames.StoredKfsDownload, FinancialSwitchNames.NampPortalInstalmentAsLetter,
+            FinancialSwitchNames.NampRequireInterestRate, FinancialSwitchNames.ProductMethodWording,
+            FinancialSwitchNames.ExposureOverdueFromCoreBanking, FinancialSwitchNames.RhshfCoreBankingDisbursementDate,
+        ];
+        Assert.Equal(wide.OrderBy(n => n), FinancialSwitchNames.All.Where(d => d.EnvironmentWide).Select(d => d.Name).OrderBy(n => n));
+        Assert.Equal(FinancialSwitchNames.Groups.BookingCorrections, FinancialSwitchNames.Find(FinancialSwitchNames.FacilityExposureCheckAtBooking)?.Group);
     }
 }

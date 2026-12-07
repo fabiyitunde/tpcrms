@@ -105,6 +105,33 @@ public class ServicingControlsTests
     }
 
     [Fact]
+    public async Task A_switch_read_for_the_whole_environment_cannot_be_limited_to_a_programme()
+    {
+        var h = new Harness();
+        await h.SeedAsync();
+
+        foreach (var name in FinancialSwitchNames.EnvironmentWideNames)
+        {
+            var scoped = await h.RequestAsync(name, true, Admin, programmes: "RHSHF");
+            Assert.False(scoped.IsSuccess);
+            Assert.Contains("whole environment", scoped.Error);
+        }
+        Assert.Contains(FinancialSwitchNames.FacilityExposureCheckAtBooking, FinancialSwitchNames.EnvironmentWideNames);
+        Assert.True(FinancialSwitchNames.Find(FinancialSwitchNames.RhshfCoreBankingDisbursementDate)!.EnvironmentWide);
+        Assert.False(FinancialSwitchNames.Find(FinancialSwitchNames.ServicingPortalEventsEnabled)!.EnvironmentWide);
+
+        // With no scope it goes through as before, and reads on for every programme.
+        var name0 = FinancialSwitchNames.FacilityExposureCheckAtBooking;
+        Assert.True((await h.RequestAsync(name0, true, Admin)).IsSuccess);
+        Assert.True((await h.ApproveAsync(name0, RiskManager)).IsSuccess);
+        Assert.True(await h.SwitchService().IsOnAsync(name0));
+        var dto = (await new GetFinancialSwitchesHandler(h.Switches, h.Env).Handle(new GetFinancialSwitchesQuery())).Data!
+            .Switches.Single(s => s.Name == name0);
+        Assert.True(dto.EnvironmentWide);
+        Assert.Equal(FinancialSwitchNames.Groups.BookingCorrections, dto.Group);
+    }
+
+    [Fact]
     public async Task Every_switch_reads_off_after_seeding_and_unknown_names_read_off()
     {
         var h = new Harness();

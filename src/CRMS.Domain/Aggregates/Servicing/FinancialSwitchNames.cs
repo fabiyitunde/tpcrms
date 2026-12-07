@@ -28,6 +28,7 @@ public static class FinancialSwitchNames
     public const string RhshfBookOnAcceptedOfferTerms = nameof(RhshfBookOnAcceptedOfferTerms);
     public const string CorporateConditionsPrecedentGate = nameof(CorporateConditionsPrecedentGate);
     public const string ClaimStageBeforeBooking = nameof(ClaimStageBeforeBooking);
+    public const string FacilityExposureCheckAtBooking = nameof(FacilityExposureCheckAtBooking);
 
     // Estimate corrections (CRMSQA#8).
     public const string PerPeriodEstimateRate = nameof(PerPeriodEstimateRate);
@@ -52,7 +53,26 @@ public static class FinancialSwitchNames
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
-        string Group = Groups.RepaymentModule);
+        string Group = Groups.RepaymentModule)
+    {
+        /// <summary>Read for the whole environment, with no programme or product, so it cannot be limited to
+        /// one: a scoped switch would show On and still read Off.</summary>
+        public bool EnvironmentWide => EnvironmentWideNames.Contains(Name);
+    }
+
+    /// <summary>
+    /// The switches the code reads with no programme or product: the former configuration flags, and the
+    /// exposure check at booking. Admin > Financial Controls offers no scope for them, and a request to
+    /// limit one to a programme or product is refused.
+    /// </summary>
+    public static readonly IReadOnlySet<string> EnvironmentWideNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        RhshfBookOnAcceptedOfferTerms, CorporateConditionsPrecedentGate, ClaimStageBeforeBooking, FacilityExposureCheckAtBooking,
+        PerPeriodEstimateRate, CoreBankingScheduleDownload, StoredKfsDownload, NampPortalInstalmentAsLetter, NampRequireInterestRate,
+        ProductMethodWording, ExposureOverdueFromCoreBanking, RhshfCoreBankingDisbursementDate,
+    };
+
+    public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);
 
     private const string StandardDeactivation =
         "1. Request the switch off here and have a second person approve it. " +
@@ -115,6 +135,12 @@ public static class FinancialSwitchNames
             "The case is confirmed and held at its booking stage before anything goes to core banking, on the first booking and on a retry, " +
             "so a loan core banking creates always has a case at the right stage to land on.",
             StandardDeactivation + " A case already held stays held until its booking finishes or is retried.",
+            Groups.BookingCorrections),
+        new(FacilityExposureCheckAtBooking, "Farmer 360 check at booking",
+            "Before each loan is booked, the CRMS looks the borrower up in Farmer 360 (with live core banking balances, up to 1.5 seconds) " +
+            "and keeps what it found on the facility record and in the lookup log. It never stops a booking. " +
+            "Off, no lookup is made at booking; the facility record itself is still kept.",
+            StandardDeactivation + " Bookings made while off carry no exposure check; nothing is looked up for them afterwards.",
             Groups.BookingCorrections),
 
         new(PerPeriodEstimateRate, "Estimate: interest for the whole repayment period",

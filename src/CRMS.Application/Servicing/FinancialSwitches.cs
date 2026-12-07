@@ -92,7 +92,9 @@ public record FinancialSwitchDto(
     int Revision,
     List<FinancialSwitchChangeDto> History,
     /// <summary>The heading Admin > Financial Controls lists it under.</summary>
-    string Group = FinancialSwitchNames.Groups.RepaymentModule);
+    string Group = FinancialSwitchNames.Groups.RepaymentModule,
+    /// <summary>Read for the whole environment, never per programme or product, so it cannot be scoped.</summary>
+    bool EnvironmentWide = false);
 
 public record FinancialSwitchesView(string EnvironmentName, List<FinancialSwitchDto> Switches);
 
@@ -141,7 +143,8 @@ internal static class FinancialSwitchMapper
             history.Select(h => new FinancialSwitchChangeDto(
                 h.Action.ToString(), h.IsOnBefore, h.IsOnAfter, h.Environment, h.ProgrammeScope, h.ProductScope,
                 h.ApprovalReference, h.Reason, h.ActorName, h.OccurredAt, h.Revision)).ToList(),
-            def?.Group ?? FinancialSwitchNames.Groups.RepaymentModule);
+            def?.Group ?? FinancialSwitchNames.Groups.RepaymentModule,
+            def?.EnvironmentWide ?? false);
     }
 }
 
@@ -177,6 +180,13 @@ public class RequestFinancialSwitchChangeHandler : IRequestHandler<RequestFinanc
         var sw = await _switches.GetByNameAsync(request.Name, ct);
         if (sw is null)
             return ApplicationResult.Failure("Unknown financial switch.");
+
+        // A switch the code reads with no programme or product would show On for a programme and still
+        // read Off, so it cannot be limited to one.
+        if (request.TurnOn && FinancialSwitchNames.IsEnvironmentWide(sw.Name)
+            && (!string.IsNullOrWhiteSpace(request.ProgrammeScope) || !string.IsNullOrWhiteSpace(request.ProductScope)))
+            return ApplicationResult.Failure(
+                "This switch applies to the whole environment and cannot be limited to a programme or product. Leave those fields empty.");
 
         // Roles from the database, not from what the page says the user is.
         var roles = (await _roles.GetUserRolesAsync(request.UserId, ct)).Select(r => r.Name).ToList();

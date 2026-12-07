@@ -12,7 +12,8 @@ public record FacilityBorrowerIdentifiers(string? Bvn, string? Nin, IReadOnlyLis
 
 /// <summary>
 /// Keeps the facility record in step with the three booking paths (CRMS-LR-003). Each path calls
-/// <see cref="CheckExposureAsync"/> just before it books, and <see cref="RecordAsync"/> once it knows
+/// <see cref="CheckExposureAsync"/> just before it books (a lookup made only while the
+/// FacilityExposureCheckAtBooking switch is on), and <see cref="RecordAsync"/> once it knows
 /// what core banking said.
 /// <para>
 /// Neither call can stop or fail a booking. The case's own record of the booking is saved first, by
@@ -23,7 +24,9 @@ public record FacilityBorrowerIdentifiers(string? Bvn, string? Nin, IReadOnlyLis
 /// </summary>
 public interface IFacilityBookingRecorder
 {
-    Task<FacilityExposureResult> CheckExposureAsync(
+    /// <summary>The Farmer 360 lookup before a booking, or null when the FacilityExposureCheckAtBooking
+    /// switch is off and no lookup is made.</summary>
+    Task<FacilityExposureResult?> CheckExposureAsync(
         CreditFacilityOrigin origin, FacilityBorrowerIdentifiers identifiers, Guid? userId, CancellationToken ct = default);
 
     /// <summary>Finds the facility for the case and cycle, or creates it, records the attempt and saves.
@@ -43,16 +46,18 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
     private readonly IUnitOfWork _uow;
     private readonly ILogger<FacilityBookingRecorder> _logger;
     private readonly IFineractDirectService? _cbs;
+    private readonly IFinancialSwitches? _switches;
 
     public FacilityBookingRecorder(
         ICreditFacilityRepository facilities, IUnitOfWork uow, ILogger<FacilityBookingRecorder> logger,
-        IPartyExposureService? exposure = null, IFineractDirectService? cbs = null)
+        IPartyExposureService? exposure = null, IFineractDirectService? cbs = null, IFinancialSwitches? switches = null)
     {
         _facilities = facilities;
         _uow = uow;
         _logger = logger;
         _exposure = exposure;
         _cbs = cbs;
+        _switches = switches;
     }
 
     /// <summary>
@@ -73,9 +78,25 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
         }
     }
 
-    public async Task<FacilityExposureResult> CheckExposureAsync(
+    public async Task<FacilityExposureResult?> CheckExposureAsync(
         CreditFacilityOrigin origin, FacilityBorrowerIdentifiers identifiers, Guid? userId, CancellationToken ct = default)
     {
+        // The lookup reads live balances from core banking (up to 1.5 seconds) and writes a lookup-log row
+        // before every booking, so it waits on its own two-person switch. Off, nothing is looked up and
+        // the attempt carries no exposure; the facility record is still kept.
+        bool on;
+        try
+        {
+            on = await _switches.SwitchedOnAsync(FinancialSwitchNames.FacilityExposureCheckAtBooking, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Facility {Reference}: the exposure-check switch could not be read; no lookup is made.", origin.FacilityReference);
+            on = false;
+        }
+        if (!on)
+            return null;
+
         if (_exposure is null)
             return new FacilityExposureResult(MatchStatuses.Error, 0, 0, null, null, "Exposure lookup is not available.");
 

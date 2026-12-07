@@ -94,8 +94,15 @@ else if (tab == "switches")
                 @if (s.IsOn)
                 {
                     <div class="fc-facts">
-                        <span><strong>Programmes:</strong> @(s.ProgrammeScope ?? "All")</span>
-                        <span><strong>Products:</strong> @(s.ProductScope ?? "All")</span>
+                        @if (s.EnvironmentWide)
+                        {
+                            <span><strong>Applies to:</strong> the whole environment</span>
+                        }
+                        else
+                        {
+                            <span><strong>Programmes:</strong> @(s.ProgrammeScope ?? "All")</span>
+                            <span><strong>Products:</strong> @(s.ProductScope ?? "All")</span>
+                        }
                         <span><strong>Approval reference:</strong> @s.ApprovalReference</span>
                         <span><strong>Turned on:</strong> @Wat(s.ActivatedAt) by @s.ActivatedByName</span>
                     </div>
@@ -110,7 +117,11 @@ else if (tab == "switches")
                     <div class="fc-pending">
                         <div>
                             <strong>Waiting for approval:</strong> turn <strong>@(s.PendingIsOn == true ? "on" : "off")</strong> in @s.PendingEnvironment
-                            @if (s.PendingIsOn == true)
+                            @if (s.PendingIsOn == true && s.EnvironmentWide)
+                            {
+                                <text> for the whole environment, approval reference @s.PendingApprovalReference</text>
+                            }
+                            else if (s.PendingIsOn == true)
                             {
                                 <text> for programmes @(s.PendingProgrammeScope ?? "all"), products @(s.PendingProductScope ?? "all"), approval reference @s.PendingApprovalReference</text>
                             }
@@ -138,8 +149,15 @@ else if (tab == "switches")
                         <label><input type="radio" name="dir-@s.Name" checked="@(!draft.TurnOn)" @onchange="() => draft.TurnOn = false" /> Turn off</label>
                         @if (draft.TurnOn)
                         {
-                            <input class="form-control form-control-sm" placeholder="Programmes, comma-separated (blank for all), e.g. RHSHF" @bind="draft.Programmes" />
-                            <input class="form-control form-control-sm" placeholder="Products, comma-separated (blank for all)" @bind="draft.Products" />
+                            @if (s.EnvironmentWide)
+                            {
+                                <span class="fc-muted">This switch applies to the whole environment; it cannot be limited to a programme or product.</span>
+                            }
+                            else
+                            {
+                                <input class="form-control form-control-sm" placeholder="Programmes, comma-separated (blank for all), e.g. RHSHF" @bind="draft.Programmes" />
+                                <input class="form-control form-control-sm" placeholder="Products, comma-separated (blank for all)" @bind="draft.Products" />
+                            }
                             <input class="form-control form-control-sm" placeholder="Bank approval reference (required)" @bind="draft.ApprovalReference" />
                         }
                         <textarea class="form-control form-control-sm" rows="2" placeholder="Reason (required)" @bind="draft.Reason"></textarea>
@@ -368,13 +386,16 @@ else
     {
         messages.Remove(s.Name);
         requesting = s.Name;
-        draft = new SwitchDraft { TurnOn = !s.IsOnHere, Programmes = s.ProgrammeScope, Products = s.ProductScope };
+        draft = s.EnvironmentWide
+            ? new SwitchDraft { TurnOn = !s.IsOnHere }
+            : new SwitchDraft { TurnOn = !s.IsOnHere, Programmes = s.ProgrammeScope, Products = s.ProductScope };
     }
 
     private async Task RequestAsync(FinancialSwitchDto s)
     {
         await DecideAsync(s.Name, () => AppService.RequestFinancialSwitchChangeAsync(
-            s.Name, draft.TurnOn, draft.Programmes, draft.Products, draft.ApprovalReference, draft.Reason ?? ""), "Sent for approval.");
+            s.Name, draft.TurnOn, s.EnvironmentWide ? null : draft.Programmes, s.EnvironmentWide ? null : draft.Products,
+            draft.ApprovalReference, draft.Reason ?? ""), "Sent for approval.");
         if (messages.TryGetValue(s.Name, out var m) && m.Ok) requesting = null;
     }
 

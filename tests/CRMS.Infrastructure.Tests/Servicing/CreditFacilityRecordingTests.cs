@@ -20,8 +20,9 @@ public class CreditFacilityRecordingTests
 {
     private static readonly Guid Officer = Guid.NewGuid();
 
-    private static FacilityBookingRecorder Recorder(CRMSDbContext db, IPartyExposureService? exposure = null) =>
-        new(new CreditFacilityRepository(db), db, NullLogger<FacilityBookingRecorder>.Instance, exposure);
+    private static FacilityBookingRecorder Recorder(CRMSDbContext db, IPartyExposureService? exposure = null, bool exposureCheckOn = true) =>
+        new(new CreditFacilityRepository(db), db, NullLogger<FacilityBookingRecorder>.Instance, exposure, switches:
+            exposureCheckOn ? new TestSwitches(FinancialSwitchNames.FacilityExposureCheckAtBooking) : new TestSwitches());
 
     private static CreditFacilityOrigin Origin(Guid? sourceId = null, string reference = "RHSHF-2026-0001-C1") => new(
         FacilityTrack.Rhshf, sourceId ?? Guid.NewGuid(), 1, reference, "RHSHF-2026-0001", "Alliedsoft Limited",
@@ -108,7 +109,7 @@ public class CreditFacilityRecordingTests
         var facility = await recorder.RecordAsync(origin,
             FacilityBookingAttemptFactory.FromBooking(Disbursed(), 51_500_000m, Officer, found));
 
-        Assert.Equal(1, found.OtherBorrowerFacilities);
+        Assert.Equal(1, found!.OtherBorrowerFacilities);
         Assert.Equal(1, found.OtherRelationships);
         var attempt = facility!.Attempts.Single();
         Assert.Equal(MatchStatuses.Match, attempt.ExposureMatchStatus);
@@ -127,8 +128,26 @@ public class CreditFacilityRecordingTests
 
         var found = await recorder.CheckExposureAsync(Origin(), new FacilityBorrowerIdentifiers("22200000001", null, []), Officer);
 
-        Assert.Equal(MatchStatuses.Error, found.MatchStatus);
+        Assert.Equal(MatchStatuses.Error, found!.MatchStatus);
         Assert.NotNull(found.Error);
+    }
+
+    [Fact]
+    public async Task WithTheExposureSwitchOff_NothingIsLookedUp_AndTheFacilityIsStillRecorded()
+    {
+        var db = FacilityTestCases.NewDb(nameof(WithTheExposureSwitchOff_NothingIsLookedUp_AndTheFacilityIsStillRecorded));
+        var exposure = new FakeExposure(Response(Relationship(RelationshipTypes.Borrower, "NAMP-2026-0009", FacilityStatuses.Active)));
+        var recorder = Recorder(db, exposure, exposureCheckOn: false);
+        var origin = Origin();
+
+        var found = await recorder.CheckExposureAsync(origin, new FacilityBorrowerIdentifiers("22200000001", null, ["0123456789"]), Officer);
+        var facility = await recorder.RecordAsync(origin, FacilityBookingAttemptFactory.FromBooking(Disbursed(), 51_500_000m, Officer, found));
+
+        Assert.Null(found);
+        Assert.Null(exposure.LastQuery);
+        Assert.Null(exposure.Logged);
+        Assert.Equal(CreditFacilityStatus.Active, facility!.Status);
+        Assert.Null(facility.Attempts.Single().ExposureMatchStatus);
     }
 
     [Fact]

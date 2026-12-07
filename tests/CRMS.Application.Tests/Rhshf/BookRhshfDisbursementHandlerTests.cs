@@ -685,13 +685,13 @@ public class BookRhshfDisbursementHandlerTests
         public FacilityBorrowerIdentifiers? ExposureIdentifiers { get; private set; }
         public List<(CreditFacilityOrigin Origin, FacilityBookingAttemptDetails Attempt)> Recorded { get; } = [];
 
-        public Task<FacilityExposureResult> CheckExposureAsync(
+        public Task<FacilityExposureResult?> CheckExposureAsync(
             CreditFacilityOrigin origin, FacilityBorrowerIdentifiers identifiers, Guid? userId, CancellationToken ct = default)
         {
             Order.Add("exposure");
             ExposureIdentifiers = identifiers;
             fineract.OnBook = () => Order.Add("book");
-            return Task.FromResult(Found);
+            return Task.FromResult<FacilityExposureResult?>(Found);
         }
 
         public Task<CreditFacility?> RecordAsync(CreditFacilityOrigin origin, FacilityBookingAttemptDetails attempt, CancellationToken ct = default)
