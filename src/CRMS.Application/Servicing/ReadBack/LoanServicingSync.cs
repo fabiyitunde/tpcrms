@@ -77,10 +77,12 @@ public class LoanServicingSync : ILoanServicingSync
 
         // 2. The nightly debit's history for this loan: failures recorded once; successes name the channel
         //    of repayments core banking recorded without one.
-        var newFailures = await ReadStandingInstructionsAsync(facility, loan, events, now, context, ct);
+        var (newFailures, successfulDebits) = await ReadStandingInstructionsAsync(facility, loan, events, now, context, ct);
 
-        // 3. Compare, and hold what differs.
-        var findings = ServicingReconciliationRules.Compare(facility, loan, events, ledger);
+        // 3. Compare, and hold what differs. A difference a person has resolved, with the same figures
+        //    on both sides, is not raised again; it is no longer open, so it does not hold the status.
+        var findings = WithoutResolved(
+            ServicingReconciliationRules.Compare(facility, loan, events, ledger, successfulDebits), exceptions);
         var (opened, cleared, open) = context.Reconcile
             ? await RecordExceptionsAsync(facility, exceptions, findings, context, now, ct)
             : (0, 0, findings.Count + exceptions.Count(x => x.Status == ServicingExceptionStatus.Open && !ServicingReconciliationRules.ClearsItself(x.ExceptionType)));
@@ -158,26 +160,27 @@ public class LoanServicingSync : ILoanServicingSync
         return new ServicingFacilitySyncCounts(Unavailable: true, ExceptionsOpened: opened);
     }
 
-    private async Task<List<ServicingDebitFailure>> ReadStandingInstructionsAsync(
+    private async Task<(List<ServicingDebitFailure> NewFailures, List<FineractStandingInstructionRun> Successful)> ReadStandingInstructionsAsync(
         CreditFacility facility, FineractLoanWithTransactions loan, List<LoanFinancialEvent> events, DateTime now,
         ServicingSyncContext context, CancellationToken ct)
     {
         var added = new List<ServicingDebitFailure>();
         if (loan.LinkedAccountId is null && loan.ClientId is null)
-            return added;
+            return (added, []);
 
         var today = CreditFacility.BankDate(now);
         var history = await _cbs.GetStandingInstructionHistoryAsync(new StandingInstructionHistoryQuery(
             ClientId: loan.LinkedAccountId is null ? loan.ClientId : null,
             FromAccountId: loan.LinkedAccountId,
-            FromDate: today.AddDays(-Math.Max(1, _settings.DebitFailureLookbackDays)),
+            FromDate: DebitHistoryFrom(facility, today, _settings.DebitFailureLookbackDays),
             ToDate: today.AddDays(1)), ct);
         if (history.IsFailure)
         {
-            // Not knowing about a failed debit changes no balance; the next read tries again.
+            // Not knowing about a failed debit changes no balance; the next read starts from the same day,
+            // so nothing in between is missed.
             _logger.LogWarning("Servicing read-back: standing-instruction history could not be read for {Reference}: {Error}",
                 facility.FacilityReference, history.Error);
-            return added;
+            return (added, []);
         }
 
         var forLoan = history.Value
@@ -198,7 +201,52 @@ public class LoanServicingSync : ILoanServicingSync
             await _repo.AddDebitFailureAsync(failure, ct);
             added.Add(failure);
         }
-        return added;
+
+        // Read without error through today. Today is read again next time, since tonight's debit may not
+        // have run yet; a run already recorded is not recorded twice.
+        facility.RecordDebitHistoryRead(today);
+        return (added, successful);
+    }
+
+    /// <summary>
+    /// Where a read of the standing-instruction history starts: the last day already read without error,
+    /// so failures that happened while the job was down are still found, however long that was. The
+    /// first read of a facility, with nothing read before, looks back <paramref name="firstReadDays"/> days.
+    /// </summary>
+    public static DateOnly DebitHistoryFrom(CreditFacility facility, DateOnly today, int firstReadDays)
+    {
+        if (facility.DebitHistoryReadThrough is { } through)
+            return through > today ? today : through;
+        return today.AddDays(-Math.Max(1, firstReadDays));
+    }
+
+    /// <summary>Drops the findings a person has already resolved with exactly these figures, one type at a
+    /// time (the figures compared are the ones the exception would hold, several findings of a type
+    /// joined). A type with an open exception is never dropped.</summary>
+    private static List<ServicingFinding> WithoutResolved(List<ServicingFinding> findings, IReadOnlyList<ServicingReconciliationException> exceptions)
+    {
+        var resolved = exceptions.Where(x => x.Status == ServicingExceptionStatus.Resolved).ToList();
+        if (resolved.Count == 0)
+            return findings;
+        var openTypes = exceptions.Where(x => x.Status == ServicingExceptionStatus.Open).Select(x => x.ExceptionType).ToHashSet();
+        var settled = findings.GroupBy(f => f.Type)
+            .Where(g => !openTypes.Contains(g.Key))
+            .Where(g =>
+            {
+                var merged = Merge(g);
+                return resolved.Any(x => x.ExceptionType == g.Key && x.ResolvedFor(merged.Expected, merged.Actual));
+            })
+            .Select(g => g.Key)
+            .ToHashSet();
+        return settled.Count == 0 ? findings : findings.Where(f => !settled.Contains(f.Type)).ToList();
+    }
+
+    private static ServicingFinding Merge(IEnumerable<ServicingFinding> ofOneType)
+    {
+        var group = ofOneType.ToList();
+        return group.Count == 1 ? group[0] : new ServicingFinding(group[0].Type, group.Max(x => x.Severity),
+            string.Join("; ", group.Select(x => x.Expected)), string.Join("; ", group.Select(x => x.Actual)),
+            string.Join(" ", group.Select(x => x.Detail)));
     }
 
     private async Task<(int Opened, int Cleared, int Open)> RecordExceptionsAsync(
@@ -214,9 +262,7 @@ public class LoanServicingSync : ILoanServicingSync
         foreach (var group in findings.GroupBy(f => f.Type))
         {
             foundTypes.Add(group.Key);
-            var f = group.Count() == 1 ? group.Single() : new ServicingFinding(group.Key, group.Max(x => x.Severity),
-                string.Join("; ", group.Select(x => x.Expected)), string.Join("; ", group.Select(x => x.Actual)),
-                string.Join(" ", group.Select(x => x.Detail)));
+            var f = Merge(group);
             var held = open.FirstOrDefault(x => x.ExceptionType == f.Type);
             if (held is not null)
                 held.SeenAgain(f.Expected, f.Actual, f.Detail, f.Severity, context.RunId, now);

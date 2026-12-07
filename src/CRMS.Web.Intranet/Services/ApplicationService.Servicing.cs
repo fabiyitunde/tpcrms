@@ -85,16 +85,33 @@ public partial class ApplicationService
             var user = _sp.GetService<AuthService>()?.CurrentUser;
             if (user is null) return ApiResponse.Fail("Sign in again.");
             using var scope = _sp.CreateScope();
+            // Returns as soon as the run is handed to the background; the run itself never runs in the circuit.
             var result = await scope.ServiceProvider.GetRequiredService<RunServicingReconciliationHandler>()
                 .Handle(new RunServicingReconciliationCommand(user.FullName));
-            return result.Data is null
-                ? ApiResponse.Ok("Nothing to run: reconciliation is switched off for every booked loan.")
-                : ApiResponse.Ok($"Run finished: {result.Data.FacilitiesRead} read, {result.Data.FacilitiesUnavailable} not readable, {result.Data.ExceptionsOpened} new exception(s).");
+            return result.Data == ServicingRunLaunch.Started
+                ? ApiResponse.Ok("Run started. It reads every booked loan one at a time; this page shows it as Running until it finishes.")
+                : ApiResponse.Fail("A reconciliation run is already in progress. Wait for it to finish.");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error running servicing reconciliation");
-            return ApiResponse.Fail("The reconciliation could not be run.");
+            _logger.LogError(ex, "Error starting servicing reconciliation");
+            return ApiResponse.Fail("The reconciliation could not be started.");
         }
     }
+
+    /// <summary>Whether a manual run started from this server is still going.</summary>
+    public bool IsServicingReconciliationRunningHere() =>
+        _sp.GetService<IServicingReconciliationLauncher>()?.IsRunningHere ?? false;
+
+    public Task<ApiResponse> RequestServicingExceptionResolveAsync(Guid exceptionId, string note) =>
+        RunControlAsync<RequestServicingExceptionResolveHandler>("proposing a reconciliation resolution", (handler, user) =>
+            handler.Handle(new RequestServicingExceptionResolveCommand(exceptionId, note, user.Id, user.FullName)));
+
+    public Task<ApiResponse> ConfirmServicingExceptionResolveAsync(Guid exceptionId, string? note) =>
+        RunControlAsync<ConfirmServicingExceptionResolveHandler>("confirming a reconciliation resolution", (handler, user) =>
+            handler.Handle(new ConfirmServicingExceptionResolveCommand(exceptionId, note, user.Id, user.FullName)));
+
+    public Task<ApiResponse> RejectServicingExceptionResolveAsync(Guid exceptionId, string reason) =>
+        RunControlAsync<RejectServicingExceptionResolveHandler>("rejecting a reconciliation resolution", (handler, user) =>
+            handler.Handle(new RejectServicingExceptionResolveCommand(exceptionId, reason, user.Id, user.FullName)));
 }

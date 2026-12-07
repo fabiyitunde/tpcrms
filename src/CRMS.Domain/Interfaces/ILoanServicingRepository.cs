@@ -30,11 +30,22 @@ public interface ILoanServicingRepository
     Task<IReadOnlyList<ServicingReconciliationException>> GetExceptionsAsync(Guid facilityId, CancellationToken ct = default);
     Task<IReadOnlyList<ServicingReconciliationException>> GetOpenExceptionsAsync(int take, CancellationToken ct = default);
     Task AddExceptionAsync(ServicingReconciliationException exception, CancellationToken ct = default);
+    /// <summary>One exception, tracked, for a person to decide on.</summary>
+    Task<ServicingReconciliationException?> GetExceptionForResolutionAsync(Guid exceptionId, CancellationToken ct = default);
+    /// <summary>An exception's resolution history, oldest first.</summary>
+    Task<IReadOnlyList<ServicingExceptionResolutionStep>> GetResolutionStepsAsync(Guid exceptionId, CancellationToken ct = default);
+    /// <summary>Saves a resolution step. False when someone else (or the nightly read) changed the
+    /// exception first; nothing is written and the person is asked to reload.</summary>
+    Task<bool> TrySaveExceptionAsync(CancellationToken ct = default);
 
     Task<ServicingReconciliationRun?> GetRunAsync(Guid runId, CancellationToken ct = default);
     Task<IReadOnlyList<ServicingReconciliationRun>> GetRecentRunsAsync(int take, CancellationToken ct = default);
+    /// <summary>Whether a run started since <paramref name="since"/> is still running, on any server.</summary>
+    Task<bool> IsRunInProgressAsync(DateTime since, CancellationToken ct = default);
     /// <summary>Saves a new run straight away. False when a scheduled run for the same day is already
-    /// recorded (the unique index), so the caller leaves the night to whoever claimed it.</summary>
+    /// recorded (the unique index), so the caller leaves the night to whoever claimed it; false too for
+    /// a manual run while another run started within <see cref="ServicingReconciliationRun.StaleAfter"/>
+    /// is still running.</summary>
     Task<bool> TryStartRunAsync(ServicingReconciliationRun run, CancellationToken ct = default);
 
     Task<bool> PortalEventExistsAsync(string dedupKey, CancellationToken ct = default);

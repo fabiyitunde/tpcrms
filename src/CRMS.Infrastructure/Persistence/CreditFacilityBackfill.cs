@@ -72,7 +72,7 @@ public static class CreditFacilityBackfill
     /// <summary>Adds the facility if nothing already claims its case, reference or loan.</summary>
     private static bool TryAdd(
         CRMSDbContext context, Known known, CreditFacilityOrigin origin, long? loanId, string? loanAccount,
-        DateTime disbursedAt, decimal principal, bool closed, ILogger logger)
+        DateTime disbursedAt, decimal principal, bool closed, ILogger logger, DateOnly? coreBankingDisbursedOn = null)
     {
         if (known.Sources.Contains((origin.Track, origin.SourceId, origin.Cycle)))
             return false;
@@ -96,7 +96,9 @@ public static class CreditFacilityBackfill
         facility.RecordAttempt(new FacilityBookingAttemptDetails(
             FacilityBookingOutcome.BackFilled, null, Actor,
             CbsLoanId: loanId, CbsLoanAccountNumber: loanAccount, Principal: principal,
-            AttemptedAt: disbursedAt, DisbursedOn: CreditFacility.BankDate(disbursedAt)));
+            // Core banking's own disbursement date where the case recorded it (RH-SHF); otherwise the
+            // facility falls back to the bank day the CRMS recorded the disbursement, and says so.
+            AttemptedAt: disbursedAt, DisbursedOn: coreBankingDisbursedOn));
         if (closed)
             facility.MarkSettledFromClosedCase();
         context.CreditFacilities.Add(facility);
@@ -142,7 +144,8 @@ public static class CreditFacilityBackfill
             // The disbursement does not say which product it booked on; left blank rather than assumed.
             var origin = FacilityOrigins.ForRhshf(profile, d.CycleNumber, d.DisbursedAmount, offer, product: null);
             var closed = profile.InternalStage == RhshfInternalStage.Closed && d.CycleNumber == profile.CurrentCycleNumber;
-            if (TryAdd(context, known, origin, d.FineractLoanId, d.FineractLoanAccountNumber, d.BookedAt, d.DisbursedAmount, closed, logger))
+            if (TryAdd(context, known, origin, d.FineractLoanId, d.FineractLoanAccountNumber, d.BookedAt, d.DisbursedAmount, closed, logger,
+                    d.CoreBankingDisbursedOn))
                 added++;
         }
 

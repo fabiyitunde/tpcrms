@@ -140,11 +140,42 @@ public class ServicingReconciliationExceptionConfiguration : IEntityTypeConfigur
         builder.Property(x => x.Owner).IsRequired().HasMaxLength(100);
         builder.Property(x => x.ResolvedBy).HasMaxLength(200);
         builder.Property(x => x.ResolutionNote).HasMaxLength(2000);
+        builder.Property(x => x.ResolutionRequestedBy).HasMaxLength(200);
+
+        // Two people deciding the same proposal, or a decision racing the nightly read: only the save
+        // that still finds the revision it read lands.
+        builder.Property(x => x.Revision).IsConcurrencyToken();
 
         builder.HasIndex(x => new { x.FacilityId, x.ExceptionType, x.Status });
         builder.HasIndex(x => x.Status);
 
+        // The resolution history is never deleted with its exception.
+        builder.HasMany(x => x.ResolutionSteps)
+            .WithOne()
+            .HasForeignKey(s => s.ExceptionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Ignore(x => x.DomainEvents);
+        builder.Ignore(x => x.HasPendingResolution);
+    }
+}
+
+public class ServicingExceptionResolutionStepConfiguration : IEntityTypeConfiguration<ServicingExceptionResolutionStep>
+{
+    public void Configure(EntityTypeBuilder<ServicingExceptionResolutionStep> builder)
+    {
+        builder.ToTable("ServicingExceptionResolutionSteps");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Action).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.ActorName).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.Note).HasMaxLength(2000);
+        builder.Property(x => x.Expected).IsRequired().HasMaxLength(500);
+        builder.Property(x => x.Actual).IsRequired().HasMaxLength(500);
+        builder.Property(x => x.CreatedBy).HasMaxLength(200);
+        builder.Property(x => x.ModifiedBy).HasMaxLength(200);
+
+        builder.HasIndex(x => new { x.ExceptionId, x.OccurredAt });
     }
 }
 

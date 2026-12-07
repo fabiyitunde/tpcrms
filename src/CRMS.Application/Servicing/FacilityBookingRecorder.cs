@@ -42,15 +42,35 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
     private readonly IPartyExposureService? _exposure;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<FacilityBookingRecorder> _logger;
+    private readonly IFineractDirectService? _cbs;
 
     public FacilityBookingRecorder(
         ICreditFacilityRepository facilities, IUnitOfWork uow, ILogger<FacilityBookingRecorder> logger,
-        IPartyExposureService? exposure = null)
+        IPartyExposureService? exposure = null, IFineractDirectService? cbs = null)
     {
         _facilities = facilities;
         _uow = uow;
         _logger = logger;
         _exposure = exposure;
+        _cbs = cbs;
+    }
+
+    /// <summary>
+    /// The disbursement date core banking holds for a disbursed loan, read back (CRMSQA#9): the date its
+    /// interest and schedule run from, which need not be the day the officer pressed the button. Null when
+    /// it cannot be read; the money has moved by then, so a failed read never fails anything.
+    /// </summary>
+    public static async Task<DateOnly?> ReadCoreBankingDisbursedOnAsync(IFineractDirectService cbs, long loanId, CancellationToken ct)
+    {
+        try
+        {
+            var loan = await cbs.GetLoanDetailAsync(loanId, ct);
+            return loan.IsSuccess && loan.Value.DisbursementDate is { } date ? DateOnly.FromDateTime(date) : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     public async Task<FacilityExposureResult> CheckExposureAsync(
@@ -140,6 +160,17 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
                 return null;
             }
 
+            // The facility's disbursement date is core banking's. A path that did not read it back (corporate,
+            // NAMP) has it read here, once, while the facility holds none.
+            var disbursed = attempt.Outcome is FacilityBookingOutcome.Disbursed or FacilityBookingOutcome.BackFilled;
+            if (disbursed && attempt.DisbursedOn is null && facility.DisbursementDate is null
+                && attempt.CbsLoanId is { } loanId && _cbs is not null)
+                attempt = attempt with { DisbursedOn = await ReadCoreBankingDisbursedOnAsync(_cbs, loanId, ct) };
+            if (disbursed && attempt.DisbursedOn is null && facility.DisbursementDate is null && !facility.IsLive)
+                _logger.LogWarning(
+                    "Facility {Reference}: core banking gave no disbursement date for loan {LoanId}; the bank day of the booking is recorded instead (DisbursementDateFromCoreBanking = false).",
+                    origin.FacilityReference, attempt.CbsLoanId);
+
             facility.RecordAttempt(attempt);
             await _uow.SaveChangesAsync(ct);
             return facility;
@@ -161,7 +192,7 @@ public static class FacilityBookingAttemptFactory
 {
     public static FacilityBookingAttemptDetails FromBooking(
         FineractBookingResult booking, decimal principal, Guid? userId, FacilityExposureResult? exposure,
-        long? cbsClientId = null, string? errorText = null)
+        long? cbsClientId = null, string? errorText = null, DateOnly? disbursedOn = null)
     {
         var outcome = booking.Disbursed ? FacilityBookingOutcome.Disbursed
             : booking.AwaitingCoreBankingApproval ? FacilityBookingOutcome.AwaitingCoreBankingApproval
@@ -178,7 +209,9 @@ public static class FacilityBookingAttemptFactory
             CoreBankingApproved: booking.Approved,
             Principal: principal,
             ErrorText: booking.Disbursed ? errorText : errorText ?? $"Not disbursed (status: {booking.Status}).",
-            Exposure: exposure);
+            Exposure: exposure,
+            // Core banking's disbursement date, when the path read it back; only a disbursed loan has one.
+            DisbursedOn: booking.Disbursed ? disbursedOn : null);
     }
 
     public static FacilityBookingAttemptDetails FromFailure(

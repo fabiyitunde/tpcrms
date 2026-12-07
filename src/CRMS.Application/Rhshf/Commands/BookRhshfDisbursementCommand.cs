@@ -257,7 +257,8 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         if (_facilities is not null && _origin is not null)
             await _facilities.RecordAsync(_origin, booking is not null
                 ? FacilityBookingAttemptFactory.FromBooking(
-                    booking, profile.ApprovedAmount!.Value, request.DisbursementOfficerId, _exposure, errorText: failureReason)
+                    booking, profile.ApprovedAmount!.Value, request.DisbursementOfficerId, _exposure, errorText: failureReason,
+                    disbursedOn: coreBankingDisbursedOn)
                 : FacilityBookingAttemptFactory.FromFailure(failureReason, request.DisbursementOfficerId, _exposure), ct);
 
         return status == RhshfDisbursementStatus.Booked

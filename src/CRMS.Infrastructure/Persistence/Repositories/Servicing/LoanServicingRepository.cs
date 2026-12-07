@@ -88,6 +88,32 @@ public class LoanServicingRepository : ILoanServicingRepository
     public async Task AddExceptionAsync(ServicingReconciliationException exception, CancellationToken ct = default)
         => await _context.ServicingReconciliationExceptions.AddAsync(exception, ct);
 
+    // The steps are appended through the exception's collection without loading it: they are never
+    // read back through it, and the history is read on its own below.
+    public Task<ServicingReconciliationException?> GetExceptionForResolutionAsync(Guid exceptionId, CancellationToken ct = default)
+        => _context.ServicingReconciliationExceptions.FirstOrDefaultAsync(x => x.Id == exceptionId, ct);
+
+    public async Task<IReadOnlyList<ServicingExceptionResolutionStep>> GetResolutionStepsAsync(Guid exceptionId, CancellationToken ct = default)
+        => await _context.ServicingExceptionResolutionSteps
+            .AsNoTracking()
+            .Where(s => s.ExceptionId == exceptionId)
+            .OrderBy(s => s.OccurredAt)
+            .ToListAsync(ct);
+
+    public async Task<bool> TrySaveExceptionAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (FinancialSwitchRepository.IsConflict(ex))
+        {
+            FinancialSwitchRepository.DiscardPending<ServicingReconciliationException, ServicingExceptionResolutionStep>(_context);
+            return false;
+        }
+    }
+
     public Task<ServicingReconciliationRun?> GetRunAsync(Guid runId, CancellationToken ct = default)
         => _context.ServicingReconciliationRuns.FirstOrDefaultAsync(r => r.Id == runId, ct);
 
@@ -98,9 +124,19 @@ public class LoanServicingRepository : ILoanServicingRepository
             .Take(take)
             .ToListAsync(ct);
 
+    public Task<bool> IsRunInProgressAsync(DateTime since, CancellationToken ct = default)
+        => _context.ServicingReconciliationRuns.AnyAsync(
+            r => r.Status == ServicingReconciliationRunStatus.Running && r.StartedAt >= since, ct);
+
     public async Task<bool> TryStartRunAsync(ServicingReconciliationRun run, CancellationToken ct = default)
     {
         if (run.ScheduledFor is { } day && await _context.ServicingReconciliationRuns.AnyAsync(r => r.ScheduledFor == day, ct))
+            return false;
+        // A manual run never starts beside another run, scheduled or manual, on any server. Two clicks
+        // on two servers in the same instant can still both pass this check; the in-process guard in
+        // front of it stops the common case (a double click, two people on one server).
+        if (run.Trigger == ServicingReconciliationTrigger.Manual
+            && await IsRunInProgressAsync(run.StartedAt - ServicingReconciliationRun.StaleAfter, ct))
             return false;
         await _context.ServicingReconciliationRuns.AddAsync(run, ct);
         try

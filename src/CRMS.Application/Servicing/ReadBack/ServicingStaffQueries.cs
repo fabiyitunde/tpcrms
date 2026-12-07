@@ -93,11 +93,17 @@ public record ServicingExceptionDto(
     DateTime FirstSeenAt,
     DateTime LastSeenAt,
     int Occurrences,
-    DateTime? ClearedAt)
+    DateTime? ClearedAt,
+    bool HasPendingResolution = false,
+    Guid? ResolutionRequestedByUserId = null,
+    string? ResolutionRequestedBy = null,
+    DateTime? ResolutionRequestedAt = null,
+    string? ResolutionNote = null)
 {
     public static ServicingExceptionDto From(ServicingReconciliationException x) => new(
         x.Id, x.FacilityId, x.FacilityReference, x.ExceptionType, x.Severity, x.Status, x.Expected, x.Actual, x.Detail, x.Owner,
-        x.FirstSeenAt, x.LastSeenAt, x.Occurrences, x.ClearedAt);
+        x.FirstSeenAt, x.LastSeenAt, x.Occurrences, x.ClearedAt, x.HasPendingResolution, x.ResolutionRequestedByUserId,
+        x.ResolutionRequestedBy, x.ResolutionRequestedAt, x.ResolutionNote);
 }
 
 public record ServicingReconciliationRunDto(

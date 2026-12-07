@@ -7,8 +7,9 @@ using Microsoft.Extensions.Options;
 namespace CRMS.API.Controllers;
 
 /// <summary>
-/// The RH-SHF portal's read side of loan servicing (CRMS-LR-006 L6-OP01 to L6-OP06): a case's booked
-/// facility, its schedule and the schedule's earlier versions, its balance and its repayments. Every
+/// The RH-SHF portal's read side of loan servicing (CRMS-LR-006 L6-OP01 to L6-OP08): a case's booked
+/// facility, its schedule and the schedule's earlier versions, its balance, its repayments and how each
+/// was allocated, and whether its record reconciles with core banking. Every
 /// answer is the CRMS's record of what core banking last said, with when; nothing here reads core
 /// banking on the portal's behalf or works a figure out. Same X-Api-Key as the credit-profile endpoints.
 /// </summary>
@@ -22,6 +23,8 @@ public class RhshfServicingController : ControllerBase
     private readonly GetPortalScheduleHistoryHandler _scheduleHistory;
     private readonly GetPortalBalanceHandler _balance;
     private readonly GetPortalRepaymentsHandler _repayments;
+    private readonly GetPortalRepaymentAllocationHandler _allocation;
+    private readonly GetPortalReconciliationHandler _reconciliation;
     private readonly RhshfSettings _settings;
     private readonly ILogger<RhshfServicingController> _logger;
 
@@ -31,6 +34,8 @@ public class RhshfServicingController : ControllerBase
         GetPortalScheduleHistoryHandler scheduleHistory,
         GetPortalBalanceHandler balance,
         GetPortalRepaymentsHandler repayments,
+        GetPortalRepaymentAllocationHandler allocation,
+        GetPortalReconciliationHandler reconciliation,
         IOptions<RhshfSettings> settings,
         ILogger<RhshfServicingController> logger)
     {
@@ -39,6 +44,8 @@ public class RhshfServicingController : ControllerBase
         _scheduleHistory = scheduleHistory;
         _balance = balance;
         _repayments = repayments;
+        _allocation = allocation;
+        _reconciliation = reconciliation;
         _settings = settings.Value;
         _logger = logger;
     }
@@ -114,6 +121,41 @@ public class RhshfServicingController : ControllerBase
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
     public Task<IActionResult> Repayments(string reference, [FromQuery] string? facId, [FromQuery] int? cycle, CancellationToken ct) =>
         Answer("repayments", () => _repayments.Handle(new GetPortalRepaymentsQuery(new PortalServicingRequest(reference, facId ?? "", cycle)), ct));
+
+    /// <summary>How one repayment was split across the loan.</summary>
+    /// <remarks>
+    /// The allocation core banking made of one repayment: principal, interest, fees and penalties, the
+    /// amount it holds unapplied as overpayment, and where the money came from (`source` CASH or GRAIN;
+    /// `channel` such as STANDING_INSTRUCTION or TELLER). `eventId` is core banking's transaction id, as in
+    /// the repayments list, or the `eventId` of the REPAYMENT_CONFIRMED or REPAYMENT_REVERSED update the
+    /// portal was sent for it. A live repayment is shown as it stands now, after any re-allocation core
+    /// banking made (`adjustments` counts them); a reversed one as it was posted, with `reversed` true.
+    /// Same `facId` rule as the other reads: another FAC's case, an unknown case and an id that is not a
+    /// repayment on this loan are all 404.
+    /// </remarks>
+    [HttpGet("~/v1/credit-profiles/{reference}/repayments/{eventId}/allocation")]
+    [ProducesResponseType(typeof(PortalRepaymentAllocationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> RepaymentAllocation(string reference, string eventId, [FromQuery] string? facId, [FromQuery] int? cycle, CancellationToken ct) =>
+        Answer("repayment allocation", () => _allocation.Handle(
+            new GetPortalRepaymentAllocationQuery(new PortalServicingRequest(reference, facId ?? "", cycle), eventId), ct));
+
+    /// <summary>Whether the CRMS's record of the loan agrees with core banking's.</summary>
+    /// <remarks>
+    /// `reconciliationStatus` is CLEAN, MISMATCH, STALE (the last read is older than the bank's freshness
+    /// limit) or UNAVAILABLE (core banking could not be read), with `asOf`, `projectionVersion` and the
+    /// transaction `watermark` of the last read. Each difference still open is listed with its `type`
+    /// (for example DRAWN_PRINCIPAL_MISMATCH or DEBIT_WITHOUT_LOAN_POSTING), `severity`, the figure the
+    /// CRMS holds (`expected`), the figure core banking holds (`actual`) and when it was first found
+    /// (`openedAt`). Staff notes are not included. Same `facId` and 404 rules as the other reads.
+    /// </remarks>
+    [HttpGet("~/v1/credit-profiles/{reference}/reconciliation")]
+    [ProducesResponseType(typeof(PortalReconciliationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> Reconciliation(string reference, [FromQuery] string? facId, [FromQuery] int? cycle, CancellationToken ct) =>
+        Answer("reconciliation", () => _reconciliation.Handle(new GetPortalReconciliationQuery(new PortalServicingRequest(reference, facId ?? "", cycle)), ct));
 
     private async Task<IActionResult> Answer<T>(string what, Func<Task<PortalServicingResult<T>>> read)
     {

@@ -195,9 +195,11 @@ public class LoanServicingSyncTests
     public async Task A_failed_nightly_debit_is_recorded_once_and_changes_no_balance()
     {
         var h = new ServicingReadBackHarness(nameof(A_failed_nightly_debit_is_recorded_once_and_changes_no_balance), savings: 10m);
+        h.Sim.UtcNow = () => new DateTime(2026, 11, 30, 9, 0, 0, DateTimeKind.Utc);
         await h.ReadAsync();
         var before = h.Projections()[^1].TotalOutstanding;
-        h.Sim.RunStandingInstructions(new DateOnly(2026, 12, 1)); // within the read's look-back
+        h.Sim.UtcNow = () => new DateTime(2026, 12, 5, 9, 0, 0, DateTimeKind.Utc);
+        h.Sim.RunStandingInstructions(new DateOnly(2026, 12, 1)); // after the last day already read
 
         var first = await h.ReadAsync();
         var second = await h.ReadAsync();
@@ -312,14 +314,18 @@ public class LoanServicingSyncTests
     {
         var h = new ServicingReadBackHarness(nameof(Each_family_counts_its_own_versions_and_a_failed_debit_is_announced), savings: 10m);
         h.Switches.On.Add(FinancialSwitchNames.ServicingPortalEventsEnabled);
+        h.Sim.UtcNow = () => new DateTime(2026, 11, 30, 9, 0, 0, DateTimeKind.Utc);
         await h.ReadAsync();
+        h.Sim.UtcNow = () => new DateTime(2026, 12, 5, 9, 0, 0, DateTimeKind.Utc);
         h.Sim.RunStandingInstructions(new DateOnly(2026, 12, 1));
         await h.ReadAsync();
 
         var events = h.PortalEvents();
         var failed = Assert.Single(events, e => e.EventType == RhshfCallbackEventType.RepaymentDebitFailed);
         Assert.Equal(1, failed.FamilyVersion);
-        Assert.Equal([1], events.Where(e => e.Family == ServicingPortalEventFamily.Balance).Select(e => e.FamilyVersion));
+        // The balance moved with the days between the reads, so it has its own versions, counted apart.
+        var balance = events.Where(e => e.Family == ServicingPortalEventFamily.Balance).Select(e => e.FamilyVersion).ToList();
+        Assert.Equal(Enumerable.Range(1, balance.Count), balance);
         using var doc = JsonDocument.Parse(failed.PayloadJson);
         Assert.Contains("Insufficient", doc.RootElement.GetProperty("debitFailure").GetProperty("reason").GetString());
     }

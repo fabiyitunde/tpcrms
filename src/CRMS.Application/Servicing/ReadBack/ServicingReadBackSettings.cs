@@ -22,8 +22,10 @@ public class ServicingReadBackSettings
     /// (CRMS-LR-007 Dec 1). A repayment posted under it is shown as a grain offset, never as cash.</summary>
     public long? GrainOffsetPaymentTypeId { get; set; }
 
-    /// <summary>How many days of standing-instruction history each read looks back over for failed
-    /// nightly debits. A failure already recorded is not recorded again.</summary>
+    /// <summary>How many days of standing-instruction history the first read of a facility looks back
+    /// over for failed nightly debits. Later reads start from the last day already read without error
+    /// (the facility's DebitHistoryReadThrough), however long ago that was. A failure already recorded
+    /// is not recorded again.</summary>
     public int DebitFailureLookbackDays { get; set; } = 7;
 
     public TimeOnly ReconciliationTime =>

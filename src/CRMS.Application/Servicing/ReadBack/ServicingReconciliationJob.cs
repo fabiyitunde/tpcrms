@@ -107,18 +107,38 @@ public class ServicingReconciliationJob
     }
 }
 
-/// <summary>Admin: run a reconciliation now, outside the nightly schedule.</summary>
-public record RunServicingReconciliationCommand(string InitiatedBy) : IRequest<ApplicationResult<ServicingReconciliationRunDto?>>;
-
-public class RunServicingReconciliationHandler : IRequestHandler<RunServicingReconciliationCommand, ApplicationResult<ServicingReconciliationRunDto?>>
+/// <summary>What asking for a manual run came to.</summary>
+public enum ServicingRunLaunch
 {
-    private readonly ServicingReconciliationJob _job;
+    /// <summary>The run was handed to the background; it shows on the page as Running once it starts.</summary>
+    Started,
+    /// <summary>A run is already in progress, here or on the other server; nothing was started.</summary>
+    AlreadyRunning,
+}
 
-    public RunServicingReconciliationHandler(ServicingReconciliationJob job) => _job = job;
+/// <summary>
+/// Starts a manual reconciliation off the caller's thread, in its own scope (CRMS-LR-005, LR-010). A run
+/// reads every booked loan from core banking one at a time and can take minutes, so it never runs inside
+/// a Blazor circuit or a request. Refuses while another run is in progress.
+/// </summary>
+public interface IServicingReconciliationLauncher
+{
+    Task<ServicingRunLaunch> LaunchAsync(string initiatedBy, CancellationToken ct = default);
 
-    public async Task<ApplicationResult<ServicingReconciliationRunDto?>> Handle(RunServicingReconciliationCommand request, CancellationToken ct = default)
-    {
-        var run = await _job.RunAsync(ServicingReconciliationTrigger.Manual, null, request.InitiatedBy, ct);
-        return ApplicationResult<ServicingReconciliationRunDto?>.Success(run is null ? null : ServicingReconciliationRunDto.From(run));
-    }
+    /// <summary>True while a manual run started by this server has not finished.</summary>
+    bool IsRunningHere { get; }
+}
+
+/// <summary>Admin: run a reconciliation now, outside the nightly schedule. Returns as soon as the run is
+/// handed to the background.</summary>
+public record RunServicingReconciliationCommand(string InitiatedBy) : IRequest<ApplicationResult<ServicingRunLaunch>>;
+
+public class RunServicingReconciliationHandler : IRequestHandler<RunServicingReconciliationCommand, ApplicationResult<ServicingRunLaunch>>
+{
+    private readonly IServicingReconciliationLauncher _launcher;
+
+    public RunServicingReconciliationHandler(IServicingReconciliationLauncher launcher) => _launcher = launcher;
+
+    public async Task<ApplicationResult<ServicingRunLaunch>> Handle(RunServicingReconciliationCommand request, CancellationToken ct = default) =>
+        ApplicationResult<ServicingRunLaunch>.Success(await _launcher.LaunchAsync(request.InitiatedBy, ct));
 }

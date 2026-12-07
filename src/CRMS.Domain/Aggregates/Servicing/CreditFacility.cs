@@ -85,7 +85,18 @@ public class CreditFacility : AggregateRoot
 
     /// <summary>The bank day core banking first held the loan.</summary>
     public DateOnly? BookingDate { get; private set; }
+    /// <summary>Core banking's disbursement date: the day its interest and schedule run from. Only when
+    /// core banking gave none is it the bank day the CRMS recorded the disbursement, and then
+    /// <see cref="DisbursementDateFromCoreBanking"/> is false.</summary>
     public DateOnly? DisbursementDate { get; private set; }
+    /// <summary>True when <see cref="DisbursementDate"/> is core banking's own date; false when core
+    /// banking gave none and the CRMS's bank day stands in; null until disbursed.</summary>
+    public bool? DisbursementDateFromCoreBanking { get; private set; }
+
+    /// <summary>The last bank day whose standing-instruction history was read for this loan without error
+    /// (CRMS-LR-005): the next read starts from it, so a failed debit is still found after the job
+    /// was down for longer than the first-read window.</summary>
+    public DateOnly? DebitHistoryReadThrough { get; private set; }
 
     public CreditFacilityStatus Status { get; private set; }
     public DateTime UpdatedAt { get; private set; }
@@ -208,7 +219,11 @@ public class CreditFacility : AggregateRoot
                 case FacilityBookingOutcome.Disbursed:
                 case FacilityBookingOutcome.BackFilled:
                     Status = CreditFacilityStatus.Active;
-                    DisbursementDate ??= details.DisbursedOn is { } on ? on : BankDate(at);
+                    if (DisbursementDate is null)
+                    {
+                        DisbursementDate = details.DisbursedOn ?? BankDate(at);
+                        DisbursementDateFromCoreBanking = details.DisbursedOn is not null;
+                    }
                     DrawnPrincipal ??= details.Principal ?? BookedPrincipal ?? ApprovedAmount;
                     BookedPrincipal ??= DrawnPrincipal;
                     BookingDate ??= DisbursementDate;
@@ -259,6 +274,18 @@ public class CreditFacility : AggregateRoot
         Status = CreditFacilityStatus.Settled;
         Touch();
         return true;
+    }
+
+    /// <summary>
+    /// Records that the standing-instruction history was read without error up to <paramref name="through"/>.
+    /// Never moves back. Not a change to the loan, so the facility's version is left alone and a booking
+    /// recorded at the same moment is not refused because of it.
+    /// </summary>
+    public void RecordDebitHistoryRead(DateOnly through)
+    {
+        if (DebitHistoryReadThrough is { } held && held >= through)
+            return;
+        DebitHistoryReadThrough = through;
     }
 
     private void Touch()
