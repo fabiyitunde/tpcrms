@@ -466,6 +466,9 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.SubmitServicingPolicyVersionHandler>();
         services.AddScoped<Application.Servicing.ApproveServicingPolicyVersionHandler>();
         services.AddScoped<Application.Servicing.RejectServicingPolicyVersionHandler>();
+        // Whether the one-booking-per-cycle index on RH-SHF bookings is in place (CRMSQA#7).
+        services.AddScoped<Application.Servicing.IRhshfBookingGuardProbe, Persistence.Repositories.Servicing.RhshfBookingGuardProbe>();
+        services.AddScoped<Application.Servicing.GetRhshfBookingGuardStatusHandler>();
         services.AddScoped<Application.CreditCheck.QueueStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckStatusHandler>();

@@ -109,6 +109,10 @@ using (var scope = app.Services.CreateScope())
         await CRMS.Infrastructure.Persistence.BillingSeeder.SeedManagerAsync(db, app.Configuration, passwordHasher, seedLogger);
         startupLogger.LogInformation("Seeding complete.");
 
+        // The RH-SHF one-booking-per-cycle index is skipped by its migration when duplicates already exist.
+        await CRMS.Application.Servicing.RhshfBookingGuardStartupCheck.LogAsync(
+            scope.ServiceProvider.GetRequiredService<CRMS.Application.Servicing.IRhshfBookingGuardProbe>(), startupLogger);
+
         if (app.Environment.IsDevelopment())
             await ComprehensiveDataSeeder.SeedComprehensiveDataAsync(db, seedLogger, passwordHasher);
     }

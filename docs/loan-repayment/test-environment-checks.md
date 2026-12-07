@@ -1,0 +1,352 @@
+# Loan repayment wave A: checks on the TEST environment
+
+The real-MySQL tests (`tests/CRMS.Infrastructure.Tests/RealDb`) need Docker, which cannot run on the
+development laptop. They stay in the code, compile, and skip unless `CRMS_REALDB_TESTS=1` is set. The
+guards they would prove are checked here instead, on TEST, after each deploy of the
+`loan-repayment` work.
+
+Every SQL statement below is **read-only** (`SELECT` / `SHOW`). Run them against the TEST database
+only. The one exception, creating the booking index by hand in check A, is marked and is additive.
+
+Covers CRMSQA#7, #9, #24 (CRMS-LR-001..020): FIX-02, FIX-03, BK-06, BK-07, INV-01, INV-03, INV-04,
+SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033).
+
+## Before you start
+
+- Two staff logins with the **DisbursementOfficer** role (or one DisbursementOfficer and one
+  SystemAdmin), two logins that can approve financial controls (SystemAdmin or RiskManager, different
+  people), and a corporate Loan Officer / Operations login.
+- Two different browsers (or one normal and one private window) so the two people have separate
+  sessions.
+- Click through the menu. Do not paste page addresses: a pasted address on a signed-in page lands
+  on the dashboard.
+- Settings on TEST (`/opt/crms/.env`) that some checks need, all off by default:
+  `Servicing__CorporateConditionsPrecedentGate=true` (check F),
+  `Servicing__ClaimStageBeforeBooking=true` (check F, booking half).
+- Switches in **Administration > Financial Controls** that some checks need: `ServicingReadBackEnabled`
+  (check C, Repayments tab), `ServicingReconciliationEnabled` (check C, Run now),
+  `ServicingPortalEventsEnabled` (check D).
+
+Record the result of each check (pass / fail, date, who) in the QA issue it belongs to.
+
+---
+
+## A. The migrations ran, and whether the booking index exists
+
+**SQL**
+
+```sql
+SELECT MigrationId, ProductVersion
+FROM __EFMigrationsHistory
+WHERE MigrationId LIKE '%LoanRepaymentWaveA%'
+ORDER BY MigrationId;
+```
+
+Expected: `20261205054146_LoanRepaymentWaveA1`, `20261205063056_LoanRepaymentWaveA2`, and
+`..._LoanRepaymentWaveA3` if the deployed build carries it. One row each.
+
+```sql
+SHOW INDEX FROM RhshfDisbursements WHERE Key_name = 'IX_RhshfDisbursements_Profile_BookedCycle';
+```
+
+Expected: two rows (`RhshfCreditProfileId` seq 1, `BookedCycleNumber` seq 2), `Non_unique = 0`.
+
+**If the index is missing**, the migration found cases that already hold two Booked rows for one
+cycle and left the index out rather than fail the deploy or change the data. Find them:
+
+```sql
+SELECT d.RhshfCreditProfileId, p.Reference, d.CycleNumber, COUNT(*) AS BookedRows,
+       GROUP_CONCAT(d.FineractLoanAccountNumber ORDER BY d.BookedAt) AS LoanAccounts,
+       GROUP_CONCAT(d.Id ORDER BY d.BookedAt) AS DisbursementIds
+FROM RhshfDisbursements d
+LEFT JOIN RhshfCreditProfiles p ON p.Id = d.RhshfCreditProfileId
+WHERE d.Status = 'Booked'
+GROUP BY d.RhshfCreditProfileId, p.Reference, d.CycleNumber
+HAVING COUNT(*) > 1;
+```
+
+The same cases appear in the startup log (`Duplicate RH-SHF bookings found; ...` with the profile
+ids) and at the top of **Administration > Financial Controls** in a red box. Which record stands is
+for the bank to decide against Core Banking; no deploy changes those rows. Once the query above
+returns no rows, create the index by hand (additive, the only non-read statement in this document):
+
+```sql
+CREATE UNIQUE INDEX `IX_RhshfDisbursements_Profile_BookedCycle`
+    ON `RhshfDisbursements` (`RhshfCreditProfileId`, `BookedCycleNumber`);
+```
+
+Then restart the intranet: the warning on Financial Controls goes away.
+
+**Which steps ran, if a migration stopped partway.** MySQL cannot roll back table changes, so a
+stopped migration leaves the steps it reached. These show what is there:
+
+```sql
+SELECT TABLE_NAME FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME IN ('CreditFacilities','FinancialSwitches','FinancialSwitchChanges','ServicingPolicyVersions',
+                     'FacilityBookingAttempts','LoanBalanceProjections','LoanFinancialEvents','ServicingDebitFailures',
+                     'ServicingPortalEvents','ServicingReconciliationExceptions','ServicingReconciliationRuns');
+
+SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE()
+  AND ((TABLE_NAME = 'RhshfDisbursements' AND COLUMN_NAME IN ('CoreBankingDisbursedOn','BookedCycleNumber'))
+    OR (TABLE_NAME = 'OfferLetters' AND COLUMN_NAME IN ('KfsStoragePath','ScheduleStoragePath'))
+    OR (TABLE_NAME = 'LoanApplications' AND COLUMN_NAME IN ('CoreBankingBookingClaimedAt','CoreBankingBookingClaimedByUserId'))
+    OR (TABLE_NAME = 'RhshfCallbackAttempts' AND COLUMN_NAME = 'ServicingPortalEventId'));
+```
+
+Expected after a complete deploy: all 11 tables and all 8 columns. If some are missing and the
+history row is too, the migration stopped partway: finish the missing steps from the migration file
+by hand, then add its `__EFMigrationsHistory` row. Never drop a table that holds rows.
+
+---
+
+## B. Two officers booking one RH-SHF case together: one booking (FIX-02, BK-06, BK-07)
+
+**Set-up.** An RH-SHF case at the Disbursement stage, with the **Book Disbursement** button showing.
+Note its reference (e.g. `RHSHF-...`).
+
+**Click-through**
+
+1. Officer 1, browser 1: **RH-SHF** in the menu, open the case, click **Book Disbursement**. The
+   modal opens. Do not confirm yet.
+2. Officer 2, browser 2: open the same case the same way and click **Book Disbursement**. Do not
+   confirm yet.
+3. Click **Book Disbursement** in the modal footer in both browsers as close together as you can
+   (one person with a hand on each mouse, or count down together).
+
+**Expected on screen.** Both officers see success (the second is told about the booking the first
+made, since Core Banking hands both the same loan), or the second sees an error saying the case is
+already booked. Neither sees two loans. After a refresh, the Disbursement tab shows one Booked row
+for this cycle.
+
+**SQL**
+
+```sql
+SELECT d.CycleNumber, d.Status, d.FineractLoanId, d.FineractLoanAccountNumber, d.BookedAt
+FROM RhshfDisbursements d
+JOIN RhshfCreditProfiles p ON p.Id = d.RhshfCreditProfileId
+WHERE p.Reference = '<the case reference>'
+ORDER BY d.BookedAt;
+```
+
+Expected: exactly one `Booked` row for the current cycle (any `Failed` rows are attempts and may
+repeat).
+
+```sql
+SELECT FacilityReference, Track, SourceId, Cycle, CbsLoanId, Status
+FROM CreditFacilities
+WHERE SourceReference = '<the case reference>';
+```
+
+Expected: one row for the cycle (the facility record, CRMS-LR-003).
+
+Also check the RH-SHF portal callback log (Diagnostics or `RhshfCallbackAttempts`) shows one
+booked notice for the case, not two.
+
+If check A found the index missing, this race can still record twice: that is what the warning on
+Financial Controls says. Run check B only after the index exists.
+
+---
+
+## C. Refresh from core banking and Run now together: no duplicate events (INV-03, INV-04, AC-07, AC-12)
+
+**Set-up.** A booked facility (corporate, NAMP or RH-SHF) with at least one repayment in Core
+Banking. `ServicingReadBackEnabled` and `ServicingReconciliationEnabled` on.
+
+**Click-through**
+
+1. Browser 1: open the case, click the **Repayments** tab. Keep the **Refresh from core banking**
+   button in view.
+2. Browser 2 (an approver login): **Servicing Reconciliation** in the menu. Keep **Run now** in view.
+3. Click **Refresh from core banking** and **Run now** at the same moment.
+4. When both finish, click **Refresh from core banking** once more on its own.
+
+**Expected on screen.** The Repayments tab lists each Core Banking transaction once. The run shows
+as Completed on Servicing Reconciliation (or one of the two reports it was already running).
+
+**SQL**
+
+```sql
+SELECT FacilityId, CbsTransactionId, Revision, COUNT(*) AS Copies
+FROM LoanFinancialEvents
+GROUP BY FacilityId, CbsTransactionId, Revision
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows.
+
+```sql
+SELECT FacilityId, ProjectionVersion, COUNT(*) AS Copies
+FROM LoanBalanceProjections
+GROUP BY FacilityId, ProjectionVersion
+HAVING COUNT(*) > 1;
+
+SELECT HistoryKey, COUNT(*) AS Copies
+FROM ServicingDebitFailures
+GROUP BY HistoryKey
+HAVING COUNT(*) > 1;
+
+SELECT ScheduledFor, COUNT(*) AS Runs
+FROM ServicingReconciliationRuns
+WHERE ScheduledFor IS NOT NULL
+GROUP BY ScheduledFor
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows from any of them.
+
+```sql
+SHOW INDEX FROM LoanFinancialEvents WHERE Key_name = 'IX_LoanFinancialEvents_FacilityId_CbsTransactionId_Revision';
+```
+
+Expected: three rows, `Non_unique = 0`.
+
+---
+
+## D. Portal servicing events: no duplicates
+
+**Set-up.** `ServicingPortalEventsEnabled` on; after check C has run on an RH-SHF facility.
+
+**SQL**
+
+```sql
+SELECT DedupKey, COUNT(*) AS Copies
+FROM ServicingPortalEvents
+GROUP BY DedupKey
+HAVING COUNT(*) > 1;
+
+SELECT FacilityId, Family, FamilyVersion, COUNT(*) AS Copies
+FROM ServicingPortalEvents
+GROUP BY FacilityId, Family, FamilyVersion
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows from either.
+
+```sql
+SHOW INDEX FROM ServicingPortalEvents
+WHERE Key_name IN ('IX_ServicingPortalEvents_DedupKey', 'IX_ServicingPortalEvents_FacilityId_Family_FamilyVersion');
+```
+
+Expected: both indexes, `Non_unique = 0`.
+
+---
+
+## E. One facility per track, source and cycle (SEC-06, INV-01, CP-13)
+
+**SQL**
+
+```sql
+SELECT Track, SourceId, Cycle, COUNT(*) AS Copies
+FROM CreditFacilities
+GROUP BY Track, SourceId, Cycle
+HAVING COUNT(*) > 1;
+
+SELECT FacilityReference, COUNT(*) AS Copies
+FROM CreditFacilities
+GROUP BY FacilityReference
+HAVING COUNT(*) > 1;
+
+SELECT CbsLoanId, COUNT(*) AS Copies
+FROM CreditFacilities
+WHERE CbsLoanId IS NOT NULL
+GROUP BY CbsLoanId
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows from any of them.
+
+```sql
+SELECT FacilityReference, ApprovedAmount, FacilityLimit, BookedPrincipal, DrawnPrincipal
+FROM CreditFacilities
+ORDER BY CreatedAt DESC
+LIMIT 20;
+```
+
+Expected (INV-01): the approved amount and the booked principal are separate columns; for RH-SHF
+the booked principal is what Core Banking booked, not copied from the approved EOP value.
+
+---
+
+## F. Corporate: an unmet mandatory condition precedent refuses acceptance and booking (FIX-03)
+
+**Set-up.** `Servicing__CorporateConditionsPrecedentGate=true` on TEST. A corporate application at
+Offer Generated whose disbursement checklist has a mandatory **condition precedent** still pending
+(neither satisfied nor waived).
+
+**Click-through**
+
+1. **Applications**, open the application, click **Record Customer Acceptance**, fill the form with
+   the signed offer and KFS uploaded, click **Confirm Acceptance**.
+   Expected: refused with "The following mandatory conditions precedent are unresolved: ..." naming
+   the condition. The status stays Offer Generated.
+2. Satisfy or waive the condition on the checklist, then repeat step 1. Expected: accepted.
+3. For the booking half, take an application already at Disbursement, set one mandatory condition
+   precedent back to pending if the checklist allows it (or use one accepted before the switch was
+   on), click **Disburse Loan** and confirm.
+   Expected: refused with "... unresolved: ... Nothing has been sent to Core Banking." and no new
+   loan in Core Banking.
+
+**SQL**
+
+```sql
+SELECT ApplicationNumber, Status, OfferAcceptedAt, CoreBankingBookingClaimedAt, CoreBankingBookingClaimedByUserId
+FROM LoanApplications
+WHERE ApplicationNumber = '<the application number>';
+```
+
+Expected after step 1: `OfferAcceptedAt` null. After step 3: `CoreBankingBookingClaimedAt` null
+(nothing held) and no `CreditFacilities` row with `Track = 'Corporate'` for this application.
+
+---
+
+## G. Two people approving one switch change apply it once (CRMS-LR-020 UAT-033)
+
+**Set-up.** Three approver logins: A (asks), B and C (approve). Pick a switch that has no effect on
+TEST today, e.g. `MixedRepaymentEnabled`.
+
+**Click-through**
+
+1. A: **Administration > Financial Controls**, on the switch click **Request a change**, Turn on,
+   give an approval reference and reason, **Send for approval**.
+2. B and C, each in their own browser: open **Financial Controls**. Both see "Waiting for approval".
+3. B and C click **Approve** at the same moment.
+
+**Expected on screen.** One sees "Approved."; the other sees a message that the request was already
+decided (or changed), and after the page re-reads, both see the switch On with one approver named.
+
+**SQL**
+
+```sql
+SELECT s.Name, s.IsOn, s.Revision, s.ActivatedByName
+FROM FinancialSwitches s
+WHERE s.Name = 'MixedRepaymentEnabled';
+
+SELECT c.Action, c.ActorName, c.Revision, c.OccurredAt
+FROM FinancialSwitchChanges c
+JOIN FinancialSwitches s ON s.Id = c.FinancialSwitchId
+WHERE s.Name = 'MixedRepaymentEnabled'
+ORDER BY c.OccurredAt DESC
+LIMIT 5;
+
+SELECT FinancialSwitchId, Revision, COUNT(*) AS Copies
+FROM FinancialSwitchChanges
+GROUP BY FinancialSwitchId, Revision
+HAVING COUNT(*) > 1;
+```
+
+Expected: one `Approved` row after the `Requested` row, its revision equal to the switch's, and no
+rows from the last query. Then turn the switch back off the same way (A asks, B approves).
+
+The same applies to a servicing policy (**Servicing policy** tab): two makers proposing at the same
+moment get versions that never collide:
+
+```sql
+SELECT `Key`, Version, COUNT(*) AS Copies
+FROM ServicingPolicyVersions
+GROUP BY `Key`, Version
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows.

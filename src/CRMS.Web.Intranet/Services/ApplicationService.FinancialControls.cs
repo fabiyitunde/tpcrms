@@ -28,6 +28,22 @@ public partial class ApplicationService
         }
     }
 
+    /// <summary>The RH-SHF one-booking-per-cycle guard (CRMSQA#7); null when it could not be read.</summary>
+    public async Task<RhshfBookingGuardStatus?> GetRhshfBookingGuardStatusAsync()
+    {
+        try
+        {
+            using var scope = _sp.CreateScope();
+            var result = await scope.ServiceProvider.GetRequiredService<GetRhshfBookingGuardStatusHandler>().Handle(new GetRhshfBookingGuardStatusQuery());
+            return result.Data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking the RH-SHF booking guard");
+            return null;
+        }
+    }
+
     public Task<ApiResponse> RequestFinancialSwitchChangeAsync(string name, bool turnOn, string? programmeScope, string? productScope,
         string? approvalReference, string reason) =>
         RunControlAsync<RequestFinancialSwitchChangeHandler>("requesting a switch change", (handler, user) =>
