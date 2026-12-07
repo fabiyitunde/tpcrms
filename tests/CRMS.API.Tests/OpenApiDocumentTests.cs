@@ -251,6 +251,7 @@ public class OpenApiDocumentTests : IAsyncLifetime
     private static readonly HashSet<string> Bodiless =
     [
         "POST /api/v1/Auth/logout",
+        "POST /api/crms/cash/lines/{lineId}/put-forward",
         "POST /api/Committee/{id}/start-voting",
         "POST /api/Committee/{id}/close",
         "POST /api/v1/financial-statements/{id}/submit",
