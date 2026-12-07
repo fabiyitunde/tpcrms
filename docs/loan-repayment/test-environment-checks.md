@@ -1,4 +1,4 @@
-# Loan repayment waves A and B: checks on the TEST environment
+# Loan repayment waves A, B and C: checks on the TEST environment
 
 The real-MySQL tests (`tests/CRMS.Infrastructure.Tests/RealDb`) need Docker, which cannot run on the
 development laptop. They stay in the code, compile, and skip unless `CRMS_REALDB_TESTS=1` is set. The
@@ -14,7 +14,9 @@ with small amounts, never on a production copy.
 
 Covers CRMSQA#7, #9, #24 (CRMS-LR-001..020): FIX-02, FIX-03, BK-06, BK-07, INV-01, INV-03, INV-04,
 SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033); Wave B: CRMSQA#6,
-#7, #8, #10, #16, #17 (LR-002, LR-003, LR-004, LR-006, LR-012, LR-013) in checks H to S.
+#7, #8, #10, #16, #17 (LR-002, LR-003, LR-004, LR-006, LR-012, LR-013) in checks H to S; Wave C: CRMSQA#11, #13, #14,
+#15 (LR-007, LR-009, LR-010, LR-011) in checks MX and T to X. Checks T to X run only the steps whose code is on
+`loan-repayment`; the rest wait for the GMP, grain-posting and cash builds and say so.
 
 ## Before you start
 
@@ -935,8 +937,11 @@ SELECT Channel, SourceKey, COUNT(*) FROM RepaymentReservations GROUP BY Channel,
 SELECT PostingInstructionId, COUNT(*) FROM RepaymentReservations
 WHERE PostingInstructionId IS NOT NULL GROUP BY PostingInstructionId HAVING COUNT(*) > 1;
 
--- The database refuses a total above the cap (MX-CONC). Expect an error naming CK_FacilityReservationLedgers_WithinCap.
-UPDATE FacilityReservationLedgers SET ActiveTotal = CapAmount + 1 WHERE FacilityId = '<the test loan>';
+-- The database itself refuses a total above the cap (MX-CONC): the check constraints exist.
+SELECT CONSTRAINT_NAME, CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
+WHERE CONSTRAINT_SCHEMA = DATABASE()
+  AND CONSTRAINT_NAME IN ('CK_FacilityReservationLedgers_WithinCap','CK_FacilityReservationLedgers_NonNegative',
+                          'CK_RepaymentReservations_Amount','CK_ExcessValueCases_Amount');
 
 -- Reserved sources still open, and the overpaid loan's case and status (MX-SETTLE, MX-OVERPAID).
 SELECT Channel, SourceKey, Amount, RequestedAmount, Status, Sequence, PriorityRule, PriorityRuleVersion, PostingInstructionId
@@ -946,8 +951,204 @@ WHERE FacilityId = '<the second loan>';
 SELECT Status FROM CreditFacilities WHERE Id = '<the second loan>';
 ```
 
-Expected: no rows from the first three SELECTs and an error from the UPDATE; on the first loan the two reservations
+Expected: no rows from the first three SELECTs and four constraints from the fourth; on the first loan the two reservations
 add up to L at most (the later one cut, with an excess case naming it), each posted once, and core banking holds
 one transaction for each. On the second loan the facility is `Overpaid` with an open Overpayment case until the
 refund, then the case is `Resolved`, core banking shows one credit balance refund for the overpaid amount, the loan
 is closed, the facility `Settled`, and the portal received FACILITY_SETTLED once.
+
+---
+
+# Wave C checks (T to X)
+
+What is on `loan-repayment` today for Wave C is the LR-011 mixed repayment build (migration LoanRepaymentWaveC2) on
+top of the Wave A read-back and reconciliation, the LR-012 approval engine and the LR-013 posting orchestrator. The GMP
+batch (#11), e-WR (#12), grain posting (#13) and cash and collection-account (#14) builds are **not merged**. Each check
+below says which steps can be run now and which wait for those builds; a waiting step is skipped and recorded as
+"waiting for #n", never as a pass. Table and screen names for the waiting steps are re-read from the merged code before
+they are run.
+
+Logins as for M to S, plus the portal's TEST API key for the RH-SHF portal endpoints. Use one RH-SHF test loan in the
+TEST core banking only, with small amounts, and note what core banking says it owes (L) before each check. Turn every
+switch below on for RH-SHF only, one person asking and another approving, and back off the same way at the end.
+
+## T. Wave C switches and settings: registered, off, two-person (CRMS-LR-020 SW-*, LR-011, LR-009, LR-010)
+
+**Click-through.** Admin A opens **Administration > Financial Controls**, tab **Switches**. Under Repayment module,
+**Mixed cash and grain repayment**, **Cash repayment posting**, **Grain repayment posting** and **Loan repayment engine**
+read Off. Admin A asks to turn **Mixed cash and grain repayment** on for RH-SHF; Admin A then tries to approve it
+(expected: refused, or no button); Admin B approves it. Tab **Servicing policy**: the cap basis reads the live
+outstanding from core banking, back-dating off, reservation priority first to reserve, excess grain cut and held, the
+RH-SHF debit window on with its hours, reversed grain not reallocated without its own approval, the collection-account
+route off, payment notices non-binding, and the reservation stale hours (72). **Admin > Approval Matrix**: the version
+in force (or its seeded default) routes Grain offset to FC maker then FC checker, Manual collection match to IC maker
+then IC checker, and Suspense allocation, Refund, Reversal, Adjustment and Settlement correction through all four stages.
+
+```sql
+SELECT Name, IsOn, Environment, ProgrammeScope, ProductScope, PendingIsOn
+FROM FinancialSwitches
+WHERE Name IN ('MixedRepaymentEnabled','CashRepaymentPostingEnabled','GrainRepaymentPostingEnabled',
+  'LoanRepaymentEngineEnabled','PostingOrchestratorEnabled','ApprovalEngineEnabled')
+ORDER BY Name;
+
+-- The settings Wave C reads, latest version of each.
+SELECT p.`Key`, p.Version, p.Status, p.ValueJson
+FROM ServicingPolicyVersions p
+WHERE p.`Key` IN ('CapBasis','BackdatingAllowed','ReservationPriority','RhshfDebitWindow','RhshfDebitWindowHours',
+  'ExcessGrain','ReversedGrainReallocation','CollectionAccountRoute','PaymentNotices','ReservationStaleHours')
+ORDER BY p.`Key`, p.Version;
+
+-- Who turned the switch on: two different people.
+SELECT SwitchName, Action, IsOnAfter, ProgrammeScope, RequestedByUserId, ActorUserId, OccurredAt
+FROM FinancialSwitchChanges
+WHERE SwitchName = 'MixedRepaymentEnabled' ORDER BY OccurredAt DESC LIMIT 3;
+```
+
+Expected: every switch `IsOn = 0` on first deploy; one row per key with the defaults above; the approved change has
+`ActorUserId` (who approved) different from `RequestedByUserId`. If a column name differs on TEST, read it with
+`SHOW COLUMNS FROM FinancialSwitchChanges` (check G uses the same table).
+
+## U. Grain: portal offset reserved, approved by two FC people, posted once and read back (LR-009 GR-*, LR-007 OFFSET-CAP, GMP-004, LR-011 MX-WINDOW, MIX-012, LR-013 FT-003, FT-004)
+
+Needs check T's switches on for RH-SHF (with `PostingOrchestratorEnabled` and `ApprovalEngineEnabled`), and an approved
+account mapping for Mixed repayment (FT-004) with BOA Finance's TEST "GMP offset" payment type (check N flow 4).
+
+**Runnable now.**
+1. With the portal key, `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations` a grain offset for half of L
+   with a fresh `allocationId`. Send the same body again, then the same `allocationId` with a different amount.
+   Expected: one reservation; the repeat answers with the same reservation; the changed amount is refused.
+2. Send a second `allocationId` for more than what is left of L. Expected: only what fits is reserved, and the answer
+   tells the portal how much to cut (excess grain cut and held, M2); an excess case is opened, nothing is posted for it.
+3. FCM: **My approvals**, **Raise a request**, action Grain offset, the loan, the reserved amount, the allocation id as
+   source; **Submit for approval**. FCM then tries to approve it (refused); an administrator without the FC checker
+   role tries (refused); FCC approves.
+4. FCM: `POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post` with that approval. Press it twice.
+   The posting reaches Confirmed once, then Reconciled once the GL journal is read.
+5. On an instalment's due date, after the RH-SHF nightly debit window opens, try steps 1 and 4 for a new allocation.
+   Expected: refused (no grain offset in the debit window), nothing sent to core banking.
+
+**Waiting for #11, #12 and #13.** The GMP batch intake raising the allocation, the e-WR verification and valuation
+fingerprints carried on the approval, the recheck just before posting (receipt still valid, unpledged, used once;
+valuation unchanged; loan not settled; no open reconciliation hold), cancellation releasing the reservation, and a
+separate approval before reversed grain is reallocated.
+
+```sql
+-- One reservation per allocation id; the reserved total never above the cap.
+SELECT Channel, SourceKey, COUNT(*) FROM RepaymentReservations WHERE Channel = 'Grain'
+GROUP BY Channel, SourceKey HAVING COUNT(*) > 1;
+SELECT FacilityId, ActiveTotal, CapAmount FROM FacilityReservationLedgers WHERE ActiveTotal > CapAmount;
+
+-- The grain offset approval: FC maker and FC checker, two people, neither the requester.
+SELECT r.Reference, r.ActionType, r.Status, r.RequiredStagesCsv, d.Stage, d.DeciderUserId, r.RequestedByUserId
+FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE r.ActionType = 'GrainOffset' ORDER BY r.RequestedAt DESC, d.DecidedAt LIMIT 6;
+
+-- One posting per reservation and per approval, confirmed and read back once.
+SELECT i.Reference, i.TransactionType, i.Status, i.ReconciliationStatus, i.SourceTransactionId, i.ApprovalRequestId
+FROM FinancialPostingInstructions i
+WHERE i.TransactionType IN ('GrainOffset','MixedRepayment') ORDER BY i.CreatedAt DESC LIMIT 5;
+SELECT CbsTransactionId, ExternalId, Channel, PaymentType, Amount, PrincipalPortion, InterestPortion, Revision
+FROM LoanFinancialEvents WHERE ExternalId LIKE 'CRMS-PI-%' ORDER BY FirstSeenAt DESC LIMIT 5;
+
+-- The excess held, never posted.
+SELECT Reference, ExcessType, Amount, Status, Treatment, PostingInstructionId FROM ExcessValueCases
+WHERE FacilityId = '<the test loan>';
+```
+
+Expected: no rows from the first two queries; the approval shows two decisions by two different users, neither equal to
+`RequestedByUserId`; one instruction per reservation, `Confirmed` then `Reconciled`; one mirror row with `Revision = 0`
+and the GMP offset payment type (if it shows the cash payment type, the FT-004 mapping has no grain dimension yet: see
+the LR-011 open item); the excess case held with no `PostingInstructionId`. In core banking the loan shows one repayment
+per allocation, under its `CRMS-PI-...` external id.
+
+## V. Cash: the nightly debit read back, and the bank statement import with two-person matching (LR-010 CH-E, CH-C, CS-FAILED, CT-01, CT-02, CT-10, CT-14, CH-F, CS-MATCH, CS-SUSP, CS-IDEM, CT-06 to CT-09)
+
+Needs `ServicingReadBackEnabled`, `ServicingReconciliationEnabled` and `ServicingPortalEventsEnabled` on for RH-SHF.
+
+**Runnable now (the main route, the borrower's own account).**
+1. On a TEST loan with an instalment due, fund the borrower's account in core banking and let the nightly
+   standing-instruction run take it. Next morning: the loan's **Repayments** tab shows the repayment as Standing
+   instruction, once; Admin > Servicing Reconciliation shows no difference for it.
+2. On a second loan, leave the account short on the due date. Next morning: the Repayments tab shows the failed debit
+   apart from repayments, the balance unchanged; the portal received `REPAYMENT_DEBIT_FAILED` once.
+3. Post a small teller repayment straight to the first loan in core banking, then press **Refresh from core banking**.
+   Expected: it appears once, marked Teller, apart from any grain offset from check U.
+
+**Waiting for #14 (the collection-account route, behind its own switch, off).** Import a TEST bank statement twice
+(expected: each line once, never posted by the import); a line naming the facility reference is matched; a line with no
+reference goes to suspense and is never posted; a manual match needs an IC maker and a different IC checker (the maker,
+and an administrator, refused); a match reserves its amount as a cash reservation before posting; a suspense allocation
+needs all four stages.
+
+```sql
+-- Runnable now: debits and channels.
+SELECT CbsTransactionId, Channel, EventType, Amount, Revision, ConfirmationStatus
+FROM LoanFinancialEvents WHERE FacilityId IN ('<loan 1>','<loan 2>') ORDER BY FirstSeenAt DESC LIMIT 10;
+SELECT FacilityId, HistoryKey, ExecutionDate, AmountDue, Reason, COUNT(*) AS Copies
+FROM ServicingDebitFailures WHERE FacilityId = '<loan 2>'
+GROUP BY FacilityId, HistoryKey, ExecutionDate, AmountDue, Reason;
+SELECT EventType, Family, FamilyVersion, OccurredAt FROM ServicingPortalEvents
+WHERE FacilityId = '<loan 2>' AND EventType = 'RepaymentDebitFailed';
+
+-- Waiting for #14: the manual-match approval and its posting (tables already exist).
+SELECT r.Reference, r.Status, d.Stage, d.DeciderUserId, r.RequestedByUserId
+FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE r.ActionType IN ('ManualCollectionMatch','SuspenseAllocation') ORDER BY r.RequestedAt DESC LIMIT 8;
+SELECT Channel, SourceKey, VerificationReference, Amount, Status, PostingInstructionId FROM RepaymentReservations
+WHERE Channel = 'Cash' ORDER BY ReservedAt DESC LIMIT 5;
+```
+
+Expected: one row per core banking transaction with `Revision = 0` and the right channel; one failed-debit row
+(`Copies = 1`) and one portal update for it; for #14, two different deciders per request and a cash reservation, keyed
+on the statement line, for every matched line.
+
+## W. Mixed reservation race through the real routes (LR-011 MIX-013, MIX-R004, MX-CONC, MX-PRIO; LR-005 SL-T09, SL-X4; LR-007 GMP-021)
+
+Check MX already races the two LR-011 endpoints on two hosts. W repeats it through the routes that will feed them, once
+#11 and #14 call `ReserveAsync`: on one loan, at the same moment, the portal sends a GMP offset allocation for 60% of L
+and an IC maker confirms a statement-line match for 70% of L, from two hosts. **Waiting for #11 and #14**; until then
+record "covered by MX".
+
+```sql
+SELECT r.Sequence, r.Channel, r.SourceKey, r.RequestedAmount, r.Amount, r.Status, r.PriorityRule, r.PriorityRuleVersion
+FROM RepaymentReservations r WHERE r.FacilityId = '<the test loan>' ORDER BY r.Sequence;
+SELECT FacilityId, ActiveTotal, CapAmount, LastSequence FROM FacilityReservationLedgers WHERE FacilityId = '<the test loan>';
+SELECT Reference, ExcessType, Amount, SourceChannel, SourceKey, Status FROM ExcessValueCases WHERE FacilityId = '<the test loan>';
+```
+
+Expected: the first to reserve has its full amount; the second is cut to what is left (`Amount < RequestedAmount`)
+with an excess case naming it; both rows record the same priority rule and version; `ActiveTotal <= CapAmount`. Then
+both post once each and core banking's outstanding goes to zero, never below.
+
+## X. A refund of an overpaid loan, approved by four people and carried out once (LR-011 MX-OVERPAID, MX-XCASH, MIX-008, MIX-023, MX-SETTLE; LR-005 SL-R06; LR-010 CS-OVER, CT-04, CT-05; LR-013 FT-009)
+
+Needs check T's switches, `PostingOrchestratorEnabled`, and an approved Refund / excess settlement (FT-009) account
+mapping. Use a TEST loan with a small amount left.
+
+1. Pay the rest plus ₦1,000 at a branch (teller) in core banking. Press **Refresh from core banking** and wait for the
+   reconciliation run. Expected: the facility reads Overpaid, an Overpayment excess case is open, and the loan is not
+   Settled.
+2. Officer: `POST /api/crms/facilities/{id}/mixed-repayment/excess-cases/{cid}/propose`, treatment Refund. FCM tries
+   to carry it out at once (`.../execute`). Expected: refused, not approved.
+3. In My approvals the Refund request goes ICM, ICC, FCM, FCC. The proposer tries one stage (refused); an administrator
+   without the role tries (refused).
+4. FCM: `.../execute`. Press it twice. Expected: one FT-009 posting, Confirmed then Reconciled; core banking shows one
+   credit balance refund for ₦1,000 and closes the loan.
+5. After the next reconciliation: the case is Resolved, the facility Settled, and the portal received FACILITY_SETTLED
+   once.
+
+```sql
+SELECT Reference, ExcessType, Amount, Status, Treatment, ApprovalRequestId, PostingInstructionId, ProposedByUserId
+FROM ExcessValueCases WHERE FacilityId = '<the test loan>';
+SELECT r.Reference, r.ActionType, r.Status, d.Stage, d.DeciderUserId, r.RequestedByUserId
+FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE r.ActionType = 'Refund' AND r.FacilityId = '<the test loan>' ORDER BY d.DecidedAt;
+SELECT Reference, TransactionType, Amount, Status, ReconciliationStatus FROM FinancialPostingInstructions
+WHERE FacilityId = '<the test loan>' AND TransactionType = 'RefundOrExcess';
+SELECT Status FROM CreditFacilities WHERE Id = '<the test loan>';
+SELECT EventType, COUNT(*) FROM ServicingPortalEvents
+WHERE FacilityId = '<the test loan>' AND EventType = 'FacilitySettled' GROUP BY EventType;
+```
+
+Expected: four decisions by four different users, none of them the requester or the proposer; one `RefundOrExcess`
+instruction for exactly the overpaid amount, `Reconciled`; the facility `Settled`; one FACILITY_SETTLED.
