@@ -71,6 +71,24 @@ public class LoanProductsController : ControllerBase
         return result.IsSuccess ? Ok(result.Data) : NotFound(result.Error);
     }
 
+    /// <summary>Get a product's versions, programme mappings, open core banking differences and change history.</summary>
+    /// <remarks>
+    /// CRMS-LR-002. Read only: versions and mappings are proposed by one person and approved by another in
+    /// Admin &gt; Product Versions. Restricted to the roles that manage products, since the history names the
+    /// staff who made each change. Carries no borrower data.
+    /// </remarks>
+    [HttpGet("{id:guid}/versions")]
+    [Authorize(Roles = ManageRoles)]
+    [ProducesResponseType(typeof(Application.ProductCatalog.Versions.ProductRegisterEntryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetVersions(Guid id,
+        [FromServices] Application.ProductCatalog.Versions.GetProductRegisterHandler handler, CancellationToken ct)
+    {
+        var result = await handler.Handle(new Application.ProductCatalog.Versions.GetProductRegisterQuery(id), ct);
+        var entry = result.Data?.Products.FirstOrDefault();
+        return entry is null ? NotFound("Product not found.") : Ok(entry);
+    }
+
     /// <summary>Get a loan product by its code.</summary>
     [HttpGet("code/{code}")]
     [ProducesResponseType(typeof(LoanProductDto), StatusCodes.Status200OK)]
