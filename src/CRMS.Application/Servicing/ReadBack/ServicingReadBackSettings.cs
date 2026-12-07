@@ -33,6 +33,10 @@ public class ServicingReadBackSettings
     /// bank names the code value, the amendment fails with core banking's own message and nothing changes.</summary>
     public long RescheduleReasonCodeId { get; set; } = 1;
 
+    /// <summary>The least time between two reads of one loan the RH-SHF portal can ask for (RequestAuthoritativeRefresh,
+    /// CRMS-LR-006 L6-OP11). A request sooner is answered with the last read and when the next is possible.</summary>
+    public int PortalRefreshMinIntervalMinutes { get; set; } = 15;
+
     public TimeOnly ReconciliationTime =>
         TimeOnly.TryParse(ReconciliationTimeOfDay, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(2, 0);
 

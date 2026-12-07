@@ -49,6 +49,14 @@ public static class FinancialSwitchNames
     // Schedules (CRMSQA#8, CRMS-LR-004).
     public const string ScheduleVersionsEnabled = nameof(ScheduleVersionsEnabled);
     public const string IndicativePreviewMarking = nameof(IndicativePreviewMarking);
+    // The rest of the RH-SHF servicing contract (CRMSQA#10, CRMS-LR-006) and its webhook security.
+    public const string ServicingPortalBalanceTotals = nameof(ServicingPortalBalanceTotals);
+    public const string ServicingPortalLifecycleUpdates = nameof(ServicingPortalLifecycleUpdates);
+    public const string ServicingPortalRefreshRequests = nameof(ServicingPortalRefreshRequests);
+    public const string PortalInboundRequestSigning = nameof(PortalInboundRequestSigning);
+    public const string PortalInboundLimits = nameof(PortalInboundLimits);
+    public const string WebhookSigningKeyRotation = nameof(WebhookSigningKeyRotation);
+    public const string WebhookV1SignatureRetired = nameof(WebhookV1SignatureRetired);
 
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
@@ -61,6 +69,7 @@ public static class FinancialSwitchNames
         public const string MoneyApprovals = "Money approvals";
         public const string ProductConfiguration = "Product configuration";
         public const string Schedules = "Schedules";
+        public const string PortalContract = "Portal contract and webhook security";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -81,6 +90,8 @@ public static class FinancialSwitchNames
         RhshfBookOnAcceptedOfferTerms, CorporateConditionsPrecedentGate, ClaimStageBeforeBooking, FacilityExposureCheckAtBooking,
         PerPeriodEstimateRate, CoreBankingScheduleDownload, StoredKfsDownload, NampPortalInstalmentAsLetter, NampRequireInterestRate,
         ProductMethodWording, ExposureOverdueFromCoreBanking, RhshfCoreBankingDisbursementDate, IndicativePreviewMarking,
+        // Read per request or per delivery, before any facility is known.
+        PortalInboundRequestSigning, PortalInboundLimits, WebhookSigningKeyRotation, WebhookV1SignatureRetired,
     };
 
     public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);
@@ -210,6 +221,45 @@ public static class FinancialSwitchNames
             "Every schedule the CRMS shows before a loan is booked (offer letters, Key Facts Statements, schedule downloads and the portal's estimates) " +
             "is marked \"Indicative / Not booked\". Off, previews carry the wording they have today.",
             StandardDeactivation, Groups.Schedules),
+        new(ServicingPortalBalanceTotals, "Portal: full balance totals",
+            "The balance the RH-SHF portal reads, and BALANCE_UPDATED, carry a totals block: undrawn, accrued interest not yet due, interest due and unpaid, " +
+            "unpaid charges, unapplied funds, reversed repayments, the amount not yet due, settlement status and when the loan last reconciled. " +
+            "Off, the balance is sent as before, without the block.",
+            StandardDeactivation + " Balance updates already sent keep their block; later ones are sent without it.",
+            Groups.PortalContract),
+        new(ServicingPortalLifecycleUpdates, "Portal: facility and schedule updates",
+            "The RH-SHF portal is told when a booked facility changes (FACILITY_AMENDED), when core banking closes the loan (FACILITY_CLOSED), " +
+            "and when a schedule is first issued or amended (SCHEDULE_ISSUED, SCHEDULE_AMENDED). FACILITY_BOOKED carries the booking status, offer and " +
+            "borrower identifiers, and a booking that no longer matches its case is held for a person instead of being sent. " +
+            "The schedule read carries the loan's terms and the principal left after each instalment. Needs Servicing events to the portal on.",
+            StandardDeactivation + " Nothing is raised later for changes made while off; the next change raises the next update.",
+            Groups.PortalContract),
+        new(ServicingPortalRefreshRequests, "Portal: refresh from core banking on request",
+            "The RH-SHF portal may ask the CRMS to read a FAC's loan back from core banking now (RequestAuthoritativeRefresh), at most once per facility " +
+            "in the configured interval. Nothing is posted; the read is the one staff make with Refresh from core banking. Needs Core banking read-back on.",
+            StandardDeactivation + " Requests made while off are answered 404 not_enabled and nothing is read.",
+            Groups.PortalContract),
+        new(PortalInboundRequestSigning, "Portal: signed requests only",
+            "Every call the RH-SHF portal makes to the CRMS (case submission, token, status and the servicing reads) must carry a signature over its method, " +
+            "path, body, a timestamp inside the replay window and a nonce not used before, made with one of the active portal keys named by its key id. " +
+            "Off, the API key alone is checked, as before.",
+            StandardDeactivation + " Agree the switch-on time with the portal team first: unsigned calls are refused from that moment.",
+            Groups.PortalContract),
+        new(PortalInboundLimits, "Portal: request size and rate limits",
+            "Calls from the RH-SHF portal are refused when their body is larger than the configured limit (413) or when the portal goes over its own " +
+            "per-minute allowance for the endpoint group (429 with Retry-After). Off, only the host's address-based limit applies, as before.",
+            StandardDeactivation,
+            Groups.PortalContract),
+        new(WebhookSigningKeyRotation, "Webhooks: key ids and two active keys",
+            "Every update to the RH-SHF portal names the key it was signed with (X-CRMS-Key-Id) and carries a signature from each active key " +
+            "(X-CRMS-Signature-Set), so a key can be replaced without a moment when the portal cannot check an update. Off, updates are signed with the one secret, as before.",
+            StandardDeactivation,
+            Groups.PortalContract),
+        new(WebhookV1SignatureRetired, "Webhooks: stop the V1 signature",
+            "Updates to the RH-SHF portal stop carrying the older body-only signature (X-CRMS-Signature) once the configured dual-signing period has ended; " +
+            "only the timestamped V2 signature is sent. Turn on only after both teams confirm the portal checks V2 on every update.",
+            StandardDeactivation + " V1 is sent again from the next update.",
+            Groups.PortalContract),
     ];
 
     public static Definition? Find(string name) =>

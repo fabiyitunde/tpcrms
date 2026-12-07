@@ -1,4 +1,5 @@
 using CRMS.API.OpenApi;
+using CRMS.API.PortalInbound;
 using CRMS.Application.Servicing;
 using CRMS.Infrastructure.ExternalServices.Rhshf;
 using Microsoft.AspNetCore.Mvc;
@@ -16,6 +17,7 @@ namespace CRMS.API.Controllers;
 [ApiController]
 [ApiKeyAuth("The Farmers Portal's key for the RH-SHF integration.")]
 [Route("v1/credit-profiles/{reference}/facility")]
+[PortalInboundGuard(PortalInboundGuardAttribute.Servicing)]
 public class RhshfServicingController : ControllerBase
 {
     private readonly GetPortalFacilityHandler _facility;
@@ -25,6 +27,7 @@ public class RhshfServicingController : ControllerBase
     private readonly GetPortalRepaymentsHandler _repayments;
     private readonly GetPortalRepaymentAllocationHandler _allocation;
     private readonly GetPortalReconciliationHandler _reconciliation;
+    private readonly RequestPortalRefreshHandler _refresh;
     private readonly RhshfSettings _settings;
     private readonly ILogger<RhshfServicingController> _logger;
 
@@ -36,6 +39,7 @@ public class RhshfServicingController : ControllerBase
         GetPortalRepaymentsHandler repayments,
         GetPortalRepaymentAllocationHandler allocation,
         GetPortalReconciliationHandler reconciliation,
+        RequestPortalRefreshHandler refresh,
         IOptions<RhshfSettings> settings,
         ILogger<RhshfServicingController> logger)
     {
@@ -46,6 +50,7 @@ public class RhshfServicingController : ControllerBase
         _repayments = repayments;
         _allocation = allocation;
         _reconciliation = reconciliation;
+        _refresh = refresh;
         _settings = settings.Value;
         _logger = logger;
     }
@@ -156,6 +161,28 @@ public class RhshfServicingController : ControllerBase
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
     public Task<IActionResult> Reconciliation(string reference, [FromQuery] string? facId, [FromQuery] int? cycle, CancellationToken ct) =>
         Answer("reconciliation", () => _reconciliation.Handle(new GetPortalReconciliationQuery(new PortalServicingRequest(reference, facId ?? "", cycle)), ct));
+
+    /// <summary>Asks the CRMS to read the loan back from core banking now (RequestAuthoritativeRefresh).</summary>
+    /// <remarks>
+    /// The only POST on the servicing endpoints, and it writes nothing financial: the CRMS reads the loan from
+    /// core banking, as its nightly run does, and the new figures are then served by the balance, schedule and
+    /// repayment reads and sent as the usual updates. A loan is read at most once per facility in the bank's set
+    /// interval (15 minutes by default); a request sooner is answered with `read` false, the time of the last
+    /// read and `nextRefreshAfter`. When core banking cannot be read, `read` is false and nothing is assumed.
+    /// Same `facId` rule and 404 answers as the reads; `not_enabled` while the bank has not switched refresh
+    /// requests on. `requestId` is echoed back.
+    /// </remarks>
+    [HttpPost("refresh")]
+    [ProducesResponseType(typeof(PortalRefreshDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> Refresh(string reference, [FromBody] PortalRefreshRequest? body, CancellationToken ct)
+    {
+        if (body is null || string.IsNullOrWhiteSpace(body.FacId))
+            return Task.FromResult<IActionResult>(BadRequest(new { error = "missing_field", message = "facId is required." }));
+        return Answer("refresh", () => _refresh.Handle(new RequestPortalRefreshCommand(reference, body), ct));
+    }
 
     private async Task<IActionResult> Answer<T>(string what, Func<Task<PortalServicingResult<T>>> read)
     {

@@ -59,6 +59,10 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.FacilitySettled => "FACILITY_SETTLED",
         RhshfCallbackEventType.ScheduleActivated => "SCHEDULE_ACTIVATED",
         RhshfCallbackEventType.ScheduleSuperseded => "SCHEDULE_SUPERSEDED",
+        RhshfCallbackEventType.FacilityAmended => "FACILITY_AMENDED",
+        RhshfCallbackEventType.FacilityClosed => "FACILITY_CLOSED",
+        RhshfCallbackEventType.ScheduleIssued => "SCHEDULE_ISSUED",
+        RhshfCallbackEventType.ScheduleAmended => "SCHEDULE_AMENDED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 

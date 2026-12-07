@@ -37,13 +37,17 @@ public class LoanServicingSync : ILoanServicingSync
     private readonly ILogger<LoanServicingSync> _logger;
     private readonly Func<DateTime> _clock;
     private readonly IScheduleVersionRecorder? _schedules;
+    private readonly ServicingLifecycleUpdates? _lifecycle;
+    private readonly FacilityBookingCheck? _bookingCheck;
 
     public LoanServicingSync(
         IFineractDirectService cbs, ILoanServicingRepository repo, ServicingPortalEventWriter portal, IFinancialSwitches switches,
         IUnitOfWork uow, ServicingReadBackSettings settings, ILogger<LoanServicingSync> logger, Func<DateTime>? clock = null,
-        IScheduleVersionRecorder? schedules = null)
+        IScheduleVersionRecorder? schedules = null, ServicingLifecycleUpdates? lifecycle = null, FacilityBookingCheck? bookingCheck = null)
     {
         _schedules = schedules;
+        _lifecycle = lifecycle;
+        _bookingCheck = bookingCheck;
         _cbs = cbs;
         _repo = repo;
         _portal = portal;
@@ -95,9 +99,16 @@ public class LoanServicingSync : ILoanServicingSync
 
         // 3. Compare, and hold what differs. A difference a person has resolved, with the same figures
         //    on both sides, is not raised again; it is no longer open, so it does not hold the status.
-        var findings = WithoutResolved(
-            [.. ServicingReconciliationRules.Compare(facility, loan, events, ledger, successfulDebits),
-                .. scheduleFinding is null ? Array.Empty<ServicingFinding>() : [scheduleFinding]], exceptions);
+        //    While ServicingPortalLifecycleUpdates is on, the booking is also checked against its case (LR-006
+        //    L6-BOOKVAL): a difference is held like any other, and keeps every update about the facility back.
+        var compared = ServicingReconciliationRules.Compare(facility, loan, events, ledger, successfulDebits);
+        if (scheduleFinding is not null)
+            compared.Add(scheduleFinding);
+        if (_bookingCheck is not null && await _bookingCheck.EnabledAsync(facility, ct))
+            compared.AddRange(await _bookingCheck.FindingsAsync(facility, ct));
+        var findings = WithoutResolved(compared, exceptions);
+        var bookingHeld = findings.Any(f => FacilityBookingCheck.IsCheckType(f.Type))
+                          || exceptions.Any(x => x.Status == ServicingExceptionStatus.Open && FacilityBookingCheck.IsCheckType(x.ExceptionType));
         var (opened, cleared, open) = context.Reconcile
             ? await RecordExceptionsAsync(facility, exceptions, findings, context, now, ct)
             : (0, 0, OpenAfter(exceptions, findings));
@@ -127,9 +138,11 @@ public class LoanServicingSync : ILoanServicingSync
                       && facility.MarkSettledFromCoreBanking();
 
         // 6. What the portal is told, only once each, only while the switch is on.
-        if (facility.Track == FacilityTrack.Rhshf
+        //    A booking that does not match its case tells the portal nothing until a person resolves it.
+        if (facility.Track == FacilityTrack.Rhshf && !bookingHeld
             && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility.Programme, facility.ProductCode, ct))
-            await RaisePortalEventsAsync(facility, events, newFailures, added, current, status, loan.Loan.StatusCode, settled, now, context, ct);
+            await RaisePortalEventsAsync(facility, events, newFailures, added, current, status, loan.Loan.StatusCode, loan.Loan.Status,
+                settled, now, context, ct);
 
         await _uow.SaveChangesAsync(ct);
 
@@ -356,7 +369,7 @@ public class LoanServicingSync : ILoanServicingSync
     private async Task RaisePortalEventsAsync(
         CreditFacility facility, List<LoanFinancialEvent> events, List<ServicingDebitFailure> newFailures,
         LoanBalanceProjection? newProjection, LoanBalanceProjection current, ServicingReconciliationStatus status, int cbsStatusCode,
-        bool settled, DateTime now, ServicingSyncContext context, CancellationToken ct)
+        string? cbsStatus, bool settled, DateTime now, ServicingSyncContext context, CancellationToken ct)
     {
         var raised = await _repo.GetPortalEventsAsync(facility.Id, ct);
         var known = raised.Select(e => e.DedupKey).ToHashSet(StringComparer.Ordinal);
@@ -413,9 +426,33 @@ public class LoanServicingSync : ILoanServicingSync
                 }, ct);
 
         if (newProjection is { IsAvailable: true })
+        {
+            // The totals block only while its own switch is on (CRMS-LR-006 §7): the portal sees nothing new before.
+            PortalBalanceTotals? totals = null;
+            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalBalanceTotals, facility.Programme, facility.ProductCode, ct))
+                totals = ServicingPortalVocabulary.Totals(facility, newProjection,
+                    newProjection.ReconciliationStatus == ServicingReconciliationStatus.Clean
+                        ? newProjection.AsOf
+                        : await _repo.GetLastReconciledAtAsync(facility.Id, ct));
             await _portal.RaiseAsync(facility, RhshfCallbackEventType.BalanceUpdated,
                 ServicingPortalEventWriter.BalanceUpdatedKey(facility.Id, newProjection.ProjectionVersion), now, context.CorrelationId, known,
-                env => env with { Balance = ServicingPortalVocabulary.Balance(newProjection) }, ct);
+                env => env with { Balance = ServicingPortalVocabulary.Balance(newProjection, totals: totals) }, ct);
+        }
+
+        // The facility and schedule families (LR-006 section 5, 6), only while their own switch is on. Closed goes
+        // before settled, in the facility family's order.
+        var settles = (settled || facility.Status == CreditFacilityStatus.Settled)
+                      && cbsStatusCode == ServicingReconciliationRules.CbsClosed && status == ServicingReconciliationStatus.Clean
+                      && current.OpenExceptionCount == 0;
+        if (_lifecycle is not null && await _lifecycle.EnabledAsync(facility, ct))
+        {
+            var projections = (await _repo.GetProjectionsAsync(facility.Id, ct))
+                .Select(p => p.Id == current.Id ? current : p).ToList();
+            if (projections.All(p => p.Id != current.Id))
+                projections.Add(current);
+            await _lifecycle.RaiseAsync(facility, raised, projections, current, status, cbsStatusCode, cbsStatus, settles, now,
+                context.CorrelationId, known, ct);
+        }
 
         // Settled is told when core banking closed the loan and it reconciles with nothing open, whether
         // or not this read is the one that moved the facility.

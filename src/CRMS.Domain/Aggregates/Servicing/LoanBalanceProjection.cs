@@ -56,6 +56,17 @@ public class LoanBalanceProjection : AggregateRoot
     public decimal? NextDueAmount { get; private set; }
     public DateOnly? MaturityDate { get; private set; }
 
+    /// <summary>Interest core banking has accrued (its accrual transactions) beyond what has fallen due: earned,
+    /// not yet charged to an instalment. Null when core banking posts no accruals for the loan (a product
+    /// on cash accounting), never zero in place of an unknown.</summary>
+    public decimal? AccruedUnpostedInterest { get; private set; }
+    /// <summary>Interest on instalments already due, not yet paid.</summary>
+    public decimal? PostedUnpaidInterest { get; private set; }
+    /// <summary>Repayments core banking has reversed, at the amounts they were posted.</summary>
+    public decimal? ReversedRepaymentsTotal { get; private set; }
+    /// <summary>The terms core banking built the schedule on (method, rate, frequency, tenor, grace), as JSON.</summary>
+    public string? ScheduleTermsJson { get; private set; }
+
     /// <summary>The schedule as core banking held it, as JSON, and its SHA-256: a new hash is a new
     /// schedule version.</summary>
     public string? ScheduleJson { get; private set; }
@@ -99,6 +110,10 @@ public class LoanBalanceProjection : AggregateRoot
             NextDueDate = figures.NextDueDate,
             NextDueAmount = figures.NextDueAmount,
             MaturityDate = figures.MaturityDate,
+            AccruedUnpostedInterest = figures.AccruedUnpostedInterest,
+            PostedUnpaidInterest = figures.PostedUnpaidInterest,
+            ReversedRepaymentsTotal = figures.ReversedRepaymentsTotal,
+            ScheduleTermsJson = figures.ScheduleTermsJson,
             ScheduleJson = figures.ScheduleJson,
             ScheduleHash = figures.ScheduleHash,
         };
@@ -121,7 +136,8 @@ public class LoanBalanceProjection : AggregateRoot
     public LoanBalanceFigures? Figures => !IsAvailable ? null : new LoanBalanceFigures(
         Currency, CbsLoanId, CbsStatusCode, CbsStatus, ApprovedPrincipal, DrawnPrincipal, OutstandingPrincipal,
         OutstandingInterest, OutstandingFees, OutstandingPenalties, TotalOutstanding, DueNow, Overdue, DaysInArrears,
-        InArrears, OverpaidCredit, ConfirmedRepaymentsTotal, NextDueDate, NextDueAmount, MaturityDate, ScheduleJson, ScheduleHash);
+        InArrears, OverpaidCredit, ConfirmedRepaymentsTotal, NextDueDate, NextDueAmount, MaturityDate, ScheduleJson, ScheduleHash,
+        AccruedUnpostedInterest, PostedUnpaidInterest, ReversedRepaymentsTotal, ScheduleTermsJson);
 
     /// <summary>
     /// Whether a new read says the same as this snapshot. Same means the same figures, schedule,
@@ -168,4 +184,8 @@ public sealed record LoanBalanceFigures(
     decimal? NextDueAmount,
     DateOnly? MaturityDate,
     string? ScheduleJson,
-    string? ScheduleHash);
+    string? ScheduleHash,
+    decimal? AccruedUnpostedInterest = null,
+    decimal? PostedUnpaidInterest = null,
+    decimal? ReversedRepaymentsTotal = null,
+    string? ScheduleTermsJson = null);

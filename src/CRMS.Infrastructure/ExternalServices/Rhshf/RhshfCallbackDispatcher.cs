@@ -95,6 +95,15 @@ public class RhshfCallbackDispatcher
             return false;
         }
 
+        // LR-006 L6-BOOKVAL: while the facility's booking does not match its case, nothing about it goes, its
+        // FACILITY_BOOKED included. Only while ServicingPortalLifecycleUpdates is on.
+        if (attempt.IsServicingUpdate && await BookingHeldAsync(attempt, ct))
+        {
+            _logger.LogInformation("RH-SHF callback {EventId} ({EventType}) held: the facility's booking does not match its case",
+                attempt.EventId, attempt.EventType);
+            return false;
+        }
+
         // L6-ORDER at send time too: a repayment, balance or settlement update waits while the case's
         // FACILITY_BOOKED is still waiting to go (or to be retried), so the portal hears of the loan first.
         if (attempt.ServicingPortalEventId is not null
@@ -180,6 +189,33 @@ public class RhshfCallbackDispatcher
             : null;
     }
 
+    private async Task<bool> LifecycleOnAsync(Domain.Aggregates.Servicing.CreditFacility? facility, CancellationToken ct) =>
+        facility is not null && _switches is not null
+        && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, facility.Programme, facility.ProductCode, ct);
+
+    private async Task<bool> BookingHeldAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt, CancellationToken ct)
+    {
+        var facility = await FacilityOfAsync(attempt, null, ct);
+        if (!await LifecycleOnAsync(facility, ct))
+            return false;
+        var open = await _db.ServicingReconciliationExceptions.AsNoTracking()
+            .Where(x => x.FacilityId == facility!.Id && x.Status == ServicingExceptionStatus.Open)
+            .Select(x => x.ExceptionType).ToListAsync(ct);
+        return open.Any(FacilityBookingCheck.IsCheckType);
+    }
+
+    /// <summary>The LR-006 booking status of a facility as it stands now.</summary>
+    private async Task<string> BookingStatusAsync(Domain.Aggregates.Servicing.CreditFacility facility, CancellationToken ct)
+    {
+        var lastReconciled = await _db.LoanBalanceProjections.AsNoTracking()
+            .Where(p => p.FacilityId == facility.Id && p.ReconciliationStatus == ServicingReconciliationStatus.Clean)
+            .MaxAsync(p => (DateTime?)p.AsOf, ct);
+        var open = await _db.ServicingReconciliationExceptions.AsNoTracking()
+            .Where(x => x.FacilityId == facility.Id && x.Status == ServicingExceptionStatus.Open)
+            .Select(x => x.ExceptionType).ToListAsync(ct);
+        return FacilityBookingStatus.Of(facility, lastReconciled, open.Any(FacilityBookingStatus.BookingTypes.Contains));
+    }
+
     private async Task<bool> PortalEventsOnAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt, CancellationToken ct)
     {
         if (_switches is null)
@@ -224,9 +260,13 @@ public class RhshfCallbackDispatcher
             facility = loanDetails ? current : null;
         }
 
+        var bookingStatus = attempt.EventType == RhshfCallbackEventType.FacilityBooked && facility is not null && await LifecycleOnAsync(facility, ct)
+            ? await BookingStatusAsync(facility, ct)
+            : null;
+
         return RhshfWebhookPayloadBuilder.Build(
             profile, attempt.EventType, attempt.EventId, attempt.EventOccurredAt, offer,
             offerUrl: _urls.OfferUrl(profile.Reference), profilingUrl: _urls.ProfilingUrl(profile.Reference),
-            facility: facility, includeLoanDetails: loanDetails);
+            facility: facility, includeLoanDetails: loanDetails, bookingStatus: bookingStatus);
     }
 }

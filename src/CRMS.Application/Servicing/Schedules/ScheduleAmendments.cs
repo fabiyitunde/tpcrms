@@ -488,7 +488,7 @@ public class ScheduleAmendmentExecutor
                     env => env with { ScheduleSuperseded = new PortalScheduleSupersededPayload(active.VersionNumber, active.Fingerprint, held.VersionNumber, now) }, ct);
             await _portal.RaiseAsync(facility, RhshfCallbackEventType.ScheduleActivated,
                 ScheduleActivationKeys.Activated(facility.Id, held.VersionNumber), now, amendment.Reference, known,
-                env => env with { Schedule = PortalScheduleVersionPayload.From(held, active?.VersionNumber) }, ct);
+                env => env with { ActiveSchedule = PortalScheduleVersionPayload.From(held, active?.VersionNumber) }, ct);
         }
         return await SaveAnd(Result.Success(), ct);
     }

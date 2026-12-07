@@ -371,6 +371,25 @@ public class FineractLoanDetailResponse
     [JsonPropertyName("numberOfRepayments")]
     public int NumberOfRepayments { get; set; }
 
+    // The terms the schedule was built on (CRMS-LR-006 section 6), as core banking's LoanAccountData gives them.
+    [JsonPropertyName("repaymentEvery")]
+    public int? RepaymentEvery { get; set; }
+
+    [JsonPropertyName("repaymentFrequencyType")]
+    public FineractStatusDto? RepaymentFrequencyType { get; set; }
+
+    [JsonPropertyName("interestType")]
+    public FineractStatusDto? InterestType { get; set; }
+
+    [JsonPropertyName("amortizationType")]
+    public FineractStatusDto? AmortizationType { get; set; }
+
+    [JsonPropertyName("graceOnPrincipalPayment")]
+    public int? GraceOnPrincipalPayment { get; set; }
+
+    [JsonPropertyName("graceOnInterestPayment")]
+    public int? GraceOnInterestPayment { get; set; }
+
     [JsonPropertyName("timeline")]
     public FineractLoanTimeline? Timeline { get; set; }
 

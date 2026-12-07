@@ -71,6 +71,10 @@ public class LoanBalanceProjectionConfiguration : IEntityTypeConfiguration<LoanB
         builder.Property(x => x.OverpaidCredit).HasPrecision(18, 2);
         builder.Property(x => x.ConfirmedRepaymentsTotal).HasPrecision(18, 2);
         builder.Property(x => x.NextDueAmount).HasPrecision(18, 2);
+        builder.Property(x => x.AccruedUnpostedInterest).HasPrecision(18, 2);
+        builder.Property(x => x.PostedUnpaidInterest).HasPrecision(18, 2);
+        builder.Property(x => x.ReversedRepaymentsTotal).HasPrecision(18, 2);
+        builder.Property(x => x.ScheduleTermsJson).HasColumnType("longtext");
         builder.Property(x => x.ScheduleJson).HasColumnType("longtext");
         builder.Property(x => x.ScheduleHash).HasMaxLength(64);
 
@@ -199,6 +203,30 @@ public class ServicingPortalEventConfiguration : IEntityTypeConfiguration<Servic
         builder.HasIndex(x => x.DedupKey).IsUnique();
         builder.HasIndex(x => new { x.FacilityId, x.Family, x.FamilyVersion }).IsUnique();
         builder.HasIndex(x => x.EventId);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}
+
+public class ProjectionRebuildRequestConfiguration : IEntityTypeConfiguration<ProjectionRebuildRequest>
+{
+    public void Configure(EntityTypeBuilder<ProjectionRebuildRequest> builder)
+    {
+        builder.ToTable("ServicingProjectionRebuilds");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.FacilityReference).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.Reason).IsRequired().HasMaxLength(1000);
+        builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.ProposedFiguresJson).IsRequired().HasColumnType("longtext");
+        builder.Property(x => x.ProposedFiguresHash).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.Differences).IsRequired().HasMaxLength(2000);
+        builder.Property(x => x.RequestedByName).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.DecidedByName).HasMaxLength(200);
+        builder.Property(x => x.DecisionNote).HasMaxLength(1000);
+
+        builder.HasIndex(x => new { x.FacilityId, x.RequestedAt });
+        builder.HasIndex(x => x.Status);
 
         builder.Ignore(x => x.DomainEvents);
     }

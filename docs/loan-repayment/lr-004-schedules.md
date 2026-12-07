@@ -180,11 +180,12 @@ history entries carry `status` and `source`; held versions are never served.
 
 ## 8. Events (EVT-SCH)
 
-`SCHEDULE_ACTIVATED` (the version with every line) and `SCHEDULE_SUPERSEDED`, family `SCHEDULE`,
+`SCHEDULE_ACTIVATED` (the version with every line, in the envelope block `activeSchedule`) and `SCHEDULE_SUPERSEDED`, family `SCHEDULE`,
 schemaVersion 1, through `ServicingPortalEvent` and the `RhshfCallbackAttempt` outbox, once each (dedup keys
 `SA:`/`SS:` + facility + version), only while both switches are on. RepaymentScheduleGenerated is internal (the
 version row and `ScheduleVersionActivatedEvent`); ScheduleAmendmentRejected is the amendment's step history and
-the audit log.
+the audit log. While these are on, the LR-006 `SCHEDULE_ISSUED`/`SCHEDULE_AMENDED` pair is not sent for the
+loan (see lr-006-contract.md), so the portal gets one schedule stream.
 
 ## 9. Performance (PERF)
 

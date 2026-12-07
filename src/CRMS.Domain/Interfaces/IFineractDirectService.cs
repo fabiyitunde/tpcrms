@@ -364,6 +364,15 @@ public record FineractLoanDetail(
     // True when core banking's answer carried a summary. Without one the summary above is all zeros,
     // which must not be read as "nothing overdue".
     bool SummaryReported = false
+,
+    // The terms the schedule was built on, as core banking gives them (CRMS-LR-006 section 6). Null when
+    // core banking left them out.
+    string? InterestMethod = null,
+    string? AmortizationMethod = null,
+    string? RepaymentFrequency = null,
+    int? RepaymentEvery = null,
+    int? GraceOnPrincipalPeriods = null,
+    int? GraceOnInterestPeriods = null
 )
 {
     /// <summary>The loan's status in the CRMS's terms, from core banking's status code; null for a

@@ -380,7 +380,13 @@ public partial class FineractDirectService : IFineractDirectService
             Summary: summary,
             RepaymentSchedule: schedulePeriods,
             InArrears: loanResponse.InArrears,
-            SummaryReported: loanResponse.Summary != null
+            SummaryReported: loanResponse.Summary != null,
+            InterestMethod: loanResponse.InterestType?.Value,
+            AmortizationMethod: loanResponse.AmortizationType?.Value,
+            RepaymentFrequency: loanResponse.RepaymentFrequencyType?.Value,
+            RepaymentEvery: loanResponse.RepaymentEvery,
+            GraceOnPrincipalPeriods: loanResponse.GraceOnPrincipalPayment,
+            GraceOnInterestPeriods: loanResponse.GraceOnInterestPayment
         );
     }
 

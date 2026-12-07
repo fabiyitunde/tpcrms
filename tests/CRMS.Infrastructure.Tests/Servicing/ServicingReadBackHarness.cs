@@ -75,13 +75,16 @@ internal sealed class ServicingReadBackHarness
     public UnreachableCoreBanking Cbs { get; }
     public LoanServicingRepository Repo { get; }
 
-    public ServicingReadBackHarness(string name, decimal savings = 0m, decimal? recordedDrawn = null, int repayments = 3)
+    /// <param name="loanPrincipal">The loan core banking books; the facility's approved amount stays the case's.</param>
+    public ServicingReadBackHarness(string name, decimal savings = 0m, decimal? recordedDrawn = null, int repayments = 3,
+        decimal? loanPrincipal = null, decimal annualRate = 12m)
     {
+        var principal = loanPrincipal ?? Principal;
         Db = FacilityTestCases.NewDb(name);
-        Sim.AddLoanProduct(77, "RH-SHF Inputs", 12m, defaultNumberOfRepayments: repayments);
+        Sim.AddLoanProduct(77, "RH-SHF Inputs", annualRate, defaultNumberOfRepayments: repayments);
         var client = Sim.AddClient("Alliedsoft Limited");
         Savings = Sim.AddSavingsAccount(client.Id, "0123456789", savings);
-        Loan = Sim.CreateLoan(client.Id, 77, Principal, repayments, 1, 12m, Disbursed, Disbursed, null, Savings.Id, true).Value!;
+        Loan = Sim.CreateLoan(client.Id, 77, principal, repayments, 1, annualRate, Disbursed, Disbursed, null, Savings.Id, true).Value!;
         Sim.Approve(Loan.Id, Disbursed, null);
         Sim.Disburse(Loan.Id, Disbursed, null, toSavings: false);
 
@@ -90,7 +93,7 @@ internal sealed class ServicingReadBackHarness
         Facility = CreditFacility.Create(FacilityOrigins.ForRhshf(Profile, Profile.CurrentCycleNumber, Principal, null, null)).Value;
         Facility.RecordAttempt(new FacilityBookingAttemptDetails(
             FacilityBookingOutcome.Disbursed, Guid.NewGuid(), null, CbsLoanId: Loan.Id, CbsLoanAccountNumber: Loan.AccountNo,
-            CbsClientId: client.Id, Principal: recordedDrawn ?? Principal, DisbursedOn: Disbursed));
+            CbsClientId: client.Id, Principal: recordedDrawn ?? principal, DisbursedOn: Disbursed));
         Db.CreditFacilities.Add(Facility);
         Db.SaveChanges();
 
@@ -98,10 +101,18 @@ internal sealed class ServicingReadBackHarness
         Repo = new LoanServicingRepository(Db);
     }
 
-    public LoanServicingSync Sync() => new(
-        Cbs, Repo, new ServicingPortalEventWriter(Repo, new RhshfCallbackAttemptRepository(Db)), Switches, Db,
-        new ServicingReadBackSettings { GrainOffsetPaymentTypeId = SimPaymentType.GmpOffset.Id },
-        NullLogger<LoanServicingSync>.Instance, () => Sim.UtcNow());
+    public ServicingPortalEventWriter Writer() => new(Repo, new RhshfCallbackAttemptRepository(Db));
+
+    /// <summary>The booking check and the lifecycle updates are wired as in the host; both read their switch.</summary>
+    public FacilityBookingCheck BookingCheck() => new(Repo, new RhshfCreditProfileRepository(Db), new RhshfOfferRepository(Db), Switches);
+
+    public LoanServicingSync Sync()
+    {
+        var writer = Writer();
+        return new(Cbs, Repo, writer, Switches, Db,
+            new ServicingReadBackSettings { GrainOffsetPaymentTypeId = SimPaymentType.GmpOffset.Id },
+            NullLogger<LoanServicingSync>.Instance, () => Sim.UtcNow(), null, new ServicingLifecycleUpdates(Repo, writer, Switches), BookingCheck());
+    }
 
     public ServicingReconciliationJob Job() => new(
         Repo, new CreditFacilityRepository(Db), Sync(), Switches, Db, NullLogger<ServicingReconciliationJob>.Instance);

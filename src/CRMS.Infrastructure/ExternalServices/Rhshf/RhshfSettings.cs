@@ -76,4 +76,64 @@ public class RhshfSettings
     /// instead of making a real HTTP call, mirroring every other external-service mock in this
     /// codebase (Fineract, CoreBanking, NAMP's own callback).</summary>
     public bool CallbackUseMock { get; set; } = true;
+
+    // ── Webhook and request security (CRMS-LR-006 section 9, L6-WEBHOOK; docs/loan-repayment/lr-006-contract.md) ──
+
+    /// <summary>
+    /// The keys updates to the portal are signed with while the WebhookSigningKeyRotation switch is on, each
+    /// named by its key id. At most two are active at once: the current one and, during a rotation, the next
+    /// (or the last). Empty means the one <see cref="CallbackSigningSecret"/>, under key id "default".
+    /// </summary>
+    public List<SigningKey> CallbackSigningKeys { get; set; } = [];
+
+    /// <summary>The key id X-CRMS-Key-Id names and X-CRMS-Signature-V2 is made with. Empty: the first active key.</summary>
+    public string? CallbackPrimaryKeyId { get; set; }
+
+    /// <summary>
+    /// The end of the dual-signing period: until then the older body-only V1 signature is still sent even when
+    /// the WebhookV1SignatureRetired switch is on, so the retirement can be approved ahead of the agreed date.
+    /// Empty means no period: once the switch is on, V1 stops with the next update.
+    /// </summary>
+    public DateTime? V1DualSignUntilUtc { get; set; }
+
+    /// <summary>The portal's keys for signing its calls to the CRMS (PortalInboundRequestSigning). Empty means
+    /// the shared <see cref="CallbackSigningSecret"/> under key id "default".</summary>
+    public List<SigningKey> InboundSigningKeys { get; set; } = [];
+
+    /// <summary>How old a signed call's timestamp may be, either way, before it is refused as a replay.</summary>
+    public int InboundReplayWindowMinutes { get; set; } = 5;
+
+    /// <summary>The largest body the portal may send (PortalInboundLimits). A case submission carries EOPs and
+    /// lines but no documents, so 2 MB is generous.</summary>
+    public int InboundMaxBodyBytes { get; set; } = 2 * 1024 * 1024;
+
+    /// <summary>Per-minute allowances for the portal, by endpoint group (PortalInboundLimits).</summary>
+    public int InboundSubmissionsPerMinute { get; set; } = 60;
+    public int InboundServicingReadsPerMinute { get; set; } = 600;
+
+    /// <summary>The active keys at <paramref name="now"/>, the primary first; at most two.</summary>
+    public static IReadOnlyList<SigningKey> ActiveKeys(IReadOnlyList<SigningKey> keys, string? primaryKeyId, string fallbackSecret, DateTime now)
+    {
+        var active = keys.Where(k => !string.IsNullOrWhiteSpace(k.KeyId) && !string.IsNullOrWhiteSpace(k.Secret)
+                                     && (k.ActiveFromUtc is null || k.ActiveFromUtc <= now) && (k.ActiveUntilUtc is null || now < k.ActiveUntilUtc))
+            .OrderByDescending(k => string.Equals(k.KeyId, primaryKeyId, StringComparison.Ordinal))
+            .ThenByDescending(k => k.ActiveFromUtc ?? DateTime.MinValue)
+            .Take(2)
+            .ToList();
+        if (active.Count == 0 && !string.IsNullOrWhiteSpace(fallbackSecret))
+            active.Add(new SigningKey { KeyId = SigningKey.DefaultKeyId, Secret = fallbackSecret });
+        return active;
+    }
+}
+
+/// <summary>One HMAC key with its id and when it may be used. Exchanged with the portal out of band; the id
+/// travels with each signature so either side can hold two at once during a rotation.</summary>
+public class SigningKey
+{
+    public const string DefaultKeyId = "default";
+
+    public string KeyId { get; set; } = string.Empty;
+    public string Secret { get; set; } = string.Empty;
+    public DateTime? ActiveFromUtc { get; set; }
+    public DateTime? ActiveUntilUtc { get; set; }
 }

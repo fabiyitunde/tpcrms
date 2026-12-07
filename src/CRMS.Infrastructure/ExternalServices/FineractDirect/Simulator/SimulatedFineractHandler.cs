@@ -515,6 +515,8 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             var principalPaid = l.Schedule.Sum(p => p.PrincipalPaid);
             var interestPaid = l.Schedule.Sum(p => p.InterestPaid);
             var interestCharged = l.Schedule.Sum(p => p.InterestDue);
+            var feesCharged = l.Schedule.Sum(p => p.FeeDue);
+            var feesPaid = l.Schedule.Sum(p => p.FeePaid);
             json["summary"] = new JsonObject
             {
                 ["principalDisbursed"] = l.Principal,
@@ -523,10 +525,10 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 ["interestCharged"] = interestCharged,
                 ["interestPaid"] = interestPaid,
                 ["interestOutstanding"] = l.InterestOutstanding,
-                ["feeChargesCharged"] = 0, ["feeChargesPaid"] = 0, ["feeChargesOutstanding"] = 0,
+                ["feeChargesCharged"] = feesCharged, ["feeChargesPaid"] = feesPaid, ["feeChargesOutstanding"] = l.FeeOutstanding,
                 ["penaltyChargesCharged"] = 0, ["penaltyChargesPaid"] = 0, ["penaltyChargesOutstanding"] = 0,
-                ["totalExpectedRepayment"] = l.Principal + interestCharged,
-                ["totalRepayment"] = principalPaid + interestPaid,
+                ["totalExpectedRepayment"] = l.Principal + interestCharged + feesCharged,
+                ["totalRepayment"] = principalPaid + interestPaid + feesPaid,
                 ["totalOutstanding"] = l.TotalOutstanding,
                 ["totalOverdue"] = overdue.Sum(p => p.Outstanding),
                 ["overdueSinceDate"] = overdue.Count == 0 ? null : DateJson(overdue.Min(p => p.Due)),
@@ -567,11 +569,13 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 ["interestDue"] = p.InterestDue,
                 ["interestPaid"] = p.InterestPaid,
                 ["interestOutstanding"] = p.InterestDue - p.InterestPaid,
-                ["feeChargesDue"] = 0,
+                ["feeChargesDue"] = p.FeeDue,
+                ["feeChargesPaid"] = p.FeePaid,
+                ["feeChargesOutstanding"] = p.FeeDue - p.FeePaid,
                 ["penaltyChargesDue"] = 0,
-                ["totalOriginalDueForPeriod"] = p.PrincipalDue + p.InterestDue,
-                ["totalDueForPeriod"] = p.PrincipalDue + p.InterestDue,
-                ["totalPaidForPeriod"] = p.PrincipalPaid + p.InterestPaid,
+                ["totalOriginalDueForPeriod"] = p.PrincipalDue + p.InterestDue + p.FeeDue,
+                ["totalDueForPeriod"] = p.PrincipalDue + p.InterestDue + p.FeeDue,
+                ["totalPaidForPeriod"] = p.PrincipalPaid + p.InterestPaid + p.FeePaid,
                 ["totalOutstandingForPeriod"] = p.Outstanding,
                 ["complete"] = p.Complete,
             });
@@ -625,15 +629,18 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         ["id"] = t.Id,
         ["loanId"] = t.LoanId,
         ["officeId"] = 1,
-        ["type"] = t.Type == SimTransactionType.Disbursement
-            ? new JsonObject { ["id"] = 1, ["code"] = "loanTransactionType.disbursement", ["value"] = "Disbursement", ["disbursement"] = true, ["repayment"] = false }
-            : new JsonObject { ["id"] = 2, ["code"] = "loanTransactionType.repayment", ["value"] = "Repayment", ["disbursement"] = false, ["repayment"] = true },
+        ["type"] = t.Type switch
+        {
+            SimTransactionType.Disbursement => new JsonObject { ["id"] = 1, ["code"] = "loanTransactionType.disbursement", ["value"] = "Disbursement", ["disbursement"] = true, ["repayment"] = false },
+            SimTransactionType.Accrual => new JsonObject { ["id"] = 10, ["code"] = "loanTransactionType.accrual", ["value"] = "Accrual", ["disbursement"] = false, ["repayment"] = false, ["accrual"] = true },
+            _ => new JsonObject { ["id"] = 2, ["code"] = "loanTransactionType.repayment", ["value"] = "Repayment", ["disbursement"] = false, ["repayment"] = true },
+        },
         ["date"] = DateJson(t.Date),
         ["submittedOnDate"] = DateJson(DateOnly.FromDateTime(t.SubmittedAtUtc)),
         ["amount"] = t.Amount,
         ["principalPortion"] = t.PrincipalPortion,
         ["interestPortion"] = t.InterestPortion,
-        ["feeChargesPortion"] = 0,
+        ["feeChargesPortion"] = t.FeePortion,
         ["penaltyChargesPortion"] = 0,
         ["overpaymentPortion"] = t.OverpaymentPortion,
         ["outstandingLoanBalance"] = t.OutstandingAfter,

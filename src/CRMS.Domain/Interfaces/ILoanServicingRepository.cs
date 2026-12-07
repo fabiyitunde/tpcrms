@@ -8,6 +8,9 @@ namespace CRMS.Domain.Interfaces;
 /// balance snapshots, nightly-debit failures, reconciliation runs and exceptions, and the servicing
 /// updates raised for the portal. Every row here is either append-only or changes only a status.
 /// </summary>
+/// <summary>How the servicing outbox to the portal stands.</summary>
+public sealed record ServicingOutboxHealth(int Waiting, DateTime? OldestWaitingSince, int GivenUp, DateTime? LastSentAt);
+
 public interface ILoanServicingRepository
 {
     /// <summary>Facilities core banking holds a loan for, whose loans may still move: the ones a
@@ -22,6 +25,9 @@ public interface ILoanServicingRepository
     Task<LoanBalanceProjection?> GetLatestAvailableProjectionAsync(Guid facilityId, CancellationToken ct = default);
     Task<IReadOnlyList<LoanBalanceProjection>> GetProjectionsAsync(Guid facilityId, CancellationToken ct = default);
     Task AddProjectionAsync(LoanBalanceProjection projection, CancellationToken ct = default);
+    /// <summary>When the facility's record last agreed with core banking: the latest as-of time of a clean
+    /// snapshot, or null when it never has.</summary>
+    Task<DateTime?> GetLastReconciledAtAsync(Guid facilityId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ServicingDebitFailure>> GetDebitFailuresAsync(Guid facilityId, CancellationToken ct = default);
     Task<bool> DebitFailureExistsAsync(string historyKey, CancellationToken ct = default);
@@ -53,4 +59,21 @@ public interface ILoanServicingRepository
     Task<IReadOnlyList<ServicingPortalEvent>> GetPortalEventsAsync(Guid facilityId, CancellationToken ct = default);
     Task<ServicingPortalEvent?> GetPortalEventAsync(Guid id, CancellationToken ct = default);
     Task AddPortalEventAsync(ServicingPortalEvent ev, CancellationToken ct = default);
+
+    /// <summary>RH-SHF cases and cycles recorded as booked in core banking that have no facility record
+    /// (CRMS-LR-006 L6-RECDET): their facility reference ("{case}-C{cycle}") and core banking loan id.</summary>
+    Task<IReadOnlyList<(string FacilityReference, long? CbsLoanId)>> GetBookedCasesWithoutFacilityAsync(CancellationToken ct = default);
+    /// <summary>Open exceptions of a type, by the thing they are about.</summary>
+    Task<IReadOnlyList<ServicingReconciliationException>> GetOpenExceptionsOfTypeAsync(ServicingExceptionType type, CancellationToken ct = default);
+
+    /// <summary>The servicing outbox to the portal (CRMS-LR-006 L6-PERF): updates waiting to go, the oldest of them,
+    /// and updates the retries gave up on with no later success.</summary>
+    Task<ServicingOutboxHealth> GetOutboxHealthAsync(CancellationToken ct = default);
+
+    // Rebuilding a balance snapshot from what the CRMS holds (CRMS-LR-005 SL-API), two people.
+    Task AddRebuildAsync(ProjectionRebuildRequest request, CancellationToken ct = default);
+    /// <summary>One rebuild request, tracked, for a person to decide on.</summary>
+    Task<ProjectionRebuildRequest?> GetRebuildAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<ProjectionRebuildRequest>> GetRebuildsAsync(Guid facilityId, CancellationToken ct = default);
+    Task<IReadOnlyList<ProjectionRebuildRequest>> GetPendingRebuildsAsync(int take, CancellationToken ct = default);
 }

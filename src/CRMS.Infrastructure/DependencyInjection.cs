@@ -1094,6 +1094,11 @@ public static class DependencyInjection
             .Get<Application.Servicing.ServicingReadBackSettings>() ?? new Application.Servicing.ServicingReadBackSettings());
         services.AddScoped<ILoanServicingRepository, Persistence.Repositories.Servicing.LoanServicingRepository>();
         services.AddScoped<Application.Servicing.ServicingPortalEventWriter>();
+        // The rest of LR-006 (CRMSQA#10): the booking checked against its case, and the FACILITY_* and
+        // SCHEDULE_* updates, behind ServicingPortalLifecycleUpdates. Optional on the sync and the
+        // FACILITY_BOOKED handler, so both are injected here.
+        services.AddScoped<Application.Servicing.FacilityBookingCheck>();
+        services.AddScoped<Application.Servicing.ServicingLifecycleUpdates>();
         services.AddScoped<Application.Servicing.ILoanServicingSync, Application.Servicing.LoanServicingSync>();
         services.AddScoped<Application.Servicing.ServicingReconciliationJob>();
         services.AddScoped<Application.Servicing.RunServicingReconciliationHandler>();
@@ -1103,6 +1108,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.RequestServicingExceptionResolveHandler>();
         services.AddScoped<Application.Servicing.ConfirmServicingExceptionResolveHandler>();
         services.AddScoped<Application.Servicing.RejectServicingExceptionResolveHandler>();
+        // Rebuilding a balance snapshot from the stored transactions: one person asks, another confirms (LR-005 SL-API).
+        services.AddScoped<Application.Servicing.GetProjectionReplayHandler>();
+        services.AddScoped<Application.Servicing.GetPendingProjectionRebuildsHandler>();
+        services.AddScoped<Application.Servicing.RequestProjectionRebuildHandler>();
+        services.AddScoped<Application.Servicing.ConfirmProjectionRebuildHandler>();
+        services.AddScoped<Application.Servicing.RejectProjectionRebuildHandler>();
         services.AddScoped<Application.Servicing.GetRepaymentsViewHandler>();
         services.AddScoped<Application.Servicing.RefreshFacilityFromCoreBankingHandler>();
         services.AddScoped<Application.Servicing.GetServicingReconciliationOverviewHandler>();
@@ -1114,6 +1125,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetPortalRepaymentsHandler>();
         services.AddScoped<Application.Servicing.GetPortalRepaymentAllocationHandler>();
         services.AddScoped<Application.Servicing.GetPortalReconciliationHandler>();
+        services.AddScoped<Application.Servicing.RequestPortalRefreshHandler>();
+        services.AddScoped<Application.Servicing.GetServicingOutboxHealthHandler>();
         services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;

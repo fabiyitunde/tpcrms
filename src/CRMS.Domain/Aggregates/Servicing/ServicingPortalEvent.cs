@@ -11,7 +11,7 @@ namespace CRMS.Domain.Aggregates.Servicing;
 /// <para>
 /// <see cref="DedupKey"/> is unique, so a transaction is announced once however many reads find it.
 /// <see cref="FamilyVersion"/> counts each family (repayment, balance, facility) separately per
-/// facility, and is unique within it, so the portal can spot a gap or a replay in each stream.
+/// facility, and is unique within it (repayment, balance, facility and schedule), so the portal can spot a gap or a replay in each stream.
 /// </para>
 /// </summary>
 public class ServicingPortalEvent : AggregateRoot
@@ -51,8 +51,10 @@ public class ServicingPortalEvent : AggregateRoot
         RhshfCallbackEventType.RepaymentConfirmed or RhshfCallbackEventType.RepaymentReversed
             or RhshfCallbackEventType.RepaymentDebitFailed => ServicingPortalEventFamily.Repayment,
         RhshfCallbackEventType.BalanceUpdated => ServicingPortalEventFamily.Balance,
-        RhshfCallbackEventType.FacilitySettled => ServicingPortalEventFamily.Facility,
-        RhshfCallbackEventType.ScheduleActivated or RhshfCallbackEventType.ScheduleSuperseded => ServicingPortalEventFamily.Schedule,
+        RhshfCallbackEventType.FacilitySettled or RhshfCallbackEventType.FacilityAmended
+            or RhshfCallbackEventType.FacilityClosed => ServicingPortalEventFamily.Facility,
+        RhshfCallbackEventType.ScheduleActivated or RhshfCallbackEventType.ScheduleSuperseded
+            or RhshfCallbackEventType.ScheduleIssued or RhshfCallbackEventType.ScheduleAmended => ServicingPortalEventFamily.Schedule,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a servicing update."),
     };
 }

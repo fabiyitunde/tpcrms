@@ -378,6 +378,49 @@ public sealed class CoreBankingSimulator
     }
 
     /// <summary>
+    /// POST /loans/{id}/charges: a fee due on the instalment that falls due on or after
+    /// <paramref name="dueOn"/> (the last one when none does). Repayments then pay it before that
+    /// instalment's interest and principal, as RH-SHF's product order (penalties, fees, interest,
+    /// principal) has it.
+    /// </summary>
+    public SimResult<SimLoan> AddCharge(long loanId, DateOnly dueOn, decimal amount)
+    {
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var loan))
+                return SimResult<SimLoan>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (amount <= 0)
+                return SimResult<SimLoan>.Validation("amount", "The parameter `amount` must be greater than 0.");
+            if (loan.Schedule.Count == 0)
+                return SimResult<SimLoan>.Rule("error.msg.loan.charge.not.allowed", "The loan has no schedule to charge against.");
+            var period = loan.Schedule.FirstOrDefault(p => p.Due >= dueOn) ?? loan.Schedule[^1];
+            period.FeeDue += amount;
+            Recalculate(loan);
+            return SimResult<SimLoan>.Ok(loan);
+        }
+    }
+
+    /// <summary>
+    /// Core banking's periodic accrual job for one loan: an accrual transaction (type 10) recognising
+    /// <paramref name="interest"/> of interest earned up to <paramref name="accruedOn"/>. It moves no
+    /// balance the borrower owes; only the GL (interest receivable against income).
+    /// </summary>
+    public SimResult<SimTransaction> Accrue(long loanId, DateOnly accruedOn, decimal interest)
+    {
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var loan))
+                return SimResult<SimTransaction>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (loan.Status is not (SimLoanStatus.Active or SimLoanStatus.Overpaid))
+                return SimResult<SimTransaction>.Rule("error.msg.loan.not.active", "Accruals run only on an active loan.");
+            var tx = NewTransaction(loan, SimTransactionType.Accrual, accruedOn, interest, externalId: null, idempotencyKey: null);
+            tx.InterestPortion = interest;
+            PostJournal(tx, reversal: false);
+            return SimResult<SimTransaction>.Ok(tx);
+        }
+    }
+
+    /// <summary>
     /// POST /loans/{loanId}/transactions/{transactionId}?command=undo. As core banking: the transaction is
     /// found by id alone, whichever loan the path names, and undoing one already undone is accepted and
     /// posts its GL reversal again.
@@ -460,22 +503,24 @@ public sealed class CoreBankingSimulator
 
     /// <summary>
     /// Replays the loan's live transactions over a clean schedule, as core banking reprocesses after an
-    /// undo: each repayment pays the oldest instalment's interest, then its principal; what is left over
-    /// is overpayment.
+    /// undo: each repayment pays the oldest instalment's fees, then its interest, then its principal; what
+    /// is left over is overpayment.
     /// </summary>
     private void Recalculate(SimLoan loan)
     {
-        foreach (var p in loan.Schedule) { p.PrincipalPaid = 0; p.InterestPaid = 0; }
+        foreach (var p in loan.Schedule) { p.PrincipalPaid = 0; p.InterestPaid = 0; p.FeePaid = 0; }
         loan.Overpaid = 0;
         foreach (var tx in _transactions.Values.Where(t => t.LoanId == loan.Id && t.Type == SimTransactionType.Repayment)
                      .OrderBy(t => t.Date).ThenBy(t => t.Id))
         {
-            tx.PrincipalPortion = tx.InterestPortion = tx.OverpaymentPortion = 0;
+            tx.PrincipalPortion = tx.InterestPortion = tx.OverpaymentPortion = tx.FeePortion = 0;
             if (tx.Reversed) continue;
             var left = tx.Amount;
             foreach (var p in loan.Schedule.OrderBy(p => p.Number))
             {
                 if (left <= 0) break;
+                var fee = Math.Min(left, p.FeeDue - p.FeePaid);
+                p.FeePaid += fee; tx.FeePortion += fee; left -= fee;
                 var interest = Math.Min(left, p.InterestDue - p.InterestPaid);
                 p.InterestPaid += interest; tx.InterestPortion += interest; left -= interest;
                 var principal = Math.Min(left, p.PrincipalDue - p.PrincipalPaid);
@@ -506,6 +551,11 @@ public sealed class CoreBankingSimulator
             lines.Add((SimGlAccount.LoanPortfolio, true, tx.Amount));
             lines.Add((SimGlAccount.FundSource, false, tx.Amount));
         }
+        else if (tx.Type == SimTransactionType.Accrual)
+        {
+            lines.Add((SimGlAccount.InterestReceivable, !reversal, tx.Amount));
+            lines.Add((SimGlAccount.InterestIncome, reversal, tx.Amount));
+        }
         else
         {
             // A reversal undoes what the repayment posted when it was made, so read its original split
@@ -518,6 +568,7 @@ public sealed class CoreBankingSimulator
             else
             {
                 lines.Add((SimGlAccount.FundSource, true, tx.Amount));
+                if (tx.FeePortion > 0) lines.Add((SimGlAccount.FeeIncome, false, tx.FeePortion));
                 if (tx.PrincipalPortion > 0) lines.Add((SimGlAccount.LoanPortfolio, false, tx.PrincipalPortion));
                 if (tx.InterestPortion > 0) lines.Add((SimGlAccount.InterestIncome, false, tx.InterestPortion));
                 if (tx.OverpaymentPortion > 0) lines.Add((SimGlAccount.OverpaymentLiability, false, tx.OverpaymentPortion));
@@ -702,6 +753,7 @@ public enum SimTransactionType
 {
     Disbursement = 1,
     Repayment = 2,
+    Accrual = 10,
 }
 
 public sealed record SimClient(long Id, string DisplayName, int OfficeId, string OfficeName, string? ExternalId, string? MobileNo);
@@ -783,7 +835,8 @@ public sealed class SimLoan(long id, string accountNo, long clientId, int produc
 
     public decimal PrincipalOutstanding => Schedule.Sum(p => p.PrincipalDue - p.PrincipalPaid);
     public decimal InterestOutstanding => Schedule.Sum(p => p.InterestDue - p.InterestPaid);
-    public decimal TotalOutstanding => PrincipalOutstanding + InterestOutstanding;
+    public decimal FeeOutstanding => Schedule.Sum(p => p.FeeDue - p.FeePaid);
+    public decimal TotalOutstanding => PrincipalOutstanding + InterestOutstanding + FeeOutstanding;
     public DateOnly? MaturityDate => Schedule.Count == 0 ? null : Schedule[^1].Due;
 
     public static string StatusText(SimLoanStatus status) => status switch
@@ -817,7 +870,10 @@ public sealed class SimSchedulePeriod(int number, DateOnly from, DateOnly due, d
     public decimal BalanceAfter { get; } = balanceAfter;
     public decimal PrincipalPaid { get; set; }
     public decimal InterestPaid { get; set; }
-    public decimal Outstanding => PrincipalDue - PrincipalPaid + InterestDue - InterestPaid;
+    /// <summary>Charges falling due with this instalment (<see cref="CoreBankingSimulator.AddCharge"/>).</summary>
+    public decimal FeeDue { get; set; }
+    public decimal FeePaid { get; set; }
+    public decimal Outstanding => PrincipalDue - PrincipalPaid + InterestDue - InterestPaid + FeeDue - FeePaid;
     public bool Complete => Outstanding <= 0;
 }
 
@@ -833,6 +889,7 @@ public sealed class SimTransaction(long id, long loanId, SimTransactionType type
     public DateTime SubmittedAtUtc { get; init; }
     public decimal PrincipalPortion { get; set; }
     public decimal InterestPortion { get; set; }
+    public decimal FeePortion { get; set; }
     public decimal OverpaymentPortion { get; set; }
     public decimal OutstandingAfter { get; set; }
     public bool Reversed { get; set; }
@@ -858,6 +915,8 @@ public sealed record SimGlAccount(int Id, string Name, string GlCode, string Typ
     public static readonly SimGlAccount FundSource = new(12, "Customer savings control", "210100", "LIABILITY");
     public static readonly SimGlAccount InterestIncome = new(41, "Interest income on loans", "410100", "INCOME");
     public static readonly SimGlAccount OverpaymentLiability = new(22, "Loan overpayments", "220500", "LIABILITY");
+    public static readonly SimGlAccount InterestReceivable = new(13, "Interest receivable on loans", "130500", "ASSET");
+    public static readonly SimGlAccount FeeIncome = new(42, "Fee income on loans", "410200", "INCOME");
 }
 
 public sealed record SimJournalEntry(long Id, long LoanId, long LoanTransactionId, string TransactionRef, SimGlAccount GlAccount,

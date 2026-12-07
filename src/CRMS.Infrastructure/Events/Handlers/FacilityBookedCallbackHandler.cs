@@ -22,11 +22,13 @@ public class FacilityBookedCallbackHandler : IDomainEventHandler<CreditFacilityB
     private readonly ICreditFacilityRepository _facilities;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<FacilityBookedCallbackHandler> _logger;
+    private readonly FacilityBookingCheck? _bookingCheck;
 
     public FacilityBookedCallbackHandler(
         IRhshfCallbackAttemptRepository repo, IFinancialSwitches switches, ICreditFacilityRepository facilities, IUnitOfWork uow,
-        ILogger<FacilityBookedCallbackHandler> logger)
+        ILogger<FacilityBookedCallbackHandler> logger, FacilityBookingCheck? bookingCheck = null)
     {
+        _bookingCheck = bookingCheck;
         _repo = repo;
         _switches = switches;
         _facilities = facilities;
@@ -41,6 +43,14 @@ public class FacilityBookedCallbackHandler : IDomainEventHandler<CreditFacilityB
         var facility = await _facilities.GetByIdAsync(domainEvent.CreditFacilityId, ct);
         if (!await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility?.Programme, facility?.ProductCode, ct))
             return;
+        // LR-006 L6-BOOKVAL: a booking that does not match its case is held for a person, not announced.
+        if (facility is not null && _bookingCheck is not null && await _bookingCheck.HoldAsync(facility, null, DateTime.UtcNow, ct))
+        {
+            await _uow.SaveChangesAsync(ct);
+            _logger.LogWarning("RH-SHF FACILITY_BOOKED held for facility {Reference}: the booking does not match its case",
+                facility.FacilityReference);
+            return;
+        }
         // Once per facility, whoever raised it first.
         if (await _repo.FacilityBookedRaisedAsync(domainEvent.SourceId, domainEvent.CreditFacilityId, domainEvent.OccurredAt, ct))
             return;

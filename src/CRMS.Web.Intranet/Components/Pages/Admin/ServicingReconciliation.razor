@@ -46,6 +46,16 @@ else
         </div>
     }
 
+    @if (overview.ReconciliationSwitchOn && outbox is { } ob && (ob.Waiting > 0 || ob.GivenUp > 0 || ob.LastSentAt is not null))
+    {
+        @* Lag on the updates to the portal (CRMS-LR-006 L6-PERF). *@
+        <div class="alert @(ob.GivenUp > 0 ? "alert-warning" : "alert-info") mb-4">
+            Updates to the RH-SHF portal waiting to go: @ob.Waiting@(ob.OldestWaitingSince is { } since ? $", the oldest since {since.ToLocalTime():dd MMM HH:mm}" : "").
+            Given up after every retry: @ob.GivenUp.
+            @(ob.LastSentAt is { } sent ? $"Last delivered {sent.ToLocalTime():dd MMM HH:mm}." : "")
+        </div>
+    }
+
     <div class="card mb-4">
         <div class="card-header"><h3 class="card-title" style="margin: 0;">Open differences (@overview.OpenExceptions.Count)</h3></div>
         <div class="card-body">
@@ -160,6 +170,66 @@ else
             }
         </div>
     </div>
+
+    @if (overview.ReconciliationSwitchOn && CanResolve)
+    {
+        @* Rebuilding a balance from the stored transactions (CRMS-LR-005 SL-API): read only until a second person
+           confirms a rebuild that changes anything. Behind the reconciliation switch, as part of it. *@
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Rebuild a balance</h3></div>
+            <div class="card-body">
+                <p class="sr-muted">Replays a loan's stored transactions and works its balance out again from them and core banking's last read. Nothing is read from or sent to core banking. A rebuild that changes anything needs a second person.</p>
+                <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+                    <input class="form-control" style="max-width: 280px;" placeholder="Facility reference" @bind="rebuildReference" />
+                    <button class="btn btn-outline btn-sm" @onclick="CheckBalanceAsync" disabled="@(busy || string.IsNullOrWhiteSpace(rebuildReference))">Check balance</button>
+                </div>
+                @if (replay is { } rp)
+                {
+                    <table class="table sr-table" style="max-width: 640px;">
+                        <tbody>
+                            <tr><td>Snapshot in force</td><td class="r">@(rp.ProjectionVersion?.ToString() ?? "none") @(rp.AsOf?.ToLocalTime().ToString("dd MMM yyyy HH:mm"))</td></tr>
+                            <tr><td>Transactions replayed</td><td class="r">@rp.Replayed.TransactionsReplayed</td></tr>
+                            <tr><td>Drawn, from the transactions</td><td class="r">@rp.Replayed.DrawnPrincipal.ToString("N2")</td></tr>
+                            <tr><td>Principal outstanding, replayed</td><td class="r">@rp.Replayed.OutstandingPrincipal.ToString("N2")</td></tr>
+                            <tr><td>Principal outstanding, core banking</td><td class="r">@(rp.CoreBankingOutstandingPrincipal?.ToString("N2") ?? "not available")</td></tr>
+                            <tr><td>Confirmed repayments, replayed</td><td class="r">@rp.Replayed.ConfirmedRepayments.ToString("N2")</td></tr>
+                            <tr><td>Reversed repayments, replayed</td><td class="r">@rp.Replayed.ReversedRepayments.ToString("N2")</td></tr>
+                        </tbody>
+                    </table>
+                    <div class="sr-note">@(rp.PrincipalAgrees ? "The replayed principal agrees with core banking." : "The replayed principal does not agree with core banking: see the open differences.")</div>
+                    <div class="sr-note">@(string.IsNullOrEmpty(rp.RebuildDifferences) ? "Rebuilding would change nothing." : "Rebuilding would change: " + rp.RebuildDifferences)</div>
+                    <div style="display: flex; gap: 8px;">
+                        <input class="form-control" style="max-width: 420px;" placeholder="Why rebuild it" @bind="rebuildReason" />
+                        <button class="btn btn-primary btn-sm" @onclick="() => AskRebuildAsync(rp.FacilityId)" disabled="@(busy || string.IsNullOrWhiteSpace(rebuildReason))">Ask to rebuild</button>
+                    </div>
+                }
+                @if (pendingRebuilds.Count > 0)
+                {
+                    <h4 style="margin-top: 16px;">Waiting for a second person</h4>
+                    <table class="table sr-table">
+                        <thead><tr><th>Facility</th><th>Changes</th><th>Asked by</th><th>Why</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var p in pendingRebuilds)
+                            {
+                                <tr>
+                                    <td class="sr-mono">@p.FacilityReference</td>
+                                    <td>@p.Differences</td>
+                                    <td>@p.RequestedByName, @p.RequestedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                    <td>@p.Reason</td>
+                                    <td class="sr-resolve">
+                                        <input class="form-control" placeholder="Note (needed to reject)" @bind="rebuildDecisionNote" />
+                                        <button class="btn btn-primary btn-sm" @onclick="() => DecideRebuildAsync(p.Id, true)" disabled="@busy">Confirm</button>
+                                        <button class="btn btn-outline btn-sm" @onclick="() => DecideRebuildAsync(p.Id, false)" disabled="@busy">Reject</button>
+                                        <div class="sr-muted">The person who asked cannot decide.</div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    }
 }
 
 
@@ -186,6 +256,12 @@ else
     private string? proposalNote;
     private string? decisionNote;
     private CancellationTokenSource? pollCts;
+    private string? rebuildReference;
+    private string? rebuildReason;
+    private string? rebuildDecisionNote;
+    private ProjectionReplayDto? replay;
+    private IReadOnlyList<ProjectionRebuildDto> pendingRebuilds = [];
+    private CRMS.Domain.Interfaces.ServicingOutboxHealth? outbox;
 
     private bool IsAdmin => AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false;
     private bool CanResolve => AuthService.CurrentUser?.HasAnyRole("RiskManager", "GMFinance") ?? false;
@@ -209,6 +285,9 @@ else
     {
         loading = true;
         overview = await AppService.GetServicingReconciliationOverviewAsync();
+        // Sequential on purpose: one DbContext per circuit.
+        pendingRebuilds = await AppService.GetPendingProjectionRebuildsAsync();
+        outbox = await AppService.GetServicingOutboxHealthAsync();
         loading = false;
     }
 
@@ -289,13 +368,41 @@ else
         ActAsync(() => AppService.RejectServicingExceptionResolveAsync(id, decisionNote ?? ""),
             "Resolution rejected. The difference stays open.");
 
-    private async Task ActAsync(Func<Task<ApiResponse>> act, string done)
+    private async Task CheckBalanceAsync()
+    {
+        busy = true;
+        message = null;
+        replay = await AppService.GetProjectionReplayAsync(rebuildReference ?? "");
+        if (replay is null)
+        {
+            messageOk = false;
+            message = "No facility with that reference, or it could not be replayed.";
+        }
+        busy = false;
+    }
+
+    private async Task AskRebuildAsync(Guid facilityId)
+    {
+        await ActAsync(() => AppService.RequestProjectionRebuildAsync(facilityId, rebuildReason ?? ""), null);
+        rebuildReason = null;
+        replay = null;
+    }
+
+    private async Task DecideRebuildAsync(Guid id, bool confirm)
+    {
+        await ActAsync(() => confirm
+            ? AppService.ConfirmProjectionRebuildAsync(id, rebuildDecisionNote)
+            : AppService.RejectProjectionRebuildAsync(id, rebuildDecisionNote ?? ""), null);
+        rebuildDecisionNote = null;
+    }
+
+    private async Task ActAsync(Func<Task<ApiResponse>> act, string? done)
     {
         busy = true;
         message = null;
         var result = await act();
         messageOk = result.Success;
-        message = result.Success ? done : result.Error;
+        message = result.Success ? done ?? result.Message : result.Error;
         busy = false;
         if (result.Success)
             Cancel();

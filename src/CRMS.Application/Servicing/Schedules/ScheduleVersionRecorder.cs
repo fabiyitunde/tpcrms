@@ -184,7 +184,7 @@ public class ScheduleVersionRecorder : IScheduleVersionRecorder
                 ct);
         await _portal.RaiseAsync(facility, RhshfCallbackEventType.ScheduleActivated,
             ScheduleActivationKeys.Activated(facility.Id, version.VersionNumber), now, correlationId, known,
-            env => env with { Schedule = PortalScheduleVersionPayload.From(version, superseded?.VersionNumber) }, ct);
+            env => env with { ActiveSchedule = PortalScheduleVersionPayload.From(version, superseded?.VersionNumber) }, ct);
     }
 }
 

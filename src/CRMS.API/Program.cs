@@ -105,6 +105,11 @@ builder.Services.AddHostedService<CRMS.API.PartyExposure.PartyExposureBatchWorke
 // per consumer and overall, and the worker that runs queued checks and delivers their callbacks.
 // Only this host runs the worker.
 builder.Services.AddSingleton<CRMS.API.CustomerCheck.CustomerCheckRateLimiter>();
+
+// The RH-SHF portal's calls (CRMS-LR-006 section 9): its own per-consumer limiter and the nonces seen inside the
+// replay window. In memory, single instances; both are used only while their switches are on.
+builder.Services.AddSingleton<CRMS.API.PortalInbound.PortalInboundRateLimiter>();
+builder.Services.AddSingleton<CRMS.Infrastructure.ExternalServices.Rhshf.IPortalNonceStore, CRMS.Infrastructure.ExternalServices.Rhshf.InMemoryPortalNonceStore>();
 builder.Services.AddHostedService<CRMS.Infrastructure.BackgroundServices.CustomerCheckJobWorker>();
 
 var app = builder.Build();

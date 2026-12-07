@@ -335,6 +335,12 @@ public enum RhshfCallbackEventType
     ScheduleActivated,
     /// <summary>A schedule version was replaced; it stays in the history.</summary>
     ScheduleSuperseded,
+    /// <summary>The rest of the LR-006 facility and schedule families (CRMSQA#10). Raised only while both
+    /// ServicingPortalEventsEnabled and ServicingPortalLifecycleUpdates are on.</summary>
+    FacilityAmended,
+    FacilityClosed,
+    ScheduleIssued,
+    ScheduleAmended,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,
