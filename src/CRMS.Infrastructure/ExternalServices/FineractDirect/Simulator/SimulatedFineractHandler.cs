@@ -16,7 +16,8 @@ namespace CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
 /// tp/savingsaccounts/byexternalId/{x}; loans (create, ?externalId=, ?command=calculateLoanSchedule);
 /// loans/{id} (GET with associations=transactions,repaymentSchedule; approve, disburse,
 /// disburseToSavings); loans/{id}/transactions?command=repayment; loans/{id}/transactions/{txId}
-/// (GET; ?command=undo); journalentries; standinginstructionrunhistory.
+/// (GET; ?command=undo); journalentries; standinginstructionrunhistory; rescheduleloans (create, GET,
+/// ?command=approve|reject).
 /// </para>
 /// </summary>
 public sealed class SimulatedFineractHandler : HttpMessageHandler
@@ -52,8 +53,11 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
 
     private static string? OperationOf(HttpMethod method, string[] s, Dictionary<string, string> q)
     {
-        if (method != HttpMethod.Post || s.Length == 0 || !s[0].Equals("loans", StringComparison.OrdinalIgnoreCase)) return null;
         var command = q.GetValueOrDefault("command");
+        // Reschedule writes: "reschedule" (create), "reschedule-approve", "reschedule-reject".
+        if (method == HttpMethod.Post && s.Length > 0 && s[0].Equals("rescheduleloans", StringComparison.OrdinalIgnoreCase))
+            return s.Length == 1 ? "reschedule" : $"reschedule-{command?.ToLowerInvariant()}";
+        if (method != HttpMethod.Post || s.Length == 0 || !s[0].Equals("loans", StringComparison.OrdinalIgnoreCase)) return null;
         if (s.Length == 1) return string.Equals(command, "calculateLoanSchedule", StringComparison.OrdinalIgnoreCase) ? null : "create";
         if (s.Length == 2) return command?.ToLowerInvariant() switch
         {
@@ -111,6 +115,8 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
 
         if (root == "loans") return RouteLoans(method, s, q, body, idempotencyKey);
 
+        if (root == "rescheduleloans") return RouteReschedules(method, s, q, body);
+
         if (root == "journalentries" && method == HttpMethod.Get)
         {
             long? loanId = q.TryGetValue("loanId", out var l) && long.TryParse(l, out var lid) ? lid : null;
@@ -155,13 +161,16 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             var annual = (int)Num(body, "interestRateFrequencyType") == 2 ? ratePerPeriod * 12m : ratePerPeriod;
             var expected = ParseDate(Str(body, "expectedDisbursementDate"), format) ?? _sim.Today;
 
+            if (ratePerPeriod < 0)
+                return Error(HttpStatusCode.BadRequest, "validation.msg.loan.interestRatePerPeriod.not.zero.or.greater",
+                    "The parameter `interestRatePerPeriod` must be zero or greater.", "interestRatePerPeriod");
+
             if (string.Equals(command, "calculateLoanSchedule", StringComparison.OrdinalIgnoreCase))
             {
                 var product = _sim.FindProduct(productId);
                 if (product is null) return NotFound($"Loan product with identifier {productId} does not exist", "error.msg.loanproduct.id.invalid");
-                var amortisation = (int)Num(body, "amortizationType");
-                var periods = CoreBankingSimulator.BuildSchedule(principal, Math.Max(1, repayments), every, annual, expected,
-                    equalInstallments: amortisation == 1, flat: (int)Num(body, "interestType") == 1);
+                var terms = TermsFromRequest(body, product, principal, Math.Max(1, repayments), every, annual, expected, format);
+                var periods = SimScheduleEngine.Build(terms, _sim.Calendar);
                 return Ok(ScheduleJson(principal, periods, includeTotals: true));
             }
 
@@ -170,7 +179,8 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 ParseDate(Str(body, "submittedOnDate"), format) ?? _sim.Today,
                 Str(body, "externalId"),
                 body.TryGetPropertyValue("linkAccountId", out var link) && link is not null ? (long)Num(body, "linkAccountId") : null,
-                body.TryGetPropertyValue("createStandingInstructionAtDisbursement", out var si) && si?.GetValue<bool>() == true);
+                body.TryGetPropertyValue("createStandingInstructionAtDisbursement", out var si) && si?.GetValue<bool>() == true,
+                _ => TermsFromRequest(body, _sim.FindProduct(productId)!, principal, Math.Max(1, repayments), every, annual, expected, format));
             return created.IsSuccess
                 ? Ok(new JsonObject { ["officeId"] = 1, ["clientId"] = created.Value!.ClientId, ["loanId"] = created.Value.Id, ["resourceId"] = created.Value.Id })
                 : Fail(created);
@@ -268,6 +278,106 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         return NotFound($"Resource loans/{string.Join('/', s.Skip(1))} is not simulated.");
     }
 
+    /// <summary>
+    /// The loan's terms as core banking takes them from a create or calculate request: the product's settings,
+    /// overridden by what the request names (method, amortisation, interest period, grace, first repayment
+    /// date, fixed principal share). Day count and instalment rounding stay the product's, as core banking
+    /// does not take them from a loan request.
+    /// </summary>
+    private static SimScheduleTerms TermsFromRequest(JsonObject body, SimLoanProduct product, decimal principal, int repayments, int every,
+        decimal annual, DateOnly expected, string? format)
+    {
+        var t = product.TermsFor(principal, repayments, every, annual, expected);
+        if (body.ContainsKey("interestType")) t = t with { InterestMethod = (SimInterestMethod)(int)Num(body, "interestType") };
+        if (body.ContainsKey("amortizationType")) t = t with { Amortisation = (SimAmortisation)(int)Num(body, "amortizationType") };
+        if (body.ContainsKey("interestCalculationPeriodType")) t = t with { InterestPeriod = (SimInterestPeriod)(int)Num(body, "interestCalculationPeriodType") };
+        if (body.ContainsKey("repaymentFrequencyType")) t = t with { Frequency = (SimFrequency)(int)Num(body, "repaymentFrequencyType") };
+        if (body.ContainsKey("graceOnPrincipalPayment")) t = t with { GraceOnPrincipal = (int)Num(body, "graceOnPrincipalPayment") };
+        if (body.ContainsKey("graceOnInterestPayment")) t = t with { GraceOnInterestPayment = (int)Num(body, "graceOnInterestPayment") };
+        if (body.ContainsKey("graceOnInterestCharged")) t = t with { GraceOnInterestCharged = (int)Num(body, "graceOnInterestCharged") };
+        if (body.ContainsKey("fixedPrincipalPercentagePerInstallment"))
+            t = t with { FixedPrincipalPercentagePerInstallment = Num(body, "fixedPrincipalPercentagePerInstallment") };
+        if (ParseDate(Str(body, "repaymentsStartingFromDate"), format) is { } first) t = t with { RepaymentsStartingFromDate = first };
+        return t;
+    }
+
+    private HttpResponseMessage RouteReschedules(HttpMethod method, string[] s, Dictionary<string, string> q, JsonObject? body)
+    {
+        var command = q.GetValueOrDefault("command");
+        if (s.Length == 1 && method == HttpMethod.Get)
+            return Ok(new JsonArray(_sim.Reschedules
+                .Where(r => command is null or "all" || (command == "pending" && r.Status == SimRescheduleStatus.Submitted)
+                    || (command == "approve" && r.Status == SimRescheduleStatus.Approved) || (command == "reject" && r.Status == SimRescheduleStatus.Rejected))
+                .Select(r => (JsonNode)RescheduleJson(r)).ToArray()));
+
+        if (s.Length == 1 && method == HttpMethod.Post)
+        {
+            if (body is null) return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The request body is empty.");
+            var format = Str(body, "dateFormat");
+            int? Int(string name) => body.ContainsKey(name) && body[name] is not null ? (int)Num(body, name) : null;
+            var created = _sim.CreateReschedule(new SimRescheduleInput(
+                (long)Num(body, "loanId"),
+                ParseDate(Str(body, "rescheduleFromDate"), format),
+                ParseDate(Str(body, "submittedOnDate"), format),
+                body.ContainsKey("rescheduleReasonId") ? (long)Num(body, "rescheduleReasonId") : null,
+                Str(body, "rescheduleReasonComment"),
+                Int("graceOnPrincipal"), Int("graceOnInterest"), Int("extraTerms"),
+                body.ContainsKey("newInterestRate") && body["newInterestRate"] is not null ? Num(body, "newInterestRate") : null,
+                ParseDate(Str(body, "adjustedDueDate"), format)));
+            return created.IsSuccess
+                ? Ok(new JsonObject { ["loanId"] = created.Value!.LoanId, ["resourceId"] = created.Value.Id })
+                : Fail(created);
+        }
+
+        if (s.Length == 2 && long.TryParse(s[1], out var id))
+        {
+            if (method == HttpMethod.Get)
+                return _sim.FindReschedule(id) is { } found
+                    ? Ok(RescheduleJson(found))
+                    : NotFound($"Loan reschedule request with identifier {id} does not exist", "error.msg.loan.reschedule.request.id.invalid");
+            if (method == HttpMethod.Post)
+            {
+                var format = body is null ? null : Str(body, "dateFormat");
+                SimResult<SimRescheduleRequest> r = command?.ToLowerInvariant() switch
+                {
+                    "approve" => _sim.ApproveReschedule(id, ParseDate(Str(body, "approvedOnDate"), format) ?? _sim.Today),
+                    "reject" => _sim.RejectReschedule(id, ParseDate(Str(body, "rejectedOnDate"), format) ?? _sim.Today),
+                    _ => SimResult<SimRescheduleRequest>.Validation("command", $"Command '{command}' is not recognised."),
+                };
+                return r.IsSuccess ? Ok(new JsonObject { ["loanId"] = r.Value!.LoanId, ["resourceId"] = r.Value.Id }) : Fail(r);
+            }
+        }
+        return NotFound($"Resource rescheduleloans/{string.Join('/', s.Skip(1))} is not simulated.");
+    }
+
+    private static JsonObject RescheduleJson(SimRescheduleRequest r) => new()
+    {
+        ["id"] = r.Id,
+        ["loanId"] = r.LoanId,
+        ["statusEnum"] = new JsonObject
+        {
+            ["id"] = (int)r.Status,
+            ["code"] = r.Status switch
+            {
+                SimRescheduleStatus.Approved => "loanStatusType.approved",
+                SimRescheduleStatus.Rejected => "loanStatusType.rejected",
+                _ => "loanStatusType.submitted.and.pending.approval",
+            },
+            ["value"] = r.Status.ToString(),
+            ["pendingApproval"] = r.Status == SimRescheduleStatus.Submitted,
+            ["approved"] = r.Status == SimRescheduleStatus.Approved,
+            ["rejected"] = r.Status == SimRescheduleStatus.Rejected,
+        },
+        ["rescheduleFromDate"] = DateJson(r.Input.RescheduleFromDate),
+        ["rescheduleReasonComment"] = r.Input.RescheduleReasonComment,
+        ["timeline"] = new JsonObject
+        {
+            ["submittedOnDate"] = DateJson(r.Input.SubmittedOnDate),
+            ["approvedOnDate"] = DateJson(r.ApprovedOn),
+            ["rejectedOnDate"] = DateJson(r.RejectedOn),
+        },
+    };
+
     // ── JSON shapes ──────────────────────────────────────────────────────────────────────────────
 
     private static JsonObject ProductJson(SimLoanProduct p) => new()
@@ -287,6 +397,13 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         ["annualInterestRate"] = p.AnnualInterestRate,
         ["amortizationType"] = new JsonObject { ["id"] = p.EqualInstallments ? 1 : 0, ["value"] = p.EqualInstallments ? "Equal installments" : "Equal principal payments" },
         ["interestType"] = new JsonObject { ["id"] = p.Flat ? 1 : 0, ["value"] = p.Flat ? "Flat" : "Declining Balance" },
+        ["interestCalculationPeriodType"] = new JsonObject { ["id"] = (int)p.InterestPeriod, ["value"] = p.InterestPeriod == SimInterestPeriod.Daily ? "Daily" : "Same as repayment period" },
+        ["daysInYearType"] = new JsonObject { ["id"] = p.DaysInYear, ["value"] = p.DaysInYear == 1 ? "Actual" : $"{p.DaysInYear} Days" },
+        ["daysInMonthType"] = new JsonObject { ["id"] = p.DaysInMonth, ["value"] = p.DaysInMonth == 1 ? "Actual" : "30 Days" },
+        ["installmentAmountInMultiplesOf"] = p.InstallmentAmountInMultiplesOf,
+        ["graceOnPrincipalPayment"] = p.GraceOnPrincipal,
+        ["graceOnInterestPayment"] = p.GraceOnInterestPayment,
+        ["graceOnInterestCharged"] = p.GraceOnInterestCharged,
         ["transactionProcessingStrategyId"] = 1,
         ["charges"] = new JsonArray(),
     };
@@ -363,6 +480,21 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             ["approvedPrincipal"] = l.ApprovedPrincipal,
             ["annualInterestRate"] = l.AnnualInterestRate,
             ["numberOfRepayments"] = l.NumberOfRepayments,
+            ["interestRatePerPeriod"] = l.AnnualInterestRate,
+            ["interestRateFrequencyType"] = new JsonObject { ["id"] = 3, ["value"] = "Per year" },
+            ["repaymentEvery"] = l.Terms.RepaymentEvery,
+            ["repaymentFrequencyType"] = new JsonObject { ["id"] = (int)l.Terms.Frequency, ["value"] = l.Terms.Frequency.ToString() },
+            ["termFrequency"] = l.Terms.LoanTermFrequency,
+            ["interestType"] = new JsonObject { ["id"] = (int)l.Terms.InterestMethod, ["value"] = l.Terms.InterestMethod == SimInterestMethod.Flat ? "Flat" : "Declining Balance" },
+            ["amortizationType"] = new JsonObject { ["id"] = (int)l.Terms.Amortisation, ["value"] = l.Terms.Amortisation == SimAmortisation.EqualInstallments ? "Equal installments" : "Equal principal payments" },
+            ["interestCalculationPeriodType"] = new JsonObject { ["id"] = (int)l.Terms.InterestPeriod, ["value"] = l.Terms.InterestPeriod == SimInterestPeriod.Daily ? "Daily" : "Same as repayment period" },
+            ["daysInYearType"] = new JsonObject { ["id"] = l.Terms.DaysInYear, ["value"] = l.Terms.DaysInYear == 1 ? "Actual" : $"{l.Terms.DaysInYear} Days" },
+            ["daysInMonthType"] = new JsonObject { ["id"] = l.Terms.DaysInMonth, ["value"] = l.Terms.DaysInMonth == 1 ? "Actual" : "30 Days" },
+            ["graceOnPrincipalPayment"] = l.Terms.GraceOnPrincipal,
+            ["graceOnInterestPayment"] = l.Terms.GraceOnInterestPayment,
+            ["graceOnInterestCharged"] = l.Terms.GraceOnInterestCharged,
+            ["fixedPrincipalPercentagePerInstallment"] = l.Terms.FixedPrincipalPercentagePerInstallment,
+            ["installmentAmountInMultiplesOf"] = l.Terms.InstallmentAmountInMultiplesOf,
             ["linkedAccount"] = l.LinkAccountId is { } link ? new JsonObject { ["id"] = link } : null,
             ["inArrears"] = InArrears(l),
             ["totalOverpaid"] = l.Overpaid,
