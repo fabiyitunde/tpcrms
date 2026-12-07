@@ -22,6 +22,25 @@ public static class ApprovalRoles
         Roles.InternalControlMaker, Roles.InternalControlChecker, Roles.FinancialControlMaker, Roles.FinancialControlChecker,
     ];
 
+    /// <summary>
+    /// The role a stage needs for this action. Every action uses the IC/FC roles, except booking and
+    /// drawdowns (CRMS-LR-003 BD-02), whose checker is GM Finance: the booking request's maker is the
+    /// officer who raises it, so a single FC checker stage, held by GM Finance, is the independent check.
+    /// A matrix that adds stages to a booking adds them with their usual roles.
+    /// </summary>
+    public static string RoleFor(ApprovalStage stage, ApprovalActionType action) =>
+        action is ApprovalActionType.FacilityBooking or ApprovalActionType.FacilityDrawdown
+            && stage == ApprovalStage.FinancialControlChecker
+            ? Roles.GMFinance
+            : RoleFor(stage);
+
+    /// <summary>Every stage some action lets a holder of these roles decide.</summary>
+    public static IReadOnlyList<ApprovalStage> StagesHeldForAnyAction(IEnumerable<string> roles)
+    {
+        var held = roles.ToHashSet(StringComparer.Ordinal);
+        return AllStages.Where(s => Enum.GetValues<ApprovalActionType>().Any(a => held.Contains(RoleFor(s, a)))).ToList();
+    }
+
     public static string RoleFor(ApprovalStage stage) => stage switch
     {
         ApprovalStage.InternalControlMaker => Roles.InternalControlMaker,
@@ -65,6 +84,9 @@ public static class ApprovalRoles
         ApprovalActionType.Adjustment => "Adjustment",
         ApprovalActionType.SettlementCorrection => "Settlement correction",
         ApprovalActionType.ExcessValueResolution => "Excess-value resolution",
+        ApprovalActionType.FacilityBooking => "Loan booking",
+        ApprovalActionType.FacilityDrawdown => "Facility drawdown",
+        ApprovalActionType.HistoricalFacilityLink => "Linking an existing core banking loan",
         _ => action.ToString(),
     };
 
@@ -164,7 +186,61 @@ public class ApprovalMatrixVersion : AggregateRoot
             new(ApprovalActionType.Adjustment, null, 0m, null, all),
             new(ApprovalActionType.SettlementCorrection, null, 0m, null, all),
             new(ApprovalActionType.ExcessValueResolution, null, 0m, null, all),
+            .. BookingStartingRules(),
         ];
+    }
+
+    /// <summary>
+    /// The booking actions' starting rules (CRMS-LR-003 BD-02; defaults until BOA confirms): the officer who
+    /// raises a booking or a drawdown is its maker, and the one FC checker stage is GM Finance's
+    /// (<see cref="ApprovalRoles.RoleFor(ApprovalStage, ApprovalActionType)"/>). Linking an existing loan is
+    /// checked by Financial Control. The booking evidence is the readiness record the CRMS seals on the
+    /// booking request itself, so no uploaded file is required.
+    /// </summary>
+    public static IReadOnlyList<ApprovalMatrixRule> BookingStartingRules()
+    {
+        IReadOnlyList<ApprovalStage> checker = [ApprovalStage.FinancialControlChecker];
+        return
+        [
+            new(ApprovalActionType.FacilityBooking, null, 0m, null, checker, EvidenceRequired: false),
+            new(ApprovalActionType.FacilityDrawdown, null, 0m, null, checker, EvidenceRequired: false),
+            new(ApprovalActionType.HistoricalFacilityLink, null, 0m, null, checker, EvidenceRequired: false),
+        ];
+    }
+
+    /// <summary>The starting rules for actions this version has no rule for at all: what an environment
+    /// seeded before those actions existed is missing.</summary>
+    public IReadOnlyList<ApprovalMatrixRule> MissingStartingRules()
+    {
+        var have = Rules.Select(r => r.Action).ToHashSet();
+        return StartingRules().Where(r => !have.Contains(r.Action)).ToList();
+    }
+
+    /// <summary>
+    /// The next version: this one's rules unchanged, plus the starting rules for actions added to the CRMS
+    /// since it was approved. Put in by the system at startup, as version 1 was, and kept as a version of its
+    /// own so the history shows exactly what was added and when. Every rule already approved stays as
+    /// approved; any later change is still proposed by one person and approved by another.
+    /// </summary>
+    public static ApprovalMatrixVersion SeedMissingActions(ApprovalMatrixVersion current, int version, DateTime effectiveFrom)
+    {
+        var missing = current.MissingStartingRules();
+        var v = new ApprovalMatrixVersion
+        {
+            Version = version,
+            EffectiveFrom = effectiveFrom,
+            Status = ApprovalMatrixStatus.Active,
+            RulesJson = Serialise(current.Rules.Concat(missing)),
+            Reason = "Starting rules added by the system for actions new to the CRMS: " +
+                     string.Join(", ", missing.Select(r => ApprovalRoles.Label(r.Action))) + $". Every rule of v{current.Version} is unchanged.",
+            MakerName = "System Seeder",
+            CheckerName = "System Seeder",
+            SubmittedAt = effectiveFrom,
+            DecidedAt = effectiveFrom,
+            Revision = 1,
+        };
+        v.SetAuditInfo("System Seeder", isNew: true);
+        return v;
     }
 
     /// <summary>Version 1, the starting matrix, put in by the system.</summary>

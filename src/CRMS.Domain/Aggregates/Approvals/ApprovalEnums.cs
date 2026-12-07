@@ -24,6 +24,15 @@ public enum ApprovalActionType
     SettlementCorrection,
     /// <summary>What happens to value received above what the loan can take.</summary>
     ExcessValueResolution,
+    /// <summary>Booking an approved offer as a loan in core banking (CRMS-LR-003 FR-006). The booking maker
+    /// raises it; by default GM Finance approves it, and the booking goes to core banking only after.</summary>
+    FacilityBooking,
+    /// <summary>A drawdown on a booked facility's approved limit (CRMS-LR-003 FR-004, BD-04): one core
+    /// banking disbursement, approved by a second person before it is sent.</summary>
+    FacilityDrawdown,
+    /// <summary>Linking a loan core banking already holds (a Wet Season or other historical loan) to a CRMS
+    /// facility without booking it again (CRMS-LR-003 FR-016).</summary>
+    HistoricalFacilityLink,
 }
 
 /// <summary>

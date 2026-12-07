@@ -481,7 +481,7 @@ public class ApprovalRequest : AggregateRoot
             return Result.Failure<(string, ApprovalDelegation?)>(
                 $"You already decided the {ApprovalRoles.Label(otherStage.Stage)} step of this request. Every stage needs a different person.");
 
-        var role = ApprovalRoles.RoleFor(stage);
+        var role = ApprovalRoles.RoleFor(stage, ActionType);
         ApprovalDelegation? acting = null;
         if (!who.Roles.Contains(role, StringComparer.Ordinal))
         {
@@ -573,7 +573,7 @@ public class ApprovalRequest : AggregateRoot
         if (userId == Guid.Empty) return false;
         if (userId == RequestedByUserId) return true;
         if (_decisions.Any(d => d.DeciderUserId == userId)) return true;
-        var needed = RequiredStages.Select(ApprovalRoles.RoleFor).ToList();
+        var needed = RequiredStages.Select(s => ApprovalRoles.RoleFor(s, ActionType)).ToList();
         if (roles.Any(r => needed.Contains(r, StringComparer.Ordinal))) return true;
         return delegations.Any(d => d.DelegateUserId == userId && needed.Contains(d.Role, StringComparer.Ordinal)
             && d.IsActiveAt(nowUtc) && d.CoversProgramme(Programme));
