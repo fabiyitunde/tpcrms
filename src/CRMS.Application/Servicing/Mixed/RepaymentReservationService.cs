@@ -137,7 +137,8 @@ public class RepaymentReservationService
             return (ReservationOutcome.No(ReservationDecision.Held,
                 "The source is not verified yet (no matched bank credit or verified grain facts). Pending is not paid: nothing is reserved."), true);
         // No unresolved hold on the loan (MC-024).
-        var holds = (await _servicing.GetExceptionsAsync(facility.Id, ct)).Where(x => x.Status == ServicingExceptionStatus.Open).ToList();
+        var holds = (await _servicing.GetExceptionsAsync(facility.Id, ct))
+            .Where(x => x.Status == ServicingExceptionStatus.Open && ServicingReconciliationRules.HoldsMoney(x.ExceptionType)).ToList();
         if (holds.Count > 0)
             return (ReservationOutcome.No(ReservationDecision.Held,
                 $"Loan {facility.FacilityReference} has {holds.Count} open reconciliation difference(s) ({string.Join(", ", holds.Select(h => h.ExceptionType).Distinct())}). " +

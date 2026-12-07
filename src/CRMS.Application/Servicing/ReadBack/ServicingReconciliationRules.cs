@@ -59,6 +59,15 @@ public static class ServicingReconciliationRules
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Whether an open exception of this type holds the loan's money (the approval gate's reconciliation hold, MC-024, and
+    /// new repayment reservations). Every difference between the CRMS's record and core banking's does. A reservation left
+    /// unposted past its alert time (MixedReservationStale) does not: it is the CRMS's own reminder, nothing disagrees with
+    /// core banking, and holding on it would hold the very posting (or release) that cures it. It stays in the register,
+    /// and the open reservation still holds settlement.
+    /// </summary>
+    public static bool HoldsMoney(ServicingExceptionType type) => type != ServicingExceptionType.MixedReservationStale;
+
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch
             or ServicingExceptionType.MixedReservationOverCap;

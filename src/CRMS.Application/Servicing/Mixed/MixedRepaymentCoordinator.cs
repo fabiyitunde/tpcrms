@@ -225,20 +225,30 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
     {
         var staleHours = await _policy.GetAsync<int>(ServicingPolicyKeys.ReservationStaleHours, ct);
         var active = reservations.Where(r => r.IsActive).ToList();
-        foreach (var r in active)
+        var openKeys = (await _servicing.GetExceptionsAsync(facility.Id, ct))
+            .Where(x => x.Status == ServicingExceptionStatus.Open && x.SubjectKey is not null).Select(x => x.SubjectKey!).ToHashSet(StringComparer.Ordinal);
+        foreach (var r in reservations)
         {
             var key = Key(r.Id, ServicingExceptionType.MixedReservationStale);
-            var inFlight = r.PostingInstructionId is { } pid && await _postings.GetAsync(pid, ct) is { IsInFlight: true };
-            if (now - r.ReservedAt >= TimeSpan.FromHours(staleHours) && !inFlight)
+            // Stale: still holding room, past the alert time, and not yet handed to core banking. Once its posting is raised
+            // (queued, sending, sent or unknown) the posting's own checks follow it; once released or consumed it holds nothing.
+            var posting = r.PostingInstructionId is { } pid ? await _postings.GetAsync(pid, ct) : null;
+            var handedOver = posting is { Status: not (PostingStatus.Draft or PostingStatus.Failed or PostingStatus.Rejected) };
+            if (r.IsActive && now - r.ReservedAt >= TimeSpan.FromHours(staleHours) && !handedOver)
             {
                 await exceptions.RaiseAsync(facility, key, ServicingExceptionType.MixedReservationStale, ServicingExceptionSeverity.Medium,
                     $"posted within {staleHours} hours", $"reserved {r.ReservedAt:yyyy-MM-dd HH:mm} UTC, not posted",
-                    $"Reservation #{r.Sequence} ({r.Channel} {r.SourceKey}, {r.Amount:N2}) still holds room on the loan. Post it or release it.", now, ct);
+                    $"Reservation #{r.Sequence} ({r.Channel} {r.SourceKey}, {r.Amount:N2}) still holds room on the loan. Post it, or ask for it to be " +
+                    "released (two people).", now, ct);
                 raised++;
             }
+            else if (openKeys.Contains(key))
+            {
+                // Cured (posted, released or consumed): the reminder clears by itself.
+                await exceptions.ClearAsync(facility.Id, key, now, ct);
+                cleared++;
+            }
         }
-        foreach (var r in reservations.Where(r => !r.IsActive))
-            await exceptions.ClearAsync(facility.Id, Key(r.Id, ServicingExceptionType.MixedReservationStale), now, ct);
 
         if (facility.CbsLoanId is not { } loanId) return (raised, cleared);
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
