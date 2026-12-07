@@ -73,6 +73,10 @@ public static class FinancialSwitchNames
     public const string CommodityReceiptVerificationEnabled = nameof(CommodityReceiptVerificationEnabled);
     public const string CommodityValuationEnabled = nameof(CommodityValuationEnabled);
     public const string WarehouseReceiptPledgesEnabled = nameof(WarehouseReceiptPledgesEnabled);
+    // Cash repayment and bank reconciliation (CRMS-LR-010, CRMSQA#14).
+    public const string CashCollectionAccountRoute = nameof(CashCollectionAccountRoute);
+    public const string CashPaymentNotices = nameof(CashPaymentNotices);
+    public const string CashHowToPayOnPortal = nameof(CashHowToPayOnPortal);
 
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
@@ -89,6 +93,7 @@ public static class FinancialSwitchNames
         public const string LoanBooking = "Loan booking";
         public const string Posting = "Core banking posting";
         public const string Commodity = "Warehouse receipts and commodity valuation";
+        public const string CashRepayments = "Cash repayments";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -113,6 +118,8 @@ public static class FinancialSwitchNames
         PortalInboundRequestSigning, PortalInboundLimits, WebhookSigningKeyRotation, WebhookV1SignatureRetired,
         // Read at ratification and on the staff dashboard, before or apart from any one facility.
         RhshfOfferBelowEop, FacilityBookingReconciliation, FacilityBookingReadinessGate,
+        // A statement is imported and matched before any one facility is known (CRMS-LR-010).
+        CashCollectionAccountRoute,
     };
 
     public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);
@@ -354,6 +361,27 @@ public static class FinancialSwitchNames
             "portal's eligibility read shows it as pledged. Off, no pledge can be recorded or released.",
             StandardDeactivation + " Pledges already recorded stay in force and keep blocking their receipts until released.",
             Groups.Commodity),
+        new(CashCollectionAccountRoute, "Cash: collection-account route",
+            "Repayments paid into a BOA collection account are brought in from the bank's statements (CSV or MT940) for approved collection " +
+            "and virtual accounts, matched to a loan by virtual account, payment reference or the payer's account (never by name, amount or " +
+            "narration), approved by two people, posted through the posting orchestrator, and reconciled three ways (bank credit, core banking " +
+            "posting, CRMS record). Unidentified, ambiguous, excess or disputed money waits in the suspense queue. Also needs the bank's " +
+            "Collection-account route setting at On (BOA decision Dec 3), the Money approval engine, and the posting switches to post. " +
+            "Off, nothing can be imported, matched or released, and repayments come only through the borrower's own account, as before.",
+            StandardDeactivation + " Receipts already imported, matched or in suspense stay as they are; nothing is posted for them until the switch is on again.",
+            Groups.CashRepayments),
+        new(CashPaymentNotices, "Cash: payment notices from the portal",
+            "The RH-SHF portal may send a FAC's \"I paid\" notice. The CRMS records it as unverified: it never changes a balance, is never a " +
+            "repayment and only helps staff find the bank line it names. Off, the portal's notices are answered not_enabled.",
+            StandardDeactivation + " Notices already recorded are kept as they are.",
+            Groups.CashRepayments),
+        new(CashHowToPayOnPortal, "Cash: where to pay, on the portal",
+            "The facility the RH-SHF portal reads says where the FAC repays: its own BOA account (masked), from which core banking's nightly debit " +
+            "collects, and, while the collection-account route is on, any approved virtual account for the facility. The portal's cash-receipts read " +
+            "shows collection-account receipts for the facility with their status (pending, in suspense, confirmed, reversed). Off, the facility read " +
+            "is sent as before.",
+            StandardDeactivation,
+            Groups.CashRepayments),
     ];
 
     public static Definition? Find(string name) =>

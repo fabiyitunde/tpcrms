@@ -56,20 +56,25 @@ public class MixedRepaymentRequestTests
     [Fact]
     public async Task Staff_reserve_a_verified_cash_credit_only_with_a_bank_reference_and_a_role_that_may()
     {
-        var h = await MixedHarness.StartAsync();
-        await using var db = h.Ctx();
-        var handler = new ReserveCashSourceHandler(h.Reservations(db), h.Approvals.RoleRepo());
+        // A cash source is a real bank credit: a matched collection-account statement line (CRMS-LR-010), named by its id.
+        var c = await Cash.CashHarness.StartAsync(mixedOn: true);
+        Assert.True((await c.ImportAsync(Cash.CashHarness.Csv(Cash.CashHarness.Row("FT123", 50_000m, payRef: c.FacilityReference)))).IsSuccess);
+        var line = await c.LineAsync("FT123");
+        await using var db = c.Ctx();
+        var handler = new ReserveCashSourceHandler(c.Route(db), c.Approvals.RoleRepo());
+        var key = line.Id.ToString();
 
-        var admin = await handler.Handle(new ReserveCashSourceCommand(h.FacilityId, "STMT-1", 50_000m, "NGN", "FT123", null, ApprovalHarness.Admin, "Ade Admin"));
-        var noReference = await handler.Handle(new ReserveCashSourceCommand(h.FacilityId, "STMT-1", 50_000m, "NGN", " ", null, ApprovalHarness.IcMaker, "Ike"));
-        var ok = await handler.Handle(new ReserveCashSourceCommand(h.FacilityId, "STMT-1", 50_000m, "NGN", "FT123", null, ApprovalHarness.IcMaker, "Ike"));
+        var admin = await handler.Handle(new ReserveCashSourceCommand(c.FacilityId, key, 50_000m, "NGN", "FT123", null, ApprovalHarness.Admin, "Ade Admin"));
+        var noReference = await handler.Handle(new ReserveCashSourceCommand(c.FacilityId, key, 50_000m, "NGN", " ", null, ApprovalHarness.IcMaker, "Ike"));
+        var ok = await handler.Handle(new ReserveCashSourceCommand(c.FacilityId, key, 50_000m, "NGN", "FT123", null, ApprovalHarness.IcMaker, "Ike"));
 
         Assert.False(admin.IsSuccess);
         Assert.False(noReference.IsSuccess);
         Assert.True(ok.IsSuccess, ok.Error);
         Assert.Equal("RESERVED", ok.Data!.Decision);
-        var r = Assert.Single(await h.ReservationsAsync());
+        var r = Assert.Single(await c.ReservationsAsync());
         Assert.Equal(ReservationChannel.Cash, r.Channel);
         Assert.Equal("FT123", r.SourceReference);
+        Assert.Equal(line.Id, r.StatementLineId);
     }
 }

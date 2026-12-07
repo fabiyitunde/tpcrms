@@ -17,12 +17,18 @@ public enum PortalServicingRefusal
 {
     NotFound,
     NotEnabled,
+    /// <summary>The request is malformed (a write from the portal).</summary>
+    Invalid,
+    /// <summary>The portal's id was already used with other content (a write from the portal).</summary>
+    Conflict,
 }
 
 public sealed record PortalServicingResult<T>(T? Data, PortalServicingRefusal? Refusal, string? Message)
 {
     public static PortalServicingResult<T> Ok(T data) => new(data, null, null);
     public static PortalServicingResult<T> No(PortalServicingRefusal refusal, string message) => new(default, refusal, message);
+    public static PortalServicingResult<T> Invalid(string message) => new(default, PortalServicingRefusal.Invalid, message);
+    public static PortalServicingResult<T> Conflict(string message) => new(default, PortalServicingRefusal.Conflict, message);
 }
 
 /// <summary>The facility a case was booked as, for the portal.</summary>

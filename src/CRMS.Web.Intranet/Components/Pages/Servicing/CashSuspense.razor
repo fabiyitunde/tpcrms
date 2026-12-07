@@ -1,0 +1,182 @@
+@page "/servicing/cash/suspense"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@using CRMS.Application.Cash
+
+<PageTitle>Cash suspense - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Cash suspense</h1>
+        <p class="page-subtitle">
+            Money on a collection account the CRMS will not apply by itself. The money stays in BOA's own suspense ledger; this is the queue of
+            it. Nothing leaves without more than one person: a manual match (IC maker and IC checker), a suspense allocation to a loan (all four
+            stages) or a release to BOA operations for a refund or return (asked by one person, confirmed by another with the bank's reference).
+        </p>
+    </div>
+    <div style="display: flex; gap: 6px;">
+        <a class="btn btn-secondary btn-sm" href="/servicing/cash">Imports</a>
+        <a class="btn btn-secondary btn-sm" href="/servicing/cash/match-queue">Match queue</a>
+        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="ReconcileAsync">Run reconciliation</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+<div class="cs-filters mb-4">
+    <button class="btn btn-sm @(openOnly ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(true)">Open</button>
+    <button class="btn btn-sm @(!openOnly ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(false)">All</button>
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (items is null)
+{
+    <div class="alert alert-danger">@(error ?? "The suspense queue could not be loaded.")</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            @if (items.Count == 0)
+            {
+                <div class="cs-muted">Nothing is held.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Item</th><th>Bank reference</th><th>Value date</th><th class="text-right">Amount</th><th class="text-right">Held</th><th>Reason</th><th>Loan</th><th>Owner</th><th>Status</th><th>Pending</th></tr></thead>
+                        <tbody>
+                            @foreach (var s in items)
+                            {
+                                <tr style="cursor: pointer;" @onclick="() => chosen = s">
+                                    <td class="cs-mono">@s.Reference</td>
+                                    <td class="cs-mono">@s.BankReference</td>
+                                    <td>@s.ValueDate.ToString("dd MMM yyyy")</td>
+                                    <td class="text-right">@s.Currency @s.Amount.ToString("N2")</td>
+                                    <td class="text-right">@s.Remaining.ToString("N2")</td>
+                                    <td title="@s.ReasonDetail">@s.Reason</td>
+                                    <td class="cs-mono">@s.FacilityReference</td>
+                                    <td>@s.Owner</td>
+                                    <td>@s.Status</td>
+                                    <td>@(s.PendingApprovalReference ?? s.ReleaseRequestedBy)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (chosen is not null)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">@chosen.Reference: @chosen.Currency @chosen.Remaining.ToString("N2") held</h3></div>
+            <div class="card-body">
+                <p class="cs-muted">@chosen.Reason: @chosen.ReasonDetail</p>
+                <ul class="cs-history">
+                    @foreach (var a in chosen.Actions)
+                    {
+                        <li>@a.At.ToLocalTime().ToString("dd MMM HH:mm") · @a.Action · @a.Actor @(a.Amount is { } amt ? $"· {amt:N2}" : "") @(a.Note is null ? "" : $"· {a.Note}")</li>
+                    }
+                </ul>
+                <div class="cs-form">
+                    <label>Note (why; kept with the item) <input class="form-control form-control-sm" @bind="note" /></label>
+                    <label>Amount <input type="number" step="0.01" class="form-control form-control-sm" @bind="amount" /></label>
+                    @if (chosen.Status == "Open")
+                    {
+                        <label>Loan reference (for an allocation) <input class="form-control form-control-sm" @bind="facilityReference" /></label>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => AllocateAsync(chosen.NeedsIdentification)">
+                                @(chosen.NeedsIdentification ? "Ask for a manual match" : "Ask for a suspense allocation")
+                            </button>
+                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="ReleaseAsync">Ask to release to BOA operations</button>
+                        </div>
+                        <label>Owner <input class="form-control form-control-sm" @bind="owner" /></label>
+                        <div><button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="OwnerAsync">Assign</button></div>
+                    }
+                    else if (chosen.Status == "ReleasePending")
+                    {
+                        <p>Release of @chosen.PendingAmount.ToString("N2") asked by @chosen.ReleaseRequestedBy: @chosen.ReleaseNote</p>
+                        <label>Bank reference of the refund or return <input class="form-control form-control-sm" @bind="bankReference" /></label>
+                        <div style="display: flex; gap: 6px;">
+                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(true)">Confirm release</button>
+                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => DecideAsync(false)">Reject</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+}
+
+<style>
+    .cs-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+    .cs-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .cs-muted { color: var(--gray-500); font-size: 13px; }
+    .cs-mono { font-family: monospace; font-size: 12px; }
+    .cs-filters { display: flex; gap: 6px; }
+    .cs-history { font-size: 12px; margin: 8px 0 16px; }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private bool openOnly = true;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private IReadOnlyList<CashSuspenseItemDto>? items;
+    private CashSuspenseItemDto? chosen;
+    private string note = "";
+    private decimal amount;
+    private string facilityReference = "";
+    private string? bankReference;
+    private string owner = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetCashSuspenseAsync(openOnly);
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+        chosen = chosen is null ? null : items?.FirstOrDefault(i => i.Id == chosen.Id);
+        loading = false;
+    }
+
+    private async Task FilterAsync(bool open)
+    {
+        openOnly = open;
+        await LoadAsync();
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task AllocateAsync(bool manualMatch) => Done(AppService.RequestCashAllocationAsync(chosen!.Id, facilityReference, amount, manualMatch, note),
+        "Raised for approval; it posts once every stage has approved it.");
+
+    private Task ReleaseAsync() => Done(AppService.RequestCashReleaseAsync(chosen!.Id, amount, note), "Release asked; a different person must confirm it.");
+
+    private Task DecideAsync(bool confirm) => Done(AppService.DecideCashReleaseAsync(chosen!.Id, confirm, bankReference, note),
+        confirm ? "Release confirmed." : "Release rejected.");
+
+    private Task OwnerAsync() => Done(AppService.AssignCashSuspenseOwnerAsync(chosen!.Id, owner), "Owner assigned.");
+
+    private Task ReconcileAsync() => Done(AppService.RunCashReconciliationAsync(null), "Reconciliation run; differences are in the exception register.");
+}

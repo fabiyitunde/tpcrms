@@ -58,6 +58,20 @@ public class RepaymentReservationService
         _switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     /// <summary>
+    /// Whether the loan's reservations are kept at all: mixed repayment is on for it, or the collection-account route
+    /// (CRMS-LR-010) is on, whose matched bank credits reserve through this same ledger. The one ledger every channel shares.
+    /// </summary>
+    public static async Task<bool> LedgerOnAsync(IFinancialSwitches switches, CreditFacility f, CancellationToken ct = default) =>
+        await switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct)
+        || await switches.IsOnAsync(FinancialSwitchNames.CashCollectionAccountRoute, null, null, ct);
+
+    /// <summary>A cash source matched on the collection route reserves while that route is on; anything else needs mixed repayment on.</summary>
+    private async Task<bool> MayReserveAsync(ReservationRequest req, CreditFacility f, CancellationToken ct) =>
+        await EnabledAsync(f, ct)
+        || req.Channel == ReservationChannel.Cash && (req.StatementLineId is not null || CRMS.Application.Cash.CashSources.IsCash(req.SourceKey))
+           && await _switches.IsOnAsync(FinancialSwitchNames.CashCollectionAccountRoute, null, null, ct);
+
+    /// <summary>
     /// Sources that arrive together (cash and grain for the same loan in one batch) are reserved one after the other in the
     /// order the priority rule in force gives (M3, MX-PRIO), and each records the rule and its version.
     /// </summary>
@@ -98,15 +112,22 @@ public class RepaymentReservationService
         if (facility is null || (!string.IsNullOrWhiteSpace(req.FacilityReference)
                                  && !string.Equals(req.FacilityReference.Trim(), facility.FacilityReference, StringComparison.OrdinalIgnoreCase)))
             return (ReservationOutcome.No(ReservationDecision.Refused, "No loan matches the facility the source names."), true);
+        // A grain offset names its own switch (GrainRepaymentPostingEnabled, CRMS-LR-007); a cash source matched on the
+        // collection route reserves while that route is on (CRMS-LR-010); anything else needs mixed repayment on.
         if (req.EnablingSwitch is { } sw
                 ? !await _switches.IsOnAsync(sw, SwitchProgrammes.Of(facility), facility.ProductCode, ct)
-                : !await EnabledAsync(facility, ct))
+                : !await MayReserveAsync(req, facility, ct))
             return (ReservationOutcome.No(ReservationDecision.Refused,
                 req.EnablingSwitch is null ? "Mixed cash and grain repayment is not switched on for this loan's programme."
                     : $"{req.EnablingSwitch} is not switched on for this loan's programme."), true);
 
         // MIX-011, MIX-012, MIX-R006: the same source again reserves nothing new.
         var existing = await _repo.FindReservationAsync(req.Channel, key, ct);
+        // CRMS-LR-010: one bank credit backs one reservation, whatever key the second request carries.
+        if (req.Channel == ReservationChannel.Cash && req.StatementLineId is { } lineId
+            && await _repo.FindReservationByStatementLineAsync(lineId, ct) is { } byLine && byLine.SourceKey != key)
+            return (ReservationOutcome.No(ReservationDecision.Refused,
+                $"That bank credit already backs reservation #{byLine.Sequence} ({byLine.SourceKey}); one bank credit is reserved once."), true);
         if (existing is not null)
         {
             if (existing.FacilityId != facility.Id || existing.RequestedAmount != req.Amount)
@@ -214,7 +235,7 @@ public class RepaymentReservationService
         {
             reservation = RepaymentReservation.Make(facility.Id, req.Channel, key, amount, currency, rule, ruleVersion, $"{basis} v{basisVersion}",
                 outstanding - unreserved, ledger.ActiveTotal, now, req.BorrowerId, req.SourceReference, req.VerificationReference, req.Amount,
-                req.GroupReference, req.CorrelationId);
+                req.GroupReference, req.CorrelationId, req.StatementLineId);
             var added = ledger.Add(reservation, now);
             if (added.IsFailure)
                 return (ReservationOutcome.No(ReservationDecision.Held, added.Error), true);
@@ -228,7 +249,7 @@ public class RepaymentReservationService
         // Stage G, MX-EX2: the excess is this source's, by the order it was reserved in.
         ExcessValueCase? excess = null;
         var excessAmount = req.Amount - amount;
-        if (excessAmount > 0)
+        if (excessAmount > 0 && req.RecordExcess)
         {
             var detected = ExcessValueCase.Detect(facility.Id, facility.FacilityReference,
                 req.Channel == ReservationChannel.Grain ? ExcessValueType.Grain : ExcessValueType.Cash, ExcessDedupKey(req.Channel, key), excessAmount,
@@ -268,7 +289,8 @@ public class RepaymentReservationService
                 ReservationHoldCodes.NothingFits), true);
         return (new ReservationOutcome(excessAmount > 0 ? ReservationDecision.Partial : ReservationDecision.Reserved, reservation, excess, amount,
             excessAmount, excessAmount > 0
-                ? $"{amount:N2} reserved; {excessAmount:N2} is more than the loan can take and is recorded as excess ({excess!.Reference})."
+                ? $"{amount:N2} reserved; {excessAmount:N2} is more than the loan can take and is " +
+                  (excess is null ? "left with the source to hold." : $"recorded as excess ({excess.Reference}).")
                 : $"{amount:N2} reserved (#{reservation.Sequence})."), true);
     }
 

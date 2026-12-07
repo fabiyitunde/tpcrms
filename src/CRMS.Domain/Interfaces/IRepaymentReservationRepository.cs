@@ -12,6 +12,8 @@ public interface IRepaymentReservationRepository
     Task<RepaymentReservation?> GetReservationAsync(Guid id, CancellationToken ct = default);
     Task<RepaymentReservation?> FindReservationAsync(ReservationChannel channel, string sourceKey, CancellationToken ct = default);
     Task<RepaymentReservation?> FindReservationByPostingAsync(Guid instructionId, CancellationToken ct = default);
+    /// <summary>The reservation a collection-account bank statement line backs, if any (one at most: unique).</summary>
+    Task<RepaymentReservation?> FindReservationByStatementLineAsync(Guid statementLineId, CancellationToken ct = default);
     /// <summary>Every reservation on the loan, oldest first (in the order they were accepted).</summary>
     Task<IReadOnlyList<RepaymentReservation>> GetReservationsAsync(Guid facilityId, CancellationToken ct = default);
     Task AddReservationAsync(RepaymentReservation reservation, CancellationToken ct = default);

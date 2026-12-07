@@ -59,7 +59,12 @@ public static class ServicingReconciliationRules
         // a read not finding one again proves nothing. The grain offset service clears them itself, or a person resolves them.
         && !ServicingExceptionScopes.QuantityScoped(type)
         // The warehouse receipt and valuation checks (CRMS-LR-008) are about grain, not the loan read back.
-        && !IsCommodityCheck(type);
+        && !IsCommodityCheck(type)
+        // The cash checks (CRMS-LR-010) are the collection-account reconciliation's: they clear only when it finds the receipt right.
+        && !IsCashCheck(type);
+
+    public static bool IsCashCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Cash", StringComparison.Ordinal);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);

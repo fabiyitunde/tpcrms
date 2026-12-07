@@ -40,6 +40,8 @@ public class RepaymentReservationConfiguration : IEntityTypeConfiguration<Repaym
         builder.HasIndex(x => new { x.Channel, x.SourceKey }).IsUnique();
         // One reservation per posting: one source, one posting (Stage E).
         builder.HasIndex(x => x.PostingInstructionId).IsUnique();
+        // One reservation per bank credit (CRMS-LR-010): a collection-account statement line backs one reservation, by either path.
+        builder.HasIndex(x => x.StatementLineId).IsUnique();
         builder.HasIndex(x => new { x.FacilityId, x.Status });
         builder.HasOne<CreditFacility>().WithMany().HasForeignKey(x => x.FacilityId).OnDelete(DeleteBehavior.Restrict);
         builder.Ignore(x => x.IsActive);

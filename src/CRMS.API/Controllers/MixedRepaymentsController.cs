@@ -74,8 +74,9 @@ public class MixedRepaymentsController : ControllerBase
 
     /// <summary>Reserve a verified cash credit on the loan.</summary>
     /// <remarks>
-    /// Registers a bank credit seen on the collection route (its statement line as `sourceKey`, the bank's reference as
-    /// `bankReference`) and reserves it against what core banking says the loan owes now, after what other repayments
+    /// Registers a bank credit seen on the collection route and reserves it. `sourceKey` is the matched bank statement line's id
+    /// (from the cash match queue), `bankReference` its bank reference and `amount` the whole credit; anything else is refused, as is a
+    /// line already reserved (one bank credit backs one reservation). It is reserved against what core banking says the loan owes now, after what other repayments
     /// already reserved. The same `sourceKey` again reserves nothing new. Cash above what fits is recorded as an excess
     /// case for an approved treatment. Nothing is paid by a reservation; it is posted from the manual-match approval.
     /// Internal Control maker, Financial Control maker or disbursement officer.

@@ -38,7 +38,13 @@ public sealed record ReservationRequest(
     DateTime? ArrivedAt = null,
     string? CorrelationId = null,
     string? EnablingSwitch = null,
-    Func<decimal, decimal>? Fit = null);
+    Func<decimal, decimal>? Fit = null,
+    Guid? StatementLineId = null,
+    bool RecordExcess = true);
+// StatementLineId: for cash, the matched collection-account bank statement line the money is (CRMS-LR-010). Every cash
+// source names one: one bank credit backs one reservation (unique in the database).
+// RecordExcess: false when the caller holds the part that does not fit itself (the collection route holds it in its
+// suspense queue, as BOA decided on Dec 4), so the same money is never in two queues.
 
 /// <summary>Why nothing (or less) was reserved, for callers that act on the reason (the grain intake holds its tonnes by it).</summary>
 public static class ReservationHoldCodes

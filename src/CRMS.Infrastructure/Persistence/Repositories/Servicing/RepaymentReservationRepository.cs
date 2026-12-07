@@ -15,6 +15,9 @@ public class RepaymentReservationRepository : IRepaymentReservationRepository
     public Task<RepaymentReservation?> GetReservationAsync(Guid id, CancellationToken ct = default) =>
         _context.RepaymentReservations.FirstOrDefaultAsync(r => r.Id == id, ct);
 
+    public Task<RepaymentReservation?> FindReservationByStatementLineAsync(Guid statementLineId, CancellationToken ct = default) =>
+        _context.RepaymentReservations.FirstOrDefaultAsync(r => r.StatementLineId == statementLineId, ct);
+
     public Task<RepaymentReservation?> FindReservationAsync(ReservationChannel channel, string sourceKey, CancellationToken ct = default)
     {
         var key = sourceKey.Trim();

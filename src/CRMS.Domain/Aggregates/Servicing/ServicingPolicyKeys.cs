@@ -39,6 +39,9 @@ public static class ServicingPolicyKeys
     public const string ApprovalLimitFinancialControlMaker = nameof(ApprovalLimitFinancialControlMaker);
     public const string ApprovalLimitFinancialControlChecker = nameof(ApprovalLimitFinancialControlChecker);
 
+    // Cash repayment (CRMS-LR-010).
+    public const string CollectionExcessTreatment = nameof(CollectionExcessTreatment);
+
     /// <param name="ValueType">The .NET type the JSON value reads as.</param>
     /// <param name="DefaultJson">The agreed default, as JSON.</param>
     /// <param name="AllowedValues">For a text setting, the values it may take; null when any non-blank text is allowed.</param>
@@ -137,6 +140,9 @@ public static class ServicingPolicyKeys
         new(ApprovalLimitFinancialControlChecker, "FC checker approval limit (NGN)",
             "The largest amount an FC checker may approve. Not set until BOA decides it; while unset there is no limit.",
             typeof(decimal?), "null"),
+        new(CollectionExcessTreatment, "Excess on the collection-account route",
+            "What happens to the part of a collection-account receipt above what the loan owes (BOA decision Dec 4): held in suspense until BOA decides its treatment; it is never applied as a negative balance, a fee or interest.",
+            typeof(string), "\"HoldInSuspense\"", ["HoldInSuspense"]),
     ];
 
     /// <summary>The limit setting for each approval stage.</summary>

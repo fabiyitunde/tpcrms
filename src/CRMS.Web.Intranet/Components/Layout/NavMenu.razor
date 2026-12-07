@@ -70,6 +70,19 @@
                 <span class="material-symbols-outlined nav-item-icon">agriculture</span>
                 @if (!Collapsed) { <span class="nav-item-text">Grain intake</span> }
             </NavLink>
+            @* Cash repayments on the collection-account route (CRMS-LR-010): the same money roles read them. *@
+            <NavLink href="/servicing/cash" class="nav-item" Match="NavLinkMatch.All">
+                <span class="material-symbols-outlined nav-item-icon">receipt_long</span>
+                @if (!Collapsed) { <span class="nav-item-text">Cash statement imports</span> }
+            </NavLink>
+            <NavLink href="/servicing/cash/match-queue" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">join_inner</span>
+                @if (!Collapsed) { <span class="nav-item-text">Cash match queue</span> }
+            </NavLink>
+            <NavLink href="/servicing/cash/suspense" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">pending_actions</span>
+                @if (!Collapsed) { <span class="nav-item-text">Cash suspense</span> }
+            </NavLink>
         }
         @if (CanViewPostingMappings)
         {
