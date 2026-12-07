@@ -817,9 +817,33 @@ public class GrainOffsetTests
         {
             var a = await new GrainAllocationRepository(db).GetByPortalIdAsync("GSA-SEAM");
             Assert.Equal(wrv, a!.WarehouseReceiptVerificationId);
-            Assert.Equal(val, a.CommodityValuationLineId);
+            Assert.Equal(val, a.CommodityValuationId);
             Assert.True(a.LinkEvidence(Guid.NewGuid(), "x", null, null, "Test", h.Clock.Now).IsFailure);
             Assert.True(a.LinkEvidence(wrv, new string('a', 64), val, new string('b', 64), "Test", h.Clock.Now).IsSuccess);
         }
+    }
+
+    [Fact]
+    public async Task LR_008_seam_the_e_WR_side_reads_the_one_allocation_register()
+    {
+        // CRMS-LR-008 values and pledges against GrainAllocation itself (no second allocation register): its lookup maps
+        // the LR-007 route and reads the claimed tonnes from the exclusivity ledger.
+        var h = await GrainHarness.StartAsync();
+        await h.AnswerAsync(h.Message("GSA-LOOK", quantityMt: 10m));
+        await h.AnswerAsync(h.Message("GSA-SALE", classification: "ORDINARY_SALE", quantityMt: 5m));
+        await using var db = h.Ctx();
+        var repo = new GrainAllocationRepository(db);
+        var lookup = new CRMS.Application.Commodity.GrainAllocationRegisterLookup(repo);
+        Assert.True(lookup.Wired);
+        var offset = await lookup.FindAsync((await repo.GetByPortalIdAsync("GSA-LOOK"))!.Id);
+        Assert.Equal(CRMS.Domain.Aggregates.Commodity.CommodityRoute.LoanOffset, offset!.Route);
+        Assert.Equal(10m, offset.QuantityMt);
+        Assert.Equal("EWR-1", offset.WarehouseReceiptNumber);
+        var sale = await lookup.FindAsync((await repo.GetByPortalIdAsync("GSA-SALE"))!.Id);
+        Assert.Equal(CRMS.Domain.Aggregates.Commodity.CommodityRoute.OrdinarySale, sale!.Route);
+        Assert.Null(CRMS.Application.Commodity.GrainAllocationRegisterLookup.RouteOf(GmpSettlementRoute.Unclassified));
+        Assert.Null(await lookup.FindAsync(Guid.NewGuid()));
+        Assert.Equal(15m, await lookup.ClaimedTonnesAsync("afex", "ewr-1"));
+        Assert.Equal(0m, await lookup.ClaimedTonnesAsync("AFEX", "EWR-OTHER"));
     }
 }

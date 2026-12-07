@@ -447,7 +447,7 @@ public class GrainOffsetService
     private static string VerificationOf(GrainAllocation a) =>
         $"GMP {a.BatchReference} e-WR {a.ExchangeOperator ?? "-"}/{a.WarehouseReceiptNumber ?? "-"} QC {a.QcReference ?? "-"} " +
         $"price {a.PriceReference ?? "-"} valuation {a.ValuationVersion ?? "-"}" +
-        (a.WarehouseReceiptVerificationId is { } wv ? $" WRV {wv:N}" : "") + (a.CommodityValuationLineId is { } cv ? $" VAL {cv:N}" : "");
+        (a.WarehouseReceiptVerificationId is { } wv ? $" WRV {wv:N}" : "") + (a.CommodityValuationId is { } cv ? $" VAL {cv:N}" : "");
 
     private async Task ApplyReservationAsync(GrainAllocation a, CreditFacility facility, GrainQuantityLedger ledger, ReservationOutcome o,
         CancellationToken ct)

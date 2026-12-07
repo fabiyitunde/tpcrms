@@ -91,7 +91,7 @@ else
                 <div><span class="ga-label">Batch</span>@r.BatchReference, accepted @detail.AcceptedQuantityMt.ToString("N3") MT, QC @(detail.QcReference ?? "-")</div>
                 <div><span class="ga-label">e-WR</span>@(r.WarehouseReceipt ?? "-")</div>
                 <div><span class="ga-label">CRMS e-WR verification</span>@(detail.WarehouseReceiptVerificationId?.ToString() ?? "not linked")</div>
-                <div><span class="ga-label">CRMS valuation</span>@(detail.CommodityValuationLineId?.ToString() ?? "not linked")</div>
+                <div><span class="ga-label">CRMS valuation</span>@(detail.CommodityValuationId?.ToString() ?? "not linked")</div>
                 <div><span class="ga-label">Portal maker / checker</span>@(detail.PortalMaker ?? "-") / @(detail.PortalChecker ?? "-")</div>
                 <div><span class="ga-label">Approval</span>@if (detail.ApprovalRequestId is { } ar) { <a href="/approvals/@ar">@(r.ApprovalReference ?? ar.ToString())</a> } else { <span>-</span> }</div>
                 <div><span class="ga-label">Posting</span>@if (detail.PostingInstructionId is { } pi) { <a href="/servicing/postings/@pi">@(r.PostingReference ?? pi.ToString())</a> } else { <span>-</span> }</div>

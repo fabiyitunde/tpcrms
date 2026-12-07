@@ -137,8 +137,8 @@ public class GrainAllocation : AggregateRoot
     public Guid? WarehouseReceiptVerificationId { get; private set; }
     /// <summary>SHA-256 of the verification's facts when linked; #13's pre-posting recheck compares it again.</summary>
     public string? WarehouseReceiptVerificationFingerprint { get; private set; }
-    /// <summary>The approved valuation line the offset's value rests on (#12 CommodityValuationLine.Id).</summary>
-    public Guid? CommodityValuationLineId { get; private set; }
+    /// <summary>The approved valuation the offset's value rests on (#12 CommodityValuation.Id, with CommodityValuation.Fingerprint).</summary>
+    public Guid? CommodityValuationId { get; private set; }
     /// <summary>SHA-256 of the valuation when linked; a changed valuation stops the posting (#13).</summary>
     public string? CommodityValuationFingerprint { get; private set; }
     public Guid? ApprovalRequestId { get; private set; }
@@ -364,24 +364,24 @@ public class GrainAllocation : AggregateRoot
     /// link: a different verification or valuation later is a change the pre-posting recheck (LR-009) refuses, never a
     /// silent swap.
     /// </summary>
-    public Result LinkEvidence(Guid? verificationId, string? verificationFingerprint, Guid? valuationLineId, string? valuationFingerprint,
+    public Result LinkEvidence(Guid? verificationId, string? verificationFingerprint, Guid? valuationId, string? valuationFingerprint,
         string actor, DateTime at)
     {
         if (verificationId is { } v && WarehouseReceiptVerificationId is { } hadV && hadV != v)
             return Result.Failure($"Allocation {PortalAllocationId} already rests on verification {hadV}.");
-        if (valuationLineId is { } l && CommodityValuationLineId is { } hadL && hadL != l)
+        if (valuationId is { } l && CommodityValuationId is { } hadL && hadL != l)
             return Result.Failure($"Allocation {PortalAllocationId} already rests on valuation {hadL}.");
         if (verificationId is not null)
         {
             WarehouseReceiptVerificationId = verificationId;
             WarehouseReceiptVerificationFingerprint = verificationFingerprint?.Trim();
         }
-        if (valuationLineId is not null)
+        if (valuationId is not null)
         {
-            CommodityValuationLineId = valuationLineId;
+            CommodityValuationId = valuationId;
             CommodityValuationFingerprint = valuationFingerprint?.Trim();
         }
-        Log("EvidenceLinked", null, $"{verificationId} / {valuationLineId}", actor, at, null);
+        Log("EvidenceLinked", null, $"{verificationId} / {valuationId}", actor, at, null);
         Touch(at);
         return Result.Success();
     }

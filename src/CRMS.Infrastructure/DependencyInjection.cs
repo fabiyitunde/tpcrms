@@ -1218,9 +1218,9 @@ public static class DependencyInjection
         services.AddSingleton(configuration.GetSection(Application.Commodity.CommoditySettings.SectionName)
             .Get<Application.Commodity.CommoditySettings>() ?? new Application.Commodity.CommoditySettings());
         services.AddScoped<ICommodityRepository, Persistence.Repositories.Servicing.CommodityRepository>();
-        // The LR-007 allocation register as the e-WR side reads it. Until #11 (GrainAllocation) is wired here, this stand-in
-        // knows no allocation, so nothing is valued and no pledge is taken.
-        services.AddScoped<Application.Commodity.IGrainAllocationLookup, Application.Commodity.UnwiredGrainAllocationLookup>();
+        // The LR-007 allocation register (GrainAllocation and its exclusivity ledger) as the e-WR side reads it: one
+        // allocation register, read here, never copied.
+        services.AddScoped<Application.Commodity.IGrainAllocationLookup, Application.Commodity.GrainAllocationRegisterLookup>();
         services.AddSingleton<Application.Commodity.IExchangeReceiptVerifier, Application.Commodity.ManualReceiptVerifier>();
         services.AddSingleton<Application.Commodity.IExchangeReceiptVerifiers, Application.Commodity.ExchangeReceiptVerifiers>();
         services.AddScoped<Application.Commodity.CommodityExceptionWriter>();
