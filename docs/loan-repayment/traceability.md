@@ -1110,77 +1110,88 @@ done.
 One approval matrix, held in the CRMS, which the portal reads for its money steps (A1). The approval
 engine never posts; the posting service checks the approval itself.
 
+Built on branch `lr/approvals` (21c60b24 engine, 04c2e17a portal read, 4552e4eb screens), behind the
+`ApprovalEngineEnabled` switch (off). Test classes: `ApprovalEngineTests`, `ApprovalMatrixTests`,
+`ApprovalGateTests` (in-memory, all pass) and `ApprovalEngineRealDbTests` (real MySQL, skipped without
+Docker; check H on TEST stands in). The seven new tables need the combined Wave B migration, and no page
+has been opened in a browser yet. The posting orchestrator (LR-013) does not exist yet, so the rows
+owned by `PostingOrchestrator` are proven through `IApprovalGate`, the check the orchestrator must call;
+the orchestrator's own calling of it is LR-013's.
+
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| ROLE-ICM | IC maker reviews evidence and recommends; cannot approve | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| ROLE-ICC | IC checker independently approves, rejects or returns | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| ROLE-FCM | FC maker checks amount, attribution, reconciliation, readiness | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| ROLE-FCC | FC checker confirms limits and gives final approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| COVER | Policies for grain posting, matching, suspense, excess, refund, adjustment, reversal, settlement correction, exceptions | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| ROUTINE | Automated core banking collections: no manual stage, reconciliation only | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| MATRIX | Versioned matrix (action, programme, amount band, stages, effective date), changed with maker-checker | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| STG-1 | Stage 1: request created with type, source, borrower, facility, amount, evidence, policy version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| STG-2 | Stage 2: IC maker recommends, returns or escalates | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| STG-3 | Stage 3: IC checker; FC cannot start before IC completes | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| STG-4 | Stage 4: FC maker recommendation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| STG-5 | Stage 5: FC checker final decision | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| STG-6 | Stage 6: posting readiness rechecks approvals, identities, amount, mapping, duplicates, holds | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| STG-7 | Stage 7: the posting orchestrator executes; the engine never posts | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| DELEG | Acting delegation with dates, approved by a second person, expiry refused | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| EVID | Evidence fingerprinted on upload, never replaced; reviewers only | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-001 | Maker cannot approve own submission | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-002 | One user cannot be maker and checker for one stage | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-003 | Originator cannot approve where policy forbids | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-004 | Authority verified at decision time | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-005 | Limits enforced server-side | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-006 | Delegation explicit, time-bound, audited | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-007 | No Super Administrator bypass (A3) | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-008 | Decisions reference an immutable request version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-009 | Material change voids dependent approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| SOD-010 | Cross-stage role combinations follow the matrix | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| MC-001 | Valid IC maker review submitted | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-002 | IC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-003 | Valid IC checker approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-004 | FC maker before IC approval blocked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-005 | Valid FC maker review | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-006 | FC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-007 | Valid FC checker: financially approved | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-008 | Posting before approvals blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MC-009 | Posting after approvals eligible | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MC-010 | Amount changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-011 | Facility changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-012 | Evidence replaced: reapproval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-013 | Checker without permission denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-014 | Limit exceeded: denied or escalated | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-015 | Expired delegation denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-016 | Rejected request cannot post | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-017 | Returned request gets a new version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-018 | Concurrent approvals: one valid transition | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
-| MC-019 | Duplicate approval request idempotent | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-020 | Super Admin bypass denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-021 | Cross-programme access denied | Both | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-022 | Reversal without approval denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MC-023 | Refund without approval denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MC-025 | Historical approval replay: complete audit | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| MC-026 | Routine automated repayment: policy-based control | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| MC-027 | Grain repayment approval stage sequence (portal grain facts, CRMS money facts) | Both | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| MC-028 | Cash suspense resolution stage sequence | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| MC-029 | Worker restart keeps approval state | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
-| MC-030 | Real-database concurrency: no duplicate approval or execution | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
-| DOD-01 | Existing maker-checker components assessed | CRMS | B | `Assessment` | Review | — | Not started |
-| DOD-02 | Policies configurable and versioned | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| DOD-03 | IC and FC roles enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-04 | Makers cannot approve their own requests | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-05 | Limits enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-06 | Evidence immutable and auditable | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-07 | Material amendments void approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-08 | Posting cannot bypass readiness | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| DOD-09 | Reversals and adjustments need authority | CRMS | B | `ApprovalEngine` | ApprovalMatrixTests | — | Not started |
-| DOD-10 | Cross-programme isolation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-11 | Real-database concurrency tests pass | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | — | Not started |
+| ROLE-ICM | IC maker reviews evidence and recommends; cannot approve | CRMS | B | `ApprovalEngine` (`Roles.InternalControlMaker`, `ApprovalRequest.Decide`) | ApprovalEngineTests.ROLE_ICM_ICC_FCM_FCC_each_stage_needs_its_own_role, MC_002_IC_maker_self_approval_is_denied | 21c60b24 | Pass (test) |
+| ROLE-ICC | IC checker independently approves, rejects or returns | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.ROLE_ICM_ICC_FCM_FCC_each_stage_needs_its_own_role, STG_3_IC_checker_may_reject_and_nothing_more_happens, MC_017 | 21c60b24 | Pass (test) |
+| ROLE-FCM | FC maker checks amount, attribution, reconciliation, readiness | CRMS | B | `ApprovalEngine` (amount or loan change re-opens from the FC maker) | ApprovalEngineTests.MC_005_valid_FC_maker_review_is_submitted, MC_010, MC_011 | 21c60b24 | Pass (test) |
+| ROLE-FCC | FC checker confirms limits and gives final approval | CRMS | B | `ApprovalEngine` (limit checked at decision) | ApprovalEngineTests.MC_007_valid_FC_checker_approval_is_financially_approved, MC_014_and_SOD_005 | 21c60b24 | Pass (test) |
+| COVER | Policies for grain posting, matching, suspense, excess, refund, adjustment, reversal, settlement correction, exceptions | CRMS | B | `ApprovalMatrixVersion.StartingRules`, `ApprovalActionType` | ApprovalMatrixTests.COVER_every_action_has_a_route_and_DOD_09_reversals_and_adjustments_need_all_four | 21c60b24 | Pass (test); excess-value resolution put at all four stages pending BOA (A2) |
+| ROUTINE | Automated core banking collections: no manual stage, reconciliation only | CRMS | B | `ApprovalMatrixVersion` (AutomaticCollection, no stages) | ApprovalMatrixTests.MC_026_and_ROUTINE_routine_automated_repayment_needs_no_manual_stage | 21c60b24 | Pass (test) |
+| MATRIX | Versioned matrix (action, programme, amount band, stages, effective date), changed with maker-checker | CRMS | B | `ApprovalMatrixVersion`, `ProposeApprovalMatrixHandler`, `ApproveApprovalMatrixHandler`, Admin > Approval Matrix | ApprovalMatrixTests.MATRIX_and_DOD_02_a_new_version_needs_a_second_person_and_takes_effect_on_its_date, MATRIX_a_matrix_with_a_gap_an_overlap_or_a_manual_action_without_stages_is_refused | 21c60b24, 4552e4eb | Pass (test); page not opened in a browser |
+| STG-1 | Stage 1: request created with type, source, borrower, facility, amount, evidence, policy version | CRMS | B | `ApprovalRequest.Create`, `CreateApprovalRequestHandler` | ApprovalEngineTests.STG_1_a_request_records_what_it_is_for_who_raised_it_and_the_matrix_version | 21c60b24 | Pass (test) |
+| STG-2 | Stage 2: IC maker recommends, returns or escalates | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.STG_2_IC_maker_may_return_or_escalate_instead_of_recommending, MC_001 | 21c60b24 | Pass (test) |
+| STG-3 | Stage 3: IC checker; FC cannot start before IC completes | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.MC_003, MC_004_FC_maker_before_IC_approval_is_blocked | 21c60b24 | Pass (test) |
+| STG-4 | Stage 4: FC maker recommendation | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.MC_005_valid_FC_maker_review_is_submitted | 21c60b24 | Pass (test) |
+| STG-5 | Stage 5: FC checker final decision | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.MC_007_valid_FC_checker_approval_is_financially_approved | 21c60b24 | Pass (test) |
+| STG-6 | Stage 6: posting readiness rechecks approvals, identities, amount, mapping, duplicates, holds | CRMS | B | `IApprovalGate.VerifyAsync`, `ClaimExecutionAsync` | ApprovalGateTests.MC_009_and_STG_6_posting_after_approvals_is_eligible_and_names_what_it_rests_on, MC_024, MC_030 | 21c60b24 | Partial: the gate rechecks every decision on the exact version, distinct signers, amount, loan, action, open reconciliation differences and one posting per approval (tests pass); source-transaction eligibility, duplicate posting in core banking and balance freshness are the orchestrator's (LR-013) |
+| STG-7 | Stage 7: the posting orchestrator executes; the engine never posts | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not done: LR-013. The engine has no posting path by construction |
+| DELEG | Acting delegation with dates, approved by a second person, expiry refused | CRMS | B | `ApprovalDelegation`, Admin > Acting Assignments | ApprovalEngineTests.SOD_006_and_DELEG_..., MC_015_expired_delegation_is_denied, DELEG_a_stand_in_is_still_bound_by_the_separate_people_rule | 21c60b24, 4552e4eb | Pass (test) |
+| EVID | Evidence fingerprinted on upload, never replaced; reviewers only | CRMS | B | `ApprovalEvidence`, `AddApprovalEvidenceHandler`, `GetApprovalEvidenceFileHandler`, `/api/approval-evidence` (signed) | ApprovalEngineTests.EVID_evidence_is_fingerprinted_on_upload_and_readable_only_by_reviewers, MC_012 | 21c60b24, 4552e4eb | Pass (test); the signed link not opened in a browser |
+| SOD-001 | Maker cannot approve own submission | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission | 21c60b24 | Pass (test) |
+| SOD-002 | One user cannot be maker and checker for one stage | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.SOD_002_one_user_cannot_be_maker_and_checker_for_one_stage | 21c60b24 | Pass (test) |
+| SOD-003 | Originator cannot approve where policy forbids | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.SOD_003_originator_cannot_approve_where_policy_forbids | 21c60b24 | Pass (test) |
+| SOD-004 | Authority verified at decision time | CRMS | B | `ApprovalAuthorityReader` | ApprovalEngineTests.SOD_004_authority_is_verified_at_decision_time | 21c60b24 | Pass (test) |
+| SOD-005 | Limits enforced server-side | CRMS | B | `ApprovalRouting.LimitsAsync`, policy `ApprovalLimit*` | ApprovalEngineTests.MC_014_and_SOD_005_... | 21c60b24 | Pass (test); limits unset until BOA sets them |
+| SOD-006 | Delegation explicit, time-bound, audited | CRMS | B | `ApprovalDelegation` | ApprovalEngineTests.SOD_006_and_DELEG_... | 21c60b24 | Pass (test) |
+| SOD-007 | No Super Administrator bypass (A3) | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied | 21c60b24 | Pass (test) |
+| SOD-008 | Decisions reference an immutable request version | CRMS | B | `ApprovalRequestVersion`, `ApprovalDecision.RequestVersion` | ApprovalEngineTests.SOD_008_decisions_reference_an_immutable_request_version | 21c60b24 | Pass (test) |
+| SOD-009 | Material change voids dependent approvals | CRMS | B | `ApprovalRequest.NewVersionAfterChange` | ApprovalEngineTests.MC_010_and_SOD_009_..., MC_011, MC_012 | 21c60b24 | Pass (test) |
+| SOD-010 | Cross-stage role combinations follow the matrix | CRMS | B | `ApprovalRouting` | ApprovalMatrixTests.SOD_010_cross_stage_role_combinations_follow_the_matrix | 21c60b24 | Pass (test) |
+| MC-001 | Valid IC maker review submitted | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_001_valid_IC_maker_review_is_submitted | 21c60b24 | Pass (test) |
+| MC-002 | IC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_002_IC_maker_self_approval_is_denied | 21c60b24 | Pass (test) |
+| MC-003 | Valid IC checker approval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_003_valid_IC_checker_approval_completes_internal_control | 21c60b24 | Pass (test) |
+| MC-004 | FC maker before IC approval blocked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_004_FC_maker_before_IC_approval_is_blocked | 21c60b24 | Pass (test) |
+| MC-005 | Valid FC maker review | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_005_valid_FC_maker_review_is_submitted | 21c60b24 | Pass (test) |
+| MC-006 | FC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_006_FC_maker_self_approval_is_denied | 21c60b24 | Pass (test) |
+| MC-007 | Valid FC checker: financially approved | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_007_valid_FC_checker_approval_is_financially_approved | 21c60b24 | Pass (test) |
+| MC-008 | Posting before approvals blocked | CRMS | B | `IApprovalGate` (for `PostingOrchestrator`) | ApprovalGateTests.MC_008_posting_before_approvals_is_blocked | 21c60b24 | Pass (test) at the gate; the orchestrator calling it is LR-013 |
+| MC-009 | Posting after approvals eligible | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_009_and_STG_6_... | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
+| MC-010 | Amount changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_010_and_SOD_009_amount_changed_after_approval_voids_the_approval | 21c60b24 | Pass (test) |
+| MC-011 | Facility changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_011_facility_changed_after_approval_voids_it | 21c60b24 | Pass (test) |
+| MC-012 | Evidence replaced: reapproval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_012_and_EVID_replaced_evidence_needs_approval_again_from_the_first_stage | 21c60b24 | Pass (test) |
+| MC-013 | Checker without permission denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_013_checker_without_permission_is_denied | 21c60b24 | Pass (test) |
+| MC-014 | Limit exceeded: denied or escalated | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_014_and_SOD_005_amount_above_the_limit_is_denied_and_above_the_threshold_is_escalated | 21c60b24 | Pass (test); threshold and limits unset until BOA sets them |
+| MC-015 | Expired delegation denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_015_expired_delegation_is_denied | 21c60b24 | Pass (test) |
+| MC-016 | Rejected request cannot post | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_016_rejected_request_cannot_post_or_change | 21c60b24 | Pass (test) |
+| MC-017 | Returned request gets a new version | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_017_returned_request_gets_a_new_version_and_keeps_its_history | 21c60b24 | Pass (test) |
+| MC-018 | Concurrent approvals: one valid transition | CRMS | B | `ApprovalEngine` (Revision token, unique decision per stage) | ApprovalEngineTests.MC_018_concurrent_approvals_make_one_valid_transition; ApprovalEngineRealDbTests.MC_018 | 21c60b24 | Built, needs TEST check: in-memory test passes; the real-MySQL test is skipped without Docker (check H) |
+| MC-019 | Duplicate approval request idempotent | CRMS | B | `ApprovalEngine` (unique IdempotencyKey) | ApprovalEngineTests.MC_019_duplicate_approval_request_is_idempotent | 21c60b24 | Pass (test) |
+| MC-020 | Super Admin bypass denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied | 21c60b24 | Pass (test) |
+| MC-021 | Cross-programme access denied | Both | B | `ApprovalEngine` | ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24 | Partial: CRMS half passes; portal half not evidenced |
+| MC-022 | Reversal without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_022_reversal_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
+| MC-023 | Refund without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_023_refund_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
+| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_024_reconciliation_mismatch_holds_the_posting | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
+| MC-025 | Historical approval replay: complete audit | CRMS | B | `ApprovalRequestEvent`, `GetApprovalRequestHandler` | ApprovalEngineTests.MC_025_historical_approval_replay_is_complete | 21c60b24 | Pass (test) |
+| MC-026 | Routine automated repayment: policy-based control | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.MC_026_and_ROUTINE_... | 21c60b24 | Pass (test) |
+| MC-027 | Grain repayment approval stage sequence (portal grain facts, CRMS money facts) | Both | B | `ApprovalMatrixVersion`, `ApprovalPolicyController` | ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker, A1_the_portal_reads_the_stages_from_the_one_matrix | 21c60b24, 04c2e17a | Partial: CRMS half passes; portal half not evidenced |
+| MC-028 | Cash suspense resolution stage sequence | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.MC_028_cash_suspense_resolution_goes_through_all_four_stages_in_order | 21c60b24 | Pass (test) |
+| MC-029 | Worker restart keeps approval state | CRMS | B | `ApprovalEngine` (state in the database only) | ApprovalEngineTests.MC_029_restart_keeps_approval_state; ApprovalEngineRealDbTests.MC_029 | 21c60b24 | Pass (test); real-MySQL variant skipped (check H) |
+| MC-030 | Real-database concurrency: no duplicate approval or execution | CRMS | B | `ApprovalEngine`, `IApprovalGate.ClaimExecutionAsync` | ApprovalGateTests.MC_030_*; ApprovalEngineRealDbTests.MC_030 | 21c60b24 | Built, needs TEST check: in-memory tests pass; the real-MySQL test is skipped without Docker (check H) |
+| DOD-01 | Existing maker-checker components assessed | CRMS | B | `Assessment` | Review | — | Done (CRMSQA reply, comment of the #16 design, item 2) |
+| DOD-02 | Policies configurable and versioned | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.MATRIX_and_DOD_02_... | 21c60b24 | Pass (test) |
+| DOD-03 | IC and FC roles enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.ROLE_ICM_ICC_FCM_FCC_..., MC_013 | 21c60b24 | Pass (test) |
+| DOD-04 | Makers cannot approve their own requests | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.SOD_001, MC_002, MC_006 | 21c60b24 | Pass (test) |
+| DOD-05 | Limits enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_014_and_SOD_005_... | 21c60b24 | Pass (test) |
+| DOD-06 | Evidence immutable and auditable | CRMS | B | `ApprovalEvidence` | ApprovalEngineTests.EVID_..., MC_012 | 21c60b24 | Pass (test) |
+| DOD-07 | Material amendments void approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_010, MC_011, MC_012 | 21c60b24 | Pass (test) |
+| DOD-08 | Posting cannot bypass readiness | CRMS | B | `IApprovalGate` (for `PostingOrchestrator`) | ApprovalGateTests | 21c60b24 | Partial: the gate is built and tested; the orchestrator that must call it is LR-013 |
+| DOD-09 | Reversals and adjustments need authority | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.COVER_..._DOD_09_..., ApprovalGateTests.MC_022 | 21c60b24 | Pass (test) |
+| DOD-10 | Cross-programme isolation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24 | Pass (test) |
+| DOD-11 | Real-database concurrency tests pass | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | 21c60b24 | Built, needs TEST check: written, skipped without Docker; check H on TEST |
 | DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| A1 | One matrix in the CRMS that the portal reads | Both | B | `GetPortalApprovalStagesHandler`, `GET v1/approval-policy/stages` | ApprovalMatrixTests.A1_the_portal_reads_the_stages_from_the_one_matrix | 04c2e17a | Partial: CRMS half passes; the portal's use not evidenced |
+| A2 | Starting matrix; escalation threshold set by BOA | BOA | B | `ApprovalMatrixSeeder`, policy `ApprovalEscalationThreshold` | ApprovalMatrixTests.A2_the_starting_matrix_is_seeded_once_as_version_1, A2_with_no_escalation_threshold_set_nothing_is_escalated_and_the_page_says_not_yet_set | 21c60b24 | Built; BOA to confirm the matrix and set the threshold and limits |
+| A3 | No administrator acting in an approval role they do not hold | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.MC_020_and_SOD_007_and_A3_... | 21c60b24 | Pass (test) |
 
 ## LR-013 (#17): core banking / GL posting and confirmation
 
