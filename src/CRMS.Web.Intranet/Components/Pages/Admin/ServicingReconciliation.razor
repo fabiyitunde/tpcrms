@@ -191,10 +191,12 @@ else
     private bool CanResolve => AuthService.CurrentUser?.HasAnyRole("RiskManager", "GMFinance") ?? false;
     private Guid? CurrentUserId => AuthService.CurrentUser?.Id;
 
-    /// <summary>A run is going: one this server started, or any run the list shows as Running.</summary>
+    /// <summary>A run is going: one this server started, or a run the list shows as Running that started
+    /// within the last few hours. An older Running row died with its server (the server's own launcher
+    /// ignores it too), so it neither greys out Run now nor keeps the page polling.</summary>
     private bool RunInProgress =>
         AppService.IsServicingReconciliationRunningHere()
-        || overview?.Runs.Any(r => r.Status == ServicingReconciliationRunStatus.Running) == true;
+        || overview?.Runs.Any(r => CRMS.Domain.Aggregates.Servicing.ServicingReconciliationRun.CountsAsRunning(r.Status, r.StartedAt, DateTime.UtcNow)) == true;
 
     protected override async Task OnInitializedAsync()
     {

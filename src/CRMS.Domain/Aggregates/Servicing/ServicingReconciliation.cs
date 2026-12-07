@@ -15,6 +15,12 @@ public class ServicingReconciliationRun : AggregateRoot
     /// restart mid-run), so it no longer stops a manual run from starting.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(3);
 
+    /// <summary>Whether a run counts as still going: marked Running and started within
+    /// <see cref="StaleAfter"/>. The same rule the server applies before starting a manual run, so a
+    /// page does not wait on a run that died with its server.</summary>
+    public static bool CountsAsRunning(ServicingReconciliationRunStatus status, DateTime startedAt, DateTime now) =>
+        status == ServicingReconciliationRunStatus.Running && startedAt >= now - StaleAfter;
+
     public ServicingReconciliationTrigger Trigger { get; private set; }
     /// <summary>The bank day a scheduled run is for; null on a manual run.</summary>
     public DateOnly? ScheduledFor { get; private set; }
