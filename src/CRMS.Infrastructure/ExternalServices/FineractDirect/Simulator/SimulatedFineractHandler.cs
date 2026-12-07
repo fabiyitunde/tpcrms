@@ -363,6 +363,16 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             ["approvedPrincipal"] = l.ApprovedPrincipal,
             ["annualInterestRate"] = l.AnnualInterestRate,
             ["numberOfRepayments"] = l.NumberOfRepayments,
+            ["repaymentEvery"] = l.RepaymentEvery,
+            ["repaymentFrequencyType"] = new JsonObject { ["id"] = 2, ["code"] = "repaymentFrequency.periodFrequencyType.months", ["value"] = "Months" },
+            ["interestType"] = l.Flat
+                ? new JsonObject { ["id"] = 1, ["code"] = "interestType.flat", ["value"] = "Flat" }
+                : new JsonObject { ["id"] = 0, ["code"] = "interestType.declining.balance", ["value"] = "Declining Balance" },
+            ["amortizationType"] = l.EqualInstallments
+                ? new JsonObject { ["id"] = 1, ["code"] = "amortizationType.equal.installments", ["value"] = "Equal installments" }
+                : new JsonObject { ["id"] = 0, ["code"] = "amortizationType.equal.principal", ["value"] = "Equal principal payments" },
+            ["graceOnPrincipalPayment"] = 0,
+            ["graceOnInterestPayment"] = 0,
             ["linkedAccount"] = l.LinkAccountId is { } link ? new JsonObject { ["id"] = link } : null,
             ["inArrears"] = InArrears(l),
             ["totalOverpaid"] = l.Overpaid,

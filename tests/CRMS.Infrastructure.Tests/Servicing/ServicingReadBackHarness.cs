@@ -92,10 +92,18 @@ internal sealed class ServicingReadBackHarness
         Repo = new LoanServicingRepository(Db);
     }
 
-    public LoanServicingSync Sync() => new(
-        Cbs, Repo, new ServicingPortalEventWriter(Repo, new RhshfCallbackAttemptRepository(Db)), Switches, Db,
-        new ServicingReadBackSettings { GrainOffsetPaymentTypeId = SimPaymentType.GmpOffset.Id },
-        NullLogger<LoanServicingSync>.Instance, () => Sim.UtcNow());
+    public ServicingPortalEventWriter Writer() => new(Repo, new RhshfCallbackAttemptRepository(Db));
+
+    /// <summary>The booking check and the lifecycle updates are wired as in the host; both read their switch.</summary>
+    public FacilityBookingCheck BookingCheck() => new(Repo, new RhshfCreditProfileRepository(Db), new RhshfOfferRepository(Db), Switches);
+
+    public LoanServicingSync Sync()
+    {
+        var writer = Writer();
+        return new(Cbs, Repo, writer, Switches, Db,
+            new ServicingReadBackSettings { GrainOffsetPaymentTypeId = SimPaymentType.GmpOffset.Id },
+            NullLogger<LoanServicingSync>.Instance, () => Sim.UtcNow(), new ServicingLifecycleUpdates(Repo, writer, Switches), BookingCheck());
+    }
 
     public ServicingReconciliationJob Job() => new(
         Repo, new CreditFacilityRepository(Db), Sync(), Switches, Db, NullLogger<ServicingReconciliationJob>.Instance);

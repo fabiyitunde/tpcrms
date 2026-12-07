@@ -59,7 +59,9 @@ public record PortalScheduleRowDto(
     decimal TotalDue,
     decimal TotalPaid,
     decimal TotalOutstanding,
-    bool Complete);
+    bool Complete,
+    /// <summary>Principal still to repay after this instalment, by the schedule. Only while ServicingPortalLifecycleUpdates is on.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? OutstandingScheduledPrincipal = null);
 
 /// <summary>
 /// The schedule core banking holds for the loan. Available is false, with no rows, when core banking
@@ -76,7 +78,12 @@ public record PortalScheduleDto(
     string ReconciliationStatus,
     bool IsStale,
     string Currency,
-    IReadOnlyList<PortalScheduleRowDto> Periods);
+    IReadOnlyList<PortalScheduleRowDto> Periods,
+    /// <summary>The terms core banking built the schedule on: principal basis, interest method and annual rate,
+    /// frequency, tenor and grace (CRMS-LR-006 section 6). Only while ServicingPortalLifecycleUpdates is on.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ServicingScheduleTerms? Terms = null,
+    /// <summary>ACTIVE for the version in force. Only while ServicingPortalLifecycleUpdates is on.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ScheduleStatus = null);
 
 /// <summary>One version of the schedule: a change to its dates or amounts due, in the order core banking
 /// made them. Payments against a schedule do not make a new version.</summary>
@@ -261,11 +268,19 @@ public class GetPortalScheduleHandler : IRequestHandler<GetPortalScheduleQuery, 
 
         var versions = PortalScheduleVersions.Build(await _repo.GetProjectionsAsync(f.Id, ct));
         var stale = latest is null || !latest.IsAvailable || GetRepaymentsViewHandler.IsStale(available.AsOf, hours, _clock());
+        var contract = await _resolver.SwitchOnAsync(FinancialSwitchNames.ServicingPortalLifecycleUpdates, f, ct);
+        var rows = PortalScheduleVersions.Rows(available.ScheduleJson);
+        if (contract)
+        {
+            var left = PortalScheduleContract.Instalments(BalanceProjectionBuilder.ReadSchedule(available.ScheduleJson))
+                .ToDictionary(i => i.Number, i => i.OutstandingScheduledPrincipal);
+            rows = rows.Select(r => r with { OutstandingScheduledPrincipal = left.GetValueOrDefault(r.Period) }).ToList();
+        }
         return PortalServicingResult<PortalScheduleDto>.Ok(new PortalScheduleDto(
             f.FacilityReference, true, latest is { IsAvailable: false } ? "Core banking could not be read at the last attempt; this is the schedule it last gave." : null,
             versions.Count == 0 ? null : versions[^1].ScheduleVersion, available.ScheduleHash, available.AsOf, available.ProjectionVersion,
             ServicingPortalVocabulary.Status(stale ? ServicingReconciliationStatus.Stale : available.ReconciliationStatus), stale, f.Currency,
-            PortalScheduleVersions.Rows(available.ScheduleJson)));
+            rows, contract ? BalanceProjectionBuilder.ReadTerms(available.ScheduleTermsJson) : null, contract ? "ACTIVE" : null));
     }
 }
 

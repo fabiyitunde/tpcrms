@@ -38,7 +38,12 @@ public static class ServicingReconciliationRules
         type is not (ServicingExceptionType.TransactionMissingFromCoreBanking or ServicingExceptionType.ReversalWithdrawn
             // A debit is read from the standing-instruction history once, from the last day read on: a
             // later read not seeing it again says nothing about whether it was put right.
-            or ServicingExceptionType.DebitWithoutLoanPosting);
+            or ServicingExceptionType.DebitWithoutLoanPosting
+            // The booking checked against its case (FacilityBookingCheck) is not looked at by the read-back, so
+            // a read not finding it again proves nothing either.
+            or ServicingExceptionType.FacilityBorrowerMismatch or ServicingExceptionType.FacilityProgrammeMismatch
+            or ServicingExceptionType.FacilitySeasonMismatch or ServicingExceptionType.FacilityEopMismatch
+            or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch);
 
     /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
     /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history
@@ -248,8 +253,32 @@ public static class BalanceProjectionBuilder
             ScheduleHash: scheduleHash,
             AccruedUnpostedInterest: AccruedUnposted(events, periods, today),
             PostedUnpaidInterest: R(periods.Where(p => DateOnly.FromDateTime(p.DueDate) <= today).Sum(p => p.InterestOutstanding)),
-            ReversedRepaymentsTotal: R(ReversedRepayments(events)));
+            ReversedRepaymentsTotal: R(ReversedRepayments(events)),
+            ScheduleTermsJson: Terms(loan, periods));
     }
+
+    /// <summary>The terms core banking built the schedule on (CRMS-LR-006 section 6), as JSON; null without a schedule.</summary>
+    public static string? Terms(FineractLoanDetail loan, IReadOnlyList<FineractSchedulePeriod> periods)
+    {
+        if (periods.Count == 0)
+            return null;
+        var terms = new ServicingScheduleTerms(
+            PrincipalBasis: R(periods.Sum(p => p.PrincipalDue)),
+            InterestMethod: loan.InterestMethod,
+            AmortizationMethod: loan.AmortizationMethod,
+            AnnualInterestRate: loan.InterestRate,
+            RepaymentFrequency: loan.RepaymentFrequency,
+            RepaymentEvery: loan.RepaymentEvery,
+            Instalments: periods.Count,
+            GraceOnPrincipalPeriods: loan.GraceOnPrincipalPeriods,
+            GraceOnInterestPeriods: loan.GraceOnInterestPeriods,
+            FirstDueDate: Day(periods[0].DueDate),
+            MaturityDate: Day(loan.MaturityDate) ?? Day(periods[^1].DueDate));
+        return JsonSerializer.Serialize(terms, Json);
+    }
+
+    public static ServicingScheduleTerms? ReadTerms(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<ServicingScheduleTerms>(json, Json);
 
     /// <summary>
     /// Interest core banking has accrued beyond what has fallen due (CRMS-LR-005 SL-BAL, SL-T04): its accrual
@@ -297,6 +326,24 @@ public static class BalanceProjectionBuilder
     private static decimal? R(decimal? v) => v is { } d ? R(d) : null;
     private static DateOnly? Day(DateTime? d) => d is { } v && v != DateTime.MinValue ? DateOnly.FromDateTime(v) : null;
 }
+
+/// <summary>
+/// The terms core banking built a schedule on (CRMS-LR-006 section 6): what principal it amortises, the interest
+/// method and annual rate, how often and how many instalments, and any grace. Taken from core banking's loan as
+/// read; the CRMS works none of it out. A term core banking left out is null.
+/// </summary>
+public sealed record ServicingScheduleTerms(
+    decimal PrincipalBasis,
+    string? InterestMethod,
+    string? AmortizationMethod,
+    decimal? AnnualInterestRate,
+    string? RepaymentFrequency,
+    int? RepaymentEvery,
+    int Instalments,
+    int? GraceOnPrincipalPeriods,
+    int? GraceOnInterestPeriods,
+    DateOnly? FirstDueDate,
+    DateOnly? MaturityDate);
 
 /// <summary>One instalment as core banking scheduled it, with what is paid so far.</summary>
 public sealed record ServicingScheduleRow(

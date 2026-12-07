@@ -1055,6 +1055,11 @@ public static class DependencyInjection
             .Get<Application.Servicing.ServicingReadBackSettings>() ?? new Application.Servicing.ServicingReadBackSettings());
         services.AddScoped<ILoanServicingRepository, Persistence.Repositories.Servicing.LoanServicingRepository>();
         services.AddScoped<Application.Servicing.ServicingPortalEventWriter>();
+        // The rest of LR-006 (CRMSQA#10): the booking checked against its case, and the FACILITY_* and
+        // SCHEDULE_* updates, behind ServicingPortalLifecycleUpdates. Optional on the sync and the
+        // FACILITY_BOOKED handler, so both are injected here.
+        services.AddScoped<Application.Servicing.FacilityBookingCheck>();
+        services.AddScoped<Application.Servicing.ServicingLifecycleUpdates>();
         services.AddScoped<Application.Servicing.ILoanServicingSync, Application.Servicing.LoanServicingSync>();
         services.AddScoped<Application.Servicing.ServicingReconciliationJob>();
         services.AddScoped<Application.Servicing.RunServicingReconciliationHandler>();

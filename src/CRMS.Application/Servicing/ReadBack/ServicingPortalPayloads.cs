@@ -35,7 +35,10 @@ public record ServicingPortalEnvelope(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalRepaymentReversalPayload? Reversal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalDebitFailurePayload? DebitFailure = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalancePayload? Balance = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalSettlementPayload? Settlement = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalSettlementPayload? Settlement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalFacilitySnapshot? Facility = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalFacilityClosure? Closure = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalSchedulePayload? Schedule = null);
 
 /// <summary>
 /// A repayment core banking has posted, after the CRMS reconciled the loan. Received is what came in,
@@ -156,6 +159,7 @@ public static class ServicingPortalVocabulary
         ServicingPortalEventFamily.Repayment => "REPAYMENT",
         ServicingPortalEventFamily.Balance => "BALANCE",
         ServicingPortalEventFamily.Facility => "FACILITY",
+        ServicingPortalEventFamily.Schedule => "SCHEDULE",
         _ => family.ToString().ToUpperInvariant(),
     };
 

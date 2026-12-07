@@ -84,7 +84,17 @@ public record RhshfPortalFacilityPayload(
     decimal ApprovedAmount,
     decimal FacilityLimit,
     decimal? BookedPrincipal,
-    decimal? DrawnPrincipal);
+    decimal? DrawnPrincipal,
+    /// <summary>CRMS-LR-006 section 5 (CRMSQA#10): the booking status, the offer it was booked on, the participant
+    /// type and each EOP with its approval snapshot. Sent only while ServicingPortalLifecycleUpdates is on.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BookingStatus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? OfferId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? OfferVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParticipantType = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RhshfPortalFacilityEop>? Eops = null);
+
+/// <summary>One EOP a facility finances, with the approval snapshot the portal sent for it.</summary>
+public record RhshfPortalFacilityEop(Guid? EopId, string? EopReference, int? EopRevision, string? SnapshotHash, decimal LoanAmount);
 
 /// <summary>Builds the envelope off the profile's CURRENT state, not the state when the event fired.
 /// A retry that lands after the case has moved on therefore reports where the case is now — with a
@@ -103,7 +113,7 @@ public static class RhshfWebhookPayloadBuilder
     public static RhshfWebhookPayload Build(
         RhshfCreditProfile profile, RhshfCallbackEventType eventType, string eventId, DateTime eventOccurredAt,
         RhshfOffer? currentOffer = null, string? offerUrl = null, string? profilingUrl = null,
-        CreditFacility? facility = null, bool includeLoanDetails = false)
+        CreditFacility? facility = null, bool includeLoanDetails = false, string? bookingStatus = null)
     {
         var state = RhshfPortalStateBuilder.Build(profile, currentOffer, offerUrl, profilingUrl);
 
@@ -131,11 +141,13 @@ public static class RhshfWebhookPayloadBuilder
             StatusReasonCode: state.StatusReasonCode,
             Amendment: state.Amendment,
             Facility: eventType == RhshfCallbackEventType.FacilityBooked && facility is not null
-                ? BuildFacility(profile, facility)
+                ? BuildFacility(profile, facility, bookingStatus)
                 : null);
     }
 
-    public static RhshfPortalFacilityPayload BuildFacility(RhshfCreditProfile profile, CreditFacility facility) => new(
+    /// <param name="bookingStatus">The LR-006 booking status; given only while ServicingPortalLifecycleUpdates is on, and
+    /// with it the offer, participant type and EOP snapshots are added.</param>
+    public static RhshfPortalFacilityPayload BuildFacility(RhshfCreditProfile profile, CreditFacility facility, string? bookingStatus = null) => new(
         FacilityId: facility.Id,
         FacilityReference: facility.FacilityReference,
         Status: ToExternalFacilityStatus(facility.Status),
@@ -156,7 +168,13 @@ public static class RhshfWebhookPayloadBuilder
         ApprovedAmount: facility.ApprovedAmount,
         FacilityLimit: facility.FacilityLimit,
         BookedPrincipal: facility.BookedPrincipal,
-        DrawnPrincipal: facility.DrawnPrincipal);
+        DrawnPrincipal: facility.DrawnPrincipal,
+        BookingStatus: bookingStatus,
+        OfferId: bookingStatus is null ? null : facility.OfferId,
+        OfferVersion: bookingStatus is null ? null : facility.OfferVersion,
+        ParticipantType: bookingStatus is null ? null : "FAC",
+        Eops: bookingStatus is null ? null : profile.FinancingEops
+            .Select(e => new RhshfPortalFacilityEop(e.EopId, e.EopReference, e.EopRevision, e.SnapshotHash, e.LoanAmount)).ToList());
 
     public static string ToExternalFacilityStatus(CreditFacilityStatus status) => status switch
     {

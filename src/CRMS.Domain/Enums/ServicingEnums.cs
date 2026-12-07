@@ -149,6 +149,21 @@ public enum ServicingExceptionType
     /// <summary>Core banking's nightly debit took money from the borrower's account for the loan, but
     /// core banking holds no loan repayment for it (CRMS-LR-010 CS-RECON3).</summary>
     DebitWithoutLoanPosting,
+
+    // The booking against its case (CRMS-LR-006 section 5, L6-BOOKVAL; INT-003 to INT-006). Checked while the
+    // ServicingPortalLifecycleUpdates switch is on; a booking that fails one is held from the portal until a
+    // person resolves it.
+    /// <summary>The facility names a different FAC from its case.</summary>
+    FacilityBorrowerMismatch,
+    FacilityProgrammeMismatch,
+    FacilitySeasonMismatch,
+    /// <summary>The EOPs the case finances no longer add up to the amount the facility was booked for, or one
+    /// has no EOP id.</summary>
+    FacilityEopMismatch,
+    /// <summary>The principal booked, or its currency, differs from what the case approved.</summary>
+    FacilityAmountMismatch,
+    /// <summary>The facility was booked on an offer that is not the case's accepted offer for the cycle.</summary>
+    FacilityOfferVersionMismatch,
 }
 
 public enum ServicingExceptionSeverity
@@ -185,4 +200,5 @@ public enum ServicingPortalEventFamily
     Repayment,
     Balance,
     Facility,
+    Schedule,
 }
