@@ -268,6 +268,50 @@ public enum ServicingExceptionType
     PostingStaleMirror,
     /// <summary>The GL journal's debits and credits do not balance.</summary>
     PostingUnbalancedJournal,
+
+    // GMP batch classification and settlement exclusivity (CRMS-LR-007 §10). Each is held against the portal's
+    // allocation (subject key GMP:{allocation id}:{type}): against its facility when one was found, against no facility
+    // otherwise. They hold the allocation's tonnes, never the whole loan, so the approval gate's loan-wide
+    // reconciliation hold (MC-024) leaves them out (ServicingExceptionScopes.QuantityScoped).
+    /// <summary>The same batch reference arrived with a different warehouse receipt.</summary>
+    GmpDuplicateBatchReference,
+    /// <summary>A warehouse receipt already backs another batch (EX-002).</summary>
+    GmpDuplicateWarehouseReceipt,
+    /// <summary>An allocation asked for more tonnes than the batch has unallocated (EX-009).</summary>
+    GmpQuantityOverAllocated,
+    /// <summary>The allocation names a FAC other than the batch's.</summary>
+    GmpWrongFac,
+    /// <summary>The loan named belongs to another borrower.</summary>
+    GmpWrongBorrower,
+    /// <summary>No open RH-SHF loan matches the case, cycle or facility named.</summary>
+    GmpWrongFacility,
+    /// <summary>The price is not an approved one: held (GMP-011).</summary>
+    GmpUnapprovedPrice,
+    /// <summary>The batch's acceptance is not confirmed.</summary>
+    GmpMissingAcceptance,
+    /// <summary>The same allocation id came back with a different route or different tonnes after it was reserved (EX-007).</summary>
+    GmpConflictingRoute,
+    /// <summary>An ordinary sale the portal has not confirmed as paid.</summary>
+    GmpPendingCashSettlement,
+    /// <summary>A debt offset reserved or approved and not yet posted.</summary>
+    GmpPendingDebtOffset,
+    /// <summary>The offset's posting outcome is unknown; read back only, never sent again.</summary>
+    GmpUnknownPostingOutcome,
+    /// <summary>Core banking applied a different amount from the offset approved.</summary>
+    GmpPaymentOffsetMismatch,
+    /// <summary>An offset was cut to what the loan could take, or the batch's quantities do not add up.</summary>
+    GmpPartialSettlementDiscrepancy,
+    /// <summary>The portal asked for a posted offset to be undone; waiting for the reversal's approval and core banking.</summary>
+    GmpReversalPending,
+}
+
+/// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>
+public static class ServicingExceptionScopes
+{
+    /// <summary>The CRMS-LR-007 exceptions: they hold one grain allocation's tonnes, and the grain offset service
+    /// checks them itself before it posts that allocation.</summary>
+    public static bool QuantityScoped(ServicingExceptionType type) =>
+        type is >= ServicingExceptionType.GmpDuplicateBatchReference and <= ServicingExceptionType.GmpReversalPending;
 }
 
 public enum ServicingExceptionSeverity

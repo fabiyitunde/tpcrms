@@ -56,6 +56,8 @@ public static class CrmsOpenApi
                 "For the Farmers Portal: submit a Farmers' Aggregation Centre's consolidated EOPs for credit profiling, refresh its profiling link, and read a case's status."),
             ["RhshfServicing"] = ("RH-SHF loan servicing", Groups.Partners,
                 "For the Farmers Portal: read a booked RH-SHF loan as core banking last gave it: the facility, its schedule and earlier versions, its balance and its repayments. Every answer carries when it was read and whether the CRMS's record reconciled; a figure core banking could not give is null, never zero. Scoped to one FAC: send its id as `facId`. Same `X-Api-Key` as the credit-profile endpoints."),
+            ["RhshfGrainRepayments"] = ("RH-SHF grain repayments", Groups.Partners,
+                "For the Farmers Portal: send each allocation of a GMP batch your maker and checker approved (debt offset, ordinary sale, unclassified, held or cancelled), keyed on your allocation id and revision, and read where it stands. The same tonnes can never be claimed twice, by a sale or an offset; a debt offset is cut to what the FAC's loan owes and only counts once core banking posts it. Same `X-Api-Key` as the credit-profile endpoints."),
             ["ApprovalPolicy"] = ("Money approval matrix", Groups.Partners,
                 "For the Farmers Portal: which CRMS approval stages (IC maker, IC checker, FC maker, FC checker) a money action needs, for a programme and an amount, from the one approval matrix the CRMS holds. Read only. Same `X-Api-Key` as the credit-profile endpoints."),
             ["NampWebhook"] = ("NAMP webhook", Groups.Partners,

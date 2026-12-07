@@ -234,7 +234,9 @@ public class ApprovalGate : IApprovalGate
         if (r.ActionType != ApprovalActionType.NoMoneyExceptionResolution)
         {
             var open = (await _servicing.GetExceptionsAsync(r.FacilityId, ct))
-                .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference)
+                .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference
+                            // A grain allocation's own differences hold its tonnes, not the loan (CRMS-LR-007).
+                            && !ServicingExceptionScopes.QuantityScoped(e.ExceptionType))
                 .ToList();
             if (open.Count > 0)
                 return new(ApprovalGateOutcome.ReconciliationHold,

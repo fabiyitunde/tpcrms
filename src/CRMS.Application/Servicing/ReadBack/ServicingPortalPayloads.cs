@@ -46,7 +46,9 @@ public record ServicingPortalEnvelope(
     /// <summary>The booking lifecycle and drawdowns (CRMS-LR-003 EVT-BK).</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBookingPayload? Booking = null,
     /// <summary>POSTING_STATUS_CHANGED (CRMS-LR-013 Stage I).</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalPostingPayload? Posting = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalPostingPayload? Posting = null,
+    /// <summary>REPAYMENT_RECEIVED, REPAYMENT_HELD and REPAYMENT_REJECTED (CRMS-LR-007): a grain allocation's standing.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Grain.PortalGrainAllocationPayload? GrainAllocation = null);
 
 /// <summary>
 /// A booking or drawdown update (CRMS-LR-003 EVT-BK): which request, which offer, how much, where it stands, and

@@ -355,6 +355,14 @@ public enum RhshfCallbackEventType
     /// references and the separate approval, core banking, GL and reconciliation statuses. Only Reconciled means confirmed.
     /// Raised only while both PostingOrchestratorEnabled and ServicingPortalEventsEnabled are on.</summary>
     PostingStatusChanged,
+    /// <summary>A grain allocation the portal sent for a loan (CRMS-LR-007): received, its tonnes claimed and the amount
+    /// the loan can take reserved. Never a repayment: only REPAYMENT_CONFIRMED is. Raised only while both
+    /// GrainRepaymentPostingEnabled and ServicingPortalEventsEnabled are on.</summary>
+    RepaymentReceived,
+    /// <summary>A grain allocation, or the part of one above what the loan can take, is held and nothing is posted for it.</summary>
+    RepaymentHeld,
+    /// <summary>A grain allocation the CRMS refused, or whose posting core banking refused. Nothing was applied.</summary>
+    RepaymentRejected,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

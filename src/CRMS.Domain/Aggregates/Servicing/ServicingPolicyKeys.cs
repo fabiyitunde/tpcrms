@@ -11,6 +11,8 @@ public static class ServicingPolicyKeys
     public const string BackdatingAllowed = nameof(BackdatingAllowed);
     public const string ReservationPriority = nameof(ReservationPriority);
     public const string RhshfDebitWindow = nameof(RhshfDebitWindow);
+    public const string RhshfDebitWindowHours = nameof(RhshfDebitWindowHours);
+    public const string GrainPendingAlertHours = nameof(GrainPendingAlertHours);
     public const string ExcessGrain = nameof(ExcessGrain);
     public const string BalanceFreshnessHours = nameof(BalanceFreshnessHours);
     public const string ArrearsBuckets = nameof(ArrearsBuckets);
@@ -56,6 +58,14 @@ public static class ServicingPolicyKeys
         new(RhshfDebitWindow, "RH-SHF debit window",
             "Hold CRMS postings on RH-SHF loans while core banking's nightly standing-instruction debit runs.",
             typeof(bool), "true"),
+        new(RhshfDebitWindowHours, "RH-SHF debit window hours (Lagos time)",
+            "When core banking's nightly standing-instruction debit may run, as HH:mm-HH:mm Lagos time. While RH-SHF debit window is on, " +
+            "no grain offset is reserved or posted on a loan with an instalment due today or earlier inside these hours (CRMS-LR-011 Dec 4).",
+            typeof(string), "\"22:00-06:00\""),
+        new(GrainPendingAlertHours, "Grain allocation pending alert (hours)",
+            "A grain offset reserved but not posted, or an ordinary sale the portal has not confirmed paid, for longer than this is raised " +
+            "in the exception register (CRMS-LR-007 §10).",
+            typeof(int), "72"),
         new(ExcessGrain, "Excess grain",
             "What happens to grain worth more than the loan can take: cut the quantity to fit and hold the rest.",
             typeof(string), "\"CutAndHold\"", ["CutAndHold"]),

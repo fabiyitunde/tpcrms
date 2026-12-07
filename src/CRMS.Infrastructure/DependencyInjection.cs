@@ -1174,6 +1174,20 @@ public static class DependencyInjection
         services.AddScoped<Application.Posting.GetPostableApprovalsHandler>();
         services.AddHostedService<BackgroundServices.PostingWorkerBackgroundService>();
 
+        // GMP batch classification and settlement exclusivity (CRMS-LR-007, CRMSQA#11): the portal's grain allocations,
+        // the exclusivity register, the per-loan reservations, the staff and portal handlers, and the worker that takes an
+        // approved offset to the posting orchestrator. Nothing is taken or posted unless GrainRepaymentPostingEnabled is on.
+        services.AddScoped<IGrainAllocationRepository, Persistence.Repositories.Servicing.GrainAllocationRepository>();
+        services.AddScoped<Application.Grain.GrainOffsetService>();
+        services.AddScoped<Application.Grain.IntakeGrainAllocationHandler>();
+        services.AddScoped<Application.Grain.GetPortalGrainAllocationHandler>();
+        services.AddScoped<Application.Grain.GetPortalGrainBatchHandler>();
+        services.AddScoped<Application.Grain.GetGrainIntakeQueueHandler>();
+        services.AddScoped<Application.Grain.GetGrainAllocationDetailHandler>();
+        services.AddScoped<Application.Grain.GetGrainBatchHandler>();
+        services.AddScoped<Application.Grain.ActOnGrainAllocationHandler>();
+        services.AddHostedService<BackgroundServices.GrainOffsetBackgroundService>();
+
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.
         // Everything users or the portal see is behind ScheduleVersionsEnabled and IndicativePreviewMarking (off).
