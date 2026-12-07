@@ -268,6 +268,10 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
   `AwaitingCoreBankingApproval`, stored by name, no migration), and a fresh read-back that finds it counts it instead.
   Open: core banking's pending-command list (`/makercheckers`) is not read, so a drawdown core banking's own checker
   rejected stays `AwaitingCoreBankingApproval` in the CRMS, holding its share of the limit, with no way out yet.
+- LR-013 (CBS-008, CBS-R008): resolving an unknown posting as not posted is refused for an instruction still being
+  sent, before `Posting:UnknownSettleMinutes` has passed since it became unsettled, when its own open difference
+  (PostingOutcomeUnknown for a lost answer, PostingMissingFromCoreBanking for a send core banking said it committed) has
+  not been raised, and when the resolution approval's subject is not that difference's id.
 
 #### Wave B: LR-004 schedules (lr/schedules)
 
@@ -1434,7 +1438,7 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | CBS-005 | Amount over approval blocked | CRMS | B | `IApprovalGate`, `PostingReadiness` | PO.CBS_005_and_CBS_R006_a_posting_above_the_approved_amount_is_blocked | ce4f7ac4 | Pass (test) |
 | CBS-006 | Duplicate instruction: one posting | CRMS | B | unique source, approval and key | PO.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting; RealDb.CBS_006_and_DOD_04_... | ce4f7ac4 | Pass (test); the real-MySQL repeat is check L |
 | CBS-007 | Concurrent requests: no double posting | CRMS | B | concurrency tokens, `PostingFacilityLock` | PO.CBS_007_concurrent_sends_of_one_instruction_do_not_double_post, CBS_007_never_two_postings_in_flight_on_one_loan; RealDb.CBS_007_* | ce4f7ac4 | Built, needs TEST check: check L (in-memory tests pass; the race needs MySQL) |
-| CBS-008 | Timeout: Unknown with safe read-back | CRMS | B | `ResolveAsync` | PO.CBS_008_and_CBS_R008_... (both); CBC.CBS_008_... | ce4f7ac4 | Pass (test) |
+| CBS-008 | Timeout: Unknown with safe read-back | CRMS | B | `ResolveAsync` | PO.CBS_008_and_CBS_R008_... (both); PO.CBS_008_an_unknown_posting_is_not_resolved_..., PO.CBS_008_a_posting_still_being_sent_...; CBC.CBS_008_... | ce4f7ac4 | Pass (test) |
 | CBS-009 | Core banking rejects: no confirmed repayment | CRMS | B | `FineractPostingMapper.Classify`, `ResolveAsync` | PO.CBS_009_core_banking_rejects_the_posting_and_no_repayment_is_confirmed | ce4f7ac4 | Pass (test) |
 | CBS-010 | Core banking confirms: correct event | CRMS | B | `ReconcileAsync` (mirror) | PO.CBS_010_a_confirmed_posting_is_mirrored_once_as_the_right_financial_event | ce4f7ac4 | Pass (test) |
 | CBS-011 | Duplicate callback applied once | CRMS | B | `Confirm` is idempotent; mirror rows unique | PO.CBS_011_reading_the_same_confirmation_twice_applies_it_once | ce4f7ac4 | Pass (test) |

@@ -489,11 +489,32 @@ public class FinancialPostingOrchestrator
     {
         var i = await _postings.GetAsync(instructionId, ct);
         if (i is null) return Result.Failure<FinancialPostingInstruction>("There is no posting instruction with that id.");
-        if (i.Status is not (PostingStatus.Unknown or PostingStatus.Sent or PostingStatus.Sending))
+        // Never one still being sent. A lost answer (Unknown) carries PostingOutcomeUnknown; a send core banking said it
+        // committed but the loan does not show (Sent) carries PostingMissingFromCoreBanking. Each is raised only by a
+        // read-back after the settle time, and only that open difference can be resolved this way.
+        var expected = i.Status switch
+        {
+            PostingStatus.Unknown => ServicingExceptionType.PostingOutcomeUnknown,
+            PostingStatus.Sent => ServicingExceptionType.PostingMissingFromCoreBanking,
+            _ => (ServicingExceptionType?)null,
+        };
+        if (expected is not { } type)
             return Result.Failure<FinancialPostingInstruction>($"Posting {i.Reference} is {i.Status}; only an unknown outcome is resolved this way.");
+        if (i.UnknownSince is not { } since || Now - since < _settings.UnknownSettle)
+            return Result.Failure<FinancialPostingInstruction>(
+                $"Posting {i.Reference} has not been unsettled for {_settings.UnknownSettle.TotalMinutes:0} minutes yet; read it back again later.");
+        var difference = (await _servicing.GetExceptionsAsync(i.FacilityId, ct))
+            .FirstOrDefault(x => x.Status == ServicingExceptionStatus.Open && x.SubjectKey == PostingExceptions.InstructionKey(i.Id, type));
+        if (difference is null)
+            return Result.Failure<FinancialPostingInstruction>(
+                $"Posting {i.Reference} has no open {type} difference; a read-back after the settle time raises it first.");
         var approval = await _approvals.GetRequestAsync(resolutionApprovalId, ct);
         if (approval is null || approval.ActionType != ApprovalActionType.UnknownPostingResolution)
             return Result.Failure<FinancialPostingInstruction>("The resolution needs an approved request to resolve an unknown posting.");
+        // The approval must be for this instruction: its subject is the instruction's own open difference.
+        if (!string.Equals(approval.SubjectReference?.Trim(), difference.Id.ToString(), StringComparison.OrdinalIgnoreCase))
+            return Result.Failure<FinancialPostingInstruction>(
+                $"The resolution approval is for {approval.SubjectReference ?? "nothing named"}, not posting {i.Reference}'s difference {difference.Id}.");
         var verdict = await _gate.VerifyAsync(resolutionApprovalId, resolutionVersion, i.Amount, i.FacilityId,
             ApprovalActionType.UnknownPostingResolution, ct, $"RESOLVE:{i.Id:N}");
         if (!verdict.IsEligible)

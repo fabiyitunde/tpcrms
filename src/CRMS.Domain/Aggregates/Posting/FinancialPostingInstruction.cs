@@ -400,7 +400,8 @@ public class FinancialPostingInstruction : AggregateRoot
     /// </summary>
     public Result ResolveAsNotPosted(Guid resolutionApprovalId, string actor, DateTime at)
     {
-        if (Status is not (PostingStatus.Unknown or PostingStatus.Sent or PostingStatus.Sending))
+        // Never one still being sent (Sending): only a settled unknown, or a send the loan read back without.
+        if (Status is not (PostingStatus.Unknown or PostingStatus.Sent) || UnknownSince is null)
             return Result.Failure($"Only an unknown outcome is resolved this way; this instruction is {Status}.");
         StatusReason = $"Resolved as not posted by approval {resolutionApprovalId}, after the loan read back without it.";
         UnknownSince = null;

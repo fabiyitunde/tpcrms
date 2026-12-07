@@ -256,6 +256,65 @@ public class PostingOrchestratorTests
     }
 
     [Fact]
+    public async Task CBS_008_an_unknown_posting_is_not_resolved_before_the_settle_time_has_raised_its_difference()
+    {
+        var h = await PostingHarness.StartAsync();
+        var cbs = new ScriptedCoreBanking(h.Sim.CreateFineractDirectService()) { OnPost = r => Task.FromResult(ScriptedCoreBanking.Lost(r)) };
+        var approval = await h.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-1");
+        var submitted = await h.SubmitAsync(h.Draft(FinancialTransactionType.CashRepayment, Pay, approval, "BANK-1"));
+        await h.SendAsync(submitted.Value.Id, cbs);
+        Assert.Equal(PostingStatus.Unknown, (await h.ReadAsync(submitted.Value.Id)).Status);
+        // Raised at once, naming something other than this instruction's difference (there is none yet).
+        var resolution = await h.ApprovedAsync(ApprovalActionType.UnknownPostingResolution, Pay, "BANK-1", subject: Guid.NewGuid().ToString());
+
+        await using (var db = h.Ctx())
+        {
+            var early = await h.Orchestrator(db, cbs).ResolveUnknownAsNotPostedAsync(submitted.Value.Id, resolution.Id, resolution.Version, "Funmi");
+            Assert.False(early.IsSuccess);
+        }
+        Assert.Equal(PostingStatus.Unknown, (await h.ReadAsync(submitted.Value.Id)).Status);
+
+        // After the settle time the read-back raises the difference; an approval naming something else still resolves nothing.
+        h.Clock.Now = h.Clock.Now.AddMinutes(h.Settings.UnknownSettleMinutes + 1);
+        await h.WorkAsync(cbs);
+        var unknown = Assert.Single(await h.ExceptionsAsync(), x => x.ExceptionType == ServicingExceptionType.PostingOutcomeUnknown);
+        await using (var db = h.Ctx())
+        {
+            var wrong = await h.Orchestrator(db, cbs).ResolveUnknownAsNotPostedAsync(submitted.Value.Id, resolution.Id, resolution.Version, "Funmi");
+            Assert.False(wrong.IsSuccess);
+            Assert.Contains(unknown.Id.ToString(), wrong.Error);
+        }
+        Assert.Equal(PostingStatus.Unknown, (await h.ReadAsync(submitted.Value.Id)).Status);
+    }
+
+    [Fact]
+    public async Task CBS_008_a_posting_still_being_sent_is_never_resolved_as_not_posted()
+    {
+        var h = await PostingHarness.StartAsync();
+        var approval = await h.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-1");
+        var submitted = await h.SubmitAsync(h.Draft(FinancialTransactionType.CashRepayment, Pay, approval, "BANK-1"));
+        var resolution = await h.ApprovedAsync(ApprovalActionType.UnknownPostingResolution, Pay, "BANK-1", subject: Guid.NewGuid().ToString());
+        Domain.Common.Result<FinancialPostingInstruction>? midSend = null;
+        var inner = h.Sim.CreateFineractDirectService();
+        var cbs = new ScriptedCoreBanking(inner)
+        {
+            // While the posting is on its way, someone tries to resolve it as never posted.
+            OnPost = async r =>
+            {
+                await using (var db = h.Ctx())
+                    midSend = await h.Orchestrator(db).ResolveUnknownAsNotPostedAsync(submitted.Value.Id, resolution.Id, resolution.Version, "Funmi");
+                return await inner.PostLoanTransactionAsync(r);
+            },
+        };
+
+        var sent = await h.SendAsync(submitted.Value.Id, cbs);
+
+        Assert.NotNull(midSend);
+        Assert.False(midSend!.IsSuccess);
+        Assert.Equal(PostingStatus.Confirmed, sent.Value.Status);
+    }
+
+    [Fact]
     public async Task CBS_009_core_banking_rejects_the_posting_and_no_repayment_is_confirmed()
     {
         var h = await PostingHarness.StartAsync();
