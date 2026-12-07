@@ -159,7 +159,9 @@ public class RhshfCallbackDispatcher
     }
 
     /// <summary>The facility a servicing update is about: the stored event's, or for FACILITY_BOOKED the one
-    /// its event id names, else the case's current cycle (an attempt raised before the id named it).</summary>
+    /// its event id names, else the case's current cycle. An attempt raised before the id named the
+    /// facility carries a random id that names no facility, so it falls through to the cycle, read
+    /// from the case when <paramref name="currentCycle"/> is not given.</summary>
     private async Task<CreditFacility?> FacilityOfAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt, int? currentCycle, CancellationToken ct)
     {
         if (_facilities is null)
@@ -172,6 +174,7 @@ public class RhshfCallbackDispatcher
         }
         if (attempt.FacilityBookedFacilityId is { } named && await _facilities.GetByIdAsync(named, ct) is { } facility)
             return facility;
+        currentCycle ??= (await _profileRepo.GetByIdAsync(attempt.RhshfCreditProfileId, ct))?.CurrentCycleNumber;
         return currentCycle is { } cycle
             ? await _facilities.GetBySourceAsync(FacilityTrack.Rhshf, attempt.RhshfCreditProfileId, cycle, ct)
             : null;
@@ -181,10 +184,9 @@ public class RhshfCallbackDispatcher
     {
         if (_switches is null)
             return false;
-        var cycle = attempt.FacilityBookedFacilityId is null && attempt.ServicingPortalEventId is null
-            ? (await _profileRepo.GetByIdAsync(attempt.RhshfCreditProfileId, ct))?.CurrentCycleNumber
-            : null;
-        var facility = await FacilityOfAsync(attempt, cycle, ct);
+        // A FACILITY_BOOKED from before its id named the facility finds the facility through the case's
+        // cycle, so a switch turned on for that programme or product reaches it and it is not held for ever.
+        var facility = await FacilityOfAsync(attempt, null, ct);
         return await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, facility?.Programme, facility?.ProductCode, ct);
     }
 

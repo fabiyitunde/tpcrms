@@ -58,11 +58,16 @@ public class RhshfCallbackAttempt : AggregateRoot
     /// raised once and the portal de-dupes any repeat on it.</summary>
     public static string FacilityBookedEventId(Guid creditFacilityId) => $"evt_{creditFacilityId:N}";
 
-    /// <summary>The facility a FACILITY_BOOKED attempt is about, read back from its event id. Null for an
-    /// attempt raised before the event id named the facility.</summary>
+    /// <summary>The facility id a FACILITY_BOOKED attempt's event id may name. An attempt raised before the
+    /// event id named the facility carries a random id of the same shape (evt_ and a guid), so this is
+    /// only a facility when a facility with this id exists; callers look it up, and fall back to the
+    /// case's current cycle when none does.</summary>
     public Guid? FacilityBookedFacilityId =>
-        EventType == RhshfCallbackEventType.FacilityBooked && EventId.StartsWith("evt_", StringComparison.Ordinal)
-        && Guid.TryParseExact(EventId[4..], "N", out var id) ? id : null;
+        EventType == RhshfCallbackEventType.FacilityBooked ? FacilityIdNamedBy(EventId) : null;
+
+    /// <summary>The guid in an "evt_{guid}" event id, which names a facility only if one has that id.</summary>
+    public static Guid? FacilityIdNamedBy(string eventId) =>
+        eventId.StartsWith("evt_", StringComparison.Ordinal) && Guid.TryParseExact(eventId[4..], "N", out var id) ? id : null;
 
     /// <summary>The first attempt to send FACILITY_BOOKED for one facility (CRMS-LR-003, L6-ORDER).</summary>
     public static RhshfCallbackAttempt CreateFacilityBooked(Guid rhshfCreditProfileId, Guid creditFacilityId, DateTime eventOccurredAt)

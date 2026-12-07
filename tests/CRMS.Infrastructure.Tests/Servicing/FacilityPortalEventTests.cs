@@ -140,4 +140,55 @@ public class FacilityPortalEventTests
             Assert.DoesNotContain("loanNumber", JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         }
     }
+
+    /// <summary>ServicingPortalEventsEnabled on for one programme only, as a scoped switch reads.</summary>
+    private sealed class ProgrammeSwitches(string programme) : IFinancialSwitches
+    {
+        public Task<bool> IsOnAsync(string name, string? p = null, string? product = null, CancellationToken ct = default) =>
+            Task.FromResult(name == FinancialSwitchNames.ServicingPortalEventsEnabled && p == programme);
+    }
+
+    [Fact]
+    public async Task A_facility_booked_raised_before_its_id_named_the_facility_goes_under_a_switch_on_for_its_programme()
+    {
+        var (db, profile, facility) = await BookedAsync(nameof(A_facility_booked_raised_before_its_id_named_the_facility_goes_under_a_switch_on_for_its_programme));
+        var legacy = RhshfCallbackAttempt.CreateFirst(profile.Id, RhshfCallbackEventType.FacilityBooked, DateTime.UtcNow); // evt_ + a random guid
+        db.RhshfCallbackAttempts.Add(legacy);
+        await db.SaveChangesAsync();
+        Assert.NotNull(legacy.FacilityBookedFacilityId); // looks like a facility id, but names none
+        var callback = new CapturingCallback();
+        var dispatcher = new RhshfCallbackDispatcher(db, new RhshfCreditProfileRepository(db), new RhshfCallbackAttemptRepository(db),
+            new RhshfOfferRepository(db), callback, db, new FakeRhshfPublicUrlProvider(), NullLogger<RhshfCallbackDispatcher>.Instance,
+            new CreditFacilityRepository(db), new ProgrammeSwitches(facility.Programme!));
+
+        Assert.True(await dispatcher.ProcessAttemptAsync(legacy.Id));
+
+        var payload = Assert.IsType<RhshfWebhookPayload>(Assert.Single(callback.Sent));
+        Assert.Equal("FACILITY_BOOKED", payload.EventType);
+        Assert.Equal(facility.FacilityReference, payload.Facility!.FacilityReference);
+    }
+
+    [Fact]
+    public async Task Facility_booked_for_another_facility_of_the_case_is_not_taken_for_this_ones()
+    {
+        var (db, profile, facility) = await BookedAsync(nameof(Facility_booked_for_another_facility_of_the_case_is_not_taken_for_this_ones));
+        var next = CreditFacility.Create(FacilityOrigins.ForRhshf(profile, profile.CurrentCycleNumber + 1, FacilityTestCases.RhshfAmount, null, null)).Value;
+        db.CreditFacilities.Add(next);
+        await db.SaveChangesAsync();
+        var repo = new RhshfCallbackAttemptRepository(db);
+        var since = DateTime.UtcNow.AddDays(-1);
+
+        // Not yet saved, then saved: either way it names the other facility.
+        await repo.AddAsync(RhshfCallbackAttempt.CreateFacilityBooked(profile.Id, next.Id, DateTime.UtcNow));
+        Assert.False(await repo.FacilityBookedRaisedAsync(profile.Id, facility.Id, since));
+        await db.SaveChangesAsync();
+        Assert.False(await repo.FacilityBookedRaisedAsync(profile.Id, facility.Id, since));
+        Assert.True(await repo.FacilityBookedRaisedAsync(profile.Id, next.Id, since));
+
+        // One from before the id named a facility still counts for the case.
+        await repo.AddAsync(RhshfCallbackAttempt.CreateFirst(profile.Id, RhshfCallbackEventType.FacilityBooked, DateTime.UtcNow));
+        Assert.True(await repo.FacilityBookedRaisedAsync(profile.Id, facility.Id, since));
+        await db.SaveChangesAsync();
+        Assert.True(await repo.FacilityBookedRaisedAsync(profile.Id, facility.Id, since));
+    }
 }
