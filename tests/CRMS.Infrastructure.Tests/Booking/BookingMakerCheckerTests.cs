@@ -224,3 +224,30 @@ public class BookingMakerCheckerTests
         Assert.Equal(0, h.LoanCreates);
     }
 }
+
+public class BookingApprovedOnMyApprovalsTests
+{
+    [Fact]
+    public async Task FR_006_A_booking_approved_on_the_approval_engines_own_page_books_and_the_request_follows_it()
+    {
+        var h = new BookingHarness(nameof(FR_006_A_booking_approved_on_the_approval_engines_own_page_books_and_the_request_follows_it));
+        await h.SeedAsync();
+        h.On(FinancialSwitchNames.FacilityBookingMakerChecker);
+        var raised = (await h.RaiseAsync()).Data!;
+
+        // GM Finance decides on My Approvals: the engine's own decision, not the booking request's.
+        await using (var db = h.Ctx())
+        {
+            var decided = await h.DecideApproval(db).Handle(new Application.Approvals.DecideApprovalCommand(raised.ApprovalRequestId!.Value,
+                ApprovalStage.FinancialControlChecker, ApprovalDecisionOutcome.Approve, 1, "Fine.", BookingHarness.Gm, "Gbenga GM Finance"));
+            Assert.True(decided.IsSuccess, decided.Error);
+        }
+        var booked = await h.BookAsync();
+
+        Assert.True(booked.IsSuccess, booked.Error);
+        var request = (await h.RequestAsync(raised.Id))!;
+        Assert.Equal(FacilityBookingRequestStatus.Booked, request.Status);
+        Assert.Equal(BookingHarness.Gm, request.CheckerUserId);
+        Assert.Equal(1, h.LoanCreates);
+    }
+}

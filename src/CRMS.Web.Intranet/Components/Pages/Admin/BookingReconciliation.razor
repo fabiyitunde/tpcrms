@@ -37,7 +37,7 @@ else if (!dashboard.Enabled)
 }
 else
 {
-    @View("Approved offers awaiting booking", dashboard.OffersAwaitingBooking, false)
+    @View("Approved offers awaiting booking", dashboard.OffersAwaitingBooking, true)
     @View("Booking requests pending approval", dashboard.RequestsAwaitingApproval, false)
     @View("Booking instructions awaiting core banking", dashboard.AwaitingCoreBanking, true)
     @View("Confirmed booked facilities", dashboard.ConfirmedBooked, false)
@@ -70,6 +70,15 @@ else
     {
         busy = true;
         var r = await AppService.ResolveFacilityBookingAsync(facilityId);
+        (messageOk, message) = (r.Success, r.Success ? r.Message : r.Error);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task RaiseAsync(CRMS.Domain.Enums.FacilityTrack track, Guid sourceId)
+    {
+        busy = true;
+        var r = await AppService.RaiseFacilityBookingRequestAsync(track, sourceId);
         (messageOk, message) = (r.Success, r.Success ? r.Message : r.Error);
         busy = false;
         await LoadAsync();
@@ -112,6 +121,10 @@ else
                                     @if (actions)
                                     {
                                         <td style="white-space: nowrap;">
+                                            @if (r.FacilityId is null && r.SourceId is { } sid && r.BookingRequestId is null)
+                                            {
+                                                <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => RaiseAsync(r.Track, sid)">Raise booking request</button>
+                                            }
                                             @if (r.FacilityId is { } fid)
                                             {
                                                 <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => ResolveAsync(fid)">Read back</button>

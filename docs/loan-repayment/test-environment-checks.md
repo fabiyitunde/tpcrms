@@ -512,3 +512,45 @@ LIMIT 5;
 Expected: no rows from the first three queries; the change shows `Applied` with one core banking request id,
 and the loan's versions read 1 `Superseded`, 2 `Active`. In core banking (Loans > the loan > Reschedule
 requests) there is exactly one request carrying the CRMS reference in its comment.
+
+## K. Booking requests: one open request per loan, one per key, one count per core banking transaction (CRMS-LR-003 FR-011, FR-012, BI-04, BI-05, BK-07, BK-21, BK-28, AC-06, AC-07)
+
+Needs the Wave B booking migration (tables `FacilityBookingRequests`, `FacilityBookingRequestEvents`,
+`FacilityDrawdowns`; columns `CreditFacilities.RequestedAmount` and `ApprovedEopAmount`). The automated
+version is `BookingRealDbTests`, which runs only with `CRMS_REALDB_TESTS=1` and Docker.
+
+1. Confirm the indexes exist:
+
+```sql
+SHOW INDEX FROM FacilityBookingRequests;
+SHOW INDEX FROM FacilityDrawdowns;
+```
+
+Expected: on `FacilityBookingRequests` unique indexes on `OpenSlot`, `IdempotencyKey` and `Reference`; on
+`FacilityDrawdowns` unique indexes on `ExternalId`, `CbsTransactionId` and (`CreditFacilityId`, `Sequence`).
+
+2. With **Booking: request and independent approval** and the **Money approval engine** on for RH-SHF (two
+people each), two Disbursement Officers press **Raise booking request** (or call `POST
+/api/crms/facility-booking-requests`) on the same RH-SHF case at the same moment. Expected: one request; the
+other officer is told one is already open.
+
+3. GM Finance approves it. The maker presses **Book** on the case while, in another browser, they press
+**Cancel** on the request. Expected: exactly one lands. Either the loan is booked and the request reads
+`Booked`, or the request reads `Cancelled` and nothing reached core banking.
+
+```sql
+SELECT FacilityId, COUNT(*) AS OpenRequests
+FROM FacilityBookingRequests
+WHERE OpenSlot IS NOT NULL
+GROUP BY FacilityId
+HAVING COUNT(*) > 1;
+
+SELECT CbsTransactionId, COUNT(*) AS Copies
+FROM FacilityDrawdowns
+WHERE CbsTransactionId IS NOT NULL
+GROUP BY CbsTransactionId
+HAVING COUNT(*) > 1;
+```
+
+Expected: no rows from either query. In core banking, the case's reference holds one loan. Turn the
+switches back off afterwards (A asks, B approves).

@@ -114,7 +114,9 @@ public class FacilityBookingGate : IFacilityBookingGate
             return FacilityBookingGateResult.Allow;
 
         // BI-08: no booking without an approved request.
-        var booking =facility is null ? null : await _requests.GetOpenForFacilityAsync(facility.Id, ct);
+        var booking = facility is null ? null : await _requests.GetOpenForFacilityAsync(facility.Id, ct);
+        if (booking is { Status: FacilityBookingRequestStatus.AwaitingApproval })
+            await FollowApprovalAsync(booking, _approvals, _requests, ct);
         if (facility is null || booking is null || !booking.MayBook || booking.ApprovalRequestId is not { } approvalId)
             return FacilityBookingGateResult.Refuse(
                 booking is { Status: FacilityBookingRequestStatus.AwaitingApproval }
@@ -168,6 +170,30 @@ public class FacilityBookingGate : IFacilityBookingGate
         _logger.LogInformation("Facility {Reference}: booking request {Request} cleared to book (instruction {Instruction}{Progressive}).",
             facility.FacilityReference, booking.Reference, booking.InstructionReference, progressive ? ", approve only" : "");
         return new FacilityBookingGateResult(true, null, booking.Id, progressive);
+    }
+
+    /// <summary>
+    /// A checker may decide the booking on My Approvals, the approval engine's own page, rather than through the
+    /// booking request: the request then follows the engine's final decision, made by the person the engine
+    /// recorded. The engine has already checked that person's role, limit and independence.
+    /// </summary>
+    public static async Task FollowApprovalAsync(FacilityBookingRequest booking, IApprovalRepository approvals,
+        IFacilityBookingRequestRepository requests, CancellationToken ct)
+    {
+        if (booking.Status != FacilityBookingRequestStatus.AwaitingApproval || booking.ApprovalRequestId is not { } id)
+            return;
+        var approval = await approvals.ReadRequestAsync(id, ct);
+        if (approval is null || approval.Status is not (ApprovalRequestStatus.Approved or ApprovalRequestStatus.Rejected or ApprovalRequestStatus.Returned))
+            return;
+        var final = approval.Decisions.Where(d => d.RequestVersion == approval.Version || approval.Status != ApprovalRequestStatus.Approved)
+            .OrderByDescending(d => d.DecidedAt).FirstOrDefault();
+        if (final is null)
+            return;
+        var moved = approval.Status == ApprovalRequestStatus.Approved
+            ? booking.MarkApproved(final.DeciderUserId, final.DeciderName, final.Comment, final.DecidedAt)
+            : booking.MarkRejected(final.DeciderUserId, final.DeciderName, final.Comment ?? "Rejected in the approval engine.", final.DecidedAt);
+        if (moved.IsSuccess)
+            await requests.TrySaveAsync(ct);
     }
 
     /// <summary>The readiness conditions as evidence sealed on a booking request.</summary>

@@ -69,3 +69,29 @@ public partial class ApplicationService
         }
     }
 }
+
+public partial class ApplicationService
+{
+    /// <summary>Raises a booking request for the case as the signed-in officer (CRMS-LR-003 FR-005). The server checks
+    /// the officer's role, the case's readiness and the switches; GM Finance then decides it on My Approvals.</summary>
+    public async Task<ApiResponse> RaiseFacilityBookingRequestAsync(FacilityTrack track, Guid sourceId)
+    {
+        try
+        {
+            var user = _sp.GetService<AuthService>()?.CurrentUser;
+            if (user is null) return ApiResponse.Fail("Sign in again.");
+            using var scope = _sp.CreateScope();
+            var r = await scope.ServiceProvider.GetRequiredService<RaiseFacilityBookingRequestHandler>()
+                .Handle(new RaiseFacilityBookingRequestCommand(track, sourceId, user.Id, user.FullName,
+                    IdempotencyKey: $"BOOK-{track}-{sourceId:N}-{user.Id:N}-{DateTime.UtcNow:yyyyMMddHHmm}"));
+            return r.IsSuccess
+                ? ApiResponse.Ok($"Booking request {r.Data!.Reference} raised; it now waits for GM Finance on My Approvals.")
+                : ApiResponse.Fail(r.Error ?? "The booking request could not be raised.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error raising a booking request for {Track} {SourceId}", track, sourceId);
+            return ApiResponse.Fail("The booking request could not be raised.");
+        }
+    }
+}
