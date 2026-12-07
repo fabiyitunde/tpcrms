@@ -139,6 +139,25 @@ public interface IFineractDirectService
     Task<Result<IReadOnlyList<FineractJournalEntry>>> GetJournalEntriesForTransactionAsync(
         long loanId, long transactionId, CancellationToken ct = default) =>
         Task.FromResult(Result.Failure<IReadOnlyList<FineractJournalEntry>>("Journal entries are not available from this core banking connection."));
+
+    // ── Reschedule (CRMS-LR-004): the only write the schedule work makes. Core banking stays the schedule
+    // engine; the CRMS asks it to reschedule only after two people approved the amendment.
+
+    /// <summary>POST /rescheduleloans: core banking's id for the new request. Nothing changes on the loan until it is approved.</summary>
+    Task<Result<long>> CreateRescheduleRequestAsync(FineractRescheduleRequest request, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<long>("Rescheduling is not available from this core banking connection."));
+
+    /// <summary>POST /rescheduleloans/{id}?command=approve: core banking regenerates the schedule.</summary>
+    Task<Result> ApproveRescheduleRequestAsync(long requestId, DateOnly approvedOn, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure("Rescheduling is not available from this core banking connection."));
+
+    /// <summary>GET /rescheduleloans/{id}.</summary>
+    Task<Result<FineractRescheduleRequestState>> GetRescheduleRequestAsync(long requestId, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<FineractRescheduleRequestState>("Rescheduling is not available from this core banking connection."));
+
+    /// <summary>GET /rescheduleloans?command=all: every request, for finding one whose create answer was lost.</summary>
+    Task<Result<IReadOnlyList<FineractRescheduleRequestState>>> GetRescheduleRequestsAsync(CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyList<FineractRescheduleRequestState>>("Rescheduling is not available from this core banking connection."));
 }
 
 /// <summary>Criteria for <see cref="IFineractDirectService.FindClientsAsync"/>; null ones are not sent.</summary>
