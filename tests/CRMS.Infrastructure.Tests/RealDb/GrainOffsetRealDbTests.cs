@@ -89,4 +89,68 @@ public class GrainOffsetRealDbTests
         var raw = "UPDATE `GrainQuantityLedgers` SET `OffsetMt` = 1 WHERE `BatchReference` = 'GMP-RDB4'";
         await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(raw));
     }
+
+    // ── CRMS-LR-009 (CRMSQA#13): grain repayment posting on the real engine ─────────────────────
+
+    private static async Task<GrainAllocation> ApprovedAsync(GrainHarness h, string id, string batch)
+    {
+        Assert.Equal("RESERVED", (await h.AnswerAsync(h.Message(id, quantityMt: 5m, batch: batch, ewr: "EWR-" + batch))).Status);
+        var a = await h.AllocationAsync(id);
+        Assert.True((await h.SendForApprovalAsync(a.Id)).Ok);
+        await h.Approvals.ApproveAllAsync((await h.AllocationAsync(id)).ApprovalRequestId!.Value);
+        return await h.AllocationAsync(id);
+    }
+
+    [SkippableFact]
+    public async Task GR_013_and_GR_IDEM_and_DOD_11_and_DOD_12_two_workers_posting_one_approved_offset_at_once_give_one_posting_and_one_audit()
+    {
+        Skip.If(_db.SkipReason is not null, _db.SkipReason);
+        var h = await GrainHarness.StartAsync(make: () => _db.CreateContext());
+        await ApprovedAsync(h, "GR-RDB-13", "GMP-RDB13");
+
+        await Task.WhenAll(h.WorkAsync(), h.WorkAsync());
+        await h.TurnAsync();
+        await h.TurnAsync();
+
+        await using var check = _db.CreateContext();
+        Assert.Equal(1, await check.FinancialPostingInstructions.CountAsync(i => i.SourceTransactionId == "GR-RDB-13"));
+        var a = await check.GrainAllocations.Include(x => x.AuditTrail).AsSplitQuery().SingleAsync(x => x.PortalAllocationId == "GR-RDB-13");
+        Assert.Single(a.AuditTrail, x => x.Action == "PostingRaised");
+        Assert.Single(h.CbsRepayments(), t => t.ExternalId == a.PostingExternalId);
+    }
+
+    [SkippableFact]
+    public async Task GR_012_and_DOD_12_the_same_offset_sent_for_approval_by_two_people_at_once_is_one_approval()
+    {
+        Skip.If(_db.SkipReason is not null, _db.SkipReason);
+        var h = await GrainHarness.StartAsync(make: () => _db.CreateContext());
+        Assert.Equal("RESERVED", (await h.AnswerAsync(h.Message("GR-RDB-12", quantityMt: 5m, batch: "GMP-RDB12", ewr: "EWR-RDB12"))).Status);
+        var a = await h.AllocationAsync("GR-RDB-12");
+
+        await Task.WhenAll(h.SendForApprovalAsync(a.Id), h.SendForApprovalAsync(a.Id, Approvals.ApprovalHarness.FcMaker));
+
+        await using var check = _db.CreateContext();
+        Assert.Equal(1, await check.ApprovalRequests.CountAsync(r => r.SourceTransactionId == "GR-RDB-12"));
+    }
+
+    [SkippableFact]
+    public async Task GR_019_and_DOD_12_an_instruction_raised_before_a_restart_is_picked_up_never_raised_again()
+    {
+        Skip.If(_db.SkipReason is not null, _db.SkipReason);
+        var h = await GrainHarness.StartAsync(make: () => _db.CreateContext());
+        var a = await ApprovedAsync(h, "GR-RDB-19", "GMP-RDB19");
+        await using (var db = _db.CreateContext())
+        {
+            var f = (await new Persistence.Repositories.Servicing.CreditFacilityRepository(db).GetByIdAsync(h.FacilityId))!;
+            var r = (await h.Approvals.Repo(db).GetRequestAsync(a.ApprovalRequestId!.Value))!;
+            Assert.True((await h.M.Orchestrator(db).SubmitAsync(GrainOffsetService.DraftFor(a, f, r, h.Clock.Now), Guid.Empty, GrainOffsetService.Actor)).IsSuccess);
+        }
+
+        await h.TurnAsync();
+        await h.TurnAsync();
+
+        await using var check = _db.CreateContext();
+        Assert.Equal(1, await check.FinancialPostingInstructions.CountAsync(i => i.IdempotencyKey == a.PostingExternalId));
+        Assert.Single(h.CbsRepayments(), t => t.ExternalId == a.PostingExternalId);
+    }
 }
