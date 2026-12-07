@@ -6,6 +6,7 @@ using CRMS.Domain.Enums;
 using CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
 using CRMS.Infrastructure.Persistence.Repositories.Servicing;
 using CRMS.Infrastructure.Tests.Approvals;
+using CRMS.Infrastructure.Tests.Posting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CRMS.Infrastructure.Tests.Mixed;
@@ -480,6 +481,45 @@ public class ReservationTests
         Assert.True((await h.PostAsync(smaller.Reservation!)).IsSuccess);
         Assert.Equal(0m, h.Owed);
         Assert.NotEqual(SimLoanStatus.Overpaid, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+    }
+
+    [Fact]
+    public async Task MIX_R004_a_posting_confirmed_between_the_live_read_and_the_ledger_read_never_lets_a_reservation_exceed_what_is_owed()
+    {
+        var h = await MixedHarness.StartAsync();
+        var l = h.Owed;
+        var a = await h.ReserveAsync(ReservationChannel.Cash, "BANK-A", l);
+        // A's posting leaves the CRMS but its answer is lost: it is in flight, and core banking has not applied it yet.
+        var real = h.Sim.CreateFineractDirectService();
+        var lost = new ScriptedCoreBanking(real);
+        lost.OnPost = r =>
+        {
+            lost.ReadsDown = true;
+            return Task.FromResult(ScriptedCoreBanking.Lost(r));
+        };
+        await h.PostAsync(a.Reservation!, lost);
+        var p = await h.PostingAsync((await h.ReservationAsync(a.Reservation!.Id)).PostingInstructionId!.Value);
+        Assert.True(p.IsInFlight);
+
+        // B reads core banking (A not applied: the whole loan owed), and right then A lands and is confirmed.
+        var fired = false;
+        var racing = new ScriptedCoreBanking(real)
+        {
+            AfterRead = async () =>
+            {
+                if (fired) return;
+                fired = true;
+                Assert.True(h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, l, p.IdempotencyKey, paymentType: SimPaymentType.Cash).IsSuccess);
+                await h.PostingWorkAsync();
+            },
+        };
+        var b = await h.ReserveAsync(ReservationChannel.Cash, "BANK-B", l, racing);
+
+        Assert.True(fired);
+        Assert.Equal(PostingStatus.Confirmed, (await h.PostingAsync(p.Id)).Status);
+        // A's room was still counted: B gets nothing, so the portal is never told the loan can take what it no longer owes.
+        Assert.Equal(0m, b.ReservedAmount);
+        Assert.Equal(0m, h.Owed);
     }
 
     [Fact]

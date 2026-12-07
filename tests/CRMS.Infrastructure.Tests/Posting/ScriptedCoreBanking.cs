@@ -26,8 +26,16 @@ internal sealed class ScriptedCoreBanking(FineractDirectService inner) : IFinera
     public Task<FineractWriteResult> AddLoanChargeAsync(FineractLoanChargeRequest request, CancellationToken ct = default) => inner.AddLoanChargeAsync(request, ct);
     public Task<Result<IReadOnlyList<FineractLoanCharge>>> GetLoanChargesAsync(long loanId, CancellationToken ct = default) => inner.GetLoanChargesAsync(loanId, ct);
 
-    public Task<Result<FineractLoanWithTransactions>> GetLoanWithTransactionsAsync(long loanId, CancellationToken ct = default) =>
-        ReadsDown ? Task.FromResult(Result.Failure<FineractLoanWithTransactions>("Core banking did not answer in time.")) : inner.GetLoanWithTransactionsAsync(loanId, ct);
+    /// <summary>Runs once a read has been answered, before the caller sees it: something that happens in between.</summary>
+    public Func<Task>? AfterRead { get; set; }
+
+    public async Task<Result<FineractLoanWithTransactions>> GetLoanWithTransactionsAsync(long loanId, CancellationToken ct = default)
+    {
+        if (ReadsDown) return Result.Failure<FineractLoanWithTransactions>("Core banking did not answer in time.");
+        var read = await inner.GetLoanWithTransactionsAsync(loanId, ct);
+        if (AfterRead is { } then) await then();
+        return read;
+    }
     public Task<Result<IReadOnlyList<FineractJournalEntry>>> GetJournalEntriesForTransactionAsync(long loanId, long transactionId, CancellationToken ct = default) =>
         inner.GetJournalEntriesForTransactionAsync(loanId, transactionId, ct);
     public Task<Result<IReadOnlyList<FineractStandingInstructionRun>>> GetStandingInstructionHistoryAsync(StandingInstructionHistoryQuery q, CancellationToken ct = default) =>

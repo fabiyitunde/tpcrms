@@ -145,6 +145,14 @@ public class RepaymentReservationService
         if (facility.CbsLoanId is not { } loanId)
             return (ReservationOutcome.No(ReservationDecision.Refused, $"Loan {facility.FacilityReference} has no core banking loan."), true);
 
+        // What the CRMS holds is read before core banking, never after: a posting confirmed between the two reads must not
+        // free its room here while the outstanding just read does not reflect it yet. Read in this order, a posting that
+        // confirms in between is still counted against the loan (as in flight) and the outstanding read after it can only
+        // be lower: the reservation is at worst cut short, never above what the loan owes.
+        var ledger = await _repo.GetOrCreateReservationLedgerAsync(facility.Id, ct);
+        var existingReservations = await _repo.GetReservationsAsync(facility.Id, ct);
+        var postings = await _postings.GetForFacilityAsync(facility.Id, ct);
+
         // The live outstanding, read from core banking now (CapBasis): never a stored figure.
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
         if (read.IsFailure || !read.Value.Loan.SummaryReported)
@@ -161,9 +169,6 @@ public class RepaymentReservationService
 
         var (basis, basisVersion) = await _policy.GetWithVersionAsync<string>(ServicingPolicyKeys.CapBasis, ct);
         var outstanding = basis == "DueAndOverdue" ? RepaymentWindow.DueAndOverdue(loan, now) : loan.Loan.Summary.TotalOutstanding;
-        var ledger = await _repo.GetOrCreateReservationLedgerAsync(facility.Id, ct);
-        var existingReservations = await _repo.GetReservationsAsync(facility.Id, ct);
-        var postings = await _postings.GetForFacilityAsync(facility.Id, ct);
         // A reservation whose posting core banking already confirmed is in the outstanding just read: it is consumed now,
         // in this save, so it is not counted twice (the coordination pass adds core banking's split later).
         foreach (var done in existingReservations.Where(r => r.IsActive && r.PostingInstructionId is not null))
