@@ -274,6 +274,22 @@ app.MapGet("/api/rhshf-collateral-documents/{id:guid}/view", async (Guid id, CRM
     }
 }).DisableAntiforgery();
 
+// Money approval evidence (CRMS-LR-012 EVID). The link is signed for one file and one user by the
+// request's page, which only renders it for a reviewer of that request; the handler checks again that
+// the user named is a reviewer now, and that the stored bytes still match the fingerprint taken on upload.
+app.MapGet("/api/approval-evidence/{id:guid}/u/{userId:guid}", async (Guid id, Guid userId, HttpContext httpContext,
+    CRMS.Web.Intranet.Services.DocumentLinks links, CRMS.Application.Approvals.GetApprovalEvidenceFileHandler handler) =>
+{
+    if (!links.IsValid(httpContext))
+        return CRMS.Web.Intranet.Services.DocumentLinks.Refusal();
+
+    var result = await handler.Handle(new CRMS.Application.Approvals.GetApprovalEvidenceFileQuery(id, userId));
+    if (!result.IsSuccess || result.Data is null)
+        return Results.Text(result.Error ?? "Not found.", statusCode: StatusCodes.Status404NotFound);
+    httpContext.Response.Headers.ContentDisposition = $"inline; filename=\"{result.Data.FileName.Replace("\"", "")}\"";
+    return Results.File(result.Data.Content, result.Data.ContentType);
+}).DisableAntiforgery();
+
 // RH-SHF generated offer letter (staff) — the offer PDF created at ratification lives on the offer's
 // OfferDocumentPath (not a document row), so it needs its own serving route, resolved by case reference.
 app.MapGet("/api/rhshf-offer-letters/{reference}/{mode}", async (string reference, string mode,

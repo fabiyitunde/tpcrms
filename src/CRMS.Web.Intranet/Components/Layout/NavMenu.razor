@@ -45,6 +45,21 @@
                 <span class="nav-badge">@MyQueueCount</span>
             }
         </NavLink>
+        <NavLink href="/approvals" class="nav-item">
+            <span class="material-symbols-outlined nav-item-icon">approval</span>
+            @if (!Collapsed) { <span class="nav-item-text">My approvals</span> }
+        </NavLink>
+        @if (CanViewApprovalMatrix && !IsAdmin && !IsRiskManager)
+        {
+            <NavLink href="/admin/approval-matrix" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">table_view</span>
+                @if (!Collapsed) { <span class="nav-item-text">Approval Matrix</span> }
+            </NavLink>
+            <NavLink href="/admin/approval-delegations" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">swap_horiz</span>
+                @if (!Collapsed) { <span class="nav-item-text">Acting Assignments</span> }
+            </NavLink>
+        }
         @if (CanViewRoleQueues)
         {
             <NavLink href="/queues/all" class="nav-item">
@@ -191,6 +206,14 @@
                 <span class="material-symbols-outlined nav-item-icon">toggle_on</span>
                 @if (!Collapsed) { <span class="nav-item-text">Financial Controls</span> }
             </NavLink>
+            <NavLink href="/admin/approval-matrix" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">table_view</span>
+                @if (!Collapsed) { <span class="nav-item-text">Approval Matrix</span> }
+            </NavLink>
+            <NavLink href="/admin/approval-delegations" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">swap_horiz</span>
+                @if (!Collapsed) { <span class="nav-item-text">Acting Assignments</span> }
+            </NavLink>
             <NavLink href="/admin/servicing-reconciliation" class="nav-item">
                 <span class="material-symbols-outlined nav-item-icon">rule</span>
                 @if (!Collapsed) { <span class="nav-item-text">Servicing Reconciliation</span> }
@@ -290,6 +313,14 @@
                 <span class="material-symbols-outlined nav-item-icon">toggle_on</span>
                 @if (!Collapsed) { <span class="nav-item-text">Financial Controls</span> }
             </NavLink>
+            <NavLink href="/admin/approval-matrix" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">table_view</span>
+                @if (!Collapsed) { <span class="nav-item-text">Approval Matrix</span> }
+            </NavLink>
+            <NavLink href="/admin/approval-delegations" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">swap_horiz</span>
+                @if (!Collapsed) { <span class="nav-item-text">Acting Assignments</span> }
+            </NavLink>
             <NavLink href="/admin/servicing-reconciliation" class="nav-item">
                 <span class="material-symbols-outlined nav-item-icon">rule</span>
                 @if (!Collapsed) { <span class="nav-item-text">Servicing Reconciliation</span> }
@@ -329,6 +360,8 @@
     private bool CanViewAudit => User?.HasAnyRole("SystemAdmin", "RiskManager", "Auditor") ?? false;
     private bool IsAdmin => User?.HasRole("SystemAdmin") ?? false;
     private bool IsRiskManager => User?.HasRole("RiskManager") ?? false;
+    // The IC/FC approval role holders and auditors read the approval matrix and acting assignments.
+    private bool CanViewApprovalMatrix => User?.HasAnyRole("InternalControlMaker", "InternalControlChecker", "FinancialControlMaker", "FinancialControlChecker", "Auditor") ?? false;
     private bool IsBillingManager => User?.HasRole("BillingManager") ?? false;
     private bool CanViewBilling => User?.HasAnyRole("SystemAdmin", "BillingManager") ?? false;
     private bool CanViewNamp => User?.HasAnyRole("SystemAdmin", "LoanOfficer", "CreditOfficer",

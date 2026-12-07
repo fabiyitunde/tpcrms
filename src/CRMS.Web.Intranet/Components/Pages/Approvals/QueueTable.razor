@@ -1,0 +1,37 @@
+@using CRMS.Application.Approvals
+
+<div class="card" style="overflow-x: auto;">
+    <table class="qt-table">
+        <thead>
+            <tr><th>Request</th><th>Action</th><th>Loan</th><th>Programme</th><th class="qt-num">Amount</th><th>Status</th><th>Stages</th><th>Raised by</th><th>Raised</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var i in Items)
+        {
+            <tr>
+                <td><a href="/approvals/@i.Id">@i.Reference</a> <span class="qt-muted">v@(i.Version)</span></td>
+                <td>@i.Action</td>
+                <td>@i.FacilityReference<div class="qt-muted">@i.BorrowerName</div></td>
+                <td>@i.Programme</td>
+                <td class="qt-num">@i.Currency @i.Amount.ToString("N2")</td>
+                <td>@i.Status @(i.CurrentStage is null ? "" : $"· {i.CurrentStage}")</td>
+                <td class="qt-muted">@i.Stages</td>
+                <td>@i.RequestedByName</td>
+                <td>@((i.RequestedAt + TimeSpan.FromHours(1)).ToString("dd MMM yyyy HH:mm"))</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>
+
+<style>
+    .qt-table { width: 100%; font-size: var(--text-sm); border-collapse: collapse; }
+    .qt-table th, .qt-table td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--gray-100); vertical-align: top; }
+    .qt-table th { color: var(--gray-500); font-weight: 500; font-size: var(--text-xs); text-transform: uppercase; }
+    .qt-num { text-align: right !important; white-space: nowrap; }
+    .qt-muted { color: var(--gray-500); font-size: var(--text-xs); }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public List<ApprovalQueueItem> Items { get; set; } = [];
+}
