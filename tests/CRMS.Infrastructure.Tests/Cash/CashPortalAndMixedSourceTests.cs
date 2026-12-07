@@ -206,3 +206,35 @@ public class CashPortalAndMixedSourceTests
         Assert.Equal(CashReconciliationState.Reconciled, (await h.LineAsync(line.Id)).ReconciliationState);
     }
 }
+
+public class CashPortalEventTests
+{
+    [Fact]
+    public async Task CS_ALLOC_and_PT_CASH_a_collection_receipt_is_announced_through_the_outbox_with_received_applied_and_not_applied()
+    {
+        // Mixed repayment off: the cash route alone announces its receipts' reservations (schemaVersion 1, the repayment family).
+        var h = await CashHarness.StartAsync();
+        var owed = h.Owed;
+        Assert.True((await h.ImportAsync(CashHarness.Csv(CashHarness.Row("EV-1", owed + 50_000m, payRef: h.FacilityReference)))).IsSuccess);
+        Assert.True((await h.PutForwardAsync((await h.LineAsync("EV-1")).Id)).IsSuccess);
+
+        var e = Assert.Single(await h.M.PortalEventsAsync(), x => x.EventType == CRMS.Domain.Enums.RhshfCallbackEventType.RepaymentReserved);
+        using var doc = System.Text.Json.JsonDocument.Parse(e.PayloadJson);
+        var r = FindReservation(doc.RootElement)!.Value;
+        Assert.Equal("CASH", r.GetProperty("source").GetString());
+        Assert.Equal(owed + 50_000m, r.GetProperty("requested").GetDecimal());
+        Assert.Equal(owed, r.GetProperty("reserved").GetDecimal());
+        Assert.Equal(50_000m, r.GetProperty("cut").GetDecimal());
+    }
+
+    private static System.Text.Json.JsonElement? FindReservation(System.Text.Json.JsonElement e)
+    {
+        if (e.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+        foreach (var p in e.EnumerateObject())
+        {
+            if (p.Name == "reservation" && p.Value.ValueKind == System.Text.Json.JsonValueKind.Object) return p.Value;
+            if (FindReservation(p.Value) is { } inner) return inner;
+        }
+        return null;
+    }
+}
