@@ -151,7 +151,7 @@ Built 2026-12-07 on `lr/schedules` (0da824a to 3da15ce); design and the golden-m
 as a never-edited version, holds a change nobody approved, changes a schedule only through core banking's
 reschedule after two people approve, and serves the portal from the versions. Switches `ScheduleVersionsEnabled`
 and `IndicativePreviewMarking`, both off. The Wave A Partial rows SCOPE-4, BR-001, BR-002, BR-003 and BR-006 of
-LR-004 now pass. Not yet: the RealDb race (TEST check H) and the sandbox golden-master run (BOA's test products).
+LR-004 now pass. Not yet: the RealDb race (TEST check J) and the sandbox golden-master run (BOA's test products).
 
 ## How to read the tables
 
@@ -530,7 +530,7 @@ The issue's methods are numbered AM-001 to AM-007 and its tests AM-001 to AM-030
 | INV-3 | Opening − principal due = closing, per instalment | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_3_* | 2480aa4 | Pass (test) |
 | INV-4 | Total due = principal + interest + approved charges | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_4_* | 2480aa4 | Pass (test) |
 | INV-5 | No negative amortisation unless the product allows it | CRMS | B | `ScheduleVersions` | ScheduleInvariantTests.INV_5_* | 2480aa4 | Pass (test) |
-| DB-REQ | Unique schedule version per facility, one active schedule, FKs, concurrency token, no CBS balance stored as authority | CRMS | B | `ScheduleVersions` | ScheduleDatabaseModelTests.DB_REQ_* | d9bbfeb, 2480aa4 | Built, needs TEST check: H in docs/loan-repayment/test-environment-checks.md (model test passes; the migration is the integrator's) |
+| DB-REQ | Unique schedule version per facility, one active schedule, FKs, concurrency token, no CBS balance stored as authority | CRMS | B | `ScheduleVersions` | ScheduleDatabaseModelTests.DB_REQ_* | d9bbfeb, 2480aa4 | Built, needs TEST check: J in docs/loan-repayment/test-environment-checks.md (model test passes; the migration is the integrator's) |
 | API-REQ | Preview, active, versions, detail, recalculation request/approve; previews never activate | CRMS | B | `ScheduleVersions` | OpenApiDocumentTests; ScheduleVersionTests.API_REQ_A_preview_is_marked_indicative_and_stores_nothing | 83d8307 | Pass (test) |
 | LIFE | Lifecycle Preview to Superseded; activation needs facility, approved policy, invariants, authority | CRMS | B | `ScheduleVersions` | ScheduleVersionDomainTests.LIFE_*; ScheduleVersionTests.AM_018_*, BR_001_* | d9bbfeb | Pass (test) |
 | GOV | Maker-checker on schedule activation, amendment and policy change; no admin bypass | CRMS | B | `ApprovalEngine`, `ScheduleVersions` | ScheduleVersionTests.GOV_*; ScheduleVersionDomainTests.GOV_* | d9bbfeb, d0c9723 | Pass (test): ScheduleAmendmentApproval seam, maker-checker by user id, no administrator bypass |
@@ -582,7 +582,7 @@ The issue's methods are numbered AM-001 to AM-007 and its tests AM-001 to AM-030
 | DOD-09 | Duplicate activation prevented | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_021_DOD_09_* | d9bbfeb | Built, needs TEST check: H |
 | DOD-10 | Core banking authority preserved | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.BR_010_* | d9bbfeb | Pass (test): the CRMS never computes a booked schedule and writes to core banking only an approved reschedule |
 | DOD-11 | Cross-programme boundaries kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_028_* | d9bbfeb | Pass (test) |
-| DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | 3da15ce | Partial: every default-filter LR-004 test passes; RealDb (check H) and the sandbox run wait |
+| DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | 3da15ce | Partial: every default-filter LR-004 test passes; RealDb (check J) and the sandbox run wait |
 | DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
