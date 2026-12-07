@@ -187,4 +187,23 @@ public class LoanServicingRepository : ILoanServicingRepository
 
     public async Task AddPortalEventAsync(ServicingPortalEvent ev, CancellationToken ct = default)
         => await _context.ServicingPortalEvents.AddAsync(ev, ct);
+
+    public async Task AddRebuildAsync(ProjectionRebuildRequest request, CancellationToken ct = default)
+        => await _context.ServicingProjectionRebuilds.AddAsync(request, ct);
+
+    public Task<ProjectionRebuildRequest?> GetRebuildAsync(Guid id, CancellationToken ct = default)
+        => _context.ServicingProjectionRebuilds.FirstOrDefaultAsync(r => r.Id == id, ct);
+
+    public async Task<IReadOnlyList<ProjectionRebuildRequest>> GetRebuildsAsync(Guid facilityId, CancellationToken ct = default)
+        => await _context.ServicingProjectionRebuilds.AsNoTracking()
+            .Where(r => r.FacilityId == facilityId)
+            .OrderByDescending(r => r.RequestedAt)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ProjectionRebuildRequest>> GetPendingRebuildsAsync(int take, CancellationToken ct = default)
+        => await _context.ServicingProjectionRebuilds.AsNoTracking()
+            .Where(r => r.Status == ProjectionRebuildStatus.Requested)
+            .OrderBy(r => r.RequestedAt)
+            .Take(take)
+            .ToListAsync(ct);
 }

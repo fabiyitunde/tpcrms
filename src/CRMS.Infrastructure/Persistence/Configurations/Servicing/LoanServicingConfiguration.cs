@@ -207,3 +207,27 @@ public class ServicingPortalEventConfiguration : IEntityTypeConfiguration<Servic
         builder.Ignore(x => x.DomainEvents);
     }
 }
+
+public class ProjectionRebuildRequestConfiguration : IEntityTypeConfiguration<ProjectionRebuildRequest>
+{
+    public void Configure(EntityTypeBuilder<ProjectionRebuildRequest> builder)
+    {
+        builder.ToTable("ServicingProjectionRebuilds");
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.FacilityReference).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.Reason).IsRequired().HasMaxLength(1000);
+        builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.ProposedFiguresJson).IsRequired().HasColumnType("longtext");
+        builder.Property(x => x.ProposedFiguresHash).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.Differences).IsRequired().HasMaxLength(2000);
+        builder.Property(x => x.RequestedByName).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.DecidedByName).HasMaxLength(200);
+        builder.Property(x => x.DecisionNote).HasMaxLength(1000);
+
+        builder.HasIndex(x => new { x.FacilityId, x.RequestedAt });
+        builder.HasIndex(x => x.Status);
+
+        builder.Ignore(x => x.DomainEvents);
+    }
+}

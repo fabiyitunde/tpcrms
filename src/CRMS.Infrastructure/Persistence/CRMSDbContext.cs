@@ -227,6 +227,9 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<SV.ServicingPortalEvent> ServicingPortalEvents => Set<SV.ServicingPortalEvent>();
     // A resolution step is appended to an exception already loaded, so it does need the flip below.
     public DbSet<SV.ServicingExceptionResolutionStep> ServicingExceptionResolutionSteps => Set<SV.ServicingExceptionResolutionStep>();
+    // A balance snapshot rebuilt from what the CRMS holds, requested by one person and confirmed by another
+    // (CRMS-LR-005 SL-API). Its own aggregate, added through its own set.
+    public DbSet<SV.ProjectionRebuildRequest> ServicingProjectionRebuilds => Set<SV.ProjectionRebuildRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

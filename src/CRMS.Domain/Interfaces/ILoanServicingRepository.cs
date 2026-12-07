@@ -56,4 +56,11 @@ public interface ILoanServicingRepository
     Task<IReadOnlyList<ServicingPortalEvent>> GetPortalEventsAsync(Guid facilityId, CancellationToken ct = default);
     Task<ServicingPortalEvent?> GetPortalEventAsync(Guid id, CancellationToken ct = default);
     Task AddPortalEventAsync(ServicingPortalEvent ev, CancellationToken ct = default);
+
+    // Rebuilding a balance snapshot from what the CRMS holds (CRMS-LR-005 SL-API), two people.
+    Task AddRebuildAsync(ProjectionRebuildRequest request, CancellationToken ct = default);
+    /// <summary>One rebuild request, tracked, for a person to decide on.</summary>
+    Task<ProjectionRebuildRequest?> GetRebuildAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<ProjectionRebuildRequest>> GetRebuildsAsync(Guid facilityId, CancellationToken ct = default);
+    Task<IReadOnlyList<ProjectionRebuildRequest>> GetPendingRebuildsAsync(int take, CancellationToken ct = default);
 }

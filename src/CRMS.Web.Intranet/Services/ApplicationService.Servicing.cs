@@ -114,4 +114,76 @@ public partial class ApplicationService
     public Task<ApiResponse> RejectServicingExceptionResolveAsync(Guid exceptionId, string reason) =>
         RunControlAsync<RejectServicingExceptionResolveHandler>("rejecting a reconciliation resolution", (handler, user) =>
             handler.Handle(new RejectServicingExceptionResolveCommand(exceptionId, reason, user.Id, user.FullName)));
+
+    // ── Rebuilding a balance from the stored transactions (CRMS-LR-005 SL-API) ──────────────────────
+
+    public async Task<ProjectionReplayDto?> GetProjectionReplayAsync(string facilityReference)
+    {
+        try
+        {
+            using var scope = _sp.CreateScope();
+            var result = await scope.ServiceProvider.GetRequiredService<GetProjectionReplayHandler>()
+                .Handle(new GetProjectionReplayQuery(Guid.Empty, facilityReference));
+            return result.IsSuccess ? result.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error replaying facility {Reference}", facilityReference);
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<ProjectionRebuildDto>> GetPendingProjectionRebuildsAsync()
+    {
+        try
+        {
+            using var scope = _sp.CreateScope();
+            var result = await scope.ServiceProvider.GetRequiredService<GetPendingProjectionRebuildsHandler>()
+                .Handle(new GetPendingProjectionRebuildsQuery());
+            return result.Data ?? [];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading pending balance rebuilds");
+            return [];
+        }
+    }
+
+    public Task<ApiResponse> RequestProjectionRebuildAsync(Guid facilityId, string reason) =>
+        RunRebuildAsync<RequestProjectionRebuildHandler>("asking for a balance rebuild", (handler, user) =>
+            handler.Handle(new RequestProjectionRebuildCommand(facilityId, reason, user.Id, user.FullName)));
+
+    public Task<ApiResponse> ConfirmProjectionRebuildAsync(Guid requestId, string? note) =>
+        RunRebuildAsync<ConfirmProjectionRebuildHandler>("confirming a balance rebuild", (handler, user) =>
+            handler.Handle(new ConfirmProjectionRebuildCommand(requestId, note, user.Id, user.FullName)));
+
+    public Task<ApiResponse> RejectProjectionRebuildAsync(Guid requestId, string reason) =>
+        RunRebuildAsync<RejectProjectionRebuildHandler>("rejecting a balance rebuild", (handler, user) =>
+            handler.Handle(new RejectProjectionRebuildCommand(requestId, reason, user.Id, user.FullName)));
+
+    private async Task<ApiResponse> RunRebuildAsync<THandler>(string what,
+        Func<THandler, UserInfo, Task<CRMS.Application.Common.ApplicationResult<ProjectionRebuildDto>>> run) where THandler : notnull
+    {
+        try
+        {
+            var user = _sp.GetService<AuthService>()?.CurrentUser;
+            if (user is null) return ApiResponse.Fail("Sign in again.");
+            using var scope = _sp.CreateScope();
+            var result = await run(scope.ServiceProvider.GetRequiredService<THandler>(), user);
+            if (!result.IsSuccess)
+                return ApiResponse.Fail(result.Error ?? "The change could not be saved.");
+            return ApiResponse.Ok(result.Data!.Status switch
+            {
+                "NoChange" => "Rebuilt from the stored transactions: the balance is exactly as shown. Nothing changed.",
+                "Requested" => "Rebuild asked for. A second person must confirm it before the new figures are used.",
+                "Applied" => $"Rebuild confirmed: version {result.Data.AppliedProjectionVersion} of the balance is now in force.",
+                _ => "Rebuild rejected. The balance stays as it was.",
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error {What}", what);
+            return ApiResponse.Fail("The change could not be saved.");
+        }
+    }
 }

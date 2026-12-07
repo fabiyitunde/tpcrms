@@ -1069,6 +1069,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.RequestServicingExceptionResolveHandler>();
         services.AddScoped<Application.Servicing.ConfirmServicingExceptionResolveHandler>();
         services.AddScoped<Application.Servicing.RejectServicingExceptionResolveHandler>();
+        // Rebuilding a balance snapshot from the stored transactions: one person asks, another confirms (LR-005 SL-API).
+        services.AddScoped<Application.Servicing.GetProjectionReplayHandler>();
+        services.AddScoped<Application.Servicing.GetPendingProjectionRebuildsHandler>();
+        services.AddScoped<Application.Servicing.RequestProjectionRebuildHandler>();
+        services.AddScoped<Application.Servicing.ConfirmProjectionRebuildHandler>();
+        services.AddScoped<Application.Servicing.RejectProjectionRebuildHandler>();
         services.AddScoped<Application.Servicing.GetRepaymentsViewHandler>();
         services.AddScoped<Application.Servicing.RefreshFacilityFromCoreBankingHandler>();
         services.AddScoped<Application.Servicing.GetServicingReconciliationOverviewHandler>();
