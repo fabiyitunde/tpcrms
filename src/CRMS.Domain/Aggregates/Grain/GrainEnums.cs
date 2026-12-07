@@ -79,6 +79,10 @@ public enum GrainHoldReason
     QuantityConflict,
     /// <summary>The loan has an open reconciliation difference (MC-024): nothing is reserved on it until it is resolved.</summary>
     LoanOnHold,
+    /// <summary>CRMS-LR-009 Stage C: the check just before posting found a material change since the money approval (the
+    /// e-WR or valuation, the reservation, the loan, the cap). Nothing is posted; it needs a new approval, or the portal
+    /// cancels and sends a new allocation.</summary>
+    PostingGate,
 }
 
 /// <summary>Why an allocation was refused. Sent to the portal as its upper-case name with underscores.</summary>

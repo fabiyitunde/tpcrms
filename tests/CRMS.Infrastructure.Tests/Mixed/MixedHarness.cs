@@ -103,7 +103,8 @@ internal sealed class MixedHarness
 
     public LoanServicingSync Sync(CRMSDbContext db, IFineractDirectService? cbs = null) =>
         new(cbs ?? Sim.CreateFineractDirectService(), new LoanServicingRepository(db),
-            new ServicingPortalEventWriter(new LoanServicingRepository(db), new RhshfCallbackAttemptRepository(db)), Switches, db,
+            new ServicingPortalEventWriter(new LoanServicingRepository(db), new RhshfCallbackAttemptRepository(db),
+                new CRMS.Application.Grain.GrainRepaymentEventEnricher(new GrainAllocationRepository(db))), Switches, db,
             new ServicingReadBackSettings { GrainOffsetPaymentTypeId = SimPaymentType.GmpOffset.Id }, NullLogger<LoanServicingSync>.Instance,
             () => Clock.Now, settlementGate: Coordinator(db, cbs));
 
@@ -113,7 +114,9 @@ internal sealed class MixedHarness
         var core = cbs ?? Sim.CreateFineractDirectService();
         var servicing = new LoanServicingRepository(db);
         var postings = new FinancialPostingRepository(db);
-        var writer = new ServicingPortalEventWriter(servicing, new RhshfCallbackAttemptRepository(db));
+        // The grain offset (CRMS-LR-009) names its allocation on the repayment updates it raises; no allocation, no change.
+        var writer = new ServicingPortalEventWriter(servicing, new RhshfCallbackAttemptRepository(db),
+            new CRMS.Application.Grain.GrainRepaymentEventEnricher(new GrainAllocationRepository(db)));
         var sync = new LoanServicingSync(core, servicing, writer, Switches, db,
             new ServicingReadBackSettings { GrainOffsetPaymentTypeId = SimPaymentType.GmpOffset.Id }, NullLogger<LoanServicingSync>.Instance,
             () => Clock.Now);

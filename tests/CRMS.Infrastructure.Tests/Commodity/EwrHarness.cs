@@ -69,6 +69,25 @@ internal sealed class EwrHarness
 
     private EwrHarness(MixedHarness m) => M = m;
 
+    /// <summary>The e-WR side on a loan another harness already set up (the grain posting tests, CRMS-LR-009), reading
+    /// the real LR-007 allocation register instead of the fake one.</summary>
+    public static EwrHarness On(MixedHarness m, bool switchesOn = true)
+    {
+        var h = new EwrHarness(m) { RealLookup = db => new GrainAllocationRegisterLookup(new GrainAllocationRepository(db)) };
+        if (switchesOn)
+        {
+            h.Switches.On[FinancialSwitchNames.CommodityReceiptVerificationEnabled] = null;
+            h.Switches.On[FinancialSwitchNames.CommodityValuationEnabled] = null;
+            h.Switches.On[FinancialSwitchNames.WarehouseReceiptPledgesEnabled] = null;
+        }
+        return h;
+    }
+
+    /// <summary>When set, the allocation register the handlers read; otherwise <see cref="Allocations"/>.</summary>
+    public Func<CRMSDbContext, IGrainAllocationLookup>? RealLookup { get; init; }
+
+    private IGrainAllocationLookup Lookup(CRMSDbContext db) => RealLookup?.Invoke(db) ?? Allocations;
+
     public static async Task<EwrHarness> StartAsync(bool switchesOn = true, Func<CRMSDbContext>? make = null)
     {
         var h = new EwrHarness(await MixedHarness.StartAsync(make: make));
@@ -217,7 +236,7 @@ internal sealed class EwrHarness
     {
         await using var db = Ctx();
         var who = by ?? FcMaker;
-        return await new RequestCommodityValuationHandler(Repo(db), Allocations, new CreditFacilityRepository(db), Roles(), Switches, Policy(db),
+        return await new RequestCommodityValuationHandler(Repo(db), Lookup(db), new CreditFacilityRepository(db), Roles(), Switches, Policy(db),
                 Exceptions(db), Clock)
             .Handle(new RequestCommodityValuationCommand(allocationId, receiptId, lines, priceVersionId, null, who, ApprovalHarness.Name(who)));
     }
@@ -263,7 +282,7 @@ internal sealed class EwrHarness
     {
         await using var db = Ctx();
         var who = by ?? IcMaker;
-        return await new RequestReceiptPledgeHandler(Repo(db), new CreditFacilityRepository(db), Roles(), Switches, Policy(db), Allocations, Clock)
+        return await new RequestReceiptPledgeHandler(Repo(db), new CreditFacilityRepository(db), Roles(), Switches, Policy(db), Lookup(db), Clock)
             .Handle(new RequestReceiptPledgeCommand(receiptId, facilityId ?? M.FacilityId, tonnes, "Security for the dry-season loan", who,
                 ApprovalHarness.Name(who)));
     }

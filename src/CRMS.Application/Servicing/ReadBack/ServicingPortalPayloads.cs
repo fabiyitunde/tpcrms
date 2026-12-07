@@ -372,6 +372,16 @@ public static class ServicingPortalVocabulary
 }
 
 /// <summary>
+/// Adds what a source knows to a servicing update before it is frozen (schema version 1, optional blocks only): the
+/// grain offset (CRMS-LR-009) names its allocation on REPAYMENT_CONFIRMED and REPAYMENT_REVERSED, so the portal closes the
+/// right allocation (GR-028). Returns the envelope unchanged when it has nothing to add.
+/// </summary>
+public interface IServicingPortalEventEnricher
+{
+    Task<ServicingPortalEnvelope> EnrichAsync(CreditFacility facility, RhshfCallbackEventType type, ServicingPortalEnvelope envelope, CancellationToken ct);
+}
+
+/// <summary>
 /// Raises servicing updates for the RH-SHF portal: one stored event per update, deduplicated, with its
 /// family version, and the outbox row that sends it. Saving is the caller's, in the same unit of work as
 /// whatever the update reports, so an update is never raised for something that was not recorded.
@@ -380,11 +390,13 @@ public class ServicingPortalEventWriter
 {
     private readonly ILoanServicingRepository _repo;
     private readonly IRhshfCallbackAttemptRepository _outbox;
+    private readonly IServicingPortalEventEnricher? _enricher;
 
-    public ServicingPortalEventWriter(ILoanServicingRepository repo, IRhshfCallbackAttemptRepository outbox)
+    public ServicingPortalEventWriter(ILoanServicingRepository repo, IRhshfCallbackAttemptRepository outbox, IServicingPortalEventEnricher? enricher = null)
     {
         _repo = repo;
         _outbox = outbox;
+        _enricher = enricher;
     }
 
     public static string RepaymentConfirmedKey(Guid facilityId, long cbsTransactionId) => $"RC:{facilityId:N}:{cbsTransactionId}";
@@ -429,6 +441,8 @@ public class ServicingPortalEventWriter
             LoanAccountNumber: facility.CbsLoanAccountNumber,
             Currency: facility.Currency,
             CorrelationId: correlationId));
+        if (_enricher is not null)
+            envelope = await _enricher.EnrichAsync(facility, type, envelope, ct);
 
         var stored = ServicingPortalEvent.Raise(facility.Id, facility.SourceId, family, version, type, dedupKey, eventId,
             JsonSerializer.Serialize(envelope, ServicingPortalVocabulary.Json), occurredAt);

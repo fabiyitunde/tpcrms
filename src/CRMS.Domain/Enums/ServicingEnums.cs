@@ -353,15 +353,22 @@ public enum ServicingExceptionType
     CommoditySettlementQuantityConflict,
     CommodityWrongFacility,
     CommodityReconciliationMismatch,
+
+    // Grain repayment posting (CRMS-LR-009). Held against the portal's allocation like the GMP types above, and quantity
+    // scoped with them: it holds that one allocation, never the whole loan.
+    /// <summary>The check just before posting (Stage C) found a material change since the money approval: the e-WR or
+    /// valuation, the reservation, the loan or the cap. Nothing was posted; a new approval or a new allocation is needed.</summary>
+    GmpPostingGateBlocked,
 }
 
 /// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>
 public static class ServicingExceptionScopes
 {
-    /// <summary>The CRMS-LR-007 exceptions: they hold one grain allocation's tonnes, and the grain offset service
+    /// <summary>The CRMS-LR-007 and LR-009 grain exceptions: they hold one grain allocation, and the grain offset service
     /// checks them itself before it posts that allocation.</summary>
     public static bool QuantityScoped(ServicingExceptionType type) =>
-        type is >= ServicingExceptionType.GmpDuplicateBatchReference and <= ServicingExceptionType.GmpReversalPending;
+        type is >= ServicingExceptionType.GmpDuplicateBatchReference and <= ServicingExceptionType.GmpReversalPending
+            or ServicingExceptionType.GmpPostingGateBlocked;
 }
 
 public enum ServicingExceptionSeverity

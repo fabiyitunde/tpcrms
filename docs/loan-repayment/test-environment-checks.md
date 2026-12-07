@@ -1048,10 +1048,10 @@ account mapping for Mixed repayment (FT-004) with BOA Finance's TEST "GMP offset
 5. On an instalment's due date, after the RH-SHF nightly debit window opens, try steps 1 and 4 for a new allocation.
    Expected: refused (no grain offset in the debit window), nothing sent to core banking.
 
-**Waiting for #11, #12 and #13.** The GMP batch intake raising the allocation, the e-WR verification and valuation
-fingerprints carried on the approval, the recheck just before posting (receipt still valid, unpledged, used once;
-valuation unchanged; loan not settled; no open reconciliation hold), cancellation releasing the reservation, and a
-separate approval before reversed grain is reallocated.
+**Now built (#11, #12, #13).** The GMP batch intake raising the allocation is check GMP; the e-WR verification and
+valuation fingerprints carried on the approval, the recheck just before posting (receipt still valid, unpledged, used
+once; valuation unchanged; loan not settled; the cap; no open reconciliation hold), cancellation releasing the
+reservation, and the separate approval before reversed grain is reallocated are check GRAINPOST.
 
 ```sql
 -- One reservation per allocation id; the reserved total never above the cap.
@@ -1126,6 +1126,64 @@ SELECT ExceptionType, Status, SubjectKey FROM ServicingReconciliationExceptions 
 
 Expected: no rows from the first six queries (the second register query lists a batch only while a refused or
 cancelled allocation's tonnes are still being given back). Record the ids in the register's GMP rows.
+
+## GRAINPOST. Grain repayment posting: checked again just before posting, posted once under the allocation's own externalId, confirmed to the portal by allocation (LR-009 GR-INSTR, GR-CBS, GR-IDEM, GR-L5, GR-RESOLVE, GR-012 to GR-023, GR-028 to GR-030, DOD-05 to DOD-09, DOD-11, DOD-12)
+
+Needs check GMP's set-up (GrainRepaymentPostingEnabled, PostingOrchestratorEnabled and ApprovalEngineEnabled on for
+RH-SHF, the FT-003 GrainOffset mapping approved with BOA Finance's TEST "GMP offset" payment type) and, for steps 6 and 7,
+check EWR's (CommodityValuationEnabled on, a verified receipt and an approved loan-offset valuation for the allocation).
+Nothing here runs against production.
+
+1. From the portal (or Postman with the portal key) send a DEBT_OFFSET allocation for 5 MT on the test loan. On
+   **Servicing > Grain intake**, open it and **Send for approval** as the disbursement officer. Open the approval: it
+   carries two files, the portal's messages and "Grain offset money facts". FCM recommends, FCC approves.
+   Expected: the allocation page shows Repayment state PendingCheckerApproval, then (after the worker, up to a minute)
+   PostingRequested and PostingConfirmedPendingReconciliation; the externalId shown is `CRMS-GO-` and 32 hex characters.
+2. In core banking open the loan's transactions. Expected: one repayment with the GMP offset payment type, external id
+   equal to the one on the allocation page. Run the worker again (wait a minute); still one.
+3. `GET /api/crms/grain-allocations/{id}/posting-readiness` before step 1's approval and after. Expected: Hold (state
+   and approval) before; after posting, Hold on STATE (it is no longer an approved offset waiting to post). `GET .../history` lists the portal message,
+   the reservation, both approval decisions by name, the core banking attempt with the externalId, and Reconciled.
+4. Send a second allocation, approve it, and before the worker runs mark the test loan Settled in the CRMS (or pay it
+   down by a teller repayment to below the offset). Expected: the allocation stays Approved with Held for PostingGate,
+   a GmpPostingGateBlocked exception is open, the portal receives REPAYMENT_HELD, and core banking shows nothing new.
+   Put the loan back; **Send for a new approval** is refused while the loan cannot take it.
+5. Approve a third offset and, before the worker runs, have core banking refuse it (for example close the posting
+   date in TEST core banking). Expected: PostingRejected, the reservation Released, the 5 MT held in the batch register,
+   REPAYMENT_REJECTED to the portal; a cash sale of those tonnes is refused.
+6. With e-WR evidence on: approve an offset, then let the receipt verification go stale (or re-verify the receipt)
+   before the worker runs. Expected: Held for PostingGate, nothing posted. Verify the receipt again, **Send for a new
+   approval**, approve: it posts once and the valuation shows Settled after reconciliation.
+7. Ask the portal to cancel the first (posted) allocation, raise and approve the reversal (four stages), and let the
+   worker run. Expected: core banking shows the repayment reversed once; the allocation Reversed with its tonnes held;
+   the portal receives REPAYMENT_REVERSED naming the allocation. A new allocation needing those tonnes is refused until
+   **Ask to release the held tonnes** has been approved by FCM and FCC and **Release the tonnes** pressed.
+
+```sql
+-- One instruction per allocation, under the allocation's own externalId; never two for one source.
+SELECT SourceTransactionId, COUNT(*) FROM FinancialPostingInstructions WHERE TransactionType = 'GrainOffset'
+GROUP BY SourceTransactionId HAVING COUNT(*) > 1;
+SELECT a.PortalAllocationId, a.Status, a.HoldReason, i.IdempotencyKey, i.Status, i.ReconciliationStatus, a.CbsTransactionReference
+FROM GrainAllocations a LEFT JOIN FinancialPostingInstructions i ON i.Id = a.PostingInstructionId
+WHERE a.Route = 'DebtOffset' ORDER BY a.LastChangedAt DESC LIMIT 10;
+
+-- One mirror row and one REPAYMENT_CONFIRMED per core banking transaction, naming the allocation.
+SELECT CbsTransactionId, ExternalId, PaymentType, Amount, Revision FROM LoanFinancialEvents WHERE ExternalId LIKE 'CRMS-GO-%';
+SELECT EventType, DedupKey, FamilyVersion, PayloadJson LIKE '%grainAllocation%' AS NamesAllocation
+FROM ServicingPortalEvents WHERE EventType IN ('RepaymentConfirmed','RepaymentReversed') ORDER BY OccurredAt DESC LIMIT 6;
+
+-- The check before posting's holds, and the reversed tonnes' release approvals.
+SELECT ExceptionType, Status, SubjectKey, Detail FROM ServicingReconciliationExceptions WHERE ExceptionType = 'GmpPostingGateBlocked';
+SELECT Reference, ActionType, Status, RequiredStagesCsv, ExecutionClaimKey FROM ApprovalRequests
+WHERE ActionType IN ('GrainOffset','ReversedGrainRelease') ORDER BY RequestedAt DESC LIMIT 6;
+```
+
+Expected: no rows from the first query; each posted offset has an `IdempotencyKey` of `CRMS-GO-...` equal to core
+banking's external id; exactly one `Revision = 0` mirror row per transaction; one RepaymentConfirmed per transaction with
+`NamesAllocation = 1`, and a RepaymentReversed with a higher family version for the reversed one; the release approval is
+FinancialControlMaker,FinancialControlChecker with an `ExecutionClaimKey` once the tonnes were released. Record the ids in
+the register's LR-009 rows. The RealDb tests GrainOffsetRealDbTests.GR_013_*, GR_012_* and GR_019_* prove the same races on
+MySQL with `CRMS_REALDB_TESTS=1` and Docker.
 
 ## V. Cash: the nightly debit read back, and the bank statement import with two-person matching (LR-010 CH-E, CH-C, CS-FAILED, CT-01, CT-02, CT-10, CT-14, CH-F, CS-MATCH, CS-SUSP, CS-IDEM, CT-06 to CT-09)
 

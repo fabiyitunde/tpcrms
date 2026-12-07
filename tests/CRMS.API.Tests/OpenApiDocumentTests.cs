@@ -252,6 +252,8 @@ public class OpenApiDocumentTests : IAsyncLifetime
     [
         "POST /api/v1/Auth/logout",
         "POST /api/crms/cash/lines/{lineId}/put-forward",
+        // CRMS-LR-009: the action is in the path; the signed-in user is the actor.
+        "POST /api/crms/grain-allocations/{allocationId}/actions/{action}",
         "POST /api/Committee/{id}/start-voting",
         "POST /api/Committee/{id}/close",
         "POST /api/v1/financial-statements/{id}/submit",

@@ -166,7 +166,12 @@ public sealed record GrainAllocationDetailDto(
     bool CanRaiseReversal,
     string? ExcessCaseReference = null,
     Guid? WarehouseReceiptVerificationId = null,
-    Guid? CommodityValuationId = null);
+    Guid? CommodityValuationId = null,
+    string? RepaymentState = null,
+    string? PostingExternalId = null,
+    bool CanRenewApproval = false,
+    bool CanRequestTonnesRelease = false,
+    bool CanReleaseTonnes = false);
 
 public sealed record GetGrainIntakeQueueQuery(Guid UserId, IReadOnlyCollection<GrainAllocationStatus>? Statuses = null, string? Search = null, int Take = 200)
     : IRequest<ApplicationResult<IReadOnlyList<GrainAllocationRowDto>>>;
@@ -243,6 +248,11 @@ public class GetGrainAllocationDetailHandler : IRequestHandler<GetGrainAllocatio
             a.AuditTrail.OrderBy(x => x.Sequence).Select(x => new GrainAuditDto(x.Sequence, x.Action, x.OldValue, x.NewValue, x.Actor, x.At, x.Note)).ToList(),
             exceptions, batch,
             CanSendForApproval: act && a.Status == GrainAllocationStatus.Reserved && a.HoldReason == GrainHoldReason.None,
+            CanRenewApproval: act && a.Status == GrainAllocationStatus.Approved && a.HoldReason == GrainHoldReason.PostingGate && !a.HasPosting,
+            CanRequestTonnesRelease: act && a.Status == GrainAllocationStatus.Reversed && a.HeldQuantityMt > 0,
+            CanReleaseTonnes: act && a.Status == GrainAllocationStatus.Reversed && a.HeldQuantityMt > 0,
+            RepaymentState: GrainRepaymentStates.Of(a).ToString(),
+            PostingExternalId: a.Route == GmpSettlementRoute.DebtOffset ? a.PostingExternalId : null,
             CanRecheck: act && a.Status == GrainAllocationStatus.Held && a.Route == GmpSettlementRoute.DebtOffset
                         && a.HoldReason is GrainHoldReason.None or GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.LoanOnHold,
             CanRaiseReversal: act && a.Status == GrainAllocationStatus.ReversalRequested && a.ReversalApprovalRequestId is null,
@@ -282,6 +292,10 @@ public enum GrainAllocationAction
     SendForApproval,
     Recheck,
     RaiseReversal,
+    /// <summary>Ask two people to give a reversed offset's held tonnes back to the batch (CRMS-LR-009, ReversedGrainRelease).</summary>
+    RequestTonnesRelease,
+    /// <summary>Give them back once that approval is complete.</summary>
+    ReleaseTonnes,
 }
 
 public sealed record ActOnGrainAllocationCommand(Guid AllocationId, GrainAllocationAction Action, Guid UserId, string UserName)
@@ -314,6 +328,8 @@ public class ActOnGrainAllocationHandler : IRequestHandler<ActOnGrainAllocationC
             GrainAllocationAction.SendForApproval => await _service.SendForApprovalAsync(c.AllocationId, c.UserId, c.UserName, _create, _evidence, _submit, ct),
             GrainAllocationAction.Recheck => await _service.RecheckAsync(c.AllocationId, c.UserName, ct),
             GrainAllocationAction.RaiseReversal => await _service.RaiseReversalAsync(c.AllocationId, c.UserId, c.UserName, _create, _evidence, _submit, ct),
+            GrainAllocationAction.RequestTonnesRelease => await _service.RequestReversedTonnesReleaseAsync(c.AllocationId, c.UserId, c.UserName, _create, _submit, ct),
+            GrainAllocationAction.ReleaseTonnes => await _service.ReleaseReversedTonnesAsync(c.AllocationId, c.UserName, ct),
             _ => (false, "Unknown action."),
         };
         return ok ? ApplicationResult<string>.Success(message) : ApplicationResult<string>.Failure(message);

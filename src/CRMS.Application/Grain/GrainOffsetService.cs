@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CRMS.Application.Approvals;
+using CRMS.Application.Commodity;
 using CRMS.Application.Posting;
 using CRMS.Application.Servicing;
 using CRMS.Application.Servicing.Mixed;
@@ -53,6 +54,9 @@ public class GrainOffsetService
     private readonly FinancialPostingOrchestrator _orchestrator;
     private readonly RepaymentReservationService _reservations;
     private readonly MixedRepaymentCoordinator _coordination;
+    private readonly GrainOffsetPostingGate _gate;
+    private readonly IApprovalGate _approvalGate;
+    private readonly CommodityOffsetEvidence? _evidence;
     private readonly ServicingPortalEventWriter? _portal;
     private readonly ILogger<GrainOffsetService> _logger;
     private readonly TimeProvider _clock;
@@ -60,8 +64,12 @@ public class GrainOffsetService
     public GrainOffsetService(IGrainAllocationRepository repo, ICreditFacilityRepository facilities, IFinancialSwitches switches,
         IServicingPolicy policy, IFineractDirectService cbs, ILoanServicingRepository servicing, IApprovalRepository approvals,
         IFinancialPostingRepository postings, FinancialPostingOrchestrator orchestrator, RepaymentReservationService reservations,
-        MixedRepaymentCoordinator coordination, ILogger<GrainOffsetService> logger, TimeProvider? clock = null, ServicingPortalEventWriter? portal = null)
+        MixedRepaymentCoordinator coordination, GrainOffsetPostingGate gate, IApprovalGate approvalGate, ILogger<GrainOffsetService> logger,
+        TimeProvider? clock = null, ServicingPortalEventWriter? portal = null, CommodityOffsetEvidence? evidence = null)
     {
+        _gate = gate;
+        _approvalGate = approvalGate;
+        _evidence = evidence;
         _repo = repo;
         _facilities = facilities;
         _switches = switches;
@@ -610,34 +618,70 @@ public class GrainOffsetService
             : (true, $"Still held: {answer.Message}");
     }
 
-    /// <summary>The CRMS's money approval for a reserved offset (LR-012 grain offset: FC maker and FC checker by default),
-    /// raised with the portal's message as its evidence. The person who raises it cannot decide it.</summary>
+    /// <summary>
+    /// The CRMS's money approval for a reserved offset (LR-012 grain offset: FC maker and FC checker by default; CRMS-LR-009
+    /// §6 Stage A). When the e-WR side asks for evidence (CommodityValuationEnabled), the allocation's CRMS verification and
+    /// approved valuation are checked and linked first, with their fingerprints. The approval carries the portal's messages
+    /// and the money facts (<see cref="GrainOffsetMoneyFacts"/>: amount, tonnes, reservation, e-WR and valuation
+    /// fingerprints), so the approvers sign exactly what will be posted and the check before posting can prove it is
+    /// unchanged. The person who raises it cannot decide it.
+    /// <para>
+    /// The same call replaces the approval of an approved offset the check before posting held (GR-011): only once every
+    /// check but the approval passes again, under a new request; the old one is never reused.
+    /// </para>
+    /// </summary>
     public async Task<(bool Ok, string Message)> SendForApprovalAsync(Guid allocationId, Guid userId, string userName,
         CreateApprovalRequestHandler create, AddApprovalEvidenceHandler evidence, SubmitApprovalRequestHandler submit, CancellationToken ct = default)
     {
         var a = await _repo.GetAsync(allocationId, ct);
         if (a is null) return (false, "There is no allocation with that id.");
-        if (a.Status != GrainAllocationStatus.Reserved || a.HoldReason != GrainHoldReason.None)
+        var renewing = a.Status == GrainAllocationStatus.Approved && a.HoldReason == GrainHoldReason.PostingGate && !a.HasPosting;
+        if (!renewing && (a.Status != GrainAllocationStatus.Reserved || a.HoldReason != GrainHoldReason.None))
             return (false, $"Allocation {a.PortalAllocationId} is {a.Status}{(a.HoldReason != GrainHoldReason.None ? $" and held ({a.HoldReason})" : "")}; " +
                            "only a reserved offset that is not held goes for approval.");
         if (await BlockingExceptionsAsync(a, ct) is { Count: > 0 } open)
             return (false, "Resolve the allocation's open differences first: " + string.Join("; ", open));
+        if (a.FacilityId is not { } facilityId) return (false, "The allocation names no loan.");
 
+        // Stage A evidence: the CRMS's own e-WR verification and valuation (CRMS-LR-008), linked with their fingerprints.
+        var linked = await LinkEvidenceAsync(a, facilityId, ct);
+        if (linked is not null) return (false, linked);
+
+        if (renewing)
+        {
+            // Everything but the approval must pass again first: a new approval never covers a loan that cannot take it.
+            var verdict = await _gate.CheckAsync(a, includeApproval: false, ct);
+            var material = verdict.Failed.Where(c => c.Material && c.Code != GrainOffsetPostingGate.Codes.State).ToList();
+            if (material.Count > 0)
+                return (false, "A new approval would not cover it: " + string.Join(" ", material.Select(c => c.Detail)));
+        }
+        if (!await _repo.TrySaveAsync(ct)) return (false, "Someone else changed the allocation at the same moment; open it again.");
+
+        var key = renewing ? $"GRAIN:{a.PortalAllocationId}:RENEW:{a.ApprovalRequestId:N}" : $"GRAIN:{a.PortalAllocationId}";
         var raised = await create.Handle(new CreateApprovalRequestCommand(ApprovalActionType.GrainOffset, a.FacilityId, a.FacilityReference, a.AppliedAmount,
             $"Grain offset {a.PortalAllocationId}: {a.AppliedQuantityMt:N3} MT of batch {a.BatchReference} for {a.AppliedAmount:N2}" +
-            (a.HeldQuantityMt > 0 ? $" ({a.HeldQuantityMt:N3} MT held above what the loan can take)." : "."),
-            userId, userName, null, a.PortalAllocationId, null, a.Reference, a.CorrelationId, $"GRAIN:{a.PortalAllocationId}"), ct);
+            (a.HeldQuantityMt > 0 ? $" ({a.HeldQuantityMt:N3} MT held above what the loan can take)." : ".") +
+            (a.CommodityValuationId is { } cv ? $" e-WR {a.ExchangeOperator}/{a.WarehouseReceiptNumber}, valuation {cv:N}." : "") +
+            (renewing ? $" Replaces {a.ApprovalReference}: {a.StatusReason}" : ""),
+            userId, userName, null, a.PortalAllocationId, null, a.Reference, a.CorrelationId, key), ct);
         if (!raised.IsSuccess) return (false, raised.Error ?? "The approval could not be raised.");
         var request = await _approvals.GetRequestAsync(raised.Data!.Id, ct);
         if (request is not null && request.Status == ApprovalRequestStatus.Draft)
         {
-            if (request.ActiveEvidence().Count == 0)
+            var have = request.ActiveEvidence().Select(e => e.EvidenceType).ToHashSet(StringComparer.Ordinal);
+            if (!have.Contains(PortalEvidenceType))
             {
                 var payload = a.Messages.OrderBy(m => m.Revision).Select(m => m.PayloadJson).ToList();
                 var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { allocation = a.Reference, messages = payload }));
-                var added = await evidence.Handle(new AddApprovalEvidenceCommand(request.Id, "Portal grain allocation", $"{a.PortalAllocationId}.json",
+                var added = await evidence.Handle(new AddApprovalEvidenceCommand(request.Id, PortalEvidenceType, $"{a.PortalAllocationId}.json",
                     "application/json", bytes, null, userId, userName), ct);
                 if (!added.IsSuccess) return (false, added.Error ?? "The evidence could not be attached.");
+            }
+            if (!have.Contains(GrainOffsetMoneyFacts.EvidenceType))
+            {
+                var added = await evidence.Handle(new AddApprovalEvidenceCommand(request.Id, GrainOffsetMoneyFacts.EvidenceType,
+                    GrainOffsetMoneyFacts.FileName(a), "application/json", GrainOffsetMoneyFacts.Bytes(a), null, userId, userName), ct);
+                if (!added.IsSuccess) return (false, added.Error ?? "The money facts could not be attached.");
             }
             var sent = await submit.Handle(new SubmitApprovalRequestCommand(request.Id, userId, userName), ct);
             if (!sent.IsSuccess) return (false, sent.Error ?? "The approval could not be submitted.");
@@ -648,11 +692,43 @@ public class GrainOffsetService
             a = await _repo.GetAsync(allocationId, ct);
             if (a is null) return (false, "There is no allocation with that id.");
             if (a.ApprovalRequestId == raised.Data!.Id) return (true, $"Already with the approvers as {a.ApprovalReference}.");
-            a.AwaitApproval(raised.Data.Id, raised.Data.Reference, userName, Now);
-            if (await _repo.TrySaveAsync(ct)) return (true, $"Sent for approval as {raised.Data.Reference}.");
+            if (renewing)
+            {
+                var renewed = a.RenewApproval(raised.Data.Id, raised.Data.Reference, userName, Now);
+                if (renewed.IsFailure) return (false, renewed.Error);
+                await ClearAsync(a, ct, ServicingExceptionType.GmpPostingGateBlocked);
+            }
+            else
+                a.AwaitApproval(raised.Data.Id, raised.Data.Reference, userName, Now);
+            if (await _repo.TrySaveAsync(ct))
+                return (true, renewing ? $"Sent for a new approval as {raised.Data.Reference}." : $"Sent for approval as {raised.Data.Reference}.");
             _repo.Clear();
         }
         return (false, "Someone else changed the allocation at the same moment; open it again.");
+    }
+
+    public const string PortalEvidenceType = "Portal grain allocation";
+
+    /// <summary>
+    /// When the e-WR side asks for evidence, checks the allocation's approved CRMS valuation and its receipt (approved, a
+    /// loan offset on this loan, receipt verified, fresh, unpledged, value within tolerance of the portal's net value) and
+    /// links both with their fingerprints. A re-verified receipt or a re-approved valuation updates the fingerprint; a
+    /// different receipt or valuation is refused (never a silent swap). Returns why it cannot go ahead, or null.
+    /// </summary>
+    private async Task<string?> LinkEvidenceAsync(GrainAllocation a, Guid facilityId, CancellationToken ct)
+    {
+        if (_evidence is null) return null;
+        var answer = await _evidence.CheckOffsetAsync(a.Id, facilityId, a.Programme, a.NetValue, ct);
+        switch (answer.Outcome)
+        {
+            case CommodityOffsetEvidence.EvidenceOutcome.NotRequired:
+                return null;
+            case CommodityOffsetEvidence.EvidenceOutcome.Refused:
+                return "The e-WR evidence does not allow the offset: " + answer.Message;
+        }
+        var e = answer.Evidence!;
+        var link = a.LinkEvidence(e.VerificationId, e.VerificationFingerprint, e.ValuationId, e.ValuationFingerprint, Actor, Now);
+        return link.IsFailure ? link.Error + " Cancel the allocation and send a new one." : null;
     }
 
     /// <summary>The reversal of a posted offset the portal asked to undo: a Reversal approval (every stage by default),
@@ -688,6 +764,70 @@ public class GrainOffsetService
             if (!await _repo.TrySaveAsync(ct)) return (false, "Someone else changed the allocation at the same moment; open it again.");
         }
         return (true, $"Reversal raised as {raised.Data.Reference}.");
+    }
+
+    /// <summary>The approval key of a reversed offset's tonnes release: one per allocation, so asking again finds the same request.</summary>
+    public static string TonnesReleaseKey(GrainAllocation a) => $"GRAIN-RELEASE:{a.PortalAllocationId}";
+
+    /// <summary>
+    /// Asks for the tonnes of a reversed offset to be given back to the batch (CRMS-LR-009 §12, LR-014 X2): reversed grain is
+    /// held and never reallocated without this separate approval (ReversedGrainRelease: FC maker and FC checker by default).
+    /// No money moves. The person who asks cannot decide it.
+    /// </summary>
+    public async Task<(bool Ok, string Message)> RequestReversedTonnesReleaseAsync(Guid allocationId, Guid userId, string userName,
+        CreateApprovalRequestHandler create, SubmitApprovalRequestHandler submit, CancellationToken ct = default)
+    {
+        var a = await _repo.GetAsync(allocationId, ct);
+        if (a is null) return (false, "There is no allocation with that id.");
+        if (a.Status != GrainAllocationStatus.Reversed || a.HeldQuantityMt <= 0)
+            return (false, $"Allocation {a.PortalAllocationId} is {a.Status} holding {a.HeldQuantityMt:N3} MT; only a reversed offset's held tonnes are released.");
+        var original = a.PostingInstructionId is { } pid ? await _postings.GetAsync(pid, ct) : null;
+        if (original?.Status != PostingStatus.Reversed || original.ReconciliationStatus != PostingReconciliationStatus.Reconciled)
+            return (false, "The reversal is not yet reconciled with core banking; the tonnes stay held until it is (§12).");
+        var raised = await create.Handle(new CreateApprovalRequestCommand(ApprovalActionType.ReversedGrainRelease, a.FacilityId, a.FacilityReference,
+            a.HeldAmount > 0 ? a.HeldAmount : a.NetValue,
+            $"Give back {a.HeldQuantityMt:N3} MT of batch {a.BatchReference} held since grain offset {a.PortalAllocationId} was reversed " +
+            $"(core banking {a.CbsTransactionReference}), so the portal may reallocate them. No money moves.",
+            userId, userName, null, $"{a.PortalAllocationId}:RELEASE", a.CbsTransactionReference, a.Reference, a.CorrelationId, TonnesReleaseKey(a)), ct);
+        if (!raised.IsSuccess) return (false, raised.Error ?? "The release could not be raised.");
+        var request = await _approvals.GetRequestAsync(raised.Data!.Id, ct);
+        if (request is not null && request.Status == ApprovalRequestStatus.Draft)
+        {
+            var sent = await submit.Handle(new SubmitApprovalRequestCommand(request.Id, userId, userName), ct);
+            if (!sent.IsSuccess) return (false, sent.Error ?? "The release could not be submitted.");
+        }
+        a = await _repo.GetAsync(allocationId, ct);
+        a!.Note("TonnesReleaseRequested", userName, Now, $"Release of {a.HeldQuantityMt:N3} MT raised as {raised.Data.Reference}.");
+        await _repo.TrySaveAsync(ct);
+        return (true, $"Release raised as {raised.Data.Reference}.");
+    }
+
+    /// <summary>
+    /// Gives a reversed offset's held tonnes back to the batch once its ReversedGrainRelease approval is complete: the
+    /// approval gate checks every decision (two different people, neither the requester; no administrator bypass) and the
+    /// approval is used once. The allocation stays Reversed with its history; only the register's held tonnes go back.
+    /// </summary>
+    public async Task<(bool Ok, string Message)> ReleaseReversedTonnesAsync(Guid allocationId, string userName, CancellationToken ct = default)
+    {
+        var a = await _repo.GetAsync(allocationId, ct);
+        if (a is null) return (false, "There is no allocation with that id.");
+        var r = await _approvals.GetByIdempotencyKeyAsync(TonnesReleaseKey(a), ct);
+        if (r is null || r.ActionType != ApprovalActionType.ReversedGrainRelease || r.SubjectReference != a.Reference)
+            return (false, "No release of these tonnes has been asked for.");
+        var key = $"GRAIN-RELEASE-EXEC:{a.Id:N}";
+        var verdict = await _approvalGate.VerifyAsync(r.Id, r.Version, r.Amount, a.FacilityId ?? Guid.Empty, ApprovalActionType.ReversedGrainRelease, ct, key);
+        if (!verdict.IsEligible)
+            return (false, $"The release is not approved ({verdict.Outcome}): {string.Join(" ", verdict.Problems)}");
+        var released = a.ReleaseReversedTonnes(r.Reference, userName, Now);
+        if (released.IsFailure) return (false, released.Error);
+        var ledger = await _repo.GetLedgerAsync(a.EconomicQuantityKey, ct);
+        if (ledger is null) return (false, "The batch register for these tonnes is missing.");
+        ledger.Release(GmpSettlementRoute.ReconciliationHold, released.Value, Now);
+        var claim = r.ClaimExecution(key, Actor, Now);
+        if (claim.IsFailure) return (false, claim.Error);
+        return await _repo.TrySaveAsync(ct)
+            ? (true, $"{released.Value:N3} MT of batch {a.BatchReference} given back for the portal to reallocate.")
+            : (false, "Someone else changed the allocation at the same moment; open it again.");
     }
 
     // ═══ The worker ═════════════════════════════════════════════════════════════════════════════
@@ -799,32 +939,44 @@ public class GrainOffsetService
         return false;
     }
 
-    /// <summary>Raises the approved offset's posting through the orchestrator, once (the allocation id is its source).</summary>
+    /// <summary>
+    /// The posting instruction for an approved offset (CRMS-LR-009 §8): a grain offset (FT-003, posted by the orchestrator as a
+    /// repayment with the GMP offset payment type) whose source is the portal's allocation id and whose externalId is fixed by
+    /// the allocation (<see cref="GrainAllocation.PostingExternalId"/>), naming the exact approval version.
+    /// </summary>
+    public static PostingInstructionDraft DraftFor(GrainAllocation a, CreditFacility facility, ApprovalRequest approval, DateTime nowUtc) =>
+        new(FinancialTransactionType.GrainOffset, PostingSourceSystem.RhshfPortal, a.PortalAllocationId, facility.Id, facility.FacilityReference,
+            ApprovalProgrammes.Of(facility), a.FacId, a.AppliedAmount, a.Currency, CreditFacility.BankDate(nowUtc), approval.Id, approval.Version,
+            Narrative: $"GMP offset {a.PortalAllocationId} batch {a.BatchReference} {a.AppliedQuantityMt:N3} MT", ExternalId: a.PostingExternalId);
+
+    /// <summary>
+    /// Raises the approved offset's posting through the orchestrator, once. The check just before posting
+    /// (<see cref="GrainOffsetPostingGate"/>, Stage C) runs first: a passing problem leaves it approved and waiting; a
+    /// material change holds it for a new approval, raises GmpPostingGateBlocked and tells the portal REPAYMENT_HELD.
+    /// Only a Ready verdict submits, and the orchestrator checks the approval and the loan again before it sends.
+    /// </summary>
     private async Task RaisePostingAsync(GrainAllocation a, CancellationToken ct)
     {
         var now = Now;
         if (a.HoldReason != GrainHoldReason.None || a.HasPosting || a.FacilityId is not { } fid) return;
-        if (await BlockingExceptionsAsync(a, ct) is { Count: > 0 } open)
+        var verdict = await _gate.CheckAsync(a, includeApproval: true, ct);
+        switch (verdict.Outcome)
         {
-            a.Waiting(Actor, now, "Open differences on the allocation: " + string.Join("; ", open));
-            return;
+            case GrainPostingGateOutcome.Wait:
+                a.Waiting(Actor, now, verdict.Reason);
+                return;
+            case GrainPostingGateOutcome.Hold:
+                a.HoldInPlace(GrainHoldReason.PostingGate, "Held by the check before posting: " + verdict.Reason, Actor, now);
+                await RaiseExceptionAsync(a, ServicingExceptionType.GmpPostingGateBlocked, ServicingExceptionSeverity.High, "the facts the approvers signed",
+                    string.Join(", ", verdict.Failed.Where(c => c.Material).Select(c => c.Code)),
+                    "Nothing was posted. " + verdict.Reason, ct);
+                await RaiseEventAsync(a, RhshfCallbackEventType.RepaymentHeld, ct);
+                return;
         }
         var facility = await _facilities.GetByIdAsync(fid, ct);
-        if (facility?.CbsLoanId is not { } loanId) return;
-        // The window is checked again right before the posting is raised (MX-WINDOW).
-        var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
-        if (read.IsFailure) return;
-        if (await _reservations.InDebitWindowAsync(read.Value, now, ct))
-        {
-            a.Waiting(Actor, now, "Core banking's nightly debit may be collecting an instalment due on this loan now; the offset posts once the window has passed.");
-            return;
-        }
         var r = a.ApprovalRequestId is { } rid ? await _approvals.GetRequestAsync(rid, ct) : null;
-        if (r is null) return;
-        var draft = new PostingInstructionDraft(FinancialTransactionType.GrainOffset, PostingSourceSystem.RhshfPortal, a.PortalAllocationId, facility.Id,
-            facility.FacilityReference, ApprovalProgrammes.Of(facility), a.FacId, a.AppliedAmount, a.Currency, CreditFacility.BankDate(now), r.Id,
-            r.Version, Narrative: $"GMP offset {a.PortalAllocationId} batch {a.BatchReference} {a.AppliedQuantityMt:N3} MT");
-        var submitted = await _orchestrator.SubmitAsync(draft, Guid.Empty, Actor, a.CorrelationId, ct);
+        if (facility is null || r is null) return;
+        var submitted = await _orchestrator.SubmitAsync(DraftFor(a, facility, r, now), Guid.Empty, Actor, a.CorrelationId, ct);
         if (submitted.IsFailure)
         {
             a.Waiting(Actor, now, submitted.Error);
@@ -839,6 +991,16 @@ public class GrainOffsetService
                 _logger.LogWarning("Grain allocation {Allocation}: posting {Posting} not tied to reservation {Reservation}: {Error}",
                     a.PortalAllocationId, submitted.Value.Reference, rid2, attached.Error);
         }
+    }
+
+    /// <summary>
+    /// What the check just before posting says about the allocation now (§15 "posting readiness"): every check with its
+    /// outcome. Read only: nothing is held, raised or posted.
+    /// </summary>
+    public async Task<GrainPostingGateVerdict?> ReadinessAsync(Guid allocationId, CancellationToken ct = default)
+    {
+        var a = await _repo.GetAsync(allocationId, ct);
+        return a is null ? null : await _gate.CheckAsync(a, includeApproval: true, ct);
     }
 
     /// <summary>Follows the orchestrator's instruction: only core banking's read-back moves the allocation on.</summary>
@@ -876,7 +1038,19 @@ public class GrainOffsetService
                     break;
                 }
                 if (i.ReconciliationStatus == PostingReconciliationStatus.Reconciled && a.Status == GrainAllocationStatus.Posted)
+                {
+                    // CRMS-LR-008 VAL-010: the valuation is used once, by this confirmed settlement (core banking's transaction).
+                    if (a.CommodityValuationId is not null && _evidence is not null && a.CbsTransactionReference is { Length: > 0 } cbsRef)
+                    {
+                        var settled = await _evidence.MarkSettledAsync(a.Id, $"CBS {cbsRef}", ct);
+                        if (settled.IsFailure)
+                        {
+                            a.Waiting(Actor, now, "Reconciled in core banking; the valuation could not be marked used yet: " + settled.Error);
+                            break;
+                        }
+                    }
                     a.Reconciled(Actor, now);
+                }
                 break;
             case PostingStatus.Rejected or PostingStatus.Failed:
                 if (a.Status == GrainAllocationStatus.PostingRejected) break;
@@ -955,14 +1129,16 @@ public class GrainOffsetService
         return key.Length > 120 ? key[..120] : key;
     }
 
-    /// <summary>The allocation's open differences that stop it being posted (all but the reminders and the cut notice).</summary>
+    /// <summary>The allocation's open differences that stop it being posted (all but the reminders, the cut notice and the
+    /// check before posting's own hold, which a new approval clears).</summary>
     public async Task<List<string>> BlockingExceptionsAsync(GrainAllocation a, CancellationToken ct)
     {
         var prefix = $"GMP:{a.PortalAllocationId}:";
         return (await _servicing.GetExceptionsAsync(a.FacilityId ?? Guid.Empty, ct))
             .Where(x => x.Status == ServicingExceptionStatus.Open && x.SubjectKey?.StartsWith(prefix, StringComparison.Ordinal) == true
                         && x.ExceptionType is not (ServicingExceptionType.GmpPendingDebtOffset or ServicingExceptionType.GmpPendingCashSettlement
-                            or ServicingExceptionType.GmpPartialSettlementDiscrepancy or ServicingExceptionType.GmpUnapprovedPrice))
+                            or ServicingExceptionType.GmpPartialSettlementDiscrepancy or ServicingExceptionType.GmpUnapprovedPrice
+                            or ServicingExceptionType.GmpPostingGateBlocked))
             .Select(x => $"{x.ExceptionType}: {x.Detail}")
             .ToList();
     }

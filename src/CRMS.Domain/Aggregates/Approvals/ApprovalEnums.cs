@@ -37,6 +37,9 @@ public enum ApprovalActionType
     /// No money moves, so a reconciliation difference on the loan does not hold it; a reservation whose posting is in flight
     /// or unknown is never released.</summary>
     ReservationRelease,
+    /// <summary>Giving back the tonnes of a reversed grain offset so the portal may reallocate them (CRMS-LR-009, LR-014
+    /// X2): reversed grain is held and never reallocated without this separate approval. No money moves.</summary>
+    ReversedGrainRelease,
 }
 
 /// <summary>

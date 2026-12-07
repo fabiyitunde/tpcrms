@@ -39,7 +39,12 @@ else
         <div class="card ga-stat"><div class="ga-label">Held for</div>@(detail.HoldReason ?? "-")</div>
         <div class="card ga-stat"><div class="ga-label">Refused for</div>@(detail.RefusalCode ?? "-")</div>
         <div class="card ga-stat"><div class="ga-label">Core banking</div>@(r.CbsReference ?? "not posted")</div>
+        <div class="card ga-stat"><div class="ga-label">Repayment state</div>@(detail.RepaymentState ?? "-")</div>
     </div>
+    @if (detail.PostingExternalId is { } ext)
+    {
+        <div class="ga-muted mb-3">Core banking holds this offset under externalId <code>@ext</code>.</div>
+    }
 
     @if (!string.IsNullOrEmpty(detail.StatusReason))
     {
@@ -58,6 +63,18 @@ else
         @if (detail.CanRaiseReversal)
         {
             <button class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.RaiseReversal)">Raise the reversal</button>
+        }
+        @if (detail.CanRenewApproval)
+        {
+            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.SendForApproval)">Send for a new approval</button>
+        }
+        @if (detail.CanRequestTonnesRelease)
+        {
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.RequestTonnesRelease)">Ask to release the held tonnes</button>
+        }
+        @if (detail.CanReleaseTonnes)
+        {
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ActAsync(GrainAllocationAction.ReleaseTonnes)">Release the tonnes (approved)</button>
         }
     </div>
 
