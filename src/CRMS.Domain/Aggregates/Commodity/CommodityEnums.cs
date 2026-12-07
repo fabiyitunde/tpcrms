@@ -114,14 +114,14 @@ public enum ReceiptHistoryAction
     ValuationFixed,
 }
 
-/// <summary>Where one route allocation of a receipt's quantity stands (§7, §8).</summary>
+/// <summary>Where the valuation of one LR-007 allocation stands (§7, §8).</summary>
 public enum CommodityValuationStatus
 {
-    /// <summary>Raised by the maker; its tonnes are already reserved so a concurrent request cannot take them.</summary>
+    /// <summary>Raised by the FC maker; its tonnes are already claimed on the receipt so a concurrent valuation cannot take them.</summary>
     PendingApproval,
     Approved,
     Rejected,
-    /// <summary>A release is recorded and waits for a second person; the tonnes stay reserved until then.</summary>
+    /// <summary>A release is recorded and waits for a second person; the tonnes stay claimed until then.</summary>
     ReleasePending,
     Released,
     /// <summary>The posting (offset) or the cash settlement was confirmed. Never released afterwards.</summary>
