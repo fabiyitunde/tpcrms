@@ -81,10 +81,13 @@ public static class PostingReadiness
 
         // CBS-015: the approved account mapping.
         if (mapping is null)
-            problems.Add($"There is no approved account mapping for {rule.Code} {rule.Label} on programme {programme}. Finance must have one approved first.");
+            problems.Add(FinancialTransactionTypes.MappingTypeFor(i.TransactionType, i.Component) is var mt && mt != i.TransactionType
+                ? $"There is no approved account mapping for {FinancialTransactionTypes.Code(mt)} {FinancialTransactionTypes.Of(mt).Label} on programme {programme}, which a {rule.Code} grain component posts with. Finance must have one approved first."
+                : $"There is no approved account mapping for {rule.Code} {rule.Label} on programme {programme}. Finance must have one approved first.");
         else
         {
-            if (mapping.TransactionType != i.TransactionType || mapping.Status != PostingAccountMappingStatus.Active)
+            if (mapping.TransactionType != FinancialTransactionTypes.MappingTypeFor(i.TransactionType, i.Component)
+                || mapping.Status != PostingAccountMappingStatus.Active)
                 problems.Add("The account mapping is not the one in force for this transaction type.");
             if (!string.Equals(mapping.Currency, i.Currency, StringComparison.OrdinalIgnoreCase))
                 problems.Add($"The account mapping is for {mapping.Currency}, the posting is in {i.Currency}.");

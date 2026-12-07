@@ -228,10 +228,12 @@ public class ApprovalGate : IApprovalGate
 
         // A loan whose CRMS record and core banking disagree is held, whatever the approval (MC-024),
         // except for the difference this request itself resolves.
-        if (r.ActionType != ApprovalActionType.NoMoneyExceptionResolution)
+        // Releasing an unposted repayment reservation moves no money and is how an over-cap difference is cured: never held.
+        if (r.ActionType is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.ReservationRelease))
         {
             var open = (await _servicing.GetExceptionsAsync(r.FacilityId, ct))
-                .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference)
+                .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference
+                            && ServicingReconciliationRules.HoldsMoney(e.ExceptionType))
                 .ToList();
             if (open.Count > 0)
                 return new(ApprovalGateOutcome.ReconciliationHold,

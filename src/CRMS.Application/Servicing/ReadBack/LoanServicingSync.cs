@@ -142,10 +142,16 @@ public class LoanServicingSync : ILoanServicingSync
         var gate = _settlementGate is null ? null : await _settlementGate.CheckAsync(facility, ct);
         if (context.Reconcile && gate is { Applies: true } && loan.Loan.StatusCode == ServicingReconciliationRules.CbsOverpaid)
             facility.MarkOverpaidFromCoreBanking();
+        // An Overpaid facility follows core banking back to Active once core banking holds the loan active again (the
+        // overpaying repayment was reversed), whether or not mixed repayment is still on: the borrower owes money again.
+        if (context.Reconcile && loan.Loan.StatusCode == ServicingReconciliationRules.CbsActive)
+            facility.MarkActiveFromCoreBanking();
         var closedAndClean = context.Reconcile && loan.Loan.StatusCode == ServicingReconciliationRules.CbsClosed
                              && status == ServicingReconciliationStatus.Clean && open == 0 && gate?.Blockers.Count is null or 0;
-        var settled = closedAndClean
-                      && (facility.MarkSettledFromCoreBanking() || (gate is { Applies: true } && facility.MarkSettledAfterRefund()));
+        // An Overpaid facility settles the same way once core banking closes it. With mixed repayment on, the gate's
+        // blockers (above) already hold it until the refund case is resolved; with the switch turned off afterwards
+        // (its documented rollback), nothing else would ever move it, so it is not made to wait for the gate.
+        var settled = closedAndClean && (facility.MarkSettledFromCoreBanking() || facility.MarkSettledAfterRefund());
 
         // 6. What the portal is told, only once each, only while the switch is on.
         //    A booking that does not match its case tells the portal nothing until a person resolves it.

@@ -33,6 +33,10 @@ public enum ApprovalActionType
     /// <summary>Linking a loan core banking already holds (a Wet Season or other historical loan) to a CRMS
     /// facility without booking it again (CRMS-LR-003 FR-016).</summary>
     HistoricalFacilityLink,
+    /// <summary>Releasing a repayment reservation that was never posted (CRMS-LR-011): the room it held on the loan is freed.
+    /// No money moves, so a reconciliation difference on the loan does not hold it; a reservation whose posting is in flight
+    /// or unknown is never released.</summary>
+    ReservationRelease,
 }
 
 /// <summary>

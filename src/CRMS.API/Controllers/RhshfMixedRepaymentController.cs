@@ -21,14 +21,17 @@ public class RhshfMixedRepaymentController : ControllerBase
 {
     private readonly GetPortalMixedRepaymentHandler _summary;
     private readonly ReservePortalGrainHandler _reserve;
+    private readonly CancelPortalGrainReservationHandler _cancel;
     private readonly RhshfSettings _settings;
     private readonly ILogger<RhshfMixedRepaymentController> _logger;
 
-    public RhshfMixedRepaymentController(GetPortalMixedRepaymentHandler summary, ReservePortalGrainHandler reserve, IOptions<RhshfSettings> settings,
+    public RhshfMixedRepaymentController(GetPortalMixedRepaymentHandler summary, ReservePortalGrainHandler reserve,
+        CancelPortalGrainReservationHandler cancel, IOptions<RhshfSettings> settings,
         ILogger<RhshfMixedRepaymentController> logger)
     {
         _summary = summary;
         _reserve = reserve;
+        _cancel = cancel;
         _settings = settings.Value;
         _logger = logger;
     }
@@ -94,6 +97,46 @@ public class RhshfMixedRepaymentController : ControllerBase
             return BadRequest(new { error = "missing_field", message = "facId and allocationId are required." });
         var result = await _reserve.Handle(new ReservePortalGrainCommand(reference, body), ct);
         if (result.Data is not null) return Ok(result.Data);
+        return NotFound(new
+        {
+            error = result.Refusal == PortalServicingRefusal.NotEnabled ? "not_enabled" : "not_found",
+            message = result.Message,
+        });
+    }
+
+    /// <summary>Tell the CRMS a grain allocation was cancelled, so its reservation is released.</summary>
+    /// <remarks>
+    /// Send it when an allocation you reserved for is cancelled or fails before its offset is posted (#15 §2 point 5). The
+    /// CRMS releases the reservation only if its offset never reached core banking: `decision` is RELEASED. The same
+    /// cancellation again changes nothing and answers ALREADY_RELEASED. While the offset's posting is in flight or its
+    /// outcome is unknown, or once core banking has applied it, nothing is released: the answer is 409 with NOT_RELEASED
+    /// and the reason (an applied offset is undone only by a reversal). An allocation id with no reservation on this case is
+    /// 404. Same X-Api-Key, guard and `facId` rule as the reservation call; `not_enabled` while the bank has not switched
+    /// mixed repayment on.
+    /// </remarks>
+    [HttpPost("reservations/{allocationId}/cancel")]
+    [ProducesResponseType(typeof(ReservationCancelDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ReservationCancelDto), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Cancel(string reference, string allocationId, [FromBody] PortalGrainCancellationRequest? body, CancellationToken ct)
+    {
+        if (!IsAuthorized())
+        {
+            _logger.LogWarning("RH-SHF grain reservation cancel: invalid API key from {RemoteIp}", HttpContext.Connection.RemoteIpAddress);
+            return Unauthorized(new { error = "unauthorized", message = "Invalid or missing API key." });
+        }
+        if (body is null || string.IsNullOrWhiteSpace(body.FacId) || string.IsNullOrWhiteSpace(allocationId))
+            return BadRequest(new { error = "missing_field", message = "facId and allocationId are required." });
+        var result = await _cancel.Handle(new CancelPortalGrainReservationCommand(reference, allocationId, body), ct);
+        if (result.Data is { } d)
+            return d.Decision switch
+            {
+                ReservationCancelDto.NotFound => NotFound(new { error = "not_found", message = d.Message }),
+                ReservationCancelDto.NotReleased => Conflict(d),
+                _ => Ok(d),
+            };
         return NotFound(new
         {
             error = result.Refusal == PortalServicingRefusal.NotEnabled ? "not_enabled" : "not_found",

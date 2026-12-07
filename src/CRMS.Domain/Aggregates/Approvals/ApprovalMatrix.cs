@@ -87,6 +87,7 @@ public static class ApprovalRoles
         ApprovalActionType.FacilityBooking => "Loan booking",
         ApprovalActionType.FacilityDrawdown => "Facility drawdown",
         ApprovalActionType.HistoricalFacilityLink => "Linking an existing core banking loan",
+        ApprovalActionType.ReservationRelease => "Releasing a repayment reservation",
         _ => action.ToString(),
     };
 
@@ -166,7 +167,8 @@ public class ApprovalMatrixVersion : AggregateRoot
     /// collections need no manual stage; grain offset and resolving an unknown posting or a no-money
     /// exception need the FC maker and FC checker; manual matching of collection-account cash needs the
     /// IC maker and IC checker; suspense allocation, refund, reversal, adjustment, settlement correction
-    /// and excess-value resolution need all four in order. Any amount, any programme.
+    /// and excess-value resolution need all four in order; releasing an unposted repayment reservation (CRMS-LR-011) needs
+    /// the FC maker and FC checker. Any amount, any programme.
     /// </summary>
     public static IReadOnlyList<ApprovalMatrixRule> StartingRules()
     {
@@ -186,6 +188,9 @@ public class ApprovalMatrixVersion : AggregateRoot
             new(ApprovalActionType.Adjustment, null, 0m, null, all),
             new(ApprovalActionType.SettlementCorrection, null, 0m, null, all),
             new(ApprovalActionType.ExcessValueResolution, null, 0m, null, all),
+            // CRMS-LR-011: freeing the room an unposted repayment reservation holds. No money moves; Financial Control, who
+            // post the reservations, release them, the requester never being one of the two (default until BOA confirms).
+            new(ApprovalActionType.ReservationRelease, null, 0m, null, fc, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

@@ -4,7 +4,9 @@ using CRMS.Domain.Aggregates.Posting;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
 using CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
+using CRMS.Domain.Interfaces;
 using CRMS.Infrastructure.Tests.Approvals;
+using CRMS.Infrastructure.Tests.Posting;
 
 namespace CRMS.Infrastructure.Tests.Mixed;
 
@@ -163,6 +165,100 @@ public class FinalSettlementTests
     }
 
     [Fact]
+    public async Task MX_OVERPAID_a_refund_core_banking_refused_can_be_retried_under_a_fresh_approval_and_posting()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 60_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var x = Assert.Single(await h.CasesAsync());
+        var proposed = await h.ProposeAsync(x.Id, ExcessTreatment.Refund);
+        Assert.True(proposed.IsSuccess, proposed.Error);
+        var firstApproval = proposed.Value.ApprovalRequestId!.Value;
+        await h.ApproveAsync(firstApproval);
+
+        // Core banking refuses the refund: nothing reaches the borrower.
+        var real = h.Sim.CreateFineractDirectService();
+        var refusing = new ScriptedCoreBanking(real)
+        {
+            OnPost = r => r.Command == "creditBalanceRefund"
+                ? Task.FromResult(new FineractWriteResult(FineractWriteOutcome.Rejected, null, 400, "{}",
+                    "{\"defaultUserMessage\":\"Payment type is not allowed\"}", "Payment type is not allowed", DateTime.UtcNow, DateTime.UtcNow, r.Command))
+                : real.PostLoanTransactionAsync(r),
+        };
+        await h.ExecuteAsync(x.Id, cbs: refusing);
+        await h.PostingWorkAsync();
+        await h.CoordinateAsync();
+        var failedPosting = (await h.AuditAsync()).Single(a => a.EntityId == x.Id && a.Action == "RefundSent");
+        Assert.DoesNotContain(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
+
+        // The case is open again, with nothing tying it to the used approval or the failed posting.
+        var reopened = (await h.CasesAsync()).Single();
+        Assert.Equal(ExcessCaseStatus.Open, reopened.Status);
+        Assert.Null(reopened.ApprovalRequestId);
+        Assert.Null(reopened.PostingInstructionId);
+        Assert.Single(await h.AuditAsync(), a => a.EntityId == x.Id && a.Action == "RefundFailed");
+
+        // A fresh proposal, a fresh approval and a fresh posting refund it.
+        var again = await h.ProposeAsync(x.Id, ExcessTreatment.Refund);
+        Assert.True(again.IsSuccess, again.Error);
+        Assert.NotEqual(firstApproval, again.Value.ApprovalRequestId);
+        await h.ApproveAsync(again.Value.ApprovalRequestId!.Value);
+        var done = await h.ExecuteAsync(x.Id);
+        Assert.True(done.IsSuccess, done.Error);
+
+        var refund = Assert.Single(h.Sim.TransactionsOf(h.P.Loan.Id), t => t.Type == SimTransactionType.CreditBalanceRefund);
+        Assert.Equal(60_000m, refund.Amount);
+        var final = (await h.CasesAsync()).Single();
+        Assert.Equal(ExcessCaseStatus.Resolved, final.Status);
+        var retryPosting = await h.PostingAsync(final.PostingInstructionId!.Value);
+        Assert.Equal($"{x.Reference}-R2", retryPosting.SourceTransactionId);
+        Assert.Equal(PostingStatus.Confirmed, retryPosting.Status);
+        Assert.NotNull(failedPosting);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_an_overpayment_that_grows_after_its_refund_was_proposed_gets_a_case_for_the_rest()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 10_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var first = Assert.Single(await h.CasesAsync());
+        Assert.Equal(10_000m, first.Amount);
+        var proposed = await h.ProposeAsync(first.Id, ExcessTreatment.Refund);
+        Assert.True(proposed.IsSuccess, proposed.Error);
+
+        // A nightly debit overpays the loan by another 5,000 while the refund of the first 10,000 waits for approval.
+        Assert.True(h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, 5_000m, null, paymentType: SimPaymentType.Cash).IsSuccess);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Single(await h.CasesAsync()); // the proposed case keeps its amount; nothing doubles up while it is open
+
+        await h.ApproveAsync(proposed.Value.ApprovalRequestId!.Value);
+        var done = await h.ExecuteAsync(first.Id);
+        Assert.True(done.IsSuccess, done.Error);
+        Assert.Equal(ExcessCaseStatus.Resolved, (await h.CasesAsync()).Single(c => c.Id == first.Id).Status);
+        Assert.Equal(SimLoanStatus.Overpaid, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+
+        // The 5,000 core banking still holds over is a new episode and gets its own case.
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var cases = await h.CasesAsync();
+        Assert.Equal(2, cases.Count);
+        var second = cases.Single(c => c.Id != first.Id);
+        Assert.Equal(ExcessValueType.Overpayment, second.ExcessType);
+        Assert.Equal(5_000m, second.Amount);
+        Assert.Equal(ExcessCaseStatus.Open, second.Status);
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+
+        // Read again, the same episode finds its case: still two.
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(2, (await h.CasesAsync()).Count);
+    }
+
+    [Fact]
     public async Task MX_OVERPAID_with_mixed_repayment_off_an_overpaid_loan_is_left_as_before()
     {
         var h = await MixedHarness.StartAsync();
@@ -172,5 +268,61 @@ public class FinalSettlementTests
         await h.CoordinateAsync();
         Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
         Assert.Empty(await h.CasesAsync());
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_a_reversed_overpayment_returns_the_facility_to_active_and_it_takes_repayments_again()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+
+        // The teller payment is reversed in core banking: the loan is active again and owes money.
+        var teller = h.Sim.TransactionsOf(h.P.Loan.Id).Last(t => t.Type == SimTransactionType.Repayment);
+        Assert.True(h.Sim.Undo(h.P.Loan.Id, teller.Id).IsSuccess);
+        Assert.Equal(SimLoanStatus.Active, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+        Assert.Equal(ExcessCaseStatus.Resolved, Assert.Single(await h.CasesAsync()).Status);
+        var o = await h.ReserveAsync(ReservationChannel.Grain, "ALLOC-AFTER-REV", 100_000m);
+        Assert.Equal(ReservationDecision.Reserved, o.Decision);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_the_coordination_alone_returns_an_overpaid_facility_to_active()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+        var teller = h.Sim.TransactionsOf(h.P.Loan.Id).Last(t => t.Type == SimTransactionType.Repayment);
+        Assert.True(h.Sim.Undo(h.P.Loan.Id, teller.Id).IsSuccess);
+
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync()).Status);
+    }
+
+    [Fact]
+    public async Task MX_OVERPAID_an_overpaid_loan_still_settles_after_mixed_repayment_is_switched_off()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 5_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+
+        // The bank switches mixed repayment off (its rollback); the overpayment is refunded by another route.
+        h.Switches.On.Remove(FinancialSwitchNames.MixedRepaymentEnabled);
+        Assert.True(h.Sim.CreditBalanceRefund(h.P.Loan.Id, h.Sim.Today, 5_000m, "BRANCH-REFUND-1").IsSuccess);
+        Assert.Equal(SimLoanStatus.Closed, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+        await h.ReconcileLoanAsync();
+        await h.ReconcileLoanAsync();
+
+        Assert.Equal(CreditFacilityStatus.Settled, (await h.FacilityAsync()).Status);
     }
 }

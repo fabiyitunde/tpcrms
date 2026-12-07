@@ -228,15 +228,34 @@ public class ExcessValueCase
         return Result.Success();
     }
 
-    /// <summary>The refund posting failed for good (refused, not posted): back to approved, a retry goes under the same posting.</summary>
+    /// <summary>
+    /// The refund posting failed for good (refused, not posted): nothing reached the borrower. Its approval was used by that
+    /// posting and cannot carry another, and core banking may now hold a different amount over, so the case goes back to
+    /// open: it follows core banking's figure again and a retry is a fresh proposal, a fresh approval and a fresh posting.
+    /// The failed attempt stays in the audit trail.
+    /// </summary>
     public Result ExecutionFailed(string reason, DateTime at)
     {
         if (Status != ExcessCaseStatus.Executing) return Result.Failure($"Case {Reference} is {Status}.");
         ResolutionNote = reason;
-        Status = ExcessCaseStatus.Approved;
+        Treatment = null;
+        ApprovalRequestId = null;
+        ApprovalVersion = null;
+        ApprovedAt = null;
+        PostingInstructionId = null;
+        ProposedByUserId = null;
+        ProposedBy = null;
+        ProposedAt = null;
+        Status = ExcessCaseStatus.Open;
         Version++;
         return Result.Success();
     }
+
+    /// <summary>
+    /// The source a refund posting and its approval name: the case's reference for the first attempt, and a fresh one for
+    /// each retry after a failed refund, so the retry is a new posting rather than the failed one found again.
+    /// </summary>
+    public string RefundSourceKey(int failedAttempts) => failedAttempts <= 0 ? Reference : $"{Reference}-R{failedAttempts + 1}";
 
     public Result Resolve(string note, DateTime at)
     {

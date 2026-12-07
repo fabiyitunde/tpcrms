@@ -137,13 +137,22 @@ public class RepaymentReservationService
             return (ReservationOutcome.No(ReservationDecision.Held,
                 "The source is not verified yet (no matched bank credit or verified grain facts). Pending is not paid: nothing is reserved."), true);
         // No unresolved hold on the loan (MC-024).
-        var holds = (await _servicing.GetExceptionsAsync(facility.Id, ct)).Where(x => x.Status == ServicingExceptionStatus.Open).ToList();
+        var holds = (await _servicing.GetExceptionsAsync(facility.Id, ct))
+            .Where(x => x.Status == ServicingExceptionStatus.Open && ServicingReconciliationRules.HoldsMoney(x.ExceptionType)).ToList();
         if (holds.Count > 0)
             return (ReservationOutcome.No(ReservationDecision.Held,
                 $"Loan {facility.FacilityReference} has {holds.Count} open reconciliation difference(s) ({string.Join(", ", holds.Select(h => h.ExceptionType).Distinct())}). " +
                 "Nothing is reserved until they are resolved."), true);
         if (facility.CbsLoanId is not { } loanId)
             return (ReservationOutcome.No(ReservationDecision.Refused, $"Loan {facility.FacilityReference} has no core banking loan."), true);
+
+        // What the CRMS holds is read before core banking, never after: a posting confirmed between the two reads must not
+        // free its room here while the outstanding just read does not reflect it yet. Read in this order, a posting that
+        // confirms in between is still counted against the loan (as in flight) and the outstanding read after it can only
+        // be lower: the reservation is at worst cut short, never above what the loan owes.
+        var ledger = await _repo.GetOrCreateReservationLedgerAsync(facility.Id, ct);
+        var existingReservations = await _repo.GetReservationsAsync(facility.Id, ct);
+        var postings = await _postings.GetForFacilityAsync(facility.Id, ct);
 
         // The live outstanding, read from core banking now (CapBasis): never a stored figure.
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
@@ -161,9 +170,6 @@ public class RepaymentReservationService
 
         var (basis, basisVersion) = await _policy.GetWithVersionAsync<string>(ServicingPolicyKeys.CapBasis, ct);
         var outstanding = basis == "DueAndOverdue" ? RepaymentWindow.DueAndOverdue(loan, now) : loan.Loan.Summary.TotalOutstanding;
-        var ledger = await _repo.GetOrCreateReservationLedgerAsync(facility.Id, ct);
-        var existingReservations = await _repo.GetReservationsAsync(facility.Id, ct);
-        var postings = await _postings.GetForFacilityAsync(facility.Id, ct);
         // A reservation whose posting core banking already confirmed is in the outstanding just read: it is consumed now,
         // in this save, so it is not counted twice (the coordination pass adds core banking's split later).
         foreach (var done in existingReservations.Where(r => r.IsActive && r.PostingInstructionId is not null))

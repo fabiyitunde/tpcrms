@@ -62,7 +62,14 @@ public class RepaymentReservationRepository : IRepaymentReservationRepository
             .Select(c => c.FacilityId).Distinct().ToListAsync(ct);
         var overpaid = await _context.CreditFacilities.AsNoTracking()
             .Where(f => f.Status == Domain.Enums.CreditFacilityStatus.Overpaid).Select(f => f.Id).ToListAsync(ct);
-        return withReservations.Concat(withCases).Concat(overpaid).Distinct().Take(Math.Clamp(take, 1, 500)).ToList();
+        // A stale or over-cap reminder clears only when the coordination sees it cured, which may be after the last
+        // reservation on the loan was released: the loan stays in the pass while one is open.
+        var withReminders = await _context.ServicingReconciliationExceptions.AsNoTracking()
+            .Where(x => x.Status == Domain.Enums.ServicingExceptionStatus.Open
+                        && (x.ExceptionType == Domain.Enums.ServicingExceptionType.MixedReservationStale
+                            || x.ExceptionType == Domain.Enums.ServicingExceptionType.MixedReservationOverCap))
+            .Select(x => x.FacilityId).Distinct().ToListAsync(ct);
+        return withReservations.Concat(withCases).Concat(overpaid).Concat(withReminders).Distinct().Take(Math.Clamp(take, 1, 500)).ToList();
     }
 
     public Task<ExcessValueCase?> GetExcessCaseAsync(Guid id, CancellationToken ct = default) =>

@@ -75,6 +75,32 @@ internal sealed class MixedHarness
             new CreateApprovalRequestHandler(Approvals.Repo(db), new CreditFacilityRepository(db), Approvals.Routing(db), Switches, Clock),
             new FinancialPostingRepository(db), Events(db), NullLogger<ExcessValueService>.Instance, Clock);
 
+    public ReservationReleaseService Release(CRMSDbContext db, IFineractDirectService? cbs = null) =>
+        new(new RepaymentReservationRepository(db), new CreditFacilityRepository(db), new FinancialPostingRepository(db), Approvals.Repo(db),
+            Approvals.Gate(db), Approvals.RoleRepo(),
+            new CreateApprovalRequestHandler(Approvals.Repo(db), new CreditFacilityRepository(db), Approvals.Routing(db), Switches, Clock),
+            Reservations(db, cbs), Coordinator(db, cbs), Clock);
+
+    public CancelPortalGrainReservationHandler PortalCancel(CRMSDbContext db, IFineractDirectService? cbs = null) =>
+        new(new PortalFacilityResolver(new CreditFacilityRepository(db), Switches), Release(db, cbs));
+
+    /// <summary>A release asked for by <paramref name="by"/>, approved by the matrix's stages, then carried out by <paramref name="releasedBy"/>.</summary>
+    public async Task<Domain.Common.Result<RepaymentReservation>> ReleaseByTwoAsync(Guid reservationId, Guid? by = null, Guid? releasedBy = null)
+    {
+        var who = by ?? ApprovalHarness.Requester;
+        Domain.Common.Result<CreateApprovalRequestResult> asked;
+        await using (var db = Ctx())
+            asked = await Release(db).RequestAsync(reservationId, "The source was returned to the payer.", who, ApprovalHarness.Name(who));
+        if (asked.IsFailure) return Domain.Common.Result.Failure<RepaymentReservation>(asked.Error);
+        await ApproveAsync(asked.Value.Id);
+        int version;
+        await using (var db = Ctx())
+            version = (await Approvals.Repo(db).ReadRequestAsync(asked.Value.Id))!.Version;
+        var doer = releasedBy ?? ApprovalHarness.FcChecker;
+        await using (var db = Ctx())
+            return await Release(db).ReleaseApprovedAsync(reservationId, asked.Value.Id, version, doer, ApprovalHarness.Name(doer));
+    }
+
     public LoanServicingSync Sync(CRMSDbContext db, IFineractDirectService? cbs = null) =>
         new(cbs ?? Sim.CreateFineractDirectService(), new LoanServicingRepository(db),
             new ServicingPortalEventWriter(new LoanServicingRepository(db), new RhshfCallbackAttemptRepository(db)), Switches, db,

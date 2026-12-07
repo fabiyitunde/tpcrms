@@ -347,6 +347,20 @@ public class CreditFacility : AggregateRoot
     }
 
     /// <summary>
+    /// Core banking no longer reports the loan as overpaid and holds it active again (the repayment that took it over was
+    /// reversed, so the borrower owes money once more): the facility follows core banking back to Active. Only an
+    /// overpaid facility moves. True when this call moved it.
+    /// </summary>
+    public bool MarkActiveFromCoreBanking()
+    {
+        if (Status != CreditFacilityStatus.Overpaid)
+            return false;
+        Status = CreditFacilityStatus.Active;
+        Touch();
+        return true;
+    }
+
+    /// <summary>
     /// An overpaid loan whose refund core banking confirmed, and which core banking then closed with everything
     /// reconciled and nothing open (MX-SETTLE): settled. The caller checks all of it. True when this call settled it.
     /// </summary>

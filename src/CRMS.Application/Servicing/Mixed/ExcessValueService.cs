@@ -21,6 +21,7 @@ namespace CRMS.Application.Servicing.Mixed;
 public class ExcessValueService
 {
     public const string Actor = "Excess value";
+    public const string RefundFailedAction = "RefundFailed";
 
     private readonly IRepaymentReservationRepository _repo;
     private readonly ICreditFacilityRepository _facilities;
@@ -111,15 +112,22 @@ public class ExcessValueService
         var open = cases.FirstOrDefault(c => c.ExcessType == ExcessValueType.Overpayment && c.IsOpen);
         if (overpaid <= 0)
         {
+            var lapsed = 0;
             // Core banking no longer holds it and nothing was sent for it (a reversal took it off): closed with the reason.
             if (open is { Status: ExcessCaseStatus.Open or ExcessCaseStatus.TreatmentProposed } && open.PostingInstructionId is null)
             {
                 var was = open.Status;
                 open.Lapse("Core banking no longer holds an overpayment on the loan; nothing was refunded.", now);
                 await AuditAsync(open, "Lapsed", was, null, null, now, open.ResolutionNote, ct);
-                return 1;
+                lapsed = 1;
             }
-            return 0;
+            // Core banking holds the loan active again (the borrower owes money once more): the facility follows it back.
+            if (loan.Loan.StatusCode == ServicingReconciliationRules.CbsActive && facility.MarkActiveFromCoreBanking())
+            {
+                _logger.LogInformation("Facility {Reference} is no longer overpaid in core banking; back to Active", facility.FacilityReference);
+                return lapsed + 1;
+            }
+            return lapsed;
         }
 
         // Dec 2: the excess is the repayment(s) that took the loan over, newest first, by their channel.
@@ -152,8 +160,7 @@ public class ExcessValueService
             return moved;
         }
 
-        var first = sources.LastOrDefault()?.CbsTransactionId.ToString() ?? $"{loan.ReadAtUtc:yyyyMMddHHmm}";
-        var key = $"OVERPAID:{facility.Id:N}:{first}";
+        var key = OverpaymentDedupKey(facility.Id, sources.FirstOrDefault()?.CbsTransactionId, overpaid);
         if (await _repo.FindExcessCaseAsync(key, ct) is not null) return moved;
         var detected = ExcessValueCase.Detect(facility.Id, facility.FacilityReference, ExcessValueType.Overpayment, key, overpaid, facility.Currency, now,
             sourceKey: sources.FirstOrDefault() is { } s ? $"{s.Channel}:{s.CbsTransactionId}" : null, sourceTransactionReference: sourceText,
@@ -169,6 +176,15 @@ public class ExcessValueService
         return moved + 1;
     }
 
+    /// <summary>
+    /// One case per overpayment episode: the repayment that most recently took the loan over and what core banking holds over
+    /// now. A later overpayment (another repayment), or what is left over after an earlier case's refund, is a new episode and
+    /// gets its own case; the same episode read again finds the case it already has, whatever state that case is in.
+    /// </summary>
+    public static string OverpaymentDedupKey(Guid facilityId, long? latestOverpayingTransactionId, decimal overpaid) =>
+        $"OVERPAID:{facilityId:N}:{latestOverpayingTransactionId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}:" +
+        overpaid.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
     private async Task<bool> FollowRefundAsync(CreditFacility facility, ExcessValueCase c, FinancialPostingInstruction i, DateTime now, CancellationToken ct)
     {
         if (i.Status is PostingStatus.Confirmed && i.ExternalTransactionReference is { } cbsRef)
@@ -180,8 +196,8 @@ public class ExcessValueService
         }
         if (i.Status is PostingStatus.Failed || i.Status == PostingStatus.Rejected && !i.IsInFlight)
         {
-            c.ExecutionFailed($"Refund posting {i.Reference} is {i.Status}: {i.StatusReason}. Retry it under the same reference.", now);
-            await AuditAsync(c, "RefundFailed", ExcessCaseStatus.Executing, null, null, now, c.ResolutionNote, ct);
+            c.ExecutionFailed($"Refund posting {i.Reference} is {i.Status}: {i.StatusReason}. Nothing was refunded; propose the refund again for a fresh approval and posting.", now);
+            await AuditAsync(c, RefundFailedAction, ExcessCaseStatus.Executing, null, null, now, c.ResolutionNote, ct);
             return true;
         }
         return false;
@@ -221,10 +237,17 @@ public class ExcessValueService
         // Check the treatment fits the case before anything is raised.
         var fits = c.CheckTreatment(treatment);
         if (fits.IsFailure) return Result.Failure<ExcessValueCase>(fits.Error);
+        // A refund that failed before is retried under a fresh source, so its new approval carries a new posting.
+        var source = c.Reference;
+        if (treatment == ExcessTreatment.Refund && c.ExcessType == ExcessValueType.Overpayment)
+        {
+            var failed = (await _repo.GetAuditAsync(c.FacilityId, ct)).Count(a => a.EntityId == c.Id && a.Action == RefundFailedAction);
+            source = c.RefundSourceKey(failed);
+        }
 
-        var raised = await _raise.Handle(new CreateApprovalRequestCommand(ActionFor(treatment), c.FacilityId, null, c.Amount,
+        var raised =await _raise.Handle(new CreateApprovalRequestCommand(ActionFor(treatment), c.FacilityId, null, c.Amount,
             $"{treatment} of {c.ExcessType.ToString().ToLowerInvariant()} excess {c.Reference} ({c.Amount:N2} {c.Currency}). {note}".Trim(),
-            userId, userName, null, c.Reference, null, subject, c.CorrelationId, $"XS-{c.Id:N}-{c.Version}"), ct);
+            userId, userName, null, source, null, subject, c.CorrelationId, $"XS-{c.Id:N}-{c.Version}"), ct);
         if (!raised.IsSuccess) return Result.Failure<ExcessValueCase>(raised.Error ?? "The approval request could not be raised.");
 
         // The approval handler saved its own row; read the case again in case that save reset what this context tracked.
@@ -268,8 +291,15 @@ public class ExcessValueService
         if (treatment == ExcessTreatment.Refund && c.ExcessType == ExcessValueType.Overpayment)
         {
             if (c.PostingInstructionId is { } existingId && await _postings.GetAsync(existingId, ct) is { } existing)
-                return Result.Success(c);
-            var draft = new PostingInstructionDraft(FinancialTransactionType.RefundOrExcess, PostingSourceSystem.Crms, c.Reference, facility.Id,
+            {
+                // Already with the orchestrator: follow it. A refund that failed for good reopens the case for a fresh try.
+                if (c.Status == ExcessCaseStatus.Executing && await FollowRefundAsync(facility, c, existing, Now, ct))
+                    await _repo.TrySaveAsync(ct);
+                return c.Status == ExcessCaseStatus.Open
+                    ? Result.Failure<ExcessValueCase>(c.ResolutionNote ?? $"Refund posting {existing.Reference} failed; propose the refund again.")
+                    : Result.Success(c);
+            }
+            var draft = new PostingInstructionDraft(FinancialTransactionType.RefundOrExcess, PostingSourceSystem.Crms, approval.SourceTransactionId ?? c.Reference, facility.Id,
                 facility.FacilityReference, ApprovalProgrammes.Of(facility), facility.BorrowerPartyId, c.Amount, c.Currency, CreditFacility.BankDate(Now),
                 approvalId, approval.Version, Narrative: $"Refund of overpayment {c.Reference}");
             await _repo.TrySaveAsync(ct);

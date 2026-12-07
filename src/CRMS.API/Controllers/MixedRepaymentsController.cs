@@ -26,9 +26,12 @@ public class MixedRepaymentsController : ControllerBase
     private readonly ExecuteExcessTreatmentHandler _execute;
     private readonly SubmitMixedComponentHandler _component;
     private readonly ReserveCashSourceHandler _reserveCash;
+    private readonly RequestReservationReleaseHandler _requestRelease;
+    private readonly ReleaseReservationHandler _release;
 
     public MixedRepaymentsController(GetMixedRepaymentSummaryHandler summary, GetMixedRepaymentAuditHandler audit, ProposeExcessTreatmentHandler propose,
-        ExecuteExcessTreatmentHandler execute, SubmitMixedComponentHandler component, ReserveCashSourceHandler reserveCash)
+        ExecuteExcessTreatmentHandler execute, SubmitMixedComponentHandler component, ReserveCashSourceHandler reserveCash,
+        RequestReservationReleaseHandler requestRelease, ReleaseReservationHandler release)
     {
         _summary = summary;
         _audit = audit;
@@ -36,6 +39,8 @@ public class MixedRepaymentsController : ControllerBase
         _execute = execute;
         _component = component;
         _reserveCash = reserveCash;
+        _requestRelease = requestRelease;
+        _release = release;
     }
 
     /// <summary>How a loan is being repaid, by cash and by grain.</summary>
@@ -103,6 +108,39 @@ public class MixedRepaymentsController : ControllerBase
         return r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
     }
 
+    /// <summary>Ask for an unposted reservation to be released.</summary>
+    /// <remarks>
+    /// Raises a "Releasing a repayment reservation" approval request (FC maker and FC checker by default) for a reservation
+    /// that will never be posted (the source was cancelled or returned, or it no longer fits after a teller payment). The
+    /// asker can never approve it. Refused while its posting is in flight or unknown: that waits for core banking's answer.
+    /// Disbursement officer, FC maker, IC maker or GM Finance.
+    /// </remarks>
+    [HttpPost("reservations/{reservationId:guid}/release-request")]
+    [ProducesResponseType(typeof(ReservationReleaseRequestDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> RequestRelease(Guid facilityId, Guid reservationId, [FromBody] ReservationReleaseRequest body, CancellationToken ct)
+    {
+        if (Who() is not { } user) return Unauthorized(Err("Sign in again."));
+        var r = await _requestRelease.Handle(new RequestReservationReleaseCommand(reservationId, body.Reason, user.Id, user.Name, facilityId), ct);
+        return r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
+    }
+
+    /// <summary>Release a reservation under its completed approval.</summary>
+    /// <remarks>
+    /// Gives back the room the reservation held on the loan, once every stage of its release approval is complete. The
+    /// approval is checked afresh and used once. Any stale or over-cap reminder the release cures clears at once.
+    /// </remarks>
+    [HttpPost("reservations/{reservationId:guid}/release")]
+    [ProducesResponseType(typeof(MixedRepaymentSourceDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Release(Guid facilityId, Guid reservationId, [FromBody] ReservationReleaseApproval body, CancellationToken ct)
+    {
+        if (Who() is not { } user) return Unauthorized(Err("Sign in again."));
+        var r = await _release.Handle(new ReleaseReservationCommand(reservationId, body.ApprovalRequestId, body.ApprovalVersion, user.Id, user.Name,
+            facilityId), ct);
+        return r.IsSuccess ? Ok(r.Data) : BadRequest(Err(r.Error!));
+    }
+
     /// <summary>Propose what is done with an excess.</summary>
     /// <remarks>
     /// Raises the approval request (a refund as Refund, anything else as Excess-value resolution; all four stages by
@@ -156,3 +194,9 @@ public record ExcessExecutionRequest(string? CarriedOutReference);
 
 /// <summary>A verified cash credit to reserve: the statement line's id, the bank's reference, the amount and currency.</summary>
 public record CashReservationRequest(string SourceKey, decimal Amount, string? Currency, string BankReference, string? BorrowerId = null);
+
+/// <summary>Why an unposted reservation is to be released (the source was cancelled, returned or no longer fits).</summary>
+public record ReservationReleaseRequest(string Reason);
+
+/// <summary>The completed release approval a reservation is released under.</summary>
+public record ReservationReleaseApproval(Guid ApprovalRequestId, int ApprovalVersion);
