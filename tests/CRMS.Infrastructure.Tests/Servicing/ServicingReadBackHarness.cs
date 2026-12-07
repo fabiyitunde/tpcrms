@@ -29,8 +29,12 @@ internal sealed class UnreachableCoreBanking(IFineractDirectService inner) : IFi
         Down ? Task.FromResult(Result.Failure<FineractLoanWithTransactions>("Core banking did not answer in time."))
              : inner.GetLoanWithTransactionsAsync(loanId, ct);
 
+    /// <summary>Only the standing-instruction history fails; the loan still reads.</summary>
+    public bool HistoryDown { get; set; }
+
     public Task<Result<IReadOnlyList<FineractStandingInstructionRun>>> GetStandingInstructionHistoryAsync(StandingInstructionHistoryQuery q, CancellationToken ct = default) =>
-        inner.GetStandingInstructionHistoryAsync(q, ct);
+        HistoryDown ? Task.FromResult(Result.Failure<IReadOnlyList<FineractStandingInstructionRun>>("Core banking did not answer in time."))
+                    : inner.GetStandingInstructionHistoryAsync(q, ct);
 
     public Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(ScheduleCalculationRequest r, CancellationToken ct = default) => inner.CalculateRepaymentScheduleAsync(r, ct);
     public Task<Result<ClientAccountSummary>> GetClientAccountsAsync(long clientId, CancellationToken ct = default) => inner.GetClientAccountsAsync(clientId, ct);

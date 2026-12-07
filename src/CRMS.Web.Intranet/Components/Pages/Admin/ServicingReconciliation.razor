@@ -1,5 +1,6 @@
 @page "/admin/servicing-reconciliation"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager")]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager,GMFinance")]
+@implements IDisposable
 @inject ApplicationService AppService
 @inject AuthService AuthService
 @using CRMS.Application.Servicing
@@ -10,14 +11,14 @@
 <div class="page-header">
     <div>
         <h1 class="page-title">Servicing Reconciliation</h1>
-        <p class="page-subtitle">Each night every booked loan is read back from core banking and compared with the CRMS's record. Differences are held here for a person; nothing is adjusted.</p>
+        <p class="page-subtitle">Each night every booked loan is read back from core banking and compared with the CRMS's record. Differences are held here for a person; nothing is adjusted. A risk manager or GM Finance can close a difference: one proposes it with a note, a second person confirms it.</p>
     </div>
     @if (IsAdmin)
     {
-        <button class="btn btn-primary" @onclick="RunNowAsync" disabled="@(loading || running || overview?.ReconciliationSwitchOn != true)"
+        <button class="btn btn-primary" @onclick="RunNowAsync" disabled="@(loading || starting || RunInProgress || overview?.ReconciliationSwitchOn != true)"
                 title="@(overview?.ReconciliationSwitchOn == true ? "Read every booked loan back now" : "Switched off in Financial Controls")">
             <span class="material-symbols-outlined" style="font-size: 18px; vertical-align: middle;">sync</span>
-            @(running ? "Running…" : "Run now")
+            @(RunInProgress || starting ? "Running…" : "Run now")
         </button>
     }
 </div>
@@ -27,7 +28,7 @@
     <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
 }
 
-@if (loading)
+@if (loading && overview is null)
 {
     <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
 }
@@ -56,7 +57,7 @@ else
             {
                 <div class="table-wrapper">
                     <table class="table sr-table">
-                        <thead><tr><th>Facility</th><th>Difference</th><th>Severity</th><th>CRMS</th><th>Core banking</th><th>Owner</th><th>First seen</th><th>Last seen</th></tr></thead>
+                        <thead><tr><th>Facility</th><th>Difference</th><th>Severity</th><th>CRMS</th><th>Core banking</th><th>Owner</th><th>First seen</th><th>Last seen</th><th>Resolution</th></tr></thead>
                         <tbody>
                             @foreach (var x in overview.OpenExceptions)
                             {
@@ -69,6 +70,50 @@ else
                                     <td>@x.Owner</td>
                                     <td>@x.FirstSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
                                     <td>@x.LastSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") (@x.Occurrences×)</td>
+                                    <td class="sr-resolve">
+                                        @if (x.HasPendingResolution)
+                                        {
+                                            <div class="sr-note">
+                                                <strong>Proposed by @x.ResolutionRequestedBy</strong>
+                                                @if (x.ResolutionRequestedAt is { } at)
+                                                {
+                                                    <span class="sr-muted"> on @at.ToLocalTime().ToString("dd MMM yyyy HH:mm")</span>
+                                                }
+                                                <div>@x.ResolutionNote</div>
+                                            </div>
+                                            @if (CanResolve && x.ResolutionRequestedByUserId != CurrentUserId)
+                                            {
+                                                @if (decidingId == x.Id)
+                                                {
+                                                    <textarea class="form-control mb-1" rows="2" placeholder="Note (needed to reject)" @bind="decisionNote"></textarea>
+                                                    <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => ConfirmAsync(x.Id)">Confirm</button>
+                                                    <button class="btn btn-sm btn-danger" disabled="@(busy || string.IsNullOrWhiteSpace(decisionNote))" @onclick="() => RejectAsync(x.Id)">Reject</button>
+                                                    <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="Cancel">Cancel</button>
+                                                }
+                                                else
+                                                {
+                                                    <button class="btn btn-sm btn-secondary" @onclick="() => StartDecision(x.Id)">Confirm or reject</button>
+                                                }
+                                            }
+                                            else if (x.ResolutionRequestedByUserId == CurrentUserId)
+                                            {
+                                                <div class="sr-muted">Waiting for a second person.</div>
+                                            }
+                                        }
+                                        else if (CanResolve)
+                                        {
+                                            @if (proposingId == x.Id)
+                                            {
+                                                <textarea class="form-control mb-1" rows="2" placeholder="What was found and what was done" @bind="proposalNote"></textarea>
+                                                <button class="btn btn-sm btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(proposalNote))" @onclick="() => ProposeAsync(x.Id)">Propose resolution</button>
+                                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="Cancel">Cancel</button>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-sm btn-secondary" @onclick="() => StartProposal(x.Id)">Resolve…</button>
+                                            }
+                                        }
+                                    </td>
                                 </tr>
                             }
                         </tbody>
@@ -117,23 +162,46 @@ else
     </div>
 }
 
+
 <style>
     .sr-muted { color: var(--text-secondary); font-size: 0.85rem; }
     .sr-table { font-size: 0.82rem; }
     .sr-table .r { text-align: right; }
     .sr-mono { font-family: monospace; }
+    .sr-resolve { min-width: 220px; }
+    .sr-note { margin-bottom: 4px; white-space: pre-wrap; }
 </style>
 
 @code {
+    private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(5);
+
     private ServicingReconciliationOverviewDto? overview;
     private bool loading = true;
-    private bool running;
+    private bool starting;
+    private bool busy;
     private string? message;
     private bool messageOk;
+    private Guid? proposingId;
+    private Guid? decidingId;
+    private string? proposalNote;
+    private string? decisionNote;
+    private CancellationTokenSource? pollCts;
 
     private bool IsAdmin => AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false;
+    private bool CanResolve => AuthService.CurrentUser?.HasAnyRole("RiskManager", "GMFinance") ?? false;
+    private Guid? CurrentUserId => AuthService.CurrentUser?.Id;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    /// <summary>A run is going: one this server started, or any run the list shows as Running.</summary>
+    private bool RunInProgress =>
+        AppService.IsServicingReconciliationRunningHere()
+        || overview?.Runs.Any(r => r.Status == ServicingReconciliationRunStatus.Running) == true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (RunInProgress)
+            StartPolling();
+    }
 
     private async Task LoadAsync()
     {
@@ -144,12 +212,98 @@ else
 
     private async Task RunNowAsync()
     {
-        running = true;
+        starting = true;
         message = null;
         var result = await AppService.RunServicingReconciliationNowAsync();
         messageOk = result.Success;
         message = result.Success ? result.Message : result.Error;
-        running = false;
+        starting = false;
         await LoadAsync();
+        if (result.Success || RunInProgress)
+            StartPolling();
+    }
+
+    /// <summary>Reloads the page's figures every few seconds while a run is going, so the run's row and
+    /// the differences it finds appear without a refresh. Stops once nothing is running.</summary>
+    private void StartPolling()
+    {
+        if (pollCts is not null) return;
+        pollCts = new CancellationTokenSource();
+        var token = pollCts.Token;
+        _ = InvokeAsync(async () =>
+        {
+            using var timer = new PeriodicTimer(PollEvery);
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token))
+                {
+                    await LoadAsync();
+                    StateHasChanged();
+                    if (!RunInProgress)
+                        break;
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                var cts = pollCts;
+                pollCts = null;
+                cts?.Dispose();
+            }
+        });
+    }
+
+    private void StartProposal(Guid id)
+    {
+        proposingId = id;
+        decidingId = null;
+        proposalNote = null;
+    }
+
+    private void StartDecision(Guid id)
+    {
+        decidingId = id;
+        proposingId = null;
+        decisionNote = null;
+    }
+
+    private void Cancel()
+    {
+        proposingId = null;
+        decidingId = null;
+        proposalNote = null;
+        decisionNote = null;
+    }
+
+    private Task ProposeAsync(Guid id) =>
+        ActAsync(() => AppService.RequestServicingExceptionResolveAsync(id, proposalNote ?? ""),
+            "Resolution proposed. A second person must confirm it before the difference is closed.");
+
+    private Task ConfirmAsync(Guid id) =>
+        ActAsync(() => AppService.ConfirmServicingExceptionResolveAsync(id, decisionNote),
+            "Resolution confirmed. The difference is closed; no balance was changed.");
+
+    private Task RejectAsync(Guid id) =>
+        ActAsync(() => AppService.RejectServicingExceptionResolveAsync(id, decisionNote ?? ""),
+            "Resolution rejected. The difference stays open.");
+
+    private async Task ActAsync(Func<Task<ApiResponse>> act, string done)
+    {
+        busy = true;
+        message = null;
+        var result = await act();
+        messageOk = result.Success;
+        message = result.Success ? done : result.Error;
+        busy = false;
+        if (result.Success)
+            Cancel();
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        var cts = pollCts;
+        pollCts = null;
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
     }
 }

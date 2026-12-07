@@ -32,10 +32,17 @@ public static class ServicingReconciliationRules
     /// <summary>Types worked out afresh on every read: when a later read no longer finds one, its open
     /// exception is marked cleared. The others are about history and wait for a person.</summary>
     public static bool ClearsItself(ServicingExceptionType type) =>
-        type is not (ServicingExceptionType.TransactionMissingFromCoreBanking or ServicingExceptionType.ReversalWithdrawn);
+        type is not (ServicingExceptionType.TransactionMissingFromCoreBanking or ServicingExceptionType.ReversalWithdrawn
+            // A debit is read from the standing-instruction history once, from the last day read on: a
+            // later read not seeing it again says nothing about whether it was put right.
+            or ServicingExceptionType.DebitWithoutLoanPosting);
 
+    /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
+    /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history
+    /// was not read.</param>
     public static List<ServicingFinding> Compare(
-        CreditFacility facility, FineractLoanWithTransactions read, IReadOnlyList<LoanFinancialEvent> events, LoanEventLedgerChanges ledger)
+        CreditFacility facility, FineractLoanWithTransactions read, IReadOnlyList<LoanFinancialEvent> events, LoanEventLedgerChanges ledger,
+        IReadOnlyList<FineractStandingInstructionRun>? successfulDebits = null)
     {
         var findings = new List<ServicingFinding>();
         var loan = read.Loan;
@@ -51,13 +58,19 @@ public static class ServicingReconciliationRules
             findings.Add(new(ServicingExceptionType.BookedPrincipalMismatch, ServicingExceptionSeverity.Medium,
                 Money(booked), Money(loan.Principal), "The principal the CRMS recorded at booking differs from the loan's principal in core banking."));
 
-        var disbursedInCbs = loan.SummaryReported ? s.PrincipalDisbursed : 0m;
-        if (facility.DrawnPrincipal is { } drawn && drawn != disbursedInCbs)
-            findings.Add(new(ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High,
-                Money(drawn), Money(disbursedInCbs), "The principal the CRMS recorded as drawn differs from what core banking disbursed."));
-        else if (facility.DrawnPrincipal is null && disbursedInCbs > 0)
-            findings.Add(new(ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High,
-                "nothing drawn", Money(disbursedInCbs), "Core banking has disbursed a loan the CRMS records as not drawn."));
+        // Without a summary core banking has not said what it disbursed: that figure is unknown, not zero,
+        // so the CRMS's drawn principal is not compared with anything. The status comparison below still
+        // catches a loan the CRMS records as disbursed that core banking has not disbursed.
+        if (loan.SummaryReported)
+        {
+            var disbursedInCbs = s.PrincipalDisbursed;
+            if (facility.DrawnPrincipal is { } drawn && drawn != disbursedInCbs)
+                findings.Add(new(ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High,
+                    Money(drawn), Money(disbursedInCbs), "The principal the CRMS recorded as drawn differs from what core banking disbursed."));
+            else if (facility.DrawnPrincipal is null && disbursedInCbs > 0)
+                findings.Add(new(ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High,
+                    "nothing drawn", Money(disbursedInCbs), "Core banking has disbursed a loan the CRMS records as not drawn."));
+        }
 
         var statusFinding = CompareStatus(facility, loan.StatusCode, loan.Status);
         if (statusFinding is not null)
@@ -93,8 +106,44 @@ public static class ServicingReconciliationRules
                 $"transaction {id} reversed", "not reversed",
                 $"Core banking shows transaction {id} as live, but the CRMS recorded it as reversed. The reversal was kept."));
 
+        if (successfulDebits is { Count: > 0 })
+            findings.AddRange(DebitsWithoutLoanPosting(successfulDebits, events));
+
         return findings;
     }
+
+    /// <summary>
+    /// The three-way check, read side (CRMS-LR-010 CS-RECON3): each nightly debit core banking reports as
+    /// taken from the borrower's account must have a live loan repayment in core banking for the same
+    /// day and amount. Each repayment answers for one debit only. A debit with none is a finding: the
+    /// money left the account but did not reach the loan.
+    /// </summary>
+    public static List<ServicingFinding> DebitsWithoutLoanPosting(
+        IEnumerable<FineractStandingInstructionRun> successfulDebits, IEnumerable<LoanFinancialEvent> events)
+    {
+        var unmatched = events
+            .Where(e => e.Revision == 0 && !e.IsReversed && FineractLoanTransaction.IsPaymentType(e.CbsTypeId))
+            .ToList();
+        var findings = new List<ServicingFinding>();
+        foreach (var run in successfulDebits.Where(r => r.Succeeded && r.ExecutionDate is not null)
+                     .OrderBy(r => r.ExecutionDate).ThenBy(r => r.StandingInstructionId))
+        {
+            var match = unmatched.FirstOrDefault(e => e.ValueDate == run.ExecutionDate && e.Amount == run.Amount);
+            if (match is not null)
+            {
+                unmatched.Remove(match);
+                continue;
+            }
+            findings.Add(new(ServicingExceptionType.DebitWithoutLoanPosting, ServicingExceptionSeverity.High,
+                $"loan repayment of {Money(run.Amount)} on {run.ExecutionDate:yyyy-MM-dd}", "no loan repayment",
+                $"Standing instruction {run.StandingInstructionId} debited {Money(run.Amount)} from account {Last4(run.FromAccountNo)} " +
+                $"on {run.ExecutionDate:dd MMM yyyy}, but core banking holds no live loan repayment for that day and amount."));
+        }
+        return findings;
+    }
+
+    private static string Last4(string? account) =>
+        string.IsNullOrWhiteSpace(account) ? "(not given)" : CreditFacility.Mask(account)!;
 
     public static ServicingFinding? CompareStatus(CreditFacility facility, int cbsStatusCode, string cbsStatus)
     {

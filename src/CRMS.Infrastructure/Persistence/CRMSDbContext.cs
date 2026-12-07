@@ -225,6 +225,8 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<SV.ServicingReconciliationRun> ServicingReconciliationRuns => Set<SV.ServicingReconciliationRun>();
     public DbSet<SV.ServicingReconciliationException> ServicingReconciliationExceptions => Set<SV.ServicingReconciliationException>();
     public DbSet<SV.ServicingPortalEvent> ServicingPortalEvents => Set<SV.ServicingPortalEvent>();
+    // A resolution step is appended to an exception already loaded, so it does need the flip below.
+    public DbSet<SV.ServicingExceptionResolutionStep> ServicingExceptionResolutionSteps => Set<SV.ServicingExceptionResolutionStep>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -484,6 +486,14 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             var existsInDb = await FacilityBookingAttempts.AnyAsync(a => a.Id == entry.Entity.Id, cancellationToken);
             if (!existsInDb)
                 entry.State = EntityState.Added;
+        }
+
+        // A reconciliation exception's resolution steps are appended to a loaded exception and never
+        // edited afterwards.
+        foreach (var entry in ChangeTracker.Entries<SV.ServicingExceptionResolutionStep>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
         }
 
         return await base.SaveChangesAsync(cancellationToken);

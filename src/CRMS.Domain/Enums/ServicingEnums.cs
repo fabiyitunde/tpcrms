@@ -146,6 +146,9 @@ public enum ServicingExceptionType
     TransactionMissingFromCoreBanking,
     ReversalWithdrawn,
     LoanOverpaid,
+    /// <summary>Core banking's nightly debit took money from the borrower's account for the loan, but
+    /// core banking holds no loan repayment for it (CRMS-LR-010 CS-RECON3).</summary>
+    DebitWithoutLoanPosting,
 }
 
 public enum ServicingExceptionSeverity
@@ -162,6 +165,18 @@ public enum ServicingExceptionStatus
     Open,
     Cleared,
     Resolved,
+}
+
+/// <summary>One step in closing an exception by hand (CRMS-LR-006 L6-EXC). One person proposes a
+/// resolution and a different person confirms or rejects it. The read-back adds a row when it
+/// supersedes a proposal (the figures moved) or clears the exception itself.</summary>
+public enum ServicingExceptionResolutionAction
+{
+    Requested,
+    Confirmed,
+    Rejected,
+    Superseded,
+    Cleared,
 }
 
 /// <summary>The independent version streams of portal updates (LR-006 L6-ORDER).</summary>

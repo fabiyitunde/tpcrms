@@ -1065,6 +1065,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.ILoanServicingSync, Application.Servicing.LoanServicingSync>();
         services.AddScoped<Application.Servicing.ServicingReconciliationJob>();
         services.AddScoped<Application.Servicing.RunServicingReconciliationHandler>();
+        // A manual run is handed to the background, one at a time per server (singleton guard).
+        services.AddSingleton<Application.Servicing.IServicingReconciliationLauncher, BackgroundServices.ServicingReconciliationLauncher>();
+        // Closing a reconciliation exception by hand: proposed by one person, confirmed or rejected by another.
+        services.AddScoped<Application.Servicing.RequestServicingExceptionResolveHandler>();
+        services.AddScoped<Application.Servicing.ConfirmServicingExceptionResolveHandler>();
+        services.AddScoped<Application.Servicing.RejectServicingExceptionResolveHandler>();
         services.AddScoped<Application.Servicing.GetRepaymentsViewHandler>();
         services.AddScoped<Application.Servicing.RefreshFacilityFromCoreBankingHandler>();
         services.AddScoped<Application.Servicing.GetServicingReconciliationOverviewHandler>();
@@ -1074,6 +1080,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetPortalScheduleHistoryHandler>();
         services.AddScoped<Application.Servicing.GetPortalBalanceHandler>();
         services.AddScoped<Application.Servicing.GetPortalRepaymentsHandler>();
+        services.AddScoped<Application.Servicing.GetPortalRepaymentAllocationHandler>();
+        services.AddScoped<Application.Servicing.GetPortalReconciliationHandler>();
         services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
 
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx
