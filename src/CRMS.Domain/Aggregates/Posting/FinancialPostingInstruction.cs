@@ -222,7 +222,8 @@ public class FinancialPostingInstruction : AggregateRoot
     {
         if (Status != PostingStatus.Draft)
             return Result.Failure($"Only a draft can be approved for posting; this one is {Status}.");
-        if (mapping.TransactionType != TransactionType || mapping.Status != PostingAccountMappingStatus.Active)
+        if (mapping.TransactionType != FinancialTransactionTypes.MappingTypeFor(TransactionType, Component)
+            || mapping.Status != PostingAccountMappingStatus.Active)
             return Result.Failure("The account mapping is not the active one for this transaction type.");
         ApprovalStatus = PostingApprovalStatus.Verified;
         ApprovalPolicyVersion = matrixVersion;

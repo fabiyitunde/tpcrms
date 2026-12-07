@@ -62,6 +62,34 @@ public class MixedRepaymentTests
     }
 
     [Fact]
+    public async Task MIX_002_a_grain_component_posts_with_the_GMP_offset_payment_type_and_the_portal_is_told_grain()
+    {
+        var h = await MixedHarness.StartAsync();
+        var (_, _, cash) = await ReserveAndPostAsync(h, ReservationChannel.Cash, "BANK-PT", 500_000m);
+        var (_, _, grain) = await ReserveAndPostAsync(h, ReservationChannel.Grain, "ALLOC-PT", 2_000_000m);
+        await h.ReconcileLoanAsync();
+
+        // Each channel posts with its own mapping: grain with the grain offset's (GMP offset), cash with FT-004's.
+        Assert.Equal(SimPaymentType.GmpOffset.Id, grain.CbsPaymentTypeId);
+        Assert.Equal(SimPaymentType.Cash.Id, cash.CbsPaymentTypeId);
+        var txns = h.Sim.TransactionsOf(h.P.Loan.Id);
+        Assert.Equal(SimPaymentType.GmpOffset.Id, txns.Single(t => t.ExternalId == grain.IdempotencyKey).PaymentType!.Id);
+        Assert.Equal(SimPaymentType.Cash.Id, txns.Single(t => t.ExternalId == cash.IdempotencyKey).PaymentType!.Id);
+
+        // The mirror and the portal see grain as grain.
+        await using (var db = h.Ctx())
+        {
+            var ev = db.LoanFinancialEvents.Single(e => e.FacilityId == h.FacilityId && e.ExternalId == grain.IdempotencyKey && e.Revision == 0);
+            Assert.Equal(RepaymentChannel.GrainOffset, ev.Channel);
+        }
+        var confirmed = (await h.PortalEventsAsync()).Where(e => e.EventType == RhshfCallbackEventType.RepaymentConfirmed)
+            .Select(e => System.Text.Json.JsonDocument.Parse(e.PayloadJson).RootElement.GetProperty("repayment"))
+            .Single(r => r.GetProperty("externalId").GetString() == grain.IdempotencyKey);
+        Assert.Equal("GRAIN", confirmed.GetProperty("source").GetString());
+        Assert.Equal("GRAIN_OFFSET", confirmed.GetProperty("channel").GetString());
+    }
+
+    [Fact]
     public async Task MIX_003_and_MIX_R001_mixed_cash_and_grain_end_in_one_reconciled_balance_core_banking_holds()
     {
         var h = await MixedHarness.StartAsync();

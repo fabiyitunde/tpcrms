@@ -92,4 +92,13 @@ public static class FinancialTransactionTypes
         type != FinancialTransactionType.MixedRepayment || component is null
             ? Of(type).ApprovalActions
             : component == PostingComponent.Grain ? [ApprovalActionType.GrainOffset] : CashApprovals;
+
+    /// <summary>
+    /// Whose approved account mapping a posting is sent with: its own type's, except a mixed component's grain part, which is
+    /// a grain offset in core banking and posts with the grain offset's mapping (FT-003: the "GMP offset" payment type, and
+    /// with it core banking's grain accounting rule), so the read-back and the portal see it as grain, never as cash. A
+    /// mixed component's cash part keeps FT-004's own mapping.
+    /// </summary>
+    public static FinancialTransactionType MappingTypeFor(FinancialTransactionType type, PostingComponent? component) =>
+        type == FinancialTransactionType.MixedRepayment && component == PostingComponent.Grain ? FinancialTransactionType.GrainOffset : type;
 }

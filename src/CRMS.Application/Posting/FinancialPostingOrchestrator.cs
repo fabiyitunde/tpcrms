@@ -107,7 +107,7 @@ public class FinancialPostingOrchestrator
             return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised while {string.Join(", ", switchesOff)} is off.");
 
         var approval = await _approvals.GetRequestAsync(i.ApprovalRequestId!.Value, ct);
-        var mapping = facility is null ? null : await _postings.GetActiveMappingAsync(i.TransactionType, ApprovalProgrammes.Of(facility), ct);
+        var mapping = facility is null ? null : await _postings.GetActiveMappingAsync(FinancialTransactionTypes.MappingTypeFor(i.TransactionType, i.Component), ApprovalProgrammes.Of(facility), ct);
         var problems = PostingReadiness.Static(i, facility, approval, mapping);
         if (problems.Count > 0)
             return Result.Failure<FinancialPostingInstruction>(string.Join(" ", problems));
@@ -172,7 +172,7 @@ public class FinancialPostingOrchestrator
         if (!verdict.IsEligible)
             return await BlockAsync(i, facility, $"The approval no longer allows it ({verdict.Outcome}): {string.Join(" ", verdict.Problems)}", ct, approvalRefused: true);
 
-        var mapping = await _postings.GetActiveMappingAsync(i.TransactionType, ApprovalProgrammes.Of(facility), ct);
+        var mapping = await _postings.GetActiveMappingAsync(FinancialTransactionTypes.MappingTypeFor(i.TransactionType, i.Component), ApprovalProgrammes.Of(facility), ct);
         var problems = PostingReadiness.Static(i, facility, approval, mapping);
         var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
         if (read.IsFailure)
