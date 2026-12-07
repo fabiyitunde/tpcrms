@@ -1174,6 +1174,26 @@ public static class DependencyInjection
         services.AddScoped<Application.Posting.GetPostableApprovalsHandler>();
         services.AddHostedService<BackgroundServices.PostingWorkerBackgroundService>();
 
+        // Mixed cash and grain repayment (CRMS-LR-011, CRMSQA#15): the per-loan reservation every channel shares, the
+        // coordination that follows each reservation through the orchestrator (also the orchestrator's last check before a
+        // send and the read-back's settlement gate), excess value with two-person treatments and refunds, the staff and
+        // portal reads, and the coordination worker. All inert until MixedRepaymentEnabled is on (off).
+        services.AddScoped<IRepaymentReservationRepository, Persistence.Repositories.Servicing.RepaymentReservationRepository>();
+        services.AddScoped<Application.Servicing.Mixed.MixedRepaymentEvents>();
+        services.AddScoped<Application.Servicing.Mixed.RepaymentReservationService>();
+        services.AddScoped<Application.Servicing.Mixed.MixedRepaymentCoordinator>();
+        services.AddScoped<Application.Posting.IRepaymentCoordination>(sp => sp.GetRequiredService<Application.Servicing.Mixed.MixedRepaymentCoordinator>());
+        services.AddScoped<Application.Servicing.IFacilitySettlementGate>(sp => sp.GetRequiredService<Application.Servicing.Mixed.MixedRepaymentCoordinator>());
+        services.AddScoped<Application.Servicing.Mixed.ExcessValueService>();
+        services.AddScoped<Application.Servicing.Mixed.MixedRepaymentSummaryBuilder>();
+        services.AddScoped<Application.Servicing.Mixed.GetMixedRepaymentSummaryHandler>();
+        services.AddScoped<Application.Servicing.Mixed.GetMixedRepaymentAuditHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ProposeExcessTreatmentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ExecuteExcessTreatmentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.SubmitMixedComponentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.GetPortalMixedRepaymentHandler>();
+        services.AddHostedService<BackgroundServices.MixedRepaymentBackgroundService>();
+
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.
         // Everything users or the portal see is behind ScheduleVersionsEnabled and IndicativePreviewMarking (off).
