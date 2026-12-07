@@ -257,6 +257,9 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
   so it is now Unknown for postings as well as drawdowns. When the database's message does not name the key, the same
   code swallows the error and the request fails later with no clear code, which is also Unknown. The simulator now
   answers a duplicate disbursement the same way.
+- LR-012 (MC-024): a booking retry and a drawdown resend pass their own claim key to the approval gate, as postings
+  do, so a retry of the same instruction is not a second use but is still held while the loan has an open
+  reconciliation difference.
 
 #### Wave B: LR-004 schedules (lr/schedules)
 
@@ -1327,7 +1330,7 @@ the orchestrator's own calling of it is LR-013's.
 | MC-021 | Cross-programme access denied | Both | B | `ApprovalEngine` | ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24 | Partial: CRMS half passes; portal half not evidenced |
 | MC-022 | Reversal without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_022_reversal_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; the orchestrator posts a reversal only on a Reversal approval (PostingTransactionTypeTests.FT_007_..., ce4f7ac4) |
 | MC-023 | Refund without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_023_refund_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; the orchestrator posts a refund only on a Refund or excess-value approval (PostingTransactionTypeTests.FT_009_..., ce4f7ac4) |
-| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_024_reconciliation_mismatch_holds_the_posting | 21c60b24 | Pass (test) at the gate; the orchestrator holds the send (PostingOrchestratorTests.CBS_017_..., ce4f7ac4) |
+| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_024_reconciliation_mismatch_holds_the_posting | 21c60b24 | Pass (test) at the gate; the orchestrator holds the send (PostingOrchestratorTests.CBS_017_..., ce4f7ac4); a booking retry and a drawdown resend are held too (BookingPendingReconciliationSimTests.MC_024_*, DrawdownTests.MC_024_*) |
 | MC-025 | Historical approval replay: complete audit | CRMS | B | `ApprovalRequestEvent`, `GetApprovalRequestHandler` | ApprovalEngineTests.MC_025_historical_approval_replay_is_complete | 21c60b24 | Pass (test) |
 | MC-026 | Routine automated repayment: policy-based control | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.MC_026_and_ROUTINE_... | 21c60b24 | Pass (test) |
 | MC-027 | Grain repayment approval stage sequence (portal grain facts, CRMS money facts) | Both | B | `ApprovalMatrixVersion`, `ApprovalPolicyController` | ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker, A1_the_portal_reads_the_stages_from_the_one_matrix | 21c60b24, 04c2e17a | Partial: CRMS half passes; portal half not evidenced |

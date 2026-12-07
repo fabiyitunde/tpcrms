@@ -1,6 +1,7 @@
 using System.Net;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace CRMS.Infrastructure.Tests.Booking;
 
@@ -81,6 +82,27 @@ public class BookingPendingReconciliationSimTests
         var approval = (await h.ApprovalAsync(request.ApprovalRequestId!.Value))!;
         Assert.Equal(request.InstructionReference, approval.ExecutionClaimKey);
         Assert.Equal(CreditFacilityStatus.Active, (await h.FacilityAsync())!.Status);
+    }
+
+    [Fact]
+    public async Task MC_024_A_retry_of_the_same_instruction_is_held_while_the_loan_has_an_open_reconciliation_difference()
+    {
+        var (h, _) = await PendingAsync(nameof(MC_024_A_retry_of_the_same_instruction_is_held_while_the_loan_has_an_open_reconciliation_difference));
+        await using (var db = h.Ctx())
+        {
+            var f = await db.CreditFacilities.SingleAsync();
+            db.ServicingReconciliationExceptions.Add(ServicingReconciliationException.Open(f.Id, f.FacilityReference,
+                ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High, "0", "1000", "Core banking shows money the CRMS does not.",
+                null, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        var postsBefore = h.Sim.Calls.Count(c => c.Method == "POST");
+
+        var retried = await h.BookAsync();
+
+        Assert.False(retried.IsSuccess);
+        Assert.Contains("held", retried.Error);
+        Assert.Equal(postsBefore, h.Sim.Calls.Count(c => c.Method == "POST"));
     }
 
     [Fact]

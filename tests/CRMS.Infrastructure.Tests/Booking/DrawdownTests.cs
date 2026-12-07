@@ -303,6 +303,30 @@ public class DrawdownTests
     }
 
     [Fact]
+    public async Task MC_024_Sending_a_failed_drawdown_again_is_held_while_the_loan_has_an_open_reconciliation_difference()
+    {
+        var h = await ProgressiveBookedAsync(nameof(MC_024_Sending_a_failed_drawdown_again_is_held_while_the_loan_has_an_open_reconciliation_difference));
+        var f0 = (await h.FacilityAsync())!;
+        var asked = await AskAsync(h, f0.Id, 350_000_000m);
+        await DecideAsync(h, f0.Id, asked.Data!.Id, approve: true);
+        h.Sim.RejectNext("disburse", System.Net.HttpStatusCode.BadRequest, "The parameter `transactionAmount` is mandatory.");
+        await SendAsync(h, f0.Id, asked.Data.Id);
+        await using (var db = h.Ctx())
+        {
+            db.ServicingReconciliationExceptions.Add(ServicingReconciliationException.Open(f0.Id, f0.FacilityReference,
+                ServicingExceptionType.DrawnPrincipalMismatch, ServicingExceptionSeverity.High, "0", "1000", "Core banking shows money the CRMS does not.",
+                null, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var again = await SendAsync(h, f0.Id, asked.Data.Id);
+
+        Assert.False(again.IsSuccess);
+        Assert.Contains("held", again.Error);
+        Assert.Single(h.Sim.Calls, c => c.Method == "POST" && c.Path.Contains("command=disburse"));
+    }
+
+    [Fact]
     public async Task BK_14_BI_09_BI_10_AC_11_Supplier_commitments_and_unassigned_inputs_create_no_principal()
     {
         var h = await ProgressiveBookedAsync(nameof(BK_14_BI_09_BI_10_AC_11_Supplier_commitments_and_unassigned_inputs_create_no_principal));

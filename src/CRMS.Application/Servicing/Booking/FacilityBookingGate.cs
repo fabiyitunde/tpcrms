@@ -138,10 +138,12 @@ public class FacilityBookingGate : IFacilityBookingGate
         var approval = await _approvals.ReadRequestAsync(approvalId, ct);
         if (approval is null)
             return FacilityBookingGateResult.Refuse("The booking request's approval cannot be found. Nothing has been sent to Core Banking.");
-        var verified = await _approvalGate.VerifyAsync(approvalId, approval.Version, booking.Amount, facility.Id, ApprovalActionType.FacilityBooking, ct);
-        var retryOfSameInstruction = verified.Outcome == ApprovalGateOutcome.AlreadyExecuted
-                                     && approval.ExecutionClaimKey == booking.InstructionReference;
-        if (!verified.IsEligible && !retryOfSameInstruction)
+        // The booking's own instruction reference is passed as the execution key: a retry of the same instruction is
+        // then not a second use, but it still goes through every other check, the reconciliation hold (MC-024) included.
+        var verified = await _approvalGate.VerifyAsync(approvalId, approval.Version, booking.Amount, facility.Id, ApprovalActionType.FacilityBooking, ct,
+            booking.InstructionReference);
+        var retryOfSameInstruction = approval.ExecutionClaimKey == booking.InstructionReference;
+        if (!verified.IsEligible)
             return FacilityBookingGateResult.Refuse(
                 (verified.Outcome == ApprovalGateOutcome.ReconciliationHold
                     ? "The loan is held while its records and core banking disagree: "

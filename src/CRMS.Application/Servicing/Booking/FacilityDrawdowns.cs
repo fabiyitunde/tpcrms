@@ -291,10 +291,15 @@ public class FacilityDrawdownExecution :
         var approval = await _approvals.ReadRequestAsync(approvalId, ct);
         if (approval is null)
             return Fail("The drawdown's approval cannot be found.");
-        var verified = await _approvalGate.VerifyAsync(approvalId, approval.Version, d.Amount, facility.Id, ApprovalActionType.FacilityDrawdown, ct);
-        var again = verified.Outcome == ApprovalGateOutcome.AlreadyExecuted && approval.ExecutionClaimKey == d.ExternalId;
-        if (!verified.IsEligible && !again)
-            return Fail("The drawdown approval does not hold: " + string.Join(" ", verified.Problems));
+        // The drawdown's own reference is the execution key: sending it again is not a second use of the approval, but
+        // it still passes every other check, the reconciliation hold (MC-024) included.
+        var verified = await _approvalGate.VerifyAsync(approvalId, approval.Version, d.Amount, facility.Id, ApprovalActionType.FacilityDrawdown, ct,
+            d.ExternalId);
+        var again = approval.ExecutionClaimKey == d.ExternalId;
+        if (!verified.IsEligible)
+            return Fail((verified.Outcome == ApprovalGateOutcome.ReconciliationHold
+                ? "The loan is held while its records and core banking disagree: "
+                : "The drawdown approval does not hold: ") + string.Join(" ", verified.Problems));
         if (!again)
         {
             var claimed = await _approvalGate.ClaimExecutionAsync(approvalId, approval.Version, d.ExternalId, ct);
