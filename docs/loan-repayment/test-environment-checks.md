@@ -374,3 +374,47 @@ HAVING COUNT(*) > 1;
 ```
 
 Expected: no rows.
+
+## H. Schedule versions: one active version per loan, numbers never reused (CRMS-LR-004 DB-REQ, AM-021, DOD-09)
+
+Needs the Wave B schedule migration applied and **Schedule versions** (`ScheduleVersionsEnabled`) turned on
+for RH-SHF on TEST by two people. Pick a booked RH-SHF case whose loan core banking holds.
+
+1. Officer A opens the case's **Repayments** tab and presses **Read schedule from core banking**; at the same
+   moment, an administrator presses **Run now** on Admin > Servicing Reconciliation. Both read core banking
+   and may both try to record the loan's schedule.
+2. Repeat after a schedule change: officer A asks for one (for example one extra instalment from the last
+   instalment), officer B approves it, and press **Run now** while B's approval is running.
+
+```sql
+-- At most one active version per loan: the unique index on ActiveFacilityKey.
+SELECT FacilityId, COUNT(*) AS Active
+FROM ScheduleVersions
+WHERE Status = 'Active'
+GROUP BY FacilityId
+HAVING COUNT(*) > 1;
+
+-- Version numbers are never reused for a loan.
+SELECT FacilityId, VersionNumber, COUNT(*) AS Copies
+FROM ScheduleVersions
+GROUP BY FacilityId, VersionNumber
+HAVING COUNT(*) > 1;
+
+-- The same lines are never recorded twice for a loan.
+SELECT FacilityId, LinesFingerprint, COUNT(*) AS Copies
+FROM ScheduleVersions
+GROUP BY FacilityId, LinesFingerprint
+HAVING COUNT(*) > 1;
+
+-- Core banking was asked to reschedule once per approved change.
+SELECT a.Reference, a.Status, a.CbsRescheduleRequestId, COUNT(s.Id) AS Steps
+FROM ScheduleAmendmentRequests a
+JOIN ScheduleAmendmentSteps s ON s.ScheduleAmendmentRequestId = a.Id
+GROUP BY a.Id
+ORDER BY a.RequestedAt DESC
+LIMIT 5;
+```
+
+Expected: no rows from the first three queries; the change shows `Applied` with one core banking request id,
+and the loan's versions read 1 `Superseded`, 2 `Active`. In core banking (Loans > the loan > Reschedule
+requests) there is exactly one request carrying the CRMS reference in its comment.
