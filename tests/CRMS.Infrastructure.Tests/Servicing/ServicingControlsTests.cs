@@ -104,6 +104,36 @@ public class ServicingControlsTests
         Assert.Equal(FinancialSwitchNames.All.Count, await fresh.Db.FinancialSwitches.CountAsync());
     }
 
+    /// <summary>Refuses any save that adds the named switch, as the unique name does when another server
+    /// registered it between this one's read and its save.</summary>
+    private sealed class TakenNameInterceptor(string name) : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            if (eventData.Context!.ChangeTracker.Entries<FinancialSwitch>().Any(e => e.State == EntityState.Added && e.Entity.Name == name))
+                throw new DbUpdateException($"Duplicate entry '{name}' for key 'IX_FinancialSwitches_Name'");
+            return base.SavingChangesAsync(eventData, result, ct);
+        }
+    }
+
+    [Fact]
+    public async Task Seeder_carries_on_when_another_server_registered_a_switch_a_moment_before()
+    {
+        var taken = FinancialSwitchNames.FacilityExposureCheckAtBooking;
+        await using var db = new CRMSDbContext(new DbContextOptionsBuilder<CRMSDbContext>()
+            .UseInMemoryDatabase("Servicing_" + Guid.NewGuid()).AddInterceptors(new TakenNameInterceptor(taken)).Options);
+
+        await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance);
+
+        var names = await db.FinancialSwitches.Select(s => s.Name).ToListAsync();
+        Assert.Equal(FinancialSwitchNames.All.Count - 1, names.Count);
+        Assert.DoesNotContain(taken, names);
+        Assert.Equal(ServicingPolicyKeys.All.Count, await db.ServicingPolicyVersions.CountAsync());
+        Assert.DoesNotContain(db.ChangeTracker.Entries(), e => e.State == EntityState.Added);
+    }
+
     [Fact]
     public async Task A_switch_read_for_the_whole_environment_cannot_be_limited_to_a_programme()
     {

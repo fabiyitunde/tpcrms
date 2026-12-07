@@ -9,6 +9,11 @@ namespace CRMS.Infrastructure.Persistence;
 /// is missing and touches nothing that exists: a switch is registered off and only ever changed by two
 /// people afterwards, and a policy key starts at version 1 with the agreed default. Safe to run on
 /// every start-up, in every environment.
+/// <para>
+/// The intranet and the API start together and both run this. When the other one registers a row
+/// between this one's read and its save, the unique name (or key and version) refuses the second
+/// insert; that row is then left to the one already saved and the rest are still added.
+/// </para>
 /// </summary>
 public static class ServicingControlsSeeder
 {
@@ -16,11 +21,13 @@ public static class ServicingControlsSeeder
     {
         var existingSwitches = await context.FinancialSwitches.Select(s => s.Name).ToListAsync(ct);
         var missingSwitches = FinancialSwitchNames.All.Where(d => !existingSwitches.Contains(d.Name)).ToList();
+        var added = new List<object>();
         foreach (var def in missingSwitches)
         {
             var sw = FinancialSwitch.Register(def.Name, def.Description, def.DeactivationProcedure);
             sw.SetAuditInfo("System Seeder", isNew: true);
             context.FinancialSwitches.Add(sw);
+            added.Add(sw);
         }
 
         var existingKeys = await context.ServicingPolicyVersions.Select(v => v.Key).Distinct().ToListAsync(ct);
@@ -28,15 +35,66 @@ public static class ServicingControlsSeeder
         // Effective from the start of today, so the defaults are in force the moment they are added.
         var effectiveFrom = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
         foreach (var def in missingKeys)
-            context.ServicingPolicyVersions.Add(ServicingPolicyVersion.SeedDefault(def.Key, def.DefaultJson, effectiveFrom));
+        {
+            var policy = ServicingPolicyVersion.SeedDefault(def.Key, def.DefaultJson, effectiveFrom);
+            context.ServicingPolicyVersions.Add(policy);
+            added.Add(policy);
+        }
 
-        if (missingSwitches.Count == 0 && missingKeys.Count == 0)
+        if (added.Count == 0)
             return;
 
-        await context.SaveChangesAsync(ct);
-        if (missingSwitches.Count > 0)
-            logger.LogInformation("Registered financial switch(es), all off: {Names}.", string.Join(", ", missingSwitches.Select(d => d.Name)));
-        if (missingKeys.Count > 0)
-            logger.LogInformation("Seeded servicing policy default(s): {Keys}.", string.Join(", ", missingKeys.Select(d => d.Key)));
+        var saved = await SaveEachToleratingDuplicatesAsync(context, added, logger, ct);
+        var switchesAdded = missingSwitches.Where(d => saved.OfType<FinancialSwitch>().Any(s => s.Name == d.Name)).ToList();
+        var keysAdded = missingKeys.Where(d => saved.OfType<ServicingPolicyVersion>().Any(v => v.Key == d.Key)).ToList();
+        if (switchesAdded.Count > 0)
+            logger.LogInformation("Registered financial switch(es), all off: {Names}.", string.Join(", ", switchesAdded.Select(d => d.Name)));
+        if (keysAdded.Count > 0)
+            logger.LogInformation("Seeded servicing policy default(s): {Keys}.", string.Join(", ", keysAdded.Select(d => d.Key)));
     }
+
+    /// <summary>Saves the new rows together; when that is refused (another server added one of them a
+    /// moment ago), saves them one at a time and drops each one refused. Returns the rows saved.</summary>
+    private static async Task<List<object>> SaveEachToleratingDuplicatesAsync(
+        CRMSDbContext context, List<object> added, ILogger logger, CancellationToken ct)
+    {
+        try
+        {
+            await context.SaveChangesAsync(ct);
+            return added;
+        }
+        catch (DbUpdateException ex)
+        {
+            logger.LogWarning("Servicing controls: saving the new switches and policy defaults together was refused ({Error}); " +
+                              "another server may have added some of them. Saving them one at a time.", ex.InnerException?.Message ?? ex.Message);
+        }
+
+        foreach (var row in added)
+            context.Entry(row).State = EntityState.Detached;
+
+        var saved = new List<object>();
+        foreach (var row in added)
+        {
+            context.Add(row);
+            try
+            {
+                await context.SaveChangesAsync(ct);
+                saved.Add(row);
+            }
+            catch (DbUpdateException ex)
+            {
+                context.Entry(row).State = EntityState.Detached;
+                logger.LogInformation("Servicing controls: {Row} was not added ({Error}); it is taken to be there already.",
+                    Describe(row), ex.InnerException?.Message ?? ex.Message);
+            }
+        }
+        return saved;
+    }
+
+    private static string Describe(object row) => row switch
+    {
+        FinancialSwitch s => $"financial switch {s.Name}",
+        ServicingPolicyVersion v => $"servicing policy {v.Key}",
+        _ => row.GetType().Name,
+    };
 }

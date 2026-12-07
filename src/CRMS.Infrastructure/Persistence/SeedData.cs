@@ -46,7 +46,17 @@ public static class SeedData
         await SeedFeatureAccessRulesAsync(context, logger);
 
         // Loan repayment module (CRMS-LR-020): financial switches, all off, and servicing policy defaults.
-        await ServicingControlsSeeder.SeedAsync(context, logger);
+        // Failure-tolerant: a missing table (AutoMigrate off, migration not yet applied) must not stop the
+        // rest of start-up. Every switch then reads off, which is what an unregistered switch reads anyway.
+        try
+        {
+            await ServicingControlsSeeder.SeedAsync(context, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Servicing controls could not be seeded; start-up continues and every financial switch reads off until they are.");
+            context.ChangeTracker.Clear();
+        }
 
         // Loan products and committees are configured by the admin via the UI in production.
         // In development they are seeded with mock data for testing convenience.
