@@ -144,6 +144,16 @@ Things a passing test here does not cover: the portal endpoints are tested throu
 | LR-016 DOD-02 | the portal read for an unbooked case is not tested; portal half not evidenced |
 | LR-016 DOD-11 | as-of time and stale status are sent, no test forces a stale read; portal half not evidenced |
 
+### Wave B integration (loan-repayment, 2026-12-07)
+
+lr/approvals, lr/products, lr/schedules and lr/contracts are merged into loan-repayment, in that order, with one
+additive migration, LoanRepaymentWaveB1 (16 new tables; nullable columns on CreditFacilities, RhshfOffers,
+NampApplications, LoanApplications and LoanBalanceProjections). TEST checks: H approvals (LR-012), I product versions
+(LR-002), J schedule versions (LR-004). The SCHEDULE family has one stream per loan: SCHEDULE_ACTIVATED/SUPERSEDED
+while ScheduleVersionsEnabled is on, SCHEDULE_ISSUED/AMENDED while it is off (Lr006ContractTests.L6_SCHED_*).
+Schedule amendments keep their own two-person approval (not the LR-012 money matrix); see the LR-004 GOV row.
+The Wave A summary counts above were not recomputed for Wave B.
+
 ### Wave B: LR-004 schedules (lr/schedules)
 
 Built 2026-12-07 on `lr/schedules` (0da824a to 3da15ce); design and the golden-master reconciliation in
