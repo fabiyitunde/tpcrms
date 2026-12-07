@@ -77,6 +77,17 @@ public class NampOfferFiguresTests
     }
 
     [Fact]
+    public async Task BR_001_The_portal_is_told_offer_figures_are_indicative_with_the_switch_on()
+    {
+        var on = await Build(App(12m), new TestSwitches(FinancialSwitchNames.IndicativePreviewMarking));
+        var off = await Build(App(12m), new TestSwitches());
+
+        Assert.Equal("INDICATIVE_NOT_BOOKED", on.ScheduleBasis);
+        Assert.Null(off.ScheduleBasis);
+        Assert.Equal(off.Instalment, on.Instalment); // the figures themselves do not change
+    }
+
+    [Fact]
     public async Task Instalment_IsTheFirst_WithTheSwitchOff()
     {
         var figures = await Build(App(12m), new TestSwitches());

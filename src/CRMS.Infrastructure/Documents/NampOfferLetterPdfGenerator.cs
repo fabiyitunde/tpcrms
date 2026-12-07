@@ -78,6 +78,7 @@ public class NampOfferLetterPdfGenerator : INampOfferLetterPdfGenerator
     {
         container.PaddingVertical(10).Column(col =>
         {
+            IndicativeBanner.Add(col, data.IndicativeNotice);
             // Addressee
             col.Item().PaddingBottom(10).Column(c =>
             {

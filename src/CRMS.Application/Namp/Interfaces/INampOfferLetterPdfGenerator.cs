@@ -39,5 +39,7 @@ public record NampOfferLetterData(
     // estimate (the ProductMethodWording financial switch). Null prints the old fixed wording and no note.
     string? RepaymentFrequency = null,
     string? AmortizationMethod = null,
-    string? EstimateNotice = null
+    string? EstimateNotice = null,
+    // "Indicative / Not booked" (the IndicativePreviewMarking financial switch). Null prints nothing.
+    string? IndicativeNotice = null
 );

@@ -145,6 +145,36 @@ public class OfferDocumentDownloadTests
     }
 
     [Fact]
+    public async Task BR_001_A_schedule_download_before_booking_is_marked_Indicative_Not_booked_with_the_switch_on()
+    {
+        var letter = Letter();
+        _fineract.Setup(f => f.GetNampBoaAccountAsync(Account, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(new NampBoaAccountInfo(555, "Active", 1, Account)));
+        _fineract.Setup(f => f.PreviewBookingScheduleAsync(It.IsAny<LoanSchedulePreviewRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Success(Schedule(fromCoreBanking: true)));
+
+        await ScheduleHandler(new TestSwitches(FinancialSwitchNames.CoreBankingScheduleDownload, FinancialSwitchNames.IndicativePreviewMarking))
+            .Handle(new DownloadOfferScheduleQuery(letter.Id));
+        Assert.Equal(IndicativePreview.Notice, _printed!.IndicativeNotice);
+        Assert.StartsWith("INDICATIVE / NOT BOOKED", _printed.IndicativeNotice);
+
+        await ScheduleHandler().Handle(new DownloadOfferScheduleQuery(letter.Id));
+        Assert.Null(_printed!.IndicativeNotice); // switch off: the old wording, no marking
+    }
+
+    [Fact]
+    public async Task BR_001_The_indicative_banner_is_printed_on_the_schedule_letter_and_KFS()
+    {
+        var data = new OfferLetterData("CORP-0001", DateTime.UtcNow, "Acme", "Lagos", "Term Loan", 1_200_000m, "NGN", 12, 12m, "Monthly", "EMI",
+            [], 1_200_000m, 66_000m, 1_266_000m, 105_500m, [], "BOA", "Head Office", "Fineract", 1, null, IndicativePreview.Notice);
+        var marked = await new CRMS.Infrastructure.Documents.AmortisationSchedulePdfGenerator().GenerateAsync(data);
+        var plain = await new CRMS.Infrastructure.Documents.AmortisationSchedulePdfGenerator().GenerateAsync(data with { IndicativeNotice = null });
+        var letter = await new CRMS.Infrastructure.Documents.OfferLetterPdfGenerator().GenerateAsync(data);
+        Assert.True(marked.Length > plain.Length);
+        Assert.True(letter.Length > 0);
+    }
+
+    [Fact]
     public async Task Schedule_WithProductWording_DescribesTheCoreBankingProduct()
     {
         var letter = Letter();

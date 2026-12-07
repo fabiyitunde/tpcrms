@@ -88,6 +88,7 @@ public class AmortisationSchedulePdfGenerator : IAmortisationSchedulePdfGenerato
     {
         container.PaddingTop(12).Column(col =>
         {
+            IndicativeBanner.Add(col, data.IndicativeNotice);
             // Summary panel
             col.Item().PaddingBottom(12)
                 .Background(Color.FromHex(PanelGreen))

@@ -317,7 +317,8 @@ public class NampWebhookController : ControllerBase
             MonthlyInstallment = figures.Instalment,
             TotalInterest = figures.TotalInterest,
             TotalRepayable = figures.TotalRepayable,
-            FineractDataAvailable = figures.Available
+            FineractDataAvailable = figures.Available,
+            ScheduleBasis = figures.ScheduleBasis
         };
     }
 
@@ -787,6 +788,10 @@ public sealed class NampPortalOfferDetails
     public decimal? TotalInterest { get; set; }
     public decimal? TotalRepayable { get; set; }
     public bool FineractDataAvailable { get; set; }
+    /// <summary>INDICATIVE_NOT_BOOKED: the figures are a preview worked out before the loan is booked (CRMS-LR-004
+    /// BR-001), sent while the IndicativePreviewMarking financial switch is on. Null, and left out, while it is off.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ScheduleBasis { get; set; }
 }
 
 public sealed class NampPortalLoanAccountDetails

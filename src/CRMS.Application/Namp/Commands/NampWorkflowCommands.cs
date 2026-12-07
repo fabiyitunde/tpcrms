@@ -700,7 +700,8 @@ public class RatifyNampDecisionHandler
             RenderedConditions: offerTemplate?.RenderConditions(tokenVars),
             RepaymentFrequency: methodWording ? RepaymentMethodWording.Frequency(fineractProduct) : null,
             AmortizationMethod: methodWording ? RepaymentMethodWording.Method(fineractProduct) : null,
-            EstimateNotice: methodWording && !schedule.FromCoreBanking ? RepaymentMethodWording.EstimateNotice : null
+            EstimateNotice: methodWording && !schedule.FromCoreBanking ? RepaymentMethodWording.EstimateNotice : null,
+            IndicativeNotice: await IndicativePreview.NoticeAsync(_switches, ct)
         );
 
         var pdfBytes = await _pdfGenerator.GenerateAsync(offerData, ct);

@@ -38,7 +38,9 @@ public record OfferLetterData(
     int Version,
     // Printed under the repayment summary when the schedule is the CRMS's estimate rather than core
     // banking's (the ProductMethodWording financial switch). Null prints nothing.
-    string? EstimateNotice = null
+    string? EstimateNotice = null,
+    // "Indicative / Not booked" (the IndicativePreviewMarking financial switch). Null prints nothing.
+    string? IndicativeNotice = null
 );
 
 public record ScheduleInstallmentData(

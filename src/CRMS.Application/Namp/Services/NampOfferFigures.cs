@@ -21,7 +21,10 @@ public sealed record NampOfferFigures(
     decimal? Instalment,
     decimal? TotalInterest,
     decimal? TotalRepayable,
-    bool Available)
+    bool Available,
+    /// <summary>INDICATIVE_NOT_BOOKED while the IndicativePreviewMarking switch is on (CRMS-LR-004 BR-001):
+    /// figures before booking are a preview. Null, as before, while it is off.</summary>
+    string? ScheduleBasis = null)
 {
     /// <summary>
     /// The instalment the offer letter prints: the average of the schedule's instalments, to the kobo.
@@ -47,7 +50,8 @@ public sealed record NampOfferFigures(
                 // No rate has been read from core banking, so there is nothing true to show: say so
                 // rather than quote 9%.
                 logger.LogWarning("NAMP portal status: no interest rate on {Ref}; offer figures withheld", app.ApplicationReference);
-                return new NampOfferFigures(null, null, null, null, false);
+                return new NampOfferFigures(null, null, null, null, false,
+                    await IndicativePreview.OnAsync(switches, ct) ? IndicativePreview.PortalBasis : null);
             }
             rate = LegacyAssumedRate;
         }
@@ -89,6 +93,7 @@ public sealed record NampOfferFigures(
             }
         }
 
-        return new NampOfferFigures(rate, instalment, totalInterest, totalRepayable, available);
+        return new NampOfferFigures(rate, instalment, totalInterest, totalRepayable, available,
+            await IndicativePreview.OnAsync(switches, ct) ? IndicativePreview.PortalBasis : null);
     }
 }

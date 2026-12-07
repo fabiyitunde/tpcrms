@@ -90,6 +90,7 @@ public class KfsPdfGenerator : IKfsPdfGenerator
     {
         container.PaddingTop(12).Column(col =>
         {
+            IndicativeBanner.Add(col, data.IndicativeNotice);
             // Regulatory notice — keep amber for compliance visibility
             col.Item().PaddingBottom(14)
                 .Border(1.5f).BorderColor(Color.FromHex(WarningText))
