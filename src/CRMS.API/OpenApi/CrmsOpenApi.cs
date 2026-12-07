@@ -82,6 +82,8 @@ public static class CrmsOpenApi
 
             ["ScheduleVersions"] = ("Loan schedules", Groups.Operations,
                 "Booked loans' repayment schedules as core banking holds them: indicative previews, the recorded versions, and schedule changes approved by two people and carried out by core banking (CRMS-LR-004)."),
+            ["Postings"] = ("Postings to core banking", Groups.Operations,
+                "Money postings from completed two-person approvals: sent to core banking once under the CRMS's own reference, confirmed only from the loan read back and its GL journal, and never resent when an answer is lost. Also the two-person account mappings (CRMS-LR-013)."),
             ["Reporting"] = ("Reporting", Groups.Operations, "Dashboards and reports: funnel, portfolio, performance, SLA, committee."),
             ["Audit"] = ("Audit trail", Groups.Operations, "Who did what, and who read sensitive data."),
             ["Notification"] = ("Notifications", Groups.Operations, "Notifications sent to staff, and their templates."),
