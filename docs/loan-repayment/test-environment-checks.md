@@ -27,6 +27,10 @@ SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033
   `ServicingReadBackEnabled` (check C, Repayments tab and Run now), `ServicingReconciliationEnabled`
   (check C, Run now),
   `ServicingPortalEventsEnabled` (check D).
+  `FacilityExposureCheckAtBooking` (Farmer 360 lookup before each booking) is needed by no check
+  here; leave it off unless the bank asks for the lookup. The former `.env` switches and this one
+  apply to the whole environment: Financial Controls shows no programme or product fields for them,
+  and a request that names a programme or product is refused.
 
 Record the result of each check (pass / fail, date, who) in the QA issue it belongs to.
 
@@ -43,8 +47,19 @@ WHERE MigrationId LIKE '%LoanRepaymentWaveA%'
 ORDER BY MigrationId;
 ```
 
-Expected: `20261205054146_LoanRepaymentWaveA1`, `20261205063056_LoanRepaymentWaveA2`, and
-`..._LoanRepaymentWaveA3` if the deployed build carries it. One row each.
+Expected: `20261205054146_LoanRepaymentWaveA1`, `20261205063056_LoanRepaymentWaveA2`,
+`20261207002504_LoanRepaymentWaveA3` and `20261207010717_LoanRepaymentWaveA4`, as far as the
+deployed build carries them. One row each.
+
+```sql
+SELECT Name, COUNT(*) AS Copies FROM FinancialSwitches GROUP BY Name HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS Switches FROM FinancialSwitches;
+```
+
+Expected: no rows from the first (the intranet and the API seed the switches together at start-up;
+a duplicate insert is refused and dropped), and 24 switches. Fewer means the start-up seeding
+failed: look in the start-up log for `Servicing controls could not be seeded`. Start-up carries on
+regardless, and a switch with no row reads off.
 
 ```sql
 SHOW INDEX FROM RhshfDisbursements WHERE Key_name = 'IX_RhshfDisbursements_Profile_BookedCycle';
@@ -93,10 +108,11 @@ WHERE TABLE_SCHEMA = DATABASE()
   AND ((TABLE_NAME = 'RhshfDisbursements' AND COLUMN_NAME IN ('CoreBankingDisbursedOn','BookedCycleNumber'))
     OR (TABLE_NAME = 'OfferLetters' AND COLUMN_NAME IN ('KfsStoragePath','ScheduleStoragePath'))
     OR (TABLE_NAME = 'LoanApplications' AND COLUMN_NAME IN ('CoreBankingBookingClaimedAt','CoreBankingBookingClaimedByUserId'))
-    OR (TABLE_NAME = 'RhshfCallbackAttempts' AND COLUMN_NAME = 'ServicingPortalEventId'));
+    OR (TABLE_NAME = 'RhshfCallbackAttempts' AND COLUMN_NAME = 'ServicingPortalEventId')
+    OR (TABLE_NAME = 'ServicingReconciliationExceptions' AND COLUMN_NAME = 'SubjectKey'));
 ```
 
-Expected after a complete deploy: all 11 tables and all 8 columns. If some are missing and the
+Expected after a complete deploy: all 11 tables and all 9 columns (`SubjectKey` comes with WaveA4). If some are missing and the
 history row is too, the migration stopped partway: finish the missing steps from the migration file
 by hand, then add its `__EFMigrationsHistory` row. Never drop a table that holds rows.
 
@@ -193,9 +209,16 @@ FROM ServicingReconciliationRuns
 WHERE ScheduledFor IS NOT NULL
 GROUP BY ScheduledFor
 HAVING COUNT(*) > 1;
+
+SELECT FacilityId, SubjectKey, COUNT(*) AS Copies
+FROM ServicingReconciliationExceptions
+WHERE ExceptionType = 'DebitWithoutLoanPosting' AND SubjectKey IS NOT NULL
+GROUP BY FacilityId, SubjectKey
+HAVING COUNT(*) > 1;
 ```
 
-Expected: no rows from any of them.
+Expected: no rows from any of them. The last one: each nightly debit that never reached the loan is
+one difference of its own, named by the debit, and a resolved one is not raised again.
 
 ```sql
 SHOW INDEX FROM LoanFinancialEvents WHERE Key_name = 'IX_LoanFinancialEvents_FacilityId_CbsTransactionId_Revision';
