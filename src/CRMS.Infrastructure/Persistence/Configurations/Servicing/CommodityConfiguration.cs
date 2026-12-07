@@ -155,6 +155,7 @@ public class CommodityValuationConfiguration : IEntityTypeConfiguration<Commodit
         // GrainAllocation; it is named by id only, so the two builds stay separate tables with no second allocation register.
         builder.HasIndex(x => x.LiveGrainAllocationId).IsUnique();
         builder.HasIndex(x => x.GrainAllocationId);
+        builder.HasIndex(x => x.PortalAllocationId);
         builder.HasIndex(x => x.ReceiptId);
         builder.HasIndex(x => new { x.FacilityId, x.Status });
         builder.HasOne<WarehouseReceiptVerification>().WithMany().HasForeignKey(x => x.ReceiptId).OnDelete(DeleteBehavior.Restrict);

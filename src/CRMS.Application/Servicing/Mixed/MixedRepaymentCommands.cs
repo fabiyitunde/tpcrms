@@ -27,15 +27,26 @@ public sealed record PortalGrainReservationRequest(
 
 public sealed record ReservePortalGrainCommand(string Reference, PortalGrainReservationRequest Body) : IRequest<PortalServicingResult<ReservationOutcomeDto>>;
 
+/// <remarks>
+/// When commodity valuation is on for the programme (CRMS-LR-008), a new grain reservation also needs the CRMS's own
+/// approved valuation of that allocation against a freshly verified, unpledged receipt, for the amount asked (within the
+/// agreed tolerance): otherwise nothing is reserved and the answer is HELD with the reason. A repeat of an allocation
+/// already reserved is answered by the reservation as before. Off, nothing changes.
+/// </remarks>
 public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainCommand, PortalServicingResult<ReservationOutcomeDto>>
 {
     private readonly PortalFacilityResolver _resolver;
     private readonly RepaymentReservationService _reservations;
+    private readonly IRepaymentReservationRepository? _reservationRepo;
+    private readonly Commodity.CommodityOffsetEvidence? _evidence;
 
-    public ReservePortalGrainHandler(PortalFacilityResolver resolver, RepaymentReservationService reservations)
+    public ReservePortalGrainHandler(PortalFacilityResolver resolver, RepaymentReservationService reservations,
+        IRepaymentReservationRepository? reservationRepo = null, Commodity.CommodityOffsetEvidence? evidence = null)
     {
         _resolver = resolver;
         _reservations = reservations;
+        _reservationRepo = reservationRepo;
+        _evidence = evidence;
     }
 
     public async Task<PortalServicingResult<ReservationOutcomeDto>> Handle(ReservePortalGrainCommand c, CancellationToken ct = default)
@@ -45,8 +56,20 @@ public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainComma
         if (!await _resolver.SwitchOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
             return PortalServicingResult<ReservationOutcomeDto>.No(PortalServicingRefusal.NotEnabled, PortalFacilityResolver.NotEnabledMessage);
         var key = c.Body.AllocationId?.Trim() ?? "";
+        var verification = c.Body.VerificationReference;
+        if (_evidence is not null && _reservationRepo is not null && key.Length > 0
+            && await _reservationRepo.FindReservationAsync(ReservationChannel.Grain, key, ct) is null)
+        {
+            var e = await _evidence.CheckPortalOffsetAsync(key, f.Id, SwitchProgrammes.Of(f), c.Body.Amount, ct);
+            if (e.Outcome == Commodity.CommodityOffsetEvidence.EvidenceOutcome.Refused)
+                return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(
+                    ReservationOutcome.No(ReservationDecision.Held, $"{e.Message} Nothing was reserved."), key, c.Body.Amount));
+            if (e.Evidence is { } ev)
+                verification = $"EWR {ev.ReceiptKey} verification {ev.VerificationFingerprint[..12]}; valuation {ev.ValuationId} {ev.ValuationFingerprint[..12]}"
+                               + (string.IsNullOrWhiteSpace(verification) ? "" : $"; portal {verification.Trim()}");
+        }
         var o = await _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Grain, key, f.Id, f.FacilityReference, c.Body.FacId,
-            c.Body.Amount, c.Body.Currency ?? f.Currency, c.Body.BatchReference, c.Body.VerificationReference, AllowPartial: true,
+            c.Body.Amount, c.Body.Currency ?? f.Currency, c.Body.BatchReference, verification, AllowPartial: true,
             c.Body.GroupReference), ct);
         return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(o, key, c.Body.Amount));
     }

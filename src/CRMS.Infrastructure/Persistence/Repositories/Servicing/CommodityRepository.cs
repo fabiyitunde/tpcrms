@@ -63,6 +63,9 @@ public class CommodityRepository : ICommodityRepository
     public Task<CommodityValuation?> GetLiveValuationForAllocationAsync(Guid grainAllocationId, CancellationToken ct = default) =>
         Valuations.FirstOrDefaultAsync(a => a.LiveGrainAllocationId == grainAllocationId, ct);
 
+    public Task<CommodityValuation?> GetLiveValuationByPortalAllocationIdAsync(string portalAllocationId, CancellationToken ct = default) =>
+        Valuations.FirstOrDefaultAsync(a => a.PortalAllocationId == portalAllocationId && a.LiveGrainAllocationId != null, ct);
+
     public async Task<IReadOnlyList<CommodityValuation>> GetValuationsForReceiptAsync(Guid receiptId, CancellationToken ct = default) =>
         await Valuations.Where(a => a.ReceiptId == receiptId).ToListAsync(ct);
 

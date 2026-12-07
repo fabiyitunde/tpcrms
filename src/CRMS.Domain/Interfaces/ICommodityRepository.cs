@@ -29,6 +29,8 @@ public interface ICommodityRepository
     Task<CommodityValuation?> GetValuationAsync(Guid id, CancellationToken ct = default);
     /// <summary>The live valuation (pending, approved, release pending or settled) of an LR-007 allocation, if any.</summary>
     Task<CommodityValuation?> GetLiveValuationForAllocationAsync(Guid grainAllocationId, CancellationToken ct = default);
+    /// <summary>The live valuation of the allocation the portal knows by this id, if any.</summary>
+    Task<CommodityValuation?> GetLiveValuationByPortalAllocationIdAsync(string portalAllocationId, CancellationToken ct = default);
     Task<IReadOnlyList<CommodityValuation>> GetValuationsForReceiptAsync(Guid receiptId, CancellationToken ct = default);
     Task AddValuationAsync(CommodityValuation valuation, CancellationToken ct = default);
 
