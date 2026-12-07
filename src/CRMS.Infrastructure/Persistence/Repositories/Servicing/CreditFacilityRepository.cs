@@ -15,7 +15,7 @@ public class CreditFacilityRepository : ICreditFacilityRepository
     }
 
     private IQueryable<CreditFacility> WithAttempts() =>
-        _context.CreditFacilities.Include(f => f.Attempts).AsSplitQuery();
+        _context.CreditFacilities.Include(f => f.Attempts).Include(f => f.Drawdowns).AsSplitQuery();
 
     public Task<CreditFacility?> GetByIdAsync(Guid id, CancellationToken ct = default)
         => WithAttempts().FirstOrDefaultAsync(f => f.Id == id, ct);
@@ -46,6 +46,8 @@ public class CreditFacilityRepository : ICreditFacilityRepository
 
     public void Forget(CreditFacility facility)
     {
+        foreach (var drawdown in facility.Drawdowns)
+            _context.Entry(drawdown).State = EntityState.Detached;
         foreach (var attempt in facility.Attempts)
             _context.Entry(attempt).State = EntityState.Detached;
         _context.Entry(facility).State = EntityState.Detached;

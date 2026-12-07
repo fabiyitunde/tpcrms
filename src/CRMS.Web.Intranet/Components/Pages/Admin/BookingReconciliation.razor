@@ -1,0 +1,146 @@
+@page "/admin/booking-reconciliation"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager,GMFinance,FinancialControlMaker,FinancialControlChecker,DisbursementOfficer,DeploymentOfficer")]
+@inject ApplicationService AppService
+@using CRMS.Application.Servicing.Booking
+
+<PageTitle>Booking Reconciliation - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Booking Reconciliation</h1>
+        <p class="page-subtitle">Every approved offer from waiting to be booked to a facility core banking holds, and every booking that needs a person. Each line says which system is responsible, who owns it, why it is here and what to do next. Nothing is ever booked again from this page.</p>
+    </div>
+    <button class="btn btn-secondary" @onclick="LoadAsync" disabled="@loading">
+        <span class="material-symbols-outlined" style="font-size: 18px; vertical-align: middle;">refresh</span> Reload
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading && dashboard is null)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (dashboard is null)
+{
+    <div class="alert alert-danger">The booking views could not be loaded.</div>
+}
+else if (!dashboard.Enabled)
+{
+    <div class="alert alert-warning">
+        The booking reconciliation dashboard is switched off in this environment (Admin &gt; Financial Controls, "Booking reconciliation dashboard").
+        It shows nothing until two people turn it on.
+    </div>
+}
+else
+{
+    @View("Approved offers awaiting booking", dashboard.OffersAwaitingBooking, true)
+    @View("Booking requests pending approval", dashboard.RequestsAwaitingApproval, false)
+    @View("Booking instructions awaiting core banking", dashboard.AwaitingCoreBanking, true)
+    @View("Confirmed booked facilities", dashboard.ConfirmedBooked, false)
+    @View("Approved but undrawn amounts", dashboard.ApprovedUndrawn, false)
+    @View("Utilised financing awaiting reconciliation", dashboard.UtilisationAwaitingReconciliation, false)
+    @View("Duplicate booking exceptions", dashboard.DuplicateBookingExceptions, false)
+    @View("Unmatched core banking loan accounts", dashboard.UnmatchedCoreBankingLoans, false)
+    @View("Programme-to-CRMS discrepancies", dashboard.ProgrammeDiscrepancies, false)
+    @View("Failed or uncertain booking outcomes", dashboard.FailedOrUncertain, true)
+}
+
+@code {
+    private BookingReconciliationDashboard? dashboard;
+    private bool loading;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        dashboard = await AppService.GetBookingReconciliationDashboardAsync();
+        loading = false;
+    }
+
+    // Each action re-reads the facility on the server first; the page reloads after, so nothing acts on an old copy.
+    private async Task ResolveAsync(Guid facilityId)
+    {
+        busy = true;
+        var r = await AppService.ResolveFacilityBookingAsync(facilityId);
+        (messageOk, message) = (r.Success, r.Success ? r.Message : r.Error);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task RaiseAsync(CRMS.Domain.Enums.FacilityTrack track, Guid sourceId)
+    {
+        busy = true;
+        var r = await AppService.RaiseFacilityBookingRequestAsync(track, sourceId);
+        (messageOk, message) = (r.Success, r.Success ? r.Message : r.Error);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task InvestigateAsync(Guid requestId)
+    {
+        busy = true;
+        var r = await AppService.InvestigateFacilityBookingAsync(requestId, "Core banking's answer is still unclear after reading back.");
+        (messageOk, message) = (r.Success, r.Success ? r.Message : r.Error);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private RenderFragment View(string title, IReadOnlyList<BookingDashboardRow> rows, bool actions) => @<div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">@title (@rows.Count)</h3></div>
+        <div class="card-body">
+            @if (rows.Count == 0)
+            {
+                <div style="color: var(--gray-500);">None.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Loan</th><th>Borrower</th><th>Track</th><th>Amount</th><th>Status</th><th>Responsible</th><th>Owner</th><th>Reason</th><th>Next action</th>@if (actions) { <th></th> }</tr></thead>
+                        <tbody>
+                            @foreach (var r in rows)
+                            {
+                                <tr>
+                                    <td style="font-family: monospace;">@r.Reference</td>
+                                    <td>@r.Borrower</td>
+                                    <td>@r.Track</td>
+                                    <td style="white-space: nowrap;">@(r.Amount is { } a ? $"{r.Currency} {a:N2}" : "")</td>
+                                    <td>@r.Status</td>
+                                    <td>@r.ResponsibleSystem</td>
+                                    <td>@r.Owner</td>
+                                    <td>@r.Reason</td>
+                                    <td>@r.NextAction</td>
+                                    @if (actions)
+                                    {
+                                        <td style="white-space: nowrap;">
+                                            @if (r.FacilityId is null && r.SourceId is { } sid && r.BookingRequestId is null)
+                                            {
+                                                <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => RaiseAsync(r.Track, sid)">Raise booking request</button>
+                                            }
+                                            @if (r.FacilityId is { } fid)
+                                            {
+                                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => ResolveAsync(fid)">Read back</button>
+                                            }
+                                            @if (r.BookingRequestId is { } rid)
+                                            {
+                                                <button class="btn btn-sm btn-warning" disabled="@busy" @onclick="() => InvestigateAsync(rid)">Take ownership</button>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>;
+}

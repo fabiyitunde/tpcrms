@@ -63,6 +63,13 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.FacilityClosed => "FACILITY_CLOSED",
         RhshfCallbackEventType.ScheduleIssued => "SCHEDULE_ISSUED",
         RhshfCallbackEventType.ScheduleAmended => "SCHEDULE_AMENDED",
+        RhshfCallbackEventType.BookingRequested => "FACILITY_BOOKING_REQUESTED",
+        RhshfCallbackEventType.BookingApproved => "FACILITY_BOOKING_APPROVED",
+        RhshfCallbackEventType.BookingSubmitted => "FACILITY_BOOKING_SUBMITTED",
+        RhshfCallbackEventType.BookingFailed => "FACILITY_BOOKING_FAILED",
+        RhshfCallbackEventType.BookingReconRequired => "FACILITY_BOOKING_RECONCILIATION_REQUIRED",
+        RhshfCallbackEventType.DrawdownConfirmed => "FACILITY_DRAWDOWN_CONFIRMED",
+        RhshfCallbackEventType.FacilityReconciled => "FACILITY_RECONCILED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 

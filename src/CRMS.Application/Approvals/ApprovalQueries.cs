@@ -38,7 +38,7 @@ public class GetMyApprovalsHandler : IRequestHandler<GetMyApprovalsQuery, Applic
         var engineOn = await _switches.IsOnAsync(FinancialSwitchNames.ApprovalEngineEnabled, null, null, ct);
         var who = await _authority.ReadAsync(request.UserId, request.UserName, ct);
 
-        var own = ApprovalRoles.AllStages.Where(s => who.Roles.Contains(ApprovalRoles.RoleFor(s), StringComparer.Ordinal)).ToList();
+        var own = ApprovalRoles.StagesHeldForAnyAction(who.Roles);
         var acting = who.Delegations.Where(d => d.IsActiveAt(now)).ToList();
         var stages = own.Concat(acting.Select(d => ApprovalRoles.StageFor(d.Role)).OfType<ApprovalStage>()).Distinct().ToList();
 
@@ -48,8 +48,8 @@ public class GetMyApprovalsHandler : IRequestHandler<GetMyApprovalsQuery, Applic
             foreach (var r in await _repo.GetAwaitingAsync(stages, ct))
             {
                 if (r.CurrentStage is not { } stage) continue;
-                var canByRole = own.Contains(stage)
-                    || acting.Any(d => ApprovalRoles.StageFor(d.Role) == stage && d.CoversProgramme(r.Programme)
+                var canByRole = who.Roles.Contains(ApprovalRoles.RoleFor(stage, r.ActionType), StringComparer.Ordinal)
+                    || acting.Any(d => d.Role == ApprovalRoles.RoleFor(stage, r.ActionType) && d.CoversProgramme(r.Programme)
                         && d.DelegatorUserId != r.RequestedByUserId);
                 if (!canByRole || r.RequestedByUserId == request.UserId) continue;
                 // Someone who signed another stage of it cannot take this one.
@@ -138,7 +138,7 @@ public class GetApprovalRequestHandler : IRequestHandler<GetApprovalRequestQuery
             var state = d is not null && d.IsPositive ? "Done"
                 : r.CurrentStage == s && r.IsAwaitingDecision ? "Waiting"
                 : r.Status == ApprovalRequestStatus.Approved ? "Done" : "Not reached";
-            return new ApprovalStageState(ApprovalRoles.Label(s), s.ToString(), ApprovalRoles.RoleFor(s), state,
+            return new ApprovalStageState(ApprovalRoles.Label(s), s.ToString(), ApprovalRoles.RoleFor(s, r.ActionType), state,
                 d?.DeciderName, d?.DecidedAt, d?.Outcome.ToString(), d?.CarriedFromDecisionId is not null,
                 d?.ActingForUserId is null ? null : "acting");
         }).ToList();
@@ -176,7 +176,7 @@ public class GetApprovalRequestHandler : IRequestHandler<GetApprovalRequestQuery
         if (r.RequestedByUserId == who.UserId) return ([], "You raised this request, so another person must decide each stage.");
         if (r.Decisions.Any(d => (d.DeciderUserId == who.UserId || d.ActingForUserId == who.UserId) && d.Stage != stage))
             return ([], "You decided another stage of this request, so another person must decide this one.");
-        var role = ApprovalRoles.RoleFor(stage);
+        var role = ApprovalRoles.RoleFor(stage, r.ActionType);
         var holds = who.Roles.Contains(role, StringComparer.Ordinal)
             || who.Delegations.Any(d => d.Role == role && d.IsActiveAt(now) && d.CoversProgramme(r.Programme));
         if (!holds) return ([], $"Waiting for someone holding the {ApprovalRoles.Label(stage)} role.");

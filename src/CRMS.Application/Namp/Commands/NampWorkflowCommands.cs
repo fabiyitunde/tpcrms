@@ -1197,6 +1197,7 @@ public class ConfirmNampDeploymentHandler
     private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
     private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
+    private readonly Servicing.Booking.IFacilityBookingGate? _bookingGate;
 
     public ConfirmNampDeploymentHandler(
         INampApplicationRepository repo,
@@ -1207,7 +1208,8 @@ public class ConfirmNampDeploymentHandler
         ILogger<ConfirmNampDeploymentHandler> logger,
         IFinancialSwitches switches,
         IFacilityBookingRecorder? facilities = null,
-        ProductCatalog.Versions.IProductVersionGate? productGate = null)
+        ProductCatalog.Versions.IProductVersionGate? productGate = null,
+        Servicing.Booking.IFacilityBookingGate? bookingGate = null)
     {
         _repo           = repo;
         _auth           = auth;
@@ -1218,6 +1220,7 @@ public class ConfirmNampDeploymentHandler
         _switches       = switches;
         _facilities     = facilities;
         _productGate    = productGate;
+        _bookingGate    = bookingGate;
     }
 
     public async Task<ApplicationResult<NampApplicationDto>> Handle(
@@ -1291,6 +1294,16 @@ public class ConfirmNampDeploymentHandler
 
         // The facility record and the Farmer 360 check (CRMS-LR-003): recorded beside the booking, never
         // deciding it.
+        // CRMS-LR-003: readiness, the approved booking request and the booking role, when their switches are on;
+        // and never a second loan for a facility linked to one core banking already held.
+        if (_bookingGate is not null)
+        {
+            var cleared = await _bookingGate.CheckAsync(new Servicing.Booking.FacilityBookingGateRequest(
+                FacilityTrack.Namp, app.Id, CreditFacility.SingleCycle, app.LoanAmount!.Value, request.UserId), ct);
+            if (!cleared.Allowed)
+                return ApplicationResult<NampApplicationDto>.Failure(cleared.Refusal!);
+        }
+
         var origin = _facilities is null ? null
             : FacilityOrigins.ForNamp(app, null) with { CbsProductId = fineractProductId };
         if (origin is not null && productGate.Version is { } bookedVersion)
@@ -1391,6 +1404,7 @@ public class RetryNampFineractBookingHandler
     private readonly IFacilityBookingRecorder? _facilities;
     private readonly IFinancialSwitches? _switches;
     private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
+    private readonly Servicing.Booking.IFacilityBookingGate? _bookingGate;
 
     public RetryNampFineractBookingHandler(
         INampApplicationRepository repo,
@@ -1401,10 +1415,12 @@ public class RetryNampFineractBookingHandler
         ILogger<RetryNampFineractBookingHandler> logger,
         IFacilityBookingRecorder? facilities = null,
         IFinancialSwitches? switches = null,
-        ProductCatalog.Versions.IProductVersionGate? productGate = null)
+        ProductCatalog.Versions.IProductVersionGate? productGate = null,
+        Servicing.Booking.IFacilityBookingGate? bookingGate = null)
     {
         _switches        = switches;
         _productGate     = productGate;
+        _bookingGate     = bookingGate;
         _repo            = repo;
         _auth            = auth;
         _productRepo     = productRepo;
@@ -1493,6 +1509,16 @@ public class RetryNampFineractBookingHandler
             CreateRepaymentStandingInstruction: true,
             ExternalId: app.ApplicationNumber
         );
+
+        // CRMS-LR-003: readiness, the approved booking request and the booking role, when their switches are on;
+        // and never a second loan for a facility linked to one core banking already held.
+        if (_bookingGate is not null)
+        {
+            var cleared = await _bookingGate.CheckAsync(new Servicing.Booking.FacilityBookingGateRequest(
+                FacilityTrack.Namp, app.Id, CreditFacility.SingleCycle, app.LoanAmount!.Value, request.UserId), ct);
+            if (!cleared.Allowed)
+                return ApplicationResult<NampApplicationDto>.Failure(cleared.Refusal!);
+        }
 
         var origin = _facilities is null ? null
             : FacilityOrigins.ForNamp(app, null) with { CbsProductId = fineractProductId };

@@ -80,6 +80,8 @@ public static class CrmsOpenApi
             ["NampApplications"] = ("NAMP applications", Groups.Namp, "Equipment-loan (NAMP) applications from the staging queue through appraisal, committee, ratification, offer, pre-deployment and deployment."),
             ["NampAdmin"] = ("NAMP routing", Groups.Namp, "Which committee tier a NAMP application is routed to, by amount."),
 
+            ["FacilityBooking"] = ("Loan booking", Groups.Operations,
+                "Booking an approved offer as a loan: readiness, the booking request and its independent approval, the facility with its drawdowns and reconciliation, linking a loan core banking already holds, and the booking exceptions (CRMS-LR-003). Core banking stays the ledger."),
             ["ScheduleVersions"] = ("Loan schedules", Groups.Operations,
                 "Booked loans' repayment schedules as core banking holds them: indicative previews, the recorded versions, and schedule changes approved by two people and carried out by core banking (CRMS-LR-004)."),
             ["Reporting"] = ("Reporting", Groups.Operations, "Dashboards and reports: funnel, portfolio, performance, SLA, committee."),

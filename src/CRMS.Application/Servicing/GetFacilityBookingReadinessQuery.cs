@@ -15,6 +15,11 @@ public static class ReadinessConditions
     public const string AmountAndCurrency = "AMOUNT_AND_CURRENCY";
     public const string NoHold = "NO_HOLD";
     public const string NotAlreadyBooked = "NOT_ALREADY_BOOKED";
+    // Shown, and gating, only while FacilityBookingReadinessGate is on (CRMS-LR-003 FR-001, BK-08, BK-09, BK-20, BK-29).
+    public const string OfferCurrent = "OFFER_CURRENT";
+    public const string SecurityVerified = "SECURITY_VERIFIED";
+    public const string ProgrammeAndBorrower = "PROGRAMME_AND_BORROWER";
+    public const string WithinAuthority = "WITHIN_AUTHORITY";
 }
 
 public record FacilityReadinessConditionDto(string Code, string Description, bool Passed, string? Detail);
@@ -33,11 +38,14 @@ public record FacilityBookingReadinessDto(
 /// Read-only and asks core banking nothing: the product's live terms are still checked at booking.
 /// Every condition is reported, passed or not, so an officer sees all that is outstanding at once.
 /// <para>
-/// This reports; it does not yet gate. The booking paths keep their own checks until the bank settles
-/// who authorises a booking (decision BD-02).
+/// While FacilityBookingReadinessGate is on, four more conditions are reported (the offer is the current one
+/// and was not withdrawn or superseded, the security is verified, the programme and borrower match the
+/// facility, the amount is within the authority) and every booking path refuses to book while any condition
+/// other than "not already booked" fails (<see cref="FacilityBookingGate"/>). Off, this only reports.
 /// </para>
 /// </summary>
-public record GetFacilityBookingReadinessQuery(FacilityTrack Track, Guid SourceId)
+/// <param name="Amount">The amount about to be booked, checked against the authority; the approved amount when null.</param>
+public record GetFacilityBookingReadinessQuery(FacilityTrack Track, Guid SourceId, decimal? Amount = null)
     : IRequest<ApplicationResult<FacilityBookingReadinessDto>>;
 
 public class GetFacilityBookingReadinessHandler
@@ -49,10 +57,16 @@ public class GetFacilityBookingReadinessHandler
     private readonly ILoanApplicationRepository _corporate;
     private readonly ILoanProductRepository _products;
     private readonly ICreditFacilityRepository _facilities;
+    private readonly IFinancialSwitches? _switches;
+
+    // Per call: the handler is scoped and a Blazor circuit reuses it.
+    private bool _extended;
+    private decimal? _amount;
 
     public GetFacilityBookingReadinessHandler(
         IRhshfCreditProfileRepository rhshf, IRhshfOfferRepository rhshfOffers, INampApplicationRepository namp,
-        ILoanApplicationRepository corporate, ILoanProductRepository products, ICreditFacilityRepository facilities)
+        ILoanApplicationRepository corporate, ILoanProductRepository products, ICreditFacilityRepository facilities,
+        IFinancialSwitches? switches = null)
     {
         _rhshf = rhshf;
         _rhshfOffers = rhshfOffers;
@@ -60,16 +74,50 @@ public class GetFacilityBookingReadinessHandler
         _corporate = corporate;
         _products = products;
         _facilities = facilities;
+        _switches = switches;
     }
 
-    public Task<ApplicationResult<FacilityBookingReadinessDto>> Handle(GetFacilityBookingReadinessQuery request, CancellationToken ct = default) =>
-        request.Track switch
+    public async Task<ApplicationResult<FacilityBookingReadinessDto>> Handle(GetFacilityBookingReadinessQuery request, CancellationToken ct = default)
+    {
+        _amount = request.Amount;
+        _extended = _switches is not null && await _switches.SwitchedOnAsync(FinancialSwitchNames.FacilityBookingReadinessGate, ct);
+        return request.Track switch
         {
-            FacilityTrack.Rhshf => RhshfAsync(request.SourceId, ct),
-            FacilityTrack.Namp => NampAsync(request.SourceId, ct),
-            FacilityTrack.Corporate => CorporateAsync(request.SourceId, ct),
-            _ => Task.FromResult(ApplicationResult<FacilityBookingReadinessDto>.Failure("Unknown loan track.")),
+            FacilityTrack.Rhshf => await RhshfAsync(request.SourceId, ct),
+            FacilityTrack.Namp => await NampAsync(request.SourceId, ct),
+            FacilityTrack.Corporate => await CorporateAsync(request.SourceId, ct),
+            _ => ApplicationResult<FacilityBookingReadinessDto>.Failure("Unknown loan track."),
         };
+    }
+
+    /// <summary>The amount checked against the authority: the one about to be booked, else the approved amount.</summary>
+    private FacilityReadinessConditionDto Authority(decimal? approved, string currency, decimal? eop = null)
+    {
+        var amount = _amount ?? approved ?? 0m;
+        var within = approved is > 0 && amount > 0 && amount <= approved && (eop is null || approved <= eop);
+        string? detail = approved is not > 0 ? "No approved amount."
+            : amount > approved ? $"{currency} {amount:N2} is above the approved {currency} {approved:N2}."
+            : eop is { } e && approved > e ? $"The approved {currency} {approved:N2} is above the approved EOP total of {currency} {e:N2}."
+            : $"{currency} {amount:N2} of {currency} {approved:N2} approved.";
+        return new(ReadinessConditions.WithinAuthority, "The amount is within the approved authority", within, detail);
+    }
+
+    /// <summary>BK-20: a facility already recorded for the case must name the same borrower and programme.</summary>
+    private static FacilityReadinessConditionDto Identity(CreditFacility? facility, string? borrowerId, string borrowerName, string? programme,
+        bool identified)
+    {
+        if (!identified)
+            return new(ReadinessConditions.ProgrammeAndBorrower, "The borrower and programme are correct", false, "The borrower or programme is not set on the case.");
+        if (facility is null)
+            return new(ReadinessConditions.ProgrammeAndBorrower, "The borrower and programme are correct", true, null);
+        var sameBorrower = borrowerId is not null && facility.BorrowerPartyId is not null
+            ? string.Equals(facility.BorrowerPartyId, borrowerId, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(facility.BorrowerPartyName.Trim(), borrowerName.Trim(), StringComparison.OrdinalIgnoreCase);
+        var sameProgramme = string.Equals((facility.Programme ?? "").Trim(), (programme ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        return new(ReadinessConditions.ProgrammeAndBorrower, "The borrower and programme are correct", sameBorrower && sameProgramme,
+            !sameBorrower ? $"The facility names {facility.BorrowerPartyName}, not the case's borrower."
+            : !sameProgramme ? $"The facility is under programme {facility.Programme ?? "(none)"}, not {programme ?? "(none)"}." : null);
+    }
 
     private async Task<ApplicationResult<FacilityBookingReadinessDto>> RhshfAsync(Guid id, CancellationToken ct)
     {
@@ -115,6 +163,28 @@ public class GetFacilityBookingReadinessHandler
             NotBooked(facility, bookedOnCase),
         };
 
+        if (_extended)
+        {
+            // BK-08, BK-09: the offer booked on must be this cycle's current one, accepted, not superseded or
+            // withdrawn, and the one the facility (if recorded) names.
+            var current = offer is not null && offer.Status == RhshfOfferStatus.Accepted
+                          && (facility?.OfferId is null || facility.OfferId == offer.Id)
+                          && (facility?.OfferVersion is null || facility.OfferVersion == profile.OfferVersion);
+            conditions.Add(new(ReadinessConditions.OfferCurrent, "The offer is the current one, not withdrawn or superseded", current,
+                offer is null ? "No offer for this cycle."
+                : offer.Status != RhshfOfferStatus.Accepted ? $"The offer is {offer.Status}."
+                : current ? $"Offer version {profile.OfferVersion}." : "The facility was recorded on a different offer or version."));
+            // The security is settled before the committee votes; at booking every pre-deployment item, the
+            // collateral review included, must be confirmed.
+            conditions.Add(new(ReadinessConditions.SecurityVerified, "The security and guarantees are verified",
+                ratified && pastPreDeployment && outstanding.Count == 0,
+                outstanding.Count > 0 ? "Still to confirm: " + string.Join(", ", outstanding) + "." : null));
+            var facId = profile.FacId == Guid.Empty ? null : profile.FacId.ToString();
+            conditions.Add(Identity(facility, facId, profile.CompanyName, profile.ProgrammeCode,
+                facId is not null && !string.IsNullOrWhiteSpace(profile.ProgrammeCode)));
+            conditions.Add(Authority(profile.ApprovedAmount, profile.Currency, profile.TotalEopValue > 0 ? profile.TotalEopValue : null));
+        }
+
         return Build(FacilityTrack.Rhshf, profile.Id, profile.Reference, cycle,
             FacilityOrigins.RhshfReference(profile.Reference, cycle), conditions);
     }
@@ -152,6 +222,22 @@ public class GetFacilityBookingReadinessHandler
             NotBooked(facility, app.FineractDisbursedOn is not null),
         };
 
+        if (_extended)
+        {
+            // A lapsed (withdrawn) offer cannot be booked; nor one regenerated after it was accepted.
+            var current = app.OfferAcceptedAt is { } accepted && app.OfferLapsedAt is null
+                          && (app.OfferGeneratedAt is null || app.OfferGeneratedAt <= accepted);
+            conditions.Add(new(ReadinessConditions.OfferCurrent, "The offer is the current one, not withdrawn or superseded", current,
+                app.OfferLapsedAt is not null ? "The offer lapsed."
+                : app.OfferAcceptedAt is null ? "The offer has not been accepted."
+                : current ? null : "The offer was issued again after it was accepted; the new one must be accepted."));
+            conditions.Add(new(ReadinessConditions.SecurityVerified, "The security and guarantees are verified", pastVerification,
+                pastVerification ? null : "Pre-deployment verification is not complete."));
+            conditions.Add(Identity(facility, null, FacilityOrigins.ForNamp(app, null).BorrowerPartyName, FacilityOrigins.NampProgramme,
+                app.FineractClientId is not null));
+            conditions.Add(Authority(app.LoanAmount, "NGN"));
+        }
+
         return Build(FacilityTrack.Namp, app.Id, app.ApplicationNumber, CreditFacility.SingleCycle, app.ApplicationNumber, conditions);
     }
 
@@ -185,6 +271,22 @@ public class GetFacilityBookingReadinessHandler
                 app.Status == LoanApplicationStatus.Disbursement, $"Status {app.Status}."),
             NotBooked(facility, app.DisbursedAt is not null),
         };
+
+        if (_extended)
+        {
+            // An offer issued again after acceptance is an amendment the customer has not accepted yet (BK-08).
+            var current = app.OfferAcceptedAt is { } accepted && (app.OfferIssuedAt is null || app.OfferIssuedAt <= accepted);
+            conditions.Add(new(ReadinessConditions.OfferCurrent, "The offer is the current one, not withdrawn or superseded", current,
+                app.OfferAcceptedAt is null ? "The offer has not been accepted."
+                : current ? null : "The offer was issued again after it was accepted; the new one must be accepted."));
+            // Security perfection comes before the disbursement stage; nothing that blocks disbursement may be open.
+            var perfected = blocking.Count == 0 && app.Status is LoanApplicationStatus.Disbursement or LoanApplicationStatus.Disbursed;
+            conditions.Add(new(ReadinessConditions.SecurityVerified, "The security and guarantees are verified", perfected,
+                perfected ? null : blocking.Count > 0 ? "Still outstanding: " + string.Join(", ", blocking) + "." : "Security perfection is not complete."));
+            conditions.Add(Identity(facility, string.IsNullOrWhiteSpace(app.CustomerId) ? null : app.CustomerId, app.CustomerName, null,
+                !string.IsNullOrWhiteSpace(app.CustomerId) || !string.IsNullOrWhiteSpace(app.CustomerName)));
+            conditions.Add(Authority(app.ApprovedAmount?.Amount, app.ApprovedAmount?.Currency ?? "NGN"));
+        }
 
         return Build(FacilityTrack.Corporate, app.Id, app.ApplicationNumber, CreditFacility.SingleCycle, app.ApplicationNumber, conditions);
     }

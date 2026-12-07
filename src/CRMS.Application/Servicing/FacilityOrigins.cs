@@ -4,6 +4,7 @@ using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
 using LA = CRMS.Domain.Aggregates.LoanApplication;
+using OL = CRMS.Domain.Aggregates.OfferLetter;
 
 namespace CRMS.Application.Servicing;
 
@@ -44,12 +45,22 @@ public static class FacilityOrigins
         Currency: string.IsNullOrWhiteSpace(profile.Currency) ? "NGN" : profile.Currency,
         ApprovedAmount: approvedAmount,
         FacilityLimit: approvedAmount,
-        RepaymentAccountNumber: Blank(profile.BoaAccountNumber));
+        RepaymentAccountNumber: Blank(profile.BoaAccountNumber),
+        // BK-01, FR-004: the EOP total BOA approved is kept beside the offer, never in its place. Only the
+        // current cycle's figure is the case's own.
+        ApprovedEopAmount: cycle == profile.CurrentCycleNumber && profile.TotalEopValue > 0 ? profile.TotalEopValue : null,
+        RequestedAmount: cycle == profile.CurrentCycleNumber && profile.TotalEopValue > 0 ? profile.TotalEopValue : null);
 
+    /// <summary>
+    /// NAMP keeps its offer on the application itself (generated at ratification), so the offer's id is the
+    /// application's and its version is the number of times it was generated.
+    /// </summary>
     public static CreditFacilityOrigin ForNamp(NampApplication app, LoanProduct? product)
     {
         var company = app.ApplicantCategory == NampApplicantCategory.AgroServiceCompany;
         var amount = app.LoanAmount ?? 0m;
+        var offered = app.OfferGeneratedAt is not null;
+        var versions = app.StatusHistory.Count(h => h.Status == nameof(NampApplicationStatus.OfferGenerated));
         return new CreditFacilityOrigin(
             Track: FacilityTrack.Namp,
             SourceId: app.Id,
@@ -61,18 +72,21 @@ public static class FacilityOrigins
             BorrowerType: company ? FacilityBorrowerType.Corporate : FacilityBorrowerType.Individual,
             Programme: NampProgramme,
             Season: null,
-            OfferId: null,
-            OfferVersion: null,
+            OfferId: offered ? app.Id : null,
+            OfferVersion: offered ? Math.Max(1, versions) : null,
             ProductId: app.LoanProductId == Guid.Empty ? null : app.LoanProductId,
             CbsProductId: app.FineractProductId ?? product?.FineractProductId,
             ProductCode: Blank(product?.Code),
             Currency: "NGN",
             ApprovedAmount: amount,
             FacilityLimit: amount,
-            RepaymentAccountNumber: Blank(app.BoaAccountNumber));
+            RepaymentAccountNumber: Blank(app.BoaAccountNumber),
+            RequestedAmount: amount > 0 ? amount : null);
     }
 
-    public static CreditFacilityOrigin ForCorporate(LA.LoanApplication app, LoanProduct? product)
+    /// <param name="offer">The offer letter the facility is booked on: the latest issued one. Its id and version
+    /// are the facility's offer identity.</param>
+    public static CreditFacilityOrigin ForCorporate(LA.LoanApplication app, LoanProduct? product, OL.OfferLetter? offer = null)
     {
         var amount = app.ApprovedAmount?.Amount ?? 0m;
         return new CreditFacilityOrigin(
@@ -86,16 +100,22 @@ public static class FacilityOrigins
             BorrowerType: app.Type == LoanApplicationType.Retail ? FacilityBorrowerType.Individual : FacilityBorrowerType.Corporate,
             Programme: null,
             Season: null,
-            OfferId: null,
-            OfferVersion: null,
+            OfferId: offer?.Id,
+            OfferVersion: offer?.Version,
             ProductId: app.LoanProductId == Guid.Empty ? null : app.LoanProductId,
             CbsProductId: product?.FineractProductId,
             ProductCode: Blank(app.ProductCode) ?? Blank(product?.Code),
             Currency: app.ApprovedAmount?.Currency ?? app.RequestedAmount?.Currency ?? "NGN",
             ApprovedAmount: amount,
             FacilityLimit: amount,
-            RepaymentAccountNumber: Blank(app.AccountNumber));
+            RepaymentAccountNumber: Blank(app.AccountNumber),
+            RequestedAmount: app.RequestedAmount?.Amount is > 0 ? app.RequestedAmount.Amount : null);
     }
+
+    /// <summary>The offer letter a corporate booking stands on: the newest that was generated and not failed.</summary>
+    public static OL.OfferLetter? CurrentCorporateOffer(IEnumerable<OL.OfferLetter> letters) =>
+        letters.Where(l => l.Status is OL.OfferLetterStatus.Generated or OL.OfferLetterStatus.Archived)
+            .OrderByDescending(l => l.Version).FirstOrDefault();
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

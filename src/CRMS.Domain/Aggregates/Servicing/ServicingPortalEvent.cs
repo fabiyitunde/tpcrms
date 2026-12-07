@@ -55,6 +55,10 @@ public class ServicingPortalEvent : AggregateRoot
             or RhshfCallbackEventType.FacilityClosed => ServicingPortalEventFamily.Facility,
         RhshfCallbackEventType.ScheduleActivated or RhshfCallbackEventType.ScheduleSuperseded
             or RhshfCallbackEventType.ScheduleIssued or RhshfCallbackEventType.ScheduleAmended => ServicingPortalEventFamily.Schedule,
+        RhshfCallbackEventType.BookingRequested or RhshfCallbackEventType.BookingApproved
+            or RhshfCallbackEventType.BookingSubmitted or RhshfCallbackEventType.BookingFailed
+            or RhshfCallbackEventType.BookingReconRequired or RhshfCallbackEventType.DrawdownConfirmed
+            or RhshfCallbackEventType.FacilityReconciled => ServicingPortalEventFamily.Booking,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a servicing update."),
     };
 }

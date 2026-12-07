@@ -57,6 +57,9 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         // Reschedule writes: "reschedule" (create), "reschedule-approve", "reschedule-reject".
         if (method == HttpMethod.Post && s.Length > 0 && s[0].Equals("rescheduleloans", StringComparison.OrdinalIgnoreCase))
             return s.Length == 1 ? "reschedule" : $"reschedule-{command?.ToLowerInvariant()}";
+        // Reads that can be made to fail (RejectNext): "read" is GET loans/{id}, "lookup" is GET loans?externalId=.
+        if (method == HttpMethod.Get && s.Length > 0 && s[0].Equals("loans", StringComparison.OrdinalIgnoreCase))
+            return s.Length == 2 ? "read" : s.Length == 1 && q.ContainsKey("externalId") ? "lookup" : null;
         if (method != HttpMethod.Post || s.Length == 0 || !s[0].Equals("loans", StringComparison.OrdinalIgnoreCase)) return null;
         if (s.Length == 1) return string.Equals(command, "calculateLoanSchedule", StringComparison.OrdinalIgnoreCase) ? null : "create";
         if (s.Length == 2) return command?.ToLowerInvariant() switch
@@ -216,7 +219,7 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 {
                     var r = _sim.Disburse(loanId, ParseDate(Str(body, "actualDisbursementDate"), format) ?? _sim.Today,
                         body?.ContainsKey("transactionAmount") == true ? Num(body, "transactionAmount") : null,
-                        toSavings: command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase));
+                        toSavings: command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase), externalId: Str(body, "externalId"));
                     return r.IsSuccess ? Ok(CommandJson(_sim.FindLoan(loanId)!.ClientId, loanId, loanId)) : Fail(r);
                 }
                 default:

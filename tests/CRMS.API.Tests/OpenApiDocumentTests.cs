@@ -257,6 +257,10 @@ public class OpenApiDocumentTests : IAsyncLifetime
         "POST /api/LoanPack/generate/{loanApplicationId}",
         "POST /api/crms/facilities/{facilityId}/amortisation/generate",
         "POST /api/crms/amortisation/schedules/{scheduleId}/replay",
+        // CRMS-LR-003: sending an approved drawdown and reading a drawdown or a booking back take no body.
+        "POST /api/crms/facilities/{id}/drawdowns/{drawdownId}/send",
+        "POST /api/crms/facilities/{id}/drawdowns/{drawdownId}/resolve",
+        "POST /api/crms/facilities/{id}/booking/resolve",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/withdraw",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/retry",
         "POST /api/v1/LoanProducts/{id}/activate",

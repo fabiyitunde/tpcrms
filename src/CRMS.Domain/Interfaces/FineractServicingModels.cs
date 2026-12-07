@@ -189,3 +189,13 @@ public static class FineractRescheduleOutcome
 
     public static bool IsUnknown(string? error) => error?.StartsWith(UnknownPrefix, StringComparison.Ordinal) == true;
 }
+
+/// <summary>One drawdown to send to core banking (CRMS-LR-003 BD-04).</summary>
+public record FineractTrancheRequest(long LoanId, decimal Amount, DateOnly DisbursedOn, string ExternalId, bool ToSavings = false);
+
+/// <summary>
+/// What core banking answered for a drawdown. Accepted: it answered 200 (read the loan back to count it).
+/// OutcomeUnknown: no answer, so whether it took effect is not known. AwaitingCoreBankingApproval: parked for a
+/// second user there. Otherwise refused, with core banking's sentence in <see cref="Error"/>.
+/// </summary>
+public record FineractTrancheResult(bool Accepted, bool OutcomeUnknown, bool AwaitingCoreBankingApproval, string? Error);

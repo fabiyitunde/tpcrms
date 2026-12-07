@@ -42,7 +42,31 @@ public record ServicingPortalEnvelope(
     /// <summary>SCHEDULE_ACTIVATED (CRMS-LR-004 EVT-SCH): the recorded schedule version. Named apart from
     /// <c>schedule</c>, which SCHEDULE_ISSUED and SCHEDULE_AMENDED carry (CRMS-LR-006).</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleVersionPayload? ActiveSchedule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleSupersededPayload? ScheduleSuperseded = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleSupersededPayload? ScheduleSuperseded = null,
+    /// <summary>The booking lifecycle and drawdowns (CRMS-LR-003 EVT-BK).</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBookingPayload? Booking = null);
+
+/// <summary>
+/// A booking or drawdown update (CRMS-LR-003 EVT-BK): which request, which offer, how much, where it stands, and
+/// the facility's state version. Never authority to book or pay anything: the portal records it.
+/// </summary>
+public record PortalBookingPayload(
+    string SourceSystem,
+    string? BookingRequestReference,
+    string? InstructionReference,
+    Guid? OfferId,
+    int? OfferVersion,
+    string Status,
+    decimal ApprovedAmount,
+    decimal FacilityLimit,
+    decimal? BookedPrincipal,
+    decimal? DrawnPrincipal,
+    decimal UndrawnAmount,
+    int StateVersion,
+    string? DrawdownReference = null,
+    decimal? DrawdownAmount = null,
+    DateOnly? DrawdownDate = null,
+    string? Reason = null);
 
 /// <summary>
 /// SCHEDULE_ACTIVATED (CRMS-LR-004 EVT-SCH): the schedule core banking now holds for the loan, as the CRMS
@@ -224,6 +248,7 @@ public static class ServicingPortalVocabulary
         ServicingPortalEventFamily.Balance => "BALANCE",
         ServicingPortalEventFamily.Facility => "FACILITY",
         ServicingPortalEventFamily.Schedule => "SCHEDULE",
+        ServicingPortalEventFamily.Booking => "BOOKING",
         _ => family.ToString().ToUpperInvariant(),
     };
 
@@ -363,6 +388,47 @@ public class ServicingPortalEventWriter
         await _outbox.AddAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt.CreateForServicingEvent(
             facility.SourceId, type, occurredAt, stored.Id, eventId), ct);
         knownKeys.Add(dedupKey);
+        return stored;
+    }
+
+    /// <summary>
+    /// Raises a booking or drawdown update (CRMS-LR-003 EVT-BK) unless one with the same key exists. Unlike the
+    /// servicing updates, these can come before the loan exists, so FACILITY_BOOKED is not put first. The caller
+    /// checks the switches and saves.
+    /// </summary>
+    public async Task<ServicingPortalEvent?> RaiseBookingAsync(
+        CreditFacility facility, RhshfCallbackEventType type, string dedupKey, DateTime occurredAt, string? correlationId,
+        PortalBookingPayload payload, CancellationToken ct)
+    {
+        if (facility.Track != FacilityTrack.Rhshf || await _repo.PortalEventExistsAsync(dedupKey, ct))
+            return null;
+        var family = ServicingPortalEvent.FamilyOf(type);
+        var version = await _repo.GetLatestPortalFamilyVersionAsync(facility.Id, family, ct) + 1;
+        var eventId = ServicingPortalEvent.NewEventId();
+        var envelope = new ServicingPortalEnvelope(
+            EventId: eventId,
+            EventType: type.ToExternalEventType(),
+            SchemaVersion: ServicingPortalEvent.SchemaVersion,
+            Family: ServicingPortalVocabulary.Family(family),
+            FamilyVersion: version,
+            OccurredAt: occurredAt,
+            Programme: facility.Programme,
+            ParticipantType: ServicingPortalVocabulary.ParticipantType(facility.BorrowerType),
+            Season: facility.Season,
+            CaseReference: facility.SourceReference,
+            Cycle: facility.Cycle,
+            FacId: facility.BorrowerPartyId,
+            FacilityId: facility.Id,
+            FacilityReference: facility.FacilityReference,
+            LoanAccountNumber: facility.CbsLoanAccountNumber,
+            Currency: facility.Currency,
+            CorrelationId: correlationId,
+            Booking: payload);
+        var stored = ServicingPortalEvent.Raise(facility.Id, facility.SourceId, family, version, type, dedupKey, eventId,
+            JsonSerializer.Serialize(envelope, ServicingPortalVocabulary.Json), occurredAt);
+        await _repo.AddPortalEventAsync(stored, ct);
+        await _outbox.AddAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt.CreateForServicingEvent(
+            facility.SourceId, type, occurredAt, stored.Id, eventId), ct);
         return stored;
     }
 

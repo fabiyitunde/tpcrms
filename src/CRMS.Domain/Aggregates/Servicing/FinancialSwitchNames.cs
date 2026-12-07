@@ -57,6 +57,13 @@ public static class FinancialSwitchNames
     public const string PortalInboundLimits = nameof(PortalInboundLimits);
     public const string WebhookSigningKeyRotation = nameof(WebhookSigningKeyRotation);
     public const string WebhookV1SignatureRetired = nameof(WebhookV1SignatureRetired);
+    // Loan booking (CRMSQA#7, CRMS-LR-003).
+    public const string FacilityBookingMakerChecker = nameof(FacilityBookingMakerChecker);
+    public const string FacilityBookingReadinessGate = nameof(FacilityBookingReadinessGate);
+    public const string FacilityPartialDrawdowns = nameof(FacilityPartialDrawdowns);
+    public const string FacilityBookingReconciliation = nameof(FacilityBookingReconciliation);
+    public const string FacilityBookingEvents = nameof(FacilityBookingEvents);
+    public const string RhshfOfferBelowEop = nameof(RhshfOfferBelowEop);
 
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
@@ -70,6 +77,7 @@ public static class FinancialSwitchNames
         public const string ProductConfiguration = "Product configuration";
         public const string Schedules = "Schedules";
         public const string PortalContract = "Portal contract and webhook security";
+        public const string LoanBooking = "Loan booking";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -92,6 +100,8 @@ public static class FinancialSwitchNames
         ProductMethodWording, ExposureOverdueFromCoreBanking, RhshfCoreBankingDisbursementDate, IndicativePreviewMarking,
         // Read per request or per delivery, before any facility is known.
         PortalInboundRequestSigning, PortalInboundLimits, WebhookSigningKeyRotation, WebhookV1SignatureRetired,
+        // Read at ratification and on the staff dashboard, before or apart from any one facility.
+        RhshfOfferBelowEop, FacilityBookingReconciliation, FacilityBookingReadinessGate,
     };
 
     public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);
@@ -260,6 +270,44 @@ public static class FinancialSwitchNames
             "only the timestamped V2 signature is sent. Turn on only after both teams confirm the portal checks V2 on every update.",
             StandardDeactivation + " V1 is sent again from the next update.",
             Groups.PortalContract),
+
+        new(FacilityBookingMakerChecker, "Booking: request and independent approval",
+            "No loan goes to core banking on any track until a booking request has been raised by the booking officer (Disbursement Officer; " +
+            "Deployment Officer for NAMP) and approved by a different person (GM Finance by default) through the approval matrix. The amount " +
+            "booked must be the amount approved, within the facility's approved authority, and the person who books must hold the booking role. " +
+            "A retry after an unclear answer continues the same approved booking; it never needs a second approval and never books twice. " +
+            "Needs the Money approval engine on. Off, officers book as before.",
+            StandardDeactivation + " Booking requests already raised keep their decisions; approved ones not yet booked wait until the switch is on again.",
+            Groups.LoanBooking),
+        new(FacilityBookingReadinessGate, "Booking: readiness checked before booking",
+            "Every booking first runs the booking readiness check (decision approved, current offer accepted and not withdrawn or superseded, " +
+            "conditions met, borrower and programme correct, product valid, amount within the approved authority, security verified, no hold) and is refused " +
+            "while any condition is outstanding. The readiness report then also shows the offer, security, programme and authority checks. Off, readiness is a report only.",
+            StandardDeactivation, Groups.LoanBooking),
+        new(FacilityPartialDrawdowns, "Facilities: partial and progressive drawdowns",
+            "A booked facility's approved limit can be drawn in parts: each drawdown is requested by one person, approved by another, sent to core " +
+            "banking as its own disbursement with its own reference, and read back. Drawn principal, booked principal and the approved amount are kept apart. " +
+            "Off, a facility is drawn in full when it is booked, as before (BOA decision BD-04).",
+            StandardDeactivation + " Drawdowns approved but not yet sent wait; a drawdown sent without an answer is read back, never sent twice.",
+            Groups.LoanBooking),
+        new(FacilityBookingReconciliation, "Booking reconciliation dashboard",
+            "Staff see the booking reconciliation dashboard (offers awaiting booking, requests awaiting approval, bookings awaiting core banking, " +
+            "booked facilities, undrawn amounts, utilisation to reconcile, duplicates, unmatched core banking loans, programme differences and unclear outcomes), " +
+            "can resolve an unclear booking by reading the loan back from core banking, and can put one under investigation with a named owner. " +
+            "Nothing is ever booked again from here.",
+            StandardDeactivation, Groups.LoanBooking),
+        new(FacilityBookingEvents, "Portal: booking and drawdown updates",
+            "The RH-SHF portal is told as a booking request is raised, approved, sent to core banking, fails or needs reconciliation, and when a drawdown " +
+            "is confirmed or a facility reconciles (FACILITY_BOOKING_REQUESTED, _APPROVED, _SUBMITTED, _FAILED, _RECONCILIATION_REQUIRED, " +
+            "FACILITY_DRAWDOWN_CONFIRMED, FACILITY_RECONCILED). Each carries its event id, correlation id, schema version and the facility's version. " +
+            "Needs Servicing events to the portal on.",
+            StandardDeactivation + " Nothing is raised later for changes made while off.",
+            Groups.LoanBooking),
+        new(RhshfOfferBelowEop, "RH-SHF: approved amount may be below the EOP total",
+            "The Final Approver may ratify an RH-SHF case for less than its total EOP value (never more): the offer, not the EOP, is the credit authority, " +
+            "and the facility records both. Off, the approved amount must equal the EOP total, as before.",
+            StandardDeactivation + " Cases already ratified below the EOP keep their approved amount.",
+            Groups.LoanBooking),
     ];
 
     public static Definition? Find(string name) =>

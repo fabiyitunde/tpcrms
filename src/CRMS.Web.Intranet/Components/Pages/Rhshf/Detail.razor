@@ -446,7 +446,7 @@ else
     }
     @if (openModal == "ratification")
     {
-        <RatificationModal Intent="@modalIntent" TotalEopValue="workspace.TotalEopValue" Currency="@workspace.Currency"
+        <RatificationModal Intent="@modalIntent" TotalEopValue="workspace.TotalEopValue" Currency="@workspace.Currency" OfferMayBeBelowEop="offerMayBeBelowEop"
             OnClose="CloseModal" OnConfirm="SubmitRatify" IsSubmitting="isSubmitting" ErrorMessage="@modalError"
             CompanyName="@workspace.CompanyName" Reference="@Reference" FarmerCount="workspace.FarmersFinanced"
             OfferGaps="workspace.OfferGaps"
@@ -694,7 +694,13 @@ else
             : null;
     }
     private void OpenCommitteeModal(string intent) { openModal = "committee"; modalIntent = intent; modalError = null; }
-    private void OpenRatificationModal(string intent) { openModal = "ratification"; modalIntent = intent; modalError = null; }
+    private bool offerMayBeBelowEop;
+    private async Task OpenRatificationModal(string intent)
+    {
+        // CRMS-LR-003 BK-01: read when the modal opens, not with the page, so a switch turned on meanwhile counts.
+        offerMayBeBelowEop = intent == "Ratified" && await AppService.IsFinancialSwitchOnAsync(CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.RhshfOfferBelowEop);
+        openModal = "ratification"; modalIntent = intent; modalError = null;
+    }
     private void OpenLegalClearanceModal(string intent) { openModal = "legal"; modalIntent = intent; modalError = null; }
     private void CloseModal() { openModal = null; modalError = null; }
 

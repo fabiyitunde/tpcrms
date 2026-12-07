@@ -99,7 +99,8 @@ public sealed class CoreBankingSimulator
         lock (_gate) _timeoutsAfterCommit[operation] = _timeoutsAfterCommit.GetValueOrDefault(operation) + times;
     }
 
-    /// <summary>The next call of <paramref name="operation"/> is refused, with nothing committed.</summary>
+    /// <summary>The next call of <paramref name="operation"/> is refused, with nothing committed. Besides the writes,
+    /// "read" (GET loans/{id}) and "lookup" (GET loans?externalId=) can be refused, as when core banking is down.</summary>
     public void RejectNext(string operation, HttpStatusCode status, string message)
     {
         lock (_gate)
@@ -107,6 +108,16 @@ public sealed class CoreBankingSimulator
             if (!_rejections.TryGetValue(operation, out var queue))
                 _rejections[operation] = queue = new Queue<(HttpStatusCode, string)>();
             queue.Enqueue((status, message));
+        }
+    }
+
+    /// <summary>Forgets every timeout and refusal still queued: core banking is reachable again.</summary>
+    public void ClearFaults()
+    {
+        lock (_gate)
+        {
+            _timeoutsAfterCommit.Clear();
+            _rejections.Clear();
         }
     }
 
@@ -306,12 +317,42 @@ public sealed class CoreBankingSimulator
         }
     }
 
-    public SimResult<SimTransaction> Disburse(long loanId, DateOnly disbursedOn, decimal? amount, bool toSavings)
+    /// <summary>
+    /// POST /loans/{id}?command=disburse. A loan on a multi-disbursement product (<see cref="SimLoanProduct.MultiDisburse"/>)
+    /// takes further tranches while active, up to its approved principal, as core banking's
+    /// Loan.canDisburse allows; any other loan is disbursed once. A transaction externalId already used is refused.
+    /// </summary>
+    public SimResult<SimTransaction> Disburse(long loanId, DateOnly disbursedOn, decimal? amount, bool toSavings, string? externalId = null)
     {
         lock (_gate)
         {
             if (!_loans.TryGetValue(loanId, out var loan))
                 return SimResult<SimTransaction>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (!string.IsNullOrWhiteSpace(externalId) && _transactions.Values.Any(t => t.ExternalId == externalId))
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.duplicate.externalid",
+                    $"A loan transaction with external id {externalId} already exists.");
+            var multi = _products.TryGetValue(loan.ProductId, out var product) && product.MultiDisburse;
+            if (multi && loan.Status == SimLoanStatus.Active)
+            {
+                var drawn = _transactions.Values.Where(t => t.LoanId == loan.Id && t.Type == SimTransactionType.Disbursement && !t.Reversed).Sum(t => t.Amount);
+                var tranche = amount ?? 0m;
+                if (tranche <= 0 || drawn + tranche > loan.ApprovedPrincipal)
+                    return SimResult<SimTransaction>.Rule("error.msg.loan.disbursal.amount.exceeds.approved",
+                        "Loan Disbursal is not allowed. The amount is more than is left of the approved principal.");
+                if (disbursedOn > Today)
+                    return SimResult<SimTransaction>.Rule("error.msg.loan.disbursal.cannot.be.a.future.date",
+                        "The date on which a loan is disbursed cannot be in the future.");
+                loan.Principal += tranche;
+                loan.Schedule.Clear();
+                loan.Terms = loan.Terms with { Principal = loan.Principal };
+                loan.Schedule.AddRange(SimScheduleEngine.Build(loan.Terms, Calendar));
+                var next = NewTransaction(loan, SimTransactionType.Disbursement, disbursedOn, tranche, externalId, idempotencyKey: null);
+                next.PrincipalPortion = tranche;
+                if (toSavings && loan.LinkAccountId is { } link) _savings[link].Balance += tranche;
+                PostJournal(next, reversal: false);
+                Recalculate(loan);
+                return SimResult<SimTransaction>.Ok(next);
+            }
             if (loan.Status != SimLoanStatus.Approved)
                 return SimResult<SimTransaction>.Rule("error.msg.loan.disbursal.account.is.not.approve.not.disbursed.state",
                     "Loan Disbursal is not allowed. Loan Account is not in approved and not disbursed state.");
@@ -332,7 +373,7 @@ public sealed class CoreBankingSimulator
             if (loan.CreateStandingInstruction)
                 loan.StandingInstructionId = _nextStandingInstructionId++;
 
-            var tx = NewTransaction(loan, SimTransactionType.Disbursement, disbursedOn, principal, externalId: null, idempotencyKey: null);
+            var tx = NewTransaction(loan, SimTransactionType.Disbursement, disbursedOn, principal, externalId, idempotencyKey: null);
             tx.PrincipalPortion = principal;
             if (toSavings) _savings[loan.LinkAccountId!.Value].Balance += principal;
             PostJournal(tx, reversal: false);
@@ -772,6 +813,8 @@ public sealed record SimLoanProduct(int Id, string Name, string ShortName, decim
     public int GraceOnInterestPayment { get; init; }
     public int GraceOnInterestCharged { get; init; }
     public decimal? FixedPrincipalPercentagePerInstallment { get; init; }
+    /// <summary>Core banking's multiDisburseLoan: an active loan takes further tranches up to its approved principal.</summary>
+    public bool MultiDisburse { get; init; }
 
     /// <summary>The loan's own copy of the product's settings, as core banking makes it when the loan is created.</summary>
     public SimScheduleTerms TermsFor(decimal principal, int numberOfRepayments, int repaymentEvery, decimal annualInterestRate,

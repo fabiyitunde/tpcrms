@@ -32,7 +32,9 @@ public record CreditFacilityOrigin(
     decimal FacilityLimit,
     string? RepaymentAccountNumber,
     Guid? ProductVersionId = null,
-    int? ProductVersionNumber = null);
+    int? ProductVersionNumber = null,
+    decimal? RequestedAmount = null,
+    decimal? ApprovedEopAmount = null);
 
 /// <summary>
 /// The CRMS's record of one loan facility (CRMS-LR-003 FR-003, FR-004, FR-011), the same shape on all
@@ -75,6 +77,12 @@ public class CreditFacility : AggregateRoot
     public string Currency { get; private set; } = "NGN";
 
     // Separate measures (FR-004). Nothing may assume they are equal, even where today they are.
+    /// <summary>What the programme asked for (the case's requested amount), when known.</summary>
+    public decimal? RequestedAmount { get; private set; }
+    /// <summary>RH-SHF: the EOP total BOA approved operationally. Never the credit authority: the offer is
+    /// (<see cref="ApprovedAmount"/>), and the two may differ (BK-01).</summary>
+    public decimal? ApprovedEopAmount { get; private set; }
+    /// <summary>The final credit offer: the credit authority.</summary>
     public decimal ApprovedAmount { get; private set; }
     public decimal FacilityLimit { get; private set; }
     /// <summary>The principal core banking holds on the loan. Null until a loan exists.</summary>
@@ -114,6 +122,17 @@ public class CreditFacility : AggregateRoot
     private readonly List<FacilityBookingAttempt> _attempts = [];
     public IReadOnlyList<FacilityBookingAttempt> Attempts => _attempts.AsReadOnly();
 
+    private readonly List<FacilityDrawdown> _drawdowns = [];
+    /// <summary>Drawdowns on the limit after booking (BD-04), each one core banking disbursement. Never deleted.</summary>
+    public IReadOnlyList<FacilityDrawdown> Drawdowns => _drawdowns.AsReadOnly();
+
+    /// <summary>What is still undrawn on the limit: the limit less what has been drawn.</summary>
+    public decimal UndrawnAmount => Math.Max(0m, FacilityLimit - (DrawnPrincipal ?? 0m));
+
+    /// <summary>Drawdowns asked for or under way and not yet confirmed or ended: held against the limit
+    /// so two requests cannot together draw more than it.</summary>
+    public decimal CommittedDrawdowns => _drawdowns.Where(d => d.IsOpen).Sum(d => d.Amount);
+
     private CreditFacility() { }
 
     public static Result<CreditFacility> Create(CreditFacilityOrigin origin)
@@ -131,6 +150,11 @@ public class CreditFacility : AggregateRoot
             return Result.Failure<CreditFacility>("A facility needs its legal borrower's name.");
         if (string.IsNullOrWhiteSpace(origin.Currency))
             return Result.Failure<CreditFacility>("A facility needs a currency.");
+        // BI-02: the limit is never above the credit authority without an approved amendment.
+        if (origin.FacilityLimit > origin.ApprovedAmount)
+            return Result.Failure<CreditFacility>("A facility's limit cannot be above the amount approved.");
+        if (origin.RequestedAmount is < 0 || origin.ApprovedEopAmount is < 0)
+            return Result.Failure<CreditFacility>("A requested or EOP amount cannot be negative.");
 
         var account = string.IsNullOrWhiteSpace(origin.RepaymentAccountNumber) ? null : origin.RepaymentAccountNumber.Trim();
         return Result.Success(new CreditFacility
@@ -140,7 +164,7 @@ public class CreditFacility : AggregateRoot
             SourceId = origin.SourceId,
             Cycle = origin.Cycle,
             SourceReference = origin.SourceReference,
-            BorrowerPartyName = origin.BorrowerPartyName,
+            BorrowerPartyName = origin.BorrowerPartyName.Trim(),
             BorrowerPartyId = origin.BorrowerPartyId,
             BorrowerType = origin.BorrowerType,
             Programme = origin.Programme,
@@ -155,6 +179,8 @@ public class CreditFacility : AggregateRoot
             Currency = NormaliseCurrency(origin.Currency).Code,
             ApprovedAmount = origin.ApprovedAmount,
             FacilityLimit = origin.FacilityLimit > 0 ? origin.FacilityLimit : origin.ApprovedAmount,
+            RequestedAmount = origin.RequestedAmount,
+            ApprovedEopAmount = origin.ApprovedEopAmount,
             RepaymentAccountRef = account,
             RepaymentAccountNumberMasked = Mask(account),
             Status = CreditFacilityStatus.BookingRequested,
@@ -233,7 +259,10 @@ public class CreditFacility : AggregateRoot
         {
             CbsLoanId = loanId;
             BookingDate ??= BankDate(at);
-            BookedPrincipal ??= details.Principal ?? ApprovedAmount;
+            // A loan approved for its limit and not drawn (BD-04) owes nothing yet (BD-01): booked principal waits for
+            // the first confirmed drawdown.
+            if (!details.ApprovedLimitOnly)
+                BookedPrincipal ??= details.Principal ?? ApprovedAmount;
         }
         if (!string.IsNullOrWhiteSpace(details.CbsLoanAccountNumber))
             CbsLoanAccountNumber = details.CbsLoanAccountNumber;
@@ -316,6 +345,118 @@ public class CreditFacility : AggregateRoot
         DebitHistoryReadThrough = through;
     }
 
+    // ── Drawdowns on the limit (CRMS-LR-003 FR-004, FR-008, BD-04) ─────────────────────────────
+
+    /// <summary>The core banking reference a drawdown is sent under: the facility's reference and its number.</summary>
+    public string DrawdownExternalId(int sequence) => $"{FacilityReference}-DD{sequence}";
+
+    /// <summary>
+    /// Records a request to draw part of the limit. The facility must hold a core banking loan, and the
+    /// amount must fit in what is undrawn after every drawdown already asked for (BI-02): two requests
+    /// cannot together draw more than the limit. Supplier commitments and unassigned inputs are never a
+    /// drawdown (BI-09, BI-10): only this, approved and confirmed by core banking, moves drawn principal.
+    /// </summary>
+    public Result<FacilityDrawdown> RequestDrawdown(decimal amount, DateOnly valueDate, string? utilisationReference,
+        Guid requestedByUserId, string requestedByName, DateTime nowUtc)
+    {
+        if (requestedByUserId == Guid.Empty)
+            return Result.Failure<FacilityDrawdown>("Sign in again to request a drawdown.");
+        if (CbsLoanId is null)
+            return Result.Failure<FacilityDrawdown>("The facility has no core banking loan yet; it must be booked before it can be drawn.");
+        if (Status is not (CreditFacilityStatus.Booked or CreditFacilityStatus.Active))
+            return Result.Failure<FacilityDrawdown>($"A facility that is {Status} cannot be drawn.");
+        if (amount <= 0 || decimal.Round(amount, 2) != amount)
+            return Result.Failure<FacilityDrawdown>("A drawdown is a positive amount with at most two decimal places.");
+        var room = UndrawnAmount - CommittedDrawdowns;
+        if (amount > room)
+            return Result.Failure<FacilityDrawdown>(
+                $"{Currency} {amount:N2} is more than is left to draw on the limit ({Currency} {room:N2} after drawdowns already asked for).");
+
+        var sequence = _drawdowns.Count + 1;
+        var drawdown = new FacilityDrawdown(Id, sequence, DrawdownExternalId(sequence), amount, valueDate,
+            string.IsNullOrWhiteSpace(utilisationReference) ? null : utilisationReference.Trim(), requestedByUserId, requestedByName, nowUtc);
+        _drawdowns.Add(drawdown);
+        Touch();
+        return Result.Success(drawdown);
+    }
+
+    public FacilityDrawdown? FindDrawdown(Guid drawdownId) => _drawdowns.FirstOrDefault(d => d.Id == drawdownId);
+
+    /// <summary>
+    /// Core banking confirmed the drawdown's disbursement. Counted once, by the drawdown and by core banking's
+    /// transaction id (BI-05): a repeated confirmation, or one for a transaction already counted, changes nothing.
+    /// Drawn principal grows by what core banking disbursed, and booked principal follows it (BD-01: the loan is
+    /// owed from core banking's confirmed disbursement).
+    /// </summary>
+    /// <returns>True when this call counted the drawdown.</returns>
+    public bool ConfirmDrawdown(Guid drawdownId, long cbsTransactionId, DateOnly disbursedOn, decimal disbursedAmount, DateTime nowUtc)
+    {
+        var d = FindDrawdown(drawdownId);
+        if (d is null || d.Status == FacilityDrawdownStatus.Confirmed)
+            return false;
+        if (_drawdowns.Any(x => x.CbsTransactionId == cbsTransactionId && x.Id != drawdownId))
+            return false;
+        d.Confirm(cbsTransactionId, disbursedOn, disbursedAmount, nowUtc);
+        DrawnPrincipal = (DrawnPrincipal ?? 0m) + disbursedAmount;
+        BookedPrincipal = DrawnPrincipal;
+        DisbursementDate ??= disbursedOn;
+        DisbursementDateFromCoreBanking ??= true;
+        if (Status == CreditFacilityStatus.Booked)
+            Status = CreditFacilityStatus.Active;
+        Touch();
+        return true;
+    }
+
+    /// <summary>Moves a drawdown on (approved, sent, unconfirmed, failed, rejected, cancelled) and raises the version.</summary>
+    public Result ChangeDrawdown(Guid drawdownId, Func<FacilityDrawdown, Result> change)
+    {
+        var d = FindDrawdown(drawdownId);
+        if (d is null)
+            return Result.Failure("That drawdown is not on this facility.");
+        var r = change(d);
+        if (r.IsSuccess)
+            Touch();
+        return r;
+    }
+
+    // ── Linking a loan core banking already holds (FR-016) ──────────────────────────────────────
+
+    /// <summary>
+    /// Ties a loan core banking already holds (a Wet Season or other historical loan) to this facility, after
+    /// two people approved the link. Nothing is posted: the figures are core banking's, read back. A facility
+    /// that already holds a different loan, or is already live, is not relinked (BI-11). No booking event is
+    /// raised: the loan is history, not news.
+    /// </summary>
+    public Result LinkExistingLoan(long cbsLoanId, string? accountNumber, long? cbsClientId, decimal principal, decimal disbursed,
+        DateOnly? disbursedOn, CreditFacilityStatus coreBankingStatus, Guid actorUserId, string actorName, DateTime nowUtc)
+    {
+        if (CbsLoanId is { } held && held != cbsLoanId)
+            return Result.Failure($"This facility already holds core banking loan {held}; it cannot be linked to loan {cbsLoanId}.");
+        if (IsLive && CbsLoanId == cbsLoanId)
+            return Result.Failure("This loan is already linked to this facility.");
+        if (IsLive)
+            return Result.Failure("This facility is already booked.");
+        if (principal <= 0)
+            return Result.Failure("Core banking shows no principal on that loan.");
+
+        _attempts.Add(new FacilityBookingAttempt(Id, _attempts.Count + 1, nowUtc, actorUserId, Cap(actorName), FacilityBookingOutcome.Linked,
+            cbsLoanId, accountNumber, resumed: false, $"Linked to an existing core banking loan; nothing was posted.", null));
+        CbsLoanId = cbsLoanId;
+        if (!string.IsNullOrWhiteSpace(accountNumber))
+            CbsLoanAccountNumber = accountNumber;
+        CbsClientId ??= cbsClientId;
+        BookedPrincipal = principal;
+        DrawnPrincipal = disbursed > 0 ? disbursed : null;
+        DisbursementDate ??= disbursedOn;
+        DisbursementDateFromCoreBanking ??= disbursedOn is not null ? true : null;
+        BookingDate ??= disbursedOn ?? BankDate(nowUtc);
+        Status = coreBankingStatus;
+        Touch();
+        return Result.Success();
+    }
+
+    private static string? Cap(string? value) => value is null || value.Length <= 100 ? value : value[..100];
+
     private void Touch()
     {
         UpdatedAt = DateTime.UtcNow;
@@ -342,7 +483,8 @@ public record FacilityBookingAttemptDetails(
     string? ErrorText = null,
     FacilityExposureResult? Exposure = null,
     DateTime? AttemptedAt = null,
-    DateOnly? DisbursedOn = null);
+    DateOnly? DisbursedOn = null,
+    bool ApprovedLimitOnly = false);
 
 /// <summary>
 /// What the party-exposure lookup found for the borrower just before booking (FR-015). Recorded, never

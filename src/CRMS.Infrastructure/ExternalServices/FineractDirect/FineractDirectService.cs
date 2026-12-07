@@ -1004,6 +1004,22 @@ public partial class FineractDirectService : IFineractDirectService
             _logger.LogInformation("Fineract: Loan {LoanId} successfully approved", loanId);
         }
 
+        // A progressive facility (CRMS-LR-003 BD-04) stops here: the loan is approved for the limit, and each
+        // drawdown is its own disbursement later. Nothing is disbursed now.
+        if (request.ApproveOnly)
+        {
+            var approvedDetail = await GetLoanDetailAsync(loanId, ct);
+            _logger.LogInformation("Fineract: loan {LoanId} approved for the limit; not disbursed (progressive facility).", loanId);
+            return Result.Success(new FineractBookingResult(
+                LoanId: loanId,
+                LoanAccountNumber: approvedDetail.IsSuccess ? approvedDetail.Value.AccountNo : "",
+                Booked: true,
+                Approved: true,
+                Disbursed: false,
+                Status: "Approved",
+                Resumed: resumed));
+        }
+
         var command = request.DisburseToSavings ? "disburseToSavings" : "disburse";
         _logger.LogInformation("Fineract: Disbursing loan {LoanId} using command {Command}", loanId, command);
 
