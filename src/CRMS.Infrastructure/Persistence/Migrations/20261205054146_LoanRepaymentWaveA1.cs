@@ -5,7 +5,20 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace CRMS.Infrastructure.Persistence.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Loan repayment wave A, part 1 (CRMSQA#7, #9, #24). Additive only.
+    /// <para>
+    /// After a half-applied attempt: MySQL cannot roll back DDL, so if this migration ever stops
+    /// partway, the columns and tables it reached stay, and a second run fails on the first of them
+    /// ("Duplicate column name" or "Table ... already exists"). The one step that could fail on the
+    /// data, the unique index on booked RH-SHF rows, is conditional, so stopping partway now needs an
+    /// infrastructure fault (lost connection, missing privilege). Recovery is by hand and never by
+    /// deleting data: see which steps ran (docs/loan-repayment/test-environment-checks.md, check A),
+    /// run the remaining steps from this file, then insert its __EFMigrationsHistory row. The same
+    /// applies to LoanRepaymentWaveA2, whose steps are all new tables, one new column and indexes on
+    /// those new tables.
+    /// </para>
+    /// </summary>
     public partial class LoanRepaymentWaveA1 : Migration
     {
         /// <inheritdoc />
@@ -308,12 +321,6 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 .Annotation("MySql:CharSet", "utf8mb4");
 
             migrationBuilder.CreateIndex(
-                name: "IX_RhshfDisbursements_Profile_BookedCycle",
-                table: "RhshfDisbursements",
-                columns: new[] { "RhshfCreditProfileId", "BookedCycleNumber" },
-                unique: true);
-
-            migrationBuilder.CreateIndex(
                 name: "IX_CreditFacilities_CbsLoanId",
                 table: "CreditFacilities",
                 column: "CbsLoanId",
@@ -363,7 +370,57 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 table: "ServicingPolicyVersions",
                 columns: new[] { "Key", "Version" },
                 unique: true);
+
+            // One booked loan per RH-SHF case per cycle (CRMSQA#7). An environment may already hold two
+            // Booked rows for one case and cycle, left by the very race this index closes; a plain
+            // CREATE UNIQUE INDEX would then fail the deploy halfway. Migrations never change or remove
+            // data, so the index is created only when no such pair exists (and it is not there already).
+            // Otherwise the migration completes without it, startup logs the cases, and Financial
+            // Controls shows them until they are resolved and the index is created by hand
+            // (docs/loan-repayment/test-environment-checks.md). The model, the Designer and the snapshot
+            // still declare the index: they describe the intended schema.
+            migrationBuilder.Sql(CreateBookedCycleIndexIfSafeSql, suppressTransaction: true);
         }
+
+        /// <summary>
+        /// MySQL 8. Counts the (case, cycle) pairs holding more than one Booked row and whether the index
+        /// already exists, then runs either the CREATE UNIQUE INDEX or a no-op through a prepared
+        /// statement, since MySQL has no conditional DDL outside a stored routine.
+        /// </summary>
+        internal const string CreateBookedCycleIndexIfSafeSql = @"
+SET @crms_booked_dup_pairs := (
+    SELECT COUNT(*) FROM (
+        SELECT `RhshfCreditProfileId`, `CycleNumber`
+        FROM `RhshfDisbursements`
+        WHERE `Status` = 'Booked'
+        GROUP BY `RhshfCreditProfileId`, `CycleNumber`
+        HAVING COUNT(*) > 1
+    ) AS `crms_dups`);
+SET @crms_booked_index_exists := (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'RhshfDisbursements'
+      AND INDEX_NAME = 'IX_RhshfDisbursements_Profile_BookedCycle');
+SET @crms_booked_index_sql := IF(@crms_booked_dup_pairs = 0 AND @crms_booked_index_exists = 0,
+    'CREATE UNIQUE INDEX `IX_RhshfDisbursements_Profile_BookedCycle` ON `RhshfDisbursements` (`RhshfCreditProfileId`, `BookedCycleNumber`)',
+    'SELECT 1');
+PREPARE crms_booked_index_stmt FROM @crms_booked_index_sql;
+EXECUTE crms_booked_index_stmt;
+DEALLOCATE PREPARE crms_booked_index_stmt;";
+
+        /// <summary>The reverse: drops the index only when it is there.</summary>
+        internal const string DropBookedCycleIndexIfPresentSql = @"
+SET @crms_booked_index_exists := (
+    SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'RhshfDisbursements'
+      AND INDEX_NAME = 'IX_RhshfDisbursements_Profile_BookedCycle');
+SET @crms_booked_index_sql := IF(@crms_booked_index_exists > 0,
+    'DROP INDEX `IX_RhshfDisbursements_Profile_BookedCycle` ON `RhshfDisbursements`',
+    'SELECT 1');
+PREPARE crms_booked_index_stmt FROM @crms_booked_index_sql;
+EXECUTE crms_booked_index_stmt;
+DEALLOCATE PREPARE crms_booked_index_stmt;";
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
@@ -383,9 +440,7 @@ namespace CRMS.Infrastructure.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "FinancialSwitches");
 
-            migrationBuilder.DropIndex(
-                name: "IX_RhshfDisbursements_Profile_BookedCycle",
-                table: "RhshfDisbursements");
+            migrationBuilder.Sql(DropBookedCycleIndexIfPresentSql, suppressTransaction: true);
 
             migrationBuilder.DropColumn(
                 name: "BookedCycleNumber",

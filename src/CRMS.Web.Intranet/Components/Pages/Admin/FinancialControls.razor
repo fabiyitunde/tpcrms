@@ -22,6 +22,29 @@
     </span>
 </div>
 
+@if (bookingGuard?.Warning is { } guardWarning)
+{
+    <div class="alert alert-danger mb-4">
+        <div style="display: flex; gap: 8px; align-items: flex-start;">
+            <span class="material-symbols-outlined" style="font-size: 20px;">warning</span>
+            <strong>@guardWarning</strong>
+        </div>
+        @if (bookingGuard.Duplicates.Count > 0)
+        {
+            <table class="fc-table">
+                <thead><tr><th>Case</th><th>Cycle</th><th>Booked records</th><th>Profile id</th></tr></thead>
+                <tbody>
+                @foreach (var d in bookingGuard.Duplicates)
+                {
+                    <tr><td>@(d.Reference ?? "-")</td><td>@d.CycleNumber</td><td>@d.BookedRows</td><td><code>@d.RhshfCreditProfileId</code></td></tr>
+                }
+                </tbody>
+            </table>
+            <p class="fc-muted" style="margin: 8px 0 0;">Two people booking the same case at once can each record a booking while this guard is missing. Check each case's loan in Core Banking, settle with the bank which record stands, then have the database administrator create index <code>@RhshfBookingGuardStatus.IndexName</code>.</p>
+        }
+    </div>
+}
+
 <div class="fc-tabs">
     <button class="fc-tab @(tab == "switches" ? "on" : "")" @onclick='() => tab = "switches"'>Switches</button>
     <button class="fc-tab @(tab == "policy" ? "on" : "")" @onclick='() => tab = "policy"'>Servicing policy</button>
@@ -294,6 +317,7 @@ else
     private bool busy;
     private FinancialSwitchesView? view;
     private List<ServicingPolicySettingDto> policies = [];
+    private RhshfBookingGuardStatus? bookingGuard;
     private readonly Dictionary<string, (bool Ok, string Text)> messages = [];
     private readonly Dictionary<string, string?> decisionNotes = [];
 
@@ -328,6 +352,7 @@ else
         // Sequential: never two ApplicationService calls at once.
         view = await AppService.GetFinancialSwitchesAsync();
         policies = await AppService.GetServicingPoliciesAsync();
+        bookingGuard = await AppService.GetRhshfBookingGuardStatusAsync();
         foreach (var s in view?.Switches ?? []) decisionNotes.TryAdd(s.Name, null);
         foreach (var p in policies) decisionNotes.TryAdd(p.Key, null);
         loading = false;
