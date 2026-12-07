@@ -100,3 +100,61 @@ public class GetFacilityLifecycleHandler : IRequestHandler<GetFacilityLifecycleQ
             bookingStatus, drawdown, repayment, facility?.Id, booking?.Reference));
     }
 }
+
+/// <summary>The facility by its id: the CRMS's identity for the loan, its measures and its booking attempts (FR-003).</summary>
+public record GetFacilityByIdQuery(Guid FacilityId) : IRequest<ApplicationResult<CreditFacilityDto>>;
+
+public class GetFacilityByIdHandler : IRequestHandler<GetFacilityByIdQuery, ApplicationResult<CreditFacilityDto>>
+{
+    private readonly ICreditFacilityRepository _facilities;
+    public GetFacilityByIdHandler(ICreditFacilityRepository facilities) => _facilities = facilities;
+
+    public async Task<ApplicationResult<CreditFacilityDto>> Handle(GetFacilityByIdQuery request, CancellationToken ct = default) =>
+        await _facilities.GetByIdAsync(request.FacilityId, ct) is { } f
+            ? ApplicationResult<CreditFacilityDto>.Success(CreditFacilityDto.From(f))
+            : ApplicationResult<CreditFacilityDto>.Failure("Facility not found.");
+}
+
+/// <summary>One open or closed reconciliation difference on the facility.</summary>
+public record FacilityReconciliationItemDto(Guid Id, string Type, string Severity, string Status, string Expected, string Actual, string Detail,
+    string Owner, DateTime FirstSeenAt, DateTime LastSeenAt);
+
+/// <summary>
+/// The facility's booking and utilisation reconciliation (FR-008, FR-017): its separate measures and drawdowns, its
+/// booking requests, and every reconciliation difference held against it, open ones first.
+/// </summary>
+public record FacilityReconciliationDto(FacilityDrawdownsView Measures, IReadOnlyList<FacilityBookingRequestDto> BookingRequests,
+    IReadOnlyList<FacilityReconciliationItemDto> Differences, bool Reconciled);
+
+public record GetFacilityReconciliationQuery(Guid FacilityId) : IRequest<ApplicationResult<FacilityReconciliationDto>>;
+
+public class GetFacilityReconciliationHandler : IRequestHandler<GetFacilityReconciliationQuery, ApplicationResult<FacilityReconciliationDto>>
+{
+    private readonly ICreditFacilityRepository _facilities;
+    private readonly IFacilityBookingRequestRepository _requests;
+    private readonly ILoanServicingRepository _servicing;
+
+    public GetFacilityReconciliationHandler(ICreditFacilityRepository facilities, IFacilityBookingRequestRepository requests, ILoanServicingRepository servicing)
+    {
+        _facilities = facilities;
+        _requests = requests;
+        _servicing = servicing;
+    }
+
+    public async Task<ApplicationResult<FacilityReconciliationDto>> Handle(GetFacilityReconciliationQuery request, CancellationToken ct = default)
+    {
+        var f = await _facilities.GetByIdAsync(request.FacilityId, ct);
+        if (f is null)
+            return ApplicationResult<FacilityReconciliationDto>.Failure("Facility not found.");
+        var requests = await _requests.GetForFacilityAsync(f.Id, ct);
+        var differences = (await _servicing.GetExceptionsAsync(f.Id, ct))
+            .OrderBy(x => x.Status == ServicingExceptionStatus.Open ? 0 : 1).ThenByDescending(x => x.LastSeenAt)
+            .Select(x => new FacilityReconciliationItemDto(x.Id, x.ExceptionType.ToString(), x.Severity.ToString(), x.Status.ToString(), x.Expected,
+                x.Actual, x.Detail, x.Owner, x.FirstSeenAt, x.LastSeenAt)).ToList();
+        var reconciled = differences.All(d => d.Status != nameof(ServicingExceptionStatus.Open))
+                         && f.Drawdowns.All(d => d.Status is not (FacilityDrawdownStatus.Submitted or FacilityDrawdownStatus.PendingReconciliation))
+                         && f.Status is not (CreditFacilityStatus.PendingReconciliation or CreditFacilityStatus.BookingPending);
+        return ApplicationResult<FacilityReconciliationDto>.Success(new(DrawdownSteps.View(f),
+            requests.Select(r => FacilityBookingRequestDto.From(r)).ToList(), differences, reconciled));
+    }
+}

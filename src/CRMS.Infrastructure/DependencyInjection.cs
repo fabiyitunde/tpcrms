@@ -1109,6 +1109,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.Booking.DecideHistoricalFacilityLinkHandler>();
         services.AddScoped<Application.Servicing.Booking.GetBookingReconciliationDashboardHandler>();
         services.AddScoped<Application.Servicing.Booking.GetFacilityLifecycleHandler>();
+        services.AddScoped<Application.Servicing.Booking.GetFacilityByIdHandler>();
+        services.AddScoped<Application.Servicing.Booking.GetFacilityReconciliationHandler>();
 
         // Servicing read-back (CRMS-LR-005, LR-006, LR-010): core banking's transactions, balances and
         // nightly-debit failures mirrored per facility, the nightly reconciliation, the Repayments tab,
