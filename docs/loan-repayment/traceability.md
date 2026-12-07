@@ -68,7 +68,8 @@ Things a passing test here does not cover:
   OpenAPI document test.
 - Every Wave B behaviour officers or the portal see is behind a switch that is registered off, and with every switch
   off the tests show the old behaviour runs unchanged. The exception is invisible bookkeeping that runs without a switch
-  (the facility record and its back-fill, and the approval matrix gaining the booking actions): an accepted deviation
+  (the facility record and its back-fill, and the booking actions routed by their seeded default rules while the
+  approval matrix in force does not name them; no matrix version is written by the system): an accepted deviation
   awaiting the user's confirmation (LR-003 FR-019, AC-17).
 - The written assessments for LR-001 are in `docs/loan-repayment/assessment/` (code and database inventory with the
   sequence diagrams, RH-SHF integration matrix, multi-programme engine, security and controls review, risk register and
@@ -127,7 +128,7 @@ drawdown (Q), a booking with an unclear outcome and a historical link (R), and t
 | LR-001-F | CRMS half done (docs/loan-repayment/assessment/lr-001-f-rhshf-integration-matrix.md: channels, identifiers, ten functional areas, statuses, events, failure handling); the portal team's own mapping (M1/M2) and portal issues #22, #38, #41, #48, #50, #73 not evidenced here |
 | LR-001 AC-06 | CRMS half done (docs/loan-repayment/assessment/lr-001-f-rhshf-integration-matrix.md); the portal's half is its own M1/M2, not evidenced |
 | LR-003 FR-014 | read-back runs only for a facility with a core banking loan (test passes); the CRMS records no repayment of its own until Wave C (LR-009, LR-010) |
-| LR-003 AC-17 | every behaviour change is behind a two-person switch, off (tests pass). Accepted deviation, awaiting the user's confirmation: the facility record and its startup back-fill run without a switch, and the approval matrix gains the three booking actions as a system version |
+| LR-003 AC-17 | every behaviour change is behind a two-person switch, off (tests pass). Accepted deviation, awaiting the user's confirmation: the facility record and its startup back-fill run without a switch; and while the approval matrix in force does not name the three booking actions, they are routed by their seeded default rules, read at the time and shown on Approval Matrix as defaults (no version is written) |
 | LR-005 SL-R04 | the split is mirrored as core banking applied it, and each approved product version records core banking's repayment strategy, a change to which needs a new version (tests pass for the rate; none changes the order itself); BOA has set no CRMS allocation policy |
 | LR-005 SL-R10 | projected (not yet due), confirmed, due and overdue are separate (test passes); a disputed figure has no amount: open differences are counted, not valued, and there is no dispute process until LR-014 (Wave D) |
 | LR-005 SL-EV | booked, disbursed, accrued, charged, confirmed (allocation inside it), reversed, adjusted and settled, each marked operational, confirmed or posted (test passes); reschedules are now recorded as schedule versions (LR-004) but the timeline does not list them as restructured events; indicative is only the CRMS estimate, which is not a loan event; the timeline is not yet shown on a screen |
@@ -289,6 +290,13 @@ Findings from the review of Waves A and B, each fixed in its own commit with a t
   approval programmes (the matrix, delegations, posting account mappings) still use the case's own programme code, so a
   posting account mapping entered for RHSHF does not match an RH-SHF facility whose programme is RH-SHF-DRY-2026 (it
   falls back to the all-programmes mapping); left for a decision.
+- LR-012 (A2) / LR-003 (AC-17): the approval matrix seeder puts in version 1 only when the table is empty and never
+  writes a version afterwards. Before, on a start with an existing matrix it wrote a "System Seeder" version for any
+  action the version in force lacked and superseded the approved one, with no second person and colliding with an
+  administrator's proposal. Now an action the version in force does not name at all is routed by its seeded default
+  rule, read at the time (`ApprovalMatrixVersion.FindOrDefault`), and Approval Matrix shows it in the version in force
+  as "Default, not yet in an approved version". No matrix row is deleted or changed; a version the old seeder already
+  wrote stays as it is.
 
 #### Wave B: LR-004 schedules (lr/schedules)
 
@@ -663,7 +671,7 @@ Wave B (branch lr/products, 2026-12-07): product versions, programme mappings, r
 | AC-14 | Booking events versioned and auditable | CRMS | B | as EVT-BK; `FacilityBookingRequestEvent` | FacilityEventTests.EVT_BK_AC_14_* | ebceeef, 735ad50 | Pass (test) |
 | AC-15 | Amortisation activation needs booking confirmation | CRMS | B | as BI-14 | ScheduleVersionTests.BR_001_A_loan_core_banking_created_but_never_confirmed_is_held | d9bbfeb | Pass (test) |
 | AC-16 | Financial and GL reconciliation tests pass | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `GetFacilityReconciliationHandler`, `GlReconciliationService` | LoanServicingSyncTests; ServicingReconciliationFixesTests; BookingDashboardTests; GlReadbackTests | 4d21518, 4343339, ca99c66, ce4f7ac4, 7979bee3 | Pass (test): core banking, booking and GL reconciliation tests pass; sandbox GL is TEST check O |
-| AC-17 | Production data unchanged until authorised | CRMS | A | `FinancialSwitch`; `CreditFacilityBackfill`; `ApprovalMatrixSeeder` (adds the booking actions as a new version, approved rules unchanged) | ServicingControlsTests.Every_switch_reads_off_*; CreditFacilityBackfillTests.*; RegressionBeforeAfterTests.AC_17_*; BookingDashboardTests.BD_02_* | bb56e87, e8f0ad7, 19377f5, 7bc888f, d6d2784, 735ad50 | Partial: every behaviour change is behind a two-person switch, off (tests pass). Accepted deviation, awaiting the user's confirmation: the facility record and its startup back-fill run without a switch, and the approval matrix gains the three booking actions as a system version |
+| AC-17 | Production data unchanged until authorised | CRMS | A | `FinancialSwitch`; `CreditFacilityBackfill`; `ApprovalMatrixSeeder` (v1 only on an empty table; never writes a version afterwards), `ApprovalMatrixVersion.FindOrDefault` (an action the version in force does not name is routed by its seeded default, shown as a default) | ServicingControlsTests.Every_switch_reads_off_*; CreditFacilityBackfillTests.*; RegressionBeforeAfterTests.AC_17_*; BookingDashboardTests.BD_02_An_environment_approved_before_the_booking_actions_routes_them_by_their_default_and_writes_no_version | bb56e87, e8f0ad7, 19377f5, 7bc888f, d6d2784, 735ad50 | Partial: every behaviour change is behind a two-person switch, off (tests pass). Accepted deviation, awaiting the user's confirmation: the facility record and its startup back-fill run without a switch, and the approval matrix routes the three booking actions by their seeded defaults until a version names them |
 | AC-18 | BOA Finance and Credit approve the rules | BOA | — | `BOA` | Sign-off | — | Not started: BOA's sign-off (BD-01 to BD-10) |
 | AC-19 | Staging UAT and release evidence accepted | CRMS | E | `Certification` | UAT | — | Not started: LR-020 (Wave E) |
 

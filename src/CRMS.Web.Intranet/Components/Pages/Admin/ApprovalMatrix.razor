@@ -56,6 +56,11 @@ else
         <h2 class="am-group">In force: version @inForce.Version</h2>
         <p class="am-muted">Effective @Wat(inForce.EffectiveFrom), approved by @inForce.CheckerName. @inForce.Reason</p>
         <RulesTable Rules="inForce.Rules" />
+        @if (inForce.Rules.Any(r => r.IsDefault))
+        {
+            <p class="am-muted">Rows marked default are the CRMS's starting rules for actions version @inForce.Version does not name.
+                Requests for those actions are routed by them until a version that names them is proposed and approved by a second person.</p>
+        }
     }
     else
     {

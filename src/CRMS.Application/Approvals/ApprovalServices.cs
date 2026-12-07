@@ -36,7 +36,9 @@ public class ApprovalRouting : IApprovalRouting
         var matrix = await _repo.GetMatrixInForceAsync(_clock.GetUtcNow().UtcDateTime, ct);
         if (matrix is null)
             return Result.Failure<ApprovalRoute>("No approval matrix is in force, so nothing can be routed. An administrator must have one approved.");
-        var rule = matrix.Find(action, programme, amount);
+        // An action the version in force does not name at all is routed by its seeded default rule, read here and
+        // never written as a version; any version an administrator proposes and a second person approves replaces it.
+        var (rule, _) = matrix.FindOrDefault(action, programme, amount);
         if (rule is null)
             return Result.Failure<ApprovalRoute>($"The approval matrix v{matrix.Version} has no rule for {ApprovalRoles.Label(action)} at this amount.");
 

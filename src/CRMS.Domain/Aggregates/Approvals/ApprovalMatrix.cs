@@ -208,8 +208,11 @@ public class ApprovalMatrixVersion : AggregateRoot
         ];
     }
 
-    /// <summary>The starting rules for actions this version has no rule for at all: what an environment
-    /// seeded before those actions existed is missing.</summary>
+    /// <summary>
+    /// The starting rules for actions this version has no rule for at all: what an environment approved before
+    /// those actions existed is missing. These are the defaults the engine routes by (<see cref="FindOrDefault"/>)
+    /// until an approved version names the action; the system never writes them into a version itself.
+    /// </summary>
     public IReadOnlyList<ApprovalMatrixRule> MissingStartingRules()
     {
         var have = Rules.Select(r => r.Action).ToHashSet();
@@ -217,30 +220,16 @@ public class ApprovalMatrixVersion : AggregateRoot
     }
 
     /// <summary>
-    /// The next version: this one's rules unchanged, plus the starting rules for actions added to the CRMS
-    /// since it was approved. Put in by the system at startup, as version 1 was, and kept as a version of its
-    /// own so the history shows exactly what was added and when. Every rule already approved stays as
-    /// approved; any later change is still proposed by one person and approved by another.
+    /// The rule for this action, programme and amount: this version's own, or, only for an action this version has
+    /// no rule for at all, the seeded default for it (<see cref="MissingStartingRules"/>), read at the time and never
+    /// written as a version. An action the version does name but not at this amount or programme has no rule.
     /// </summary>
-    public static ApprovalMatrixVersion SeedMissingActions(ApprovalMatrixVersion current, int version, DateTime effectiveFrom)
+    public (ApprovalMatrixRule? Rule, bool IsDefault) FindOrDefault(ApprovalActionType action, string? programme, decimal amount)
     {
-        var missing = current.MissingStartingRules();
-        var v = new ApprovalMatrixVersion
-        {
-            Version = version,
-            EffectiveFrom = effectiveFrom,
-            Status = ApprovalMatrixStatus.Active,
-            RulesJson = Serialise(current.Rules.Concat(missing)),
-            Reason = "Starting rules added by the system for actions new to the CRMS: " +
-                     string.Join(", ", missing.Select(r => ApprovalRoles.Label(r.Action))) + $". Every rule of v{current.Version} is unchanged.",
-            MakerName = "System Seeder",
-            CheckerName = "System Seeder",
-            SubmittedAt = effectiveFrom,
-            DecidedAt = effectiveFrom,
-            Revision = 1,
-        };
-        v.SetAuditInfo("System Seeder", isNew: true);
-        return v;
+        if (Rules.Any(r => r.Action == action))
+            return (Find(action, programme, amount), false);
+        var fallback = MissingStartingRules().Where(r => r.Action == action).FirstOrDefault(r => r.Covers(amount));
+        return (fallback, fallback is not null);
     }
 
     /// <summary>Version 1, the starting matrix, put in by the system.</summary>

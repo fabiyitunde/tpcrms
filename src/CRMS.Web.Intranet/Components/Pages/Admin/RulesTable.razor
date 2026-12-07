@@ -8,7 +8,12 @@
         @foreach (var r in Rules.OrderBy(r => r.ActionLabel).ThenBy(r => r.Programme ?? "").ThenBy(r => r.MinAmount))
         {
             <tr>
-                <td>@r.ActionLabel</td>
+                <td>@r.ActionLabel
+                    @if (r.IsDefault)
+                    {
+                        <div class="rt-default">Default, not yet in an approved version</div>
+                    }
+                </td>
                 <td>@(r.Programme ?? "Any")</td>
                 <td>@r.MinAmount.ToString("N2") @(r.MaxAmount is { } max ? $"to below {max:N2}" : "and above")</td>
                 <td>@(r.Stages.Count == 0 ? "None: reconciliation only" : string.Join(" → ", r.Stages.Select(s => ApprovalRoles.Label(Enum.Parse<ApprovalStage>(s)))))</td>
@@ -23,6 +28,7 @@
     .rt-table { width: 100%; font-size: var(--text-sm); border-collapse: collapse; }
     .rt-table th, .rt-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--gray-100); }
     .rt-table th { color: var(--gray-500); font-weight: 500; font-size: var(--text-xs); text-transform: uppercase; }
+    .rt-default { color: var(--gray-500); font-size: var(--text-xs); font-style: italic; }
 </style>
 
 @code {

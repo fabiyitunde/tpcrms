@@ -4,6 +4,7 @@ using CRMS.Domain.Aggregates.Approvals;
 using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Enums;
 using CRMS.Infrastructure.Persistence;
+using CRMS.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -132,9 +133,10 @@ public class BookingDashboardTests
     }
 
     [Fact]
-    public async Task BD_02_An_environment_seeded_before_the_booking_actions_gets_their_rules_as_a_new_version_once()
+    public async Task BD_02_An_environment_approved_before_the_booking_actions_routes_them_by_their_default_and_writes_no_version()
     {
-        var h = new BookingHarness(nameof(BD_02_An_environment_seeded_before_the_booking_actions_gets_their_rules_as_a_new_version_once));
+        var h = new BookingHarness(nameof(BD_02_An_environment_approved_before_the_booking_actions_routes_them_by_their_default_and_writes_no_version));
+        string rulesBefore;
         await using (var db = h.Ctx())
         {
             // An environment seeded before CRMSQA#7: v1 holds every rule but the booking ones.
@@ -144,21 +146,37 @@ public class BookingDashboardTests
             Servicing.FacilityTestCases.Set(v1, nameof(ApprovalMatrixVersion.RulesJson), ApprovalMatrixVersion.Serialise(old));
             db.ApprovalMatrixVersions.Add(v1);
             await db.SaveChangesAsync();
+            rulesBefore = v1.RulesJson;
         }
 
         await using (var db = h.Ctx()) await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance);
         await using (var db = h.Ctx()) await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance);
 
+        // Nothing written: no system version, no rule of the approved version touched.
         await using var read = h.Ctx();
-        var versions = await read.ApprovalMatrixVersions.OrderBy(v => v.Version).ToListAsync();
-        Assert.Equal(2, versions.Count);
-        Assert.Equal(ApprovalMatrixStatus.Superseded, versions[0].Status);
-        Assert.Equal(ApprovalMatrixStatus.Active, versions[1].Status);
-        var booking = versions[1].Find(ApprovalActionType.FacilityBooking, "RH-SHF-DRY-2026", 51_500_000m)!;
-        Assert.Equal([ApprovalStage.FinancialControlChecker], booking.Stages);
+        var only = Assert.Single(await read.ApprovalMatrixVersions.ToListAsync());
+        Assert.Equal(ApprovalMatrixStatus.Active, only.Status);
+        Assert.Equal(rulesBefore, only.RulesJson);
+
+        // The engine routes the new actions by their seeded default, read at the time, under the version in force.
+        var (booking, isDefault) = only.FindOrDefault(ApprovalActionType.FacilityBooking, "RH-SHF-DRY-2026", 51_500_000m);
+        Assert.True(isDefault);
+        Assert.Equal([ApprovalStage.FinancialControlChecker], booking!.Stages);
         Assert.False(booking.EvidenceRequired);
-        Assert.Equal(versions[0].Rules.Count + 3, versions[1].Rules.Count);
-        Assert.True(ApprovalMatrixVersion.Validate(versions[1].Rules).IsSuccess);
+        var route = await h.Routing(read).RouteAsync(ApprovalActionType.FacilityDrawdown, "RH-SHF-DRY-2026", 1_000_000m);
+        Assert.True(route.IsSuccess, route.IsFailure ? route.Error : null);
+        Assert.Equal(only.Version, route.Value.MatrixVersion);
+        Assert.Equal([ApprovalStage.FinancialControlChecker], route.Value.Stages);
+        // An action the approved version names keeps its approved rule, never a default.
+        Assert.False(only.FindOrDefault(ApprovalActionType.GrainOffset, null, 1m).IsDefault);
+
+        // Approval Matrix shows them as defaults not yet in an approved version.
+        var view = await new Application.Approvals.GetApprovalMatrixHandler(new ApprovalRepository(read), h.Policy(read), h.Switches, h.Clock)
+            .Handle(new Application.Approvals.GetApprovalMatrixQuery());
+        var defaults = view.Data!.InForce!.Rules.Where(r => r.IsDefault).Select(r => r.Action).OrderBy(a => a).ToList();
+        Assert.Equal([nameof(ApprovalActionType.FacilityBooking), nameof(ApprovalActionType.FacilityDrawdown),
+            nameof(ApprovalActionType.HistoricalFacilityLink)], defaults);
+        Assert.DoesNotContain(view.Data.Versions.Single().Rules, r => r.IsDefault);
         Assert.Equal(Domain.Constants.Roles.GMFinance, ApprovalRoles.RoleFor(ApprovalStage.FinancialControlChecker, ApprovalActionType.FacilityDrawdown));
         Assert.Equal(Domain.Constants.Roles.FinancialControlChecker,
             ApprovalRoles.RoleFor(ApprovalStage.FinancialControlChecker, ApprovalActionType.HistoricalFacilityLink));

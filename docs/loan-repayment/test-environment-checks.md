@@ -672,8 +672,10 @@ FROM ApprovalMatrixVersions ORDER BY Version;
 ```
 
 Expected: 19 rows, every `IsOn = 0` and `PendingIsOn` NULL on first deploy. Exactly one matrix version `Active`,
-with all three `Has...` columns 1 (if an earlier build seeded version 1 without them, version 1 reads
-`Superseded` and version 2 is the active system version). In Financial Controls, tab **Servicing policy**:
+with all three `Has...` columns 1. If an earlier build seeded version 1 without them, version 1 stays the only
+version, unchanged (the system never writes a matrix version once one exists), and on **Admin > Approval Matrix** the
+three booking actions show in the version in force marked "Default, not yet in an approved version"; a booking request
+is still routed (FC checker, GM Finance). In Financial Controls, tab **Servicing policy**:
 the approval escalation threshold and the four IC/FC approval limits read as not set.
 
 ## N. Two-person approvals: the maker never decides, an administrator has no way round it (LR-002 CP-03, LR-003 BK-05, FR-006, FR-008, LR-004 GOV, LR-005 SL-T17, AC-10, LR-006 INT-020, DOD-08, LR-012 SOD-001, SOD-007, MC-020, LR-013 CBS-023)

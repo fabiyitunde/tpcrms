@@ -8,8 +8,12 @@ namespace CRMS.Application.Approvals;
 
 // ── The matrix ─────────────────────────────────────────────────────────────────────────────────
 
+/// <summary>One rule of a matrix version.</summary>
+/// <param name="IsDefault">True for an action the version in force does not name: the engine routes it by this seeded
+/// default rule, which is not yet in an approved version (an administrator proposes a version that names it, and a
+/// second person approves it).</param>
 public record ApprovalMatrixRuleDto(string Action, string ActionLabel, string? Programme, decimal MinAmount, decimal? MaxAmount,
-    IReadOnlyList<string> Stages, bool EvidenceRequired);
+    IReadOnlyList<string> Stages, bool EvidenceRequired, bool IsDefault = false);
 
 public record ApprovalMatrixVersionDto(Guid Id, int Version, DateTime EffectiveFrom, string Status, string? Reason, Guid? MakerUserId,
     string MakerName, DateTime? SubmittedAt, string? CheckerName, DateTime? DecidedAt, string? RejectionReason, int Revision,
@@ -55,9 +59,21 @@ public class GetApprovalMatrixHandler : IRequestHandler<GetApprovalMatrixQuery, 
         foreach (var stage in ApprovalRoles.AllStages)
             limits.Add(await Setting(ServicingPolicyKeys.ApprovalLimitKey(stage), ct));
 
-        return ApplicationResult<ApprovalMatrixView>.Success(new ApprovalMatrixView(engineOn, inForce is null ? null : ToDto(inForce),
+        return ApplicationResult<ApprovalMatrixView>.Success(new ApprovalMatrixView(engineOn, inForce is null ? null : InForceDto(inForce),
             open is null ? null : ToDto(open), versions.Select(ToDto).ToList(), threshold, limits));
     }
+
+    /// <summary>The version in force as the engine routes by it: its own rules, plus the seeded default for each action
+    /// it does not name, marked as a default not yet in an approved version.</summary>
+    internal static ApprovalMatrixVersionDto InForceDto(ApprovalMatrixVersion v)
+    {
+        var dto = ToDto(v);
+        dto.Rules.AddRange(v.MissingStartingRules().Select(r => Rule(r) with { IsDefault = true }));
+        return dto;
+    }
+
+    private static ApprovalMatrixRuleDto Rule(ApprovalMatrixRule r) => new(r.Action.ToString(), ApprovalRoles.Label(r.Action), r.Programme,
+        r.MinAmount, r.MaxAmount, r.Stages.Select(s => s.ToString()).ToList(), r.EvidenceRequired);
 
     private async Task<ApprovalPolicySettingDto> Setting(string key, CancellationToken ct)
     {
@@ -67,9 +83,7 @@ public class GetApprovalMatrixHandler : IRequestHandler<GetApprovalMatrixQuery, 
 
     internal static ApprovalMatrixVersionDto ToDto(ApprovalMatrixVersion v) => new(
         v.Id, v.Version, v.EffectiveFrom, v.Status.ToString(), v.Reason, v.MakerUserId, v.MakerName, v.SubmittedAt, v.CheckerName,
-        v.DecidedAt, v.RejectionReason, v.Revision,
-        v.Rules.Select(r => new ApprovalMatrixRuleDto(r.Action.ToString(), ApprovalRoles.Label(r.Action), r.Programme, r.MinAmount,
-            r.MaxAmount, r.Stages.Select(s => s.ToString()).ToList(), r.EvidenceRequired)).ToList());
+        v.DecidedAt, v.RejectionReason, v.Revision, v.Rules.Select(Rule).ToList());
 }
 
 /// <summary>The maker step for a new matrix version (MATRIX): the whole table, sent for approval.</summary>
