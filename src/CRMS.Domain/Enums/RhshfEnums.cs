@@ -355,6 +355,14 @@ public enum RhshfCallbackEventType
     /// references and the separate approval, core banking, GL and reconciliation statuses. Only Reconciled means confirmed.
     /// Raised only while both PostingOrchestratorEnabled and ServicingPortalEventsEnabled are on.</summary>
     PostingStatusChanged,
+    /// <summary>Mixed cash and grain repayment (CRMS-LR-011). A repayment source was given room on the loan: how much of
+    /// what it asked for, in which order and under which priority rule. Never a repayment: only REPAYMENT_CONFIRMED is.
+    /// Raised only while both MixedRepaymentEnabled and ServicingPortalEventsEnabled are on.</summary>
+    RepaymentReserved,
+    /// <summary>Value above what the loan could take was found, with its source and amount (Stage G). Never negative debt.</summary>
+    ExcessValueDetected,
+    /// <summary>An excess was dealt with: held by policy, or its approved treatment carried out.</summary>
+    ExcessValueResolved,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

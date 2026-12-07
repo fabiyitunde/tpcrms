@@ -39,12 +39,15 @@ public class LoanServicingSync : ILoanServicingSync
     private readonly IScheduleVersionRecorder? _schedules;
     private readonly ServicingLifecycleUpdates? _lifecycle;
     private readonly FacilityBookingCheck? _bookingCheck;
+    private readonly IFacilitySettlementGate? _settlementGate;
 
     public LoanServicingSync(
         IFineractDirectService cbs, ILoanServicingRepository repo, ServicingPortalEventWriter portal, IFinancialSwitches switches,
         IUnitOfWork uow, ServicingReadBackSettings settings, ILogger<LoanServicingSync> logger, Func<DateTime>? clock = null,
-        IScheduleVersionRecorder? schedules = null, ServicingLifecycleUpdates? lifecycle = null, FacilityBookingCheck? bookingCheck = null)
+        IScheduleVersionRecorder? schedules = null, ServicingLifecycleUpdates? lifecycle = null, FacilityBookingCheck? bookingCheck = null,
+        IFacilitySettlementGate? settlementGate = null)
     {
+        _settlementGate = settlementGate;
         _schedules = schedules;
         _lifecycle = lifecycle;
         _bookingCheck = bookingCheck;
@@ -132,10 +135,17 @@ public class LoanServicingSync : ILoanServicingSync
             current = added;
         }
 
-        // 5. Settlement: core banking closed the loan, and the CRMS's record agrees with nothing open.
-        var settled = context.Reconcile && loan.Loan.StatusCode == ServicingReconciliationRules.CbsClosed
-                      && status == ServicingReconciliationStatus.Clean && open == 0
-                      && facility.MarkSettledFromCoreBanking();
+        // 5. Settlement: core banking closed the loan, and the CRMS's record agrees with nothing open. While mixed
+        //    repayment is on (CRMS-LR-011 MX-SETTLE, MX-OVERPAID) the gate also asks that no reservation is open, every
+        //    posting is reconciled and no excess is unresolved; an overpaid loan is Overpaid until its refund is done,
+        //    then settles once core banking closes it.
+        var gate = _settlementGate is null ? null : await _settlementGate.CheckAsync(facility, ct);
+        if (context.Reconcile && gate is { Applies: true } && loan.Loan.StatusCode == ServicingReconciliationRules.CbsOverpaid)
+            facility.MarkOverpaidFromCoreBanking();
+        var closedAndClean = context.Reconcile && loan.Loan.StatusCode == ServicingReconciliationRules.CbsClosed
+                             && status == ServicingReconciliationStatus.Clean && open == 0 && gate?.Blockers.Count is null or 0;
+        var settled = closedAndClean
+                      && (facility.MarkSettledFromCoreBanking() || (gate is { Applies: true } && facility.MarkSettledAfterRefund()));
 
         // 6. What the portal is told, only once each, only while the switch is on.
         //    A booking that does not match its case tells the portal nothing until a person resolves it.

@@ -46,7 +46,49 @@ public record ServicingPortalEnvelope(
     /// <summary>The booking lifecycle and drawdowns (CRMS-LR-003 EVT-BK).</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBookingPayload? Booking = null,
     /// <summary>POSTING_STATUS_CHANGED (CRMS-LR-013 Stage I).</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalPostingPayload? Posting = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalPostingPayload? Posting = null,
+    /// <summary>REPAYMENT_RESERVED (CRMS-LR-011 Stage D): the room a repayment source was given on the loan.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalReservationPayload? Reservation = null,
+    /// <summary>REPAYMENT_EXCESS_DETECTED and REPAYMENT_EXCESS_RESOLVED (CRMS-LR-011 Stage G).</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalExcessPayload? Excess = null);
+
+/// <summary>
+/// A repayment source's reservation on the loan (CRMS-LR-011): what it asked for, what the loan could take, in which order
+/// and by which priority rule. Pending, never paid: only REPAYMENT_CONFIRMED is a repayment (MIX-R005).
+/// </summary>
+public record PortalReservationPayload(
+    Guid ReservationId,
+    string Source,
+    string SourceKey,
+    string? SourceReference,
+    decimal Requested,
+    decimal Reserved,
+    decimal Cut,
+    string Status,
+    int Sequence,
+    string PriorityRule,
+    int PriorityRuleVersion,
+    decimal OutstandingAtReserve,
+    decimal ReservedBefore,
+    DateTime ReservedAt,
+    string? Reason);
+
+/// <summary>
+/// Value above what the loan could take (CRMS-LR-011 Stage G): its source, amount and what is done with it. Never a
+/// negative balance; nothing is refunded without every approval (Dec 3).
+/// </summary>
+public record PortalExcessPayload(
+    Guid CaseId,
+    string CaseReference,
+    string ExcessType,
+    string? Source,
+    string? SourceKey,
+    string? SourceTransactionReference,
+    decimal Amount,
+    string Status,
+    string? Treatment,
+    DateTime DetectedAt,
+    DateTime? ResolvedAt);
 
 /// <summary>
 /// A booking or drawdown update (CRMS-LR-003 EVT-BK): which request, which offer, how much, where it stands, and
