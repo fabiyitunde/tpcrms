@@ -50,7 +50,10 @@ public static class ServicingReconciliationRules
             or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch)
         // The posting checks (CRMS-LR-013) are the posting orchestrator's and its GL check's, not the read-back's: they clear
         // only when that check finds the posting right, or a person resolves them.
-        && !IsPostingCheck(type);
+        && !IsPostingCheck(type)
+        // A GMP allocation's differences (CRMS-LR-007) are found by the grain intake and its worker, never by the read-back:
+        // a read not finding one again proves nothing. The grain offset service clears them itself, or a person resolves them.
+        && !ServicingExceptionScopes.QuantityScoped(type);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);
