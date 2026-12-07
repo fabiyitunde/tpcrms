@@ -82,9 +82,9 @@ public class ServicingPolicyVersionTests
     {
         string[] expected =
         [
-            "CapBasis", "BackdatingAllowed", "ReservationPriority", "RhshfDebitWindow", "ExcessGrain", "BalanceFreshnessHours",
+            "CapBasis", "BackdatingAllowed", "ReservationPriority", "RhshfDebitWindow", "RhshfDebitWindowHours", "ExcessGrain", "BalanceFreshnessHours",
             "ArrearsBuckets", "ParThresholds", "UnknownOutcomeResolution", "ReversedGrainReallocation", "ExceptionRegister",
-            "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate",
+            "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate", "ReservationStaleHours",
             "ReceiptVerificationFreshnessHours", "CommodityPriceMaxAgeDays", "CommodityValuationTolerance",
             "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",
             "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker",

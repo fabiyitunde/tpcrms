@@ -1174,6 +1174,27 @@ public static class DependencyInjection
         services.AddScoped<Application.Posting.GetPostableApprovalsHandler>();
         services.AddHostedService<BackgroundServices.PostingWorkerBackgroundService>();
 
+        // Mixed cash and grain repayment (CRMS-LR-011, CRMSQA#15): the per-loan reservation every channel shares, the
+        // coordination that follows each reservation through the orchestrator (also the orchestrator's last check before a
+        // send and the read-back's settlement gate), excess value with two-person treatments and refunds, the staff and
+        // portal reads, and the coordination worker. All inert until MixedRepaymentEnabled is on (off).
+        services.AddScoped<IRepaymentReservationRepository, Persistence.Repositories.Servicing.RepaymentReservationRepository>();
+        services.AddScoped<Application.Servicing.Mixed.MixedRepaymentEvents>();
+        services.AddScoped<Application.Servicing.Mixed.RepaymentReservationService>();
+        services.AddScoped<Application.Servicing.Mixed.MixedRepaymentCoordinator>();
+        services.AddScoped<Application.Posting.IRepaymentCoordination>(sp => sp.GetRequiredService<Application.Servicing.Mixed.MixedRepaymentCoordinator>());
+        services.AddScoped<Application.Servicing.IFacilitySettlementGate>(sp => sp.GetRequiredService<Application.Servicing.Mixed.MixedRepaymentCoordinator>());
+        services.AddScoped<Application.Servicing.Mixed.ExcessValueService>();
+        services.AddScoped<Application.Servicing.Mixed.MixedRepaymentSummaryBuilder>();
+        services.AddScoped<Application.Servicing.Mixed.GetMixedRepaymentSummaryHandler>();
+        services.AddScoped<Application.Servicing.Mixed.GetMixedRepaymentAuditHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ProposeExcessTreatmentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ExecuteExcessTreatmentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.SubmitMixedComponentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.GetPortalMixedRepaymentHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ReservePortalGrainHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ReserveCashSourceHandler>();
+        services.AddHostedService<BackgroundServices.MixedRepaymentBackgroundService>();
         // Exchange and e-WR verification, commodity valuation and receipt pledges (CRMS-LR-008, CRMSQA#12). No exchange
         // offers a receipt interface yet, so the only adapter is the manual fallback; an exchange adapter is one more
         // IExchangeReceiptVerifier registration. Nothing works unless its switch is on (all three off).

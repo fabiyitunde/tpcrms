@@ -3,81 +3,104 @@
 This is Deliverable A of CRMS-LR-020 (adeoluwagbemiga/CRMSQA#24). It lists every requirement, rule,
 invariant, acceptance item and test ID raised on CRMSQA #5 to #24, and says who owns it, which wave
 delivers it, which component carries it, which test proves it, and which commit built it. Rows of later
-waves stay **Not started**; Wave A and Wave B rows carry the evidence found on 2026-12-07 (see the summary).
+waves stay **Not started**; Wave A, B and C rows carry the evidence found on 2026-12-07 (see the summary).
 
 Sources: the issue bodies and comments on #5 to #24, the requirement inventories
 `docs/loan-repayment/inventory/lr-001-005.md`, `lr-006-012.md` and `lr-013-020.md`, and the CRMS team's replies on each issue (the designs we
 committed to). Where an issue left a list unnumbered (for example the 20 tests in LR-005 section 11 or the
 15 cash tests we proposed on LR-010), this register numbers it and says so.
 
-## Summary: Waves A and B
+## Summary: Waves A, B and C
 
-Checked on 2026-12-07 against `loan-repayment` at b128ff04 (Waves A and B merged, migrations up to
-`20261207074118_LoanRepaymentWaveB2`) plus this register commit, which changes documents only. Build:
-`dotnet build CRMS.slnx` succeeded with 0 errors. Tests: `dotnet test CRMS.slnx --filter
-"FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 515/515, Application 474/474, API 24/24,
-Infrastructure 1097 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped (`EmailTemplatePreviewTests`,
-manual) of 1100. No RealDb test ran (no Docker on the development laptop), and no test called the core banking
+Checked on 2026-12-07 against `loan-repayment` at 73c6ae15 (Waves A and B, and the LR-011 mixed repayment build of
+Wave C, merged; migrations up to `20261207134547_LoanRepaymentWaveC2`) plus this register commit, which changes
+documents only. Build: `dotnet build CRMS.slnx` succeeded with 0 errors. Tests: `dotnet test CRMS.slnx --filter
+"FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 527/527, Application 474/474, API 24/24,
+Infrastructure 1183 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped (`EmailTemplatePreviewTests`,
+manual) of 1186. No RealDb test ran (no Docker on the development laptop), and no test called the core banking
 sandbox.
 
-How the statuses were checked: the run was written to TRX files, and every test a **Pass (test)** row names (a
-method, or every method starting with a named prefix) was looked up in them. All of them exist and passed. Rows whose
-named tests could not be found were corrected (renamed tests in LR-003 BK-25, LR-012 DOD-09 and LR-020 SW-1 to SW-9).
-Rows that are only proven by a database race, a browser or the sandbox are **Built, needs TEST check** even where an
-in-memory test passes (this moved LR-013 CBS-R007, CBS-007 and IDEM-POST, and LR-001 INV-10, from Pass). After review on
-the same day, the 29 LR-004 amortisation rows tested only against the in-memory core banking simulator (AM-001 to
-AM-017, AM-M01 to AM-M07, SCOPE-1 to SCOPE-3, DOD-05, DOD-06) moved from Pass to Built, needs TEST check: the sandbox
-golden-master has not been run.
+**Wave C is only partly on this branch.** Of the five Wave C issues, only LR-011 (#15, mixed repayment, lr/mixed,
+6aaa55e5 to 22d3fdd5) is merged. The builds for LR-007 (#11, GMP batches, lr/gmpbatch), LR-008 (#12, e-WR and
+valuation, lr/ewr) and LR-010 (#14, cash and the collection-account route, lr/cash), and the Wave B follow-ups
+(lr/followups), have no commits: their work sits uncommitted in their worktrees and is not reviewed, merged or
+tested here. LR-009 (#13, grain posting) was not started, because it is written on top of #11 and #12. Their Wave C
+rows are therefore **Not done** with that reason, or **Partial** where a piece already on the branch (the LR-011
+reservation, the LR-012 approval engine, the LR-013 posting orchestrator, the Wave A read-back and reconciliation)
+covers part of the row and its test passes. There is no migration `LoanRepaymentWaveC1`: WaveC2 was made first, so the
+migration for #11, #12 and #14 must be made after it.
+
+How the statuses were checked: the run was written to TRX files, and every test a Wave C row names, and every test of
+the rows this commit changed (a method, or every method starting with a named prefix), was looked up in them. All of
+them exist and passed, except the `ReservationRealDbTests` named on Built, needs TEST check rows, which skip without
+Docker. Rows that are only proven by a database race, a browser or the sandbox are **Built, needs TEST check** even
+where an in-memory test passes. On that rule LR-011 MIX-R003 (core banking's waterfall, so far seen only through the
+simulator's port of it) moved from Pass to Built, needs TEST check, and the nightly-debit rows of LR-010 that rest on
+the Wave A read-back (CH-C, CH-E, CS-FAILED, CT-01, CT-02, CT-10, CT-14) are Built, needs TEST check rather than Pass.
 
 The Wave column is read as it stands: rows the Wave B builders moved from A to B (for example LR-003 FR-019) count in
-Wave B, so the Wave A total is lower than the 235 of the first Wave A summary.
+Wave B, and the two rows marked "A, B" and "B (A part)" count in Wave B.
 
-| Status | Wave A rows | Wave B rows |
-|---|---|---|
-| Pass (test) | 111 | 259 |
-| Done (CRMSQA reply) | 31 | 2 |
-| Done (document) | 11 | 6 |
-| Built, needs TEST check | 15 | 55 |
-| Partial | 59 | 35 |
-| Not done | 2 | 0 |
-| **Total** | **229** | **357** |
+| Status | Wave A rows | Wave B rows | Wave C rows |
+|---|---|---|---|
+| Pass (test) | 111 | 260 | 49 |
+| Done (CRMSQA reply) | 31 | 2 | 0 |
+| Done (document) | 11 | 6 | 0 |
+| Built, needs TEST check | 15 | 55 | 20 |
+| Partial | 59 | 34 | 68 |
+| Not done | 2 | 0 | 87 |
+| **Total** | **229** | **357** | **224** |
+
+Changes since the Wave B summary: LR-011 MIX-022 (Wave B) moved from Partial to Pass, because the mixed refund flow now
+raises the request and refuses its proposer and an administrator. In Wave C, 214 rows were Not started; none are now.
+By issue: LR-011 has 33 Pass, 9 Built, needs TEST check and 11 Partial; LR-010 has 4 Pass, 9 Built, needs TEST check,
+10 Partial and 21 Not done; LR-009 24 Partial and 24 Not done; LR-008 5 Partial and 5 Not done; LR-007 15 Partial and
+29 Not done. The Wave C rows of other issues: LR-001 (1 Pass, 2 Not done), LR-005 (2 Pass, 2 Built, needs TEST check,
+2 Partial, 2 Not done), LR-013 (9 Pass for the posting side, 1 Partial) and LR-016 (4 Not done).
 
 Of the Partial rows, 45 in Wave A and 22 in Wave B are rows the CRMS shares with the portal where the CRMS half
-passes its test and only the portal's half is unproven. The rest are listed with what is missing.
+passes its test and only the portal's half is unproven. In Wave C, 11 Partial rows say "portal half not evidenced";
+the other 57 are missing a Wave C build that is not on this branch. All of them are listed with what is missing.
 
-Rows outside Waves A and B:
+Rows outside Waves A, B and C:
 
 | Wave | Not started | Pass (test) | Partial | Not done | Total |
 |---|---|---|---|---|---|
-| C | 214 | 9 | 1 | 0 | 224 |
-| D | 266 | 5 | 1 | 0 | 272 |
+| D | 263 | 7 | 2 | 0 | 272 |
 | E | 283 | 0 | 0 | 3 | 286 |
-| — | 127 | 0 | 6 | 0 | 133 |
+| — | 125 | 0 | 7 | 1 | 133 |
 
-The 16 posting rows of LR-013 that sit in Waves C and D pass (or are Partial) for the posting side only; the intake
-that raises them is Wave C or D (LR-013 FT-002, LR-013 FT-003, LR-013 FT-004, LR-013 FT-007, LR-013 FT-008, LR-013 FT-009, LR-013 FT-010, LR-013 REV-POST, LR-013 PT-INPUT, LR-013 CBS-019, LR-013 CBS-020, LR-013 CBS-025, LR-013 CBS-026, LR-013 CBS-027, LR-013 CBS-029, LR-013 DOD-09). The six Partial rows with no CRMS wave (LR-004 BR-008, LR-006 INT-019, LR-006 INT-021, LR-006 INT-022, LR-006 INT-023, LR-006 INT-024) are portal rows whose
-CRMS side is already tested.
+The Wave D rows that pass, or are Partial, are the reversal postings of LR-013 (FT-007, FT-008, CBS-019, CBS-020,
+REV-POST, DOD-09) and the LR-011 reversal of one mixed component (MX-REV, MIX-020, MIX-021); the LR-014 reversal case
+itself is Wave D. The Partial rows with no CRMS wave are portal rows whose CRMS side is tested: LR-004 BR-008, LR-006
+INT-019, INT-021 to INT-024, and LR-011 MIX-010 (the CRMS refuses a second reservation for an allocation ID; the tonnes
+are the portal's). LR-011 MIX-009 (reclassifying excess grain tonnes) is Not done: portal-side.
 
 Things a passing test here does not cover:
 - No page has been opened in a browser: Financial Controls, My approvals, Approval Matrix, Acting Assignments, Product
   Versions, Posting queue, Posting Account Mappings, Booking Reconciliation, Servicing Reconciliation, the Repayments tab
-  and its schedule panel.
-- The six loan repayment migrations have not been applied to any database. The first real run is the TEST deploy
-  (check A).
+  and its schedule panel. Mixed repayment has no staff screen; staff use its API (`api/crms/facilities/{id}/mixed-repayment`).
+- The seven loan repayment migrations (WaveA1 to A4, B1, B2, C2) have not been applied to any database. The first real
+  run is the TEST deploy (check A).
 - The portal endpoints are tested through their handlers and the inbound guard, and the HTTP controllers through the
   OpenAPI document test.
-- Every Wave B behaviour officers or the portal see is behind a switch that is registered off, and with every switch
-  off the tests show the old behaviour runs unchanged. The exception is invisible bookkeeping that runs without a switch
-  (the facility record and its back-fill, and the booking actions routed by their seeded default rules while the
-  approval matrix in force does not name them; no matrix version is written by the system): an accepted deviation
-  awaiting the user's confirmation (LR-003 FR-019, AC-17).
+- Every Wave B and Wave C behaviour officers or the portal see is behind a switch that is registered off, and with every
+  switch off the tests show the old behaviour runs unchanged. LR-011 added no switch: it runs under
+  `MixedRepaymentEnabled`, seeded off in Wave A. The exception is invisible bookkeeping that runs without a switch (the
+  facility record and its back-fill, and the booking actions routed by their seeded default rules while the approval
+  matrix in force does not name them; no matrix version is written by the system): an accepted deviation awaiting the
+  user's confirmation (LR-003 FR-019, AC-17).
 - The written assessments for LR-001 are in `docs/loan-repayment/assessment/` (code and database inventory with the
   sequence diagrams, RH-SHF integration matrix, multi-programme engine, security and controls review, risk register and
   test strategy). They describe the code at b128ff04.
 
-TEST checks for Waves A and B are A to S in `docs/loan-repayment/test-environment-checks.md`. M to S were added for
+TEST checks are in `docs/loan-repayment/test-environment-checks.md`: A to S for Waves A and B (M to S were added for
 Wave B: switches (M), every two-person approval (N), a posting read back from the sandbox (O), a reschedule (P), a
-drawdown (Q), a booking with an unclear outcome and a historical link (R), and the portal updates (S).
+drawdown (Q), a booking with an unclear outcome and a historical link (R), and the portal updates (S)); MX for the
+LR-011 races; and T to X for Wave C: switches (T), grain intake and offset with two people (U), the nightly debit and
+the cash statement import with matching (V), the mixed reservation race through the real routes (W), and a refund (X).
+The parts of U and V that need the GMP, grain-posting and collection-route builds (#11, #13, #14) can only be run once
+those are merged; each check says which steps wait.
 
 ### Wave A rows that are not Pass
 
@@ -135,7 +158,7 @@ drawdown (Q), a booking with an unclear outcome and a historical link (R), and t
 | LR-005 SL-ALLOC | core banking's order is mirrored and versioned with each product version (LR-002); the priority, over- and prepayment and reversal treatment per version wait for BOA's allocation policy |
 | LR-005 AC-04 | core banking's repayment strategy is part of each approved product version (LR-002); BOA has not set a CRMS allocation policy to version |
 | LR-005 AC-11 | RH-SHF portal reads never serve another track (test passes); CPF and NAPEIFP do not exist yet (Wave E) |
-| LR-006 L6-SEM | Wave A sends only posted and reversed repayments, held back while the loan does not reconcile (tests pass); received and verified states come with Wave C intake |
+| LR-006 L6-SEM | Wave A sends only posted and reversed repayments, held back while the loan does not reconcile (tests pass); LR-011 adds REPAYMENT_RESERVED, kept apart from posted; received and verified states wait for the grain and cash intakes (#11, #14), not on loan-repayment |
 | LR-006 L6-WEBHOOK | CRMS half passes (four switches, all off); the portal's replay window and constant-time check, and the agreed V1 retirement date, are not evidenced |
 | LR-006 L6-PERF | indexed, bounded, dead-lettered and watched (tests pass); no load test or p95 targets, which need measured staging workloads |
 | LR-006 DOD-10 | with every switch off the old behaviour runs (tests pass); no before/after regression run on TEST; portal half not evidenced |
@@ -206,13 +229,156 @@ drawdown (Q), a booking with an unclear outcome and a historical link (R), and t
 | LR-004 DOD-03 | verified on the simulator against independent references; the sandbox run waits for BOA's test products (doc section 6) |
 | LR-004 DOD-12 | every default-filter LR-004 test passes; RealDb (check J) and the sandbox run wait |
 | LR-005 SL-SEC | adjust, reverse, reconcile and resolve each need their own role and a second person (tests pass); the audit read uses the same role set as view, so there is no separate audit permission |
-| LR-011 MIX-022 | the engine refuses self-approval for every money action (test passes); the mixed repayment flow that raises the request is LR-011 (Wave C) |
 | LR-012 A1 | CRMS half passes; the portal's use not evidenced |
 | LR-012 A2 | built and tested; BOA to confirm the matrix and set the threshold and limits |
 | LR-013 FT-CFG | built and tested; BOA must enter and approve the real payment types, charge and GL accounts on TEST |
 | LR-013 PROG-POST | the RH-SHF and GMP rules pass; the CPF and NAPEIFP borrower structures come with their adapters (LR-019, Wave E) |
 | LR-013 PT-78FEED | the CRMS half is the existing FACILITY_BOOKED; portal half not evidenced |
 | LR-013 DOD-11 | written; they run only with CRMS_REALDB_TESTS=1 (no Docker on this machine); TEST check L covers the same guards |
+
+### Wave C rows that are not Pass
+
+Every Wave C row is listed here unless it passes. "Not on loan-repayment" means the build exists only as uncommitted
+work in its builder's worktree (see the summary); none of it was reviewed or tested for this register.
+
+**Built, needs TEST check.**
+
+| Row | What is left |
+|---|---|
+| LR-005 SL-T09 | check MX (in-memory tests pass; the race needs MySQL) |
+| LR-005 SL-X4 | check MX (in-memory tests pass; the race needs MySQL) |
+| LR-010 CH-C | check V (a teller deposit is read back as its own channel against the simulator) |
+| LR-010 CH-E | check V (tests pass against the simulator; only the sandbox shows the real run history) |
+| LR-010 CS-FAILED | check V (tests pass against the simulator; the sandbox run history and the Repayments tab in a browser) |
+| LR-010 CT-01 | check V (simulator only) |
+| LR-010 CT-02 | check V (the retry next night is core banking's; simulator only) |
+| LR-010 CT-04 | check MX step 3 (the overpayment is held against the simulator; a real sweep needs the sandbox) |
+| LR-010 CT-05 | check MX step 3 (simulator only) |
+| LR-010 CT-10 | check V (simulator only) |
+| LR-010 CT-14 | the mirror tells grain from cash (test passes); the Repayments tab has not been opened in a browser, and no grain offset is posted until #11 and #13 land |
+| LR-011 MIX-R003 | the CRMS carries core banking's split and computes none (test passes against the simulator's waterfall); only check O / MX on the sandbox shows core banking's own |
+| LR-011 MIX-R004 | the in-memory tests pass (the loan total's concurrency token); the check constraint and a losing save writing nothing need real MySQL (check MX) |
+| LR-011 MIX-R006 | in-memory test passes (one reservation and one posting per source); the unique index under two hosts is check MX |
+| LR-011 MX-D | in-memory tests pass; the cross-host race is check MX |
+| LR-011 MX-CONC | in-memory tests pass; real MySQL is check MX |
+| LR-011 MIX-011 | in-memory test passes; the unique index under two hosts is check MX |
+| LR-011 MIX-012 | in-memory test passes; check MX on real MySQL |
+| LR-011 MIX-013 | in-memory tests pass; check MX on real MySQL |
+| LR-011 MIX-027 | in-memory test passes; a container restart is check MX; portal half not evidenced |
+
+**Partial.**
+
+| Row | What is missing |
+|---|---|
+| LR-005 SL-T11 | the reservation and the posting refuse a wrong borrower or facility (tests pass); the grain and cash intakes (#11, #14) are not on loan-repayment |
+| LR-005 SL-T12 | the reservation and the posting refuse a wrong currency (tests pass); the grain and cash intakes (#11, #14) are not on loan-repayment |
+| LR-007 EX-008 | an unknown outcome is read back from core banking, never resent (tests pass); status by allocation ID needs the #11 intake, not on loan-repayment |
+| LR-007 EX-010 | each allocation ID reserves and posts once, and a corporate loan takes no grain (in-memory tests pass; real MySQL is check MX); the #11 intake is not on loan-repayment |
+| LR-007 DBINV | no duplicate reservation, instruction or posting per source (in-memory tests pass; real MySQL is checks L and MX); the #11 quantity claims are not on loan-repayment |
+| LR-007 SEC-GMP | as GMP-019; classification, correction and reversal flows (#11, LR-014) are not on loan-repayment |
+| LR-007 OFFSET-CAP | the LR-011 reservation caps an offset at what core banking says is owed and holds the rest, and a posting above it is stopped (tests pass); the GMP offset intake (#11) that should call it is not on loan-repayment |
+| LR-007 ST-09 | the engine half passes; the staging run needs the #11 flow |
+| LR-007 GMP-004 | one reservation and one posting per allocation ID (in-memory tests pass; real MySQL is checks L and MX); the #11 intake is not on loan-repayment |
+| LR-007 GMP-009 | the reservation and the posting refuse a wrong borrower (tests pass); the #11 intake is not on loan-repayment |
+| LR-007 GMP-010 | the reservation and the posting refuse a wrong facility (tests pass); the #11 intake is not on loan-repayment |
+| LR-007 GMP-012 | a reserved offset reduces nothing before core banking confirms it (test passes); the #11 intake is not on loan-repayment |
+| LR-007 GMP-013 | an FT-003 offset posts once and reconciles against the simulator (test passes; check O on the sandbox); the #11 intake is not on loan-repayment |
+| LR-007 GMP-015 | the posting half passes (unknown held, read back, never resent); the #11 intake is not on loan-repayment |
+| LR-007 GMP-019 | the engine refuses self-approval and an administrator, and routes a grain offset to FC maker then FC checker (tests pass); the grain flow raising the request (#11, #13) is not on loan-repayment; portal half not evidenced |
+| LR-007 GMP-020 | another FAC's reservation and read are refused (tests pass); the #11 intake is not on loan-repayment |
+| LR-007 DOD-07 | the engine half passes; the grain flow (#11, #13) is not on loan-repayment |
+| LR-008 VAL-009 | a non-naira reservation or posting is refused (tests pass); the valuation precision (#12) is not on loan-repayment |
+| LR-008 VAL-010 | nothing reduces the loan before core banking confirms the posting (test passes); the valuation (#12) is not on loan-repayment |
+| LR-008 EWR-020 | the reservation and the posting refuse a facility that is not the FAC's open loan (tests pass); the e-WR route (#12) is not on loan-repayment |
+| LR-008 EWR-021 | under the agreed default (M2, cut and hold) the CRMS reserves only what fits and tells the portal the most it can take (test passes); the e-WR route (#12) is not on loan-repayment |
+| LR-008 EWR-023 | another FAC's requests are refused (tests pass); the e-WR route (#12) is not on loan-repayment |
+| LR-009 GR-CHECKER | the engine half passes; the grain flow (#13) is not built |
+| LR-009 GR-CAP | the cap against the live outstanding and the held excess pass in the LR-011 reservation and the posting check; the grain proposal (#13) that applies O ≤ min(N, L) is not built |
+| LR-009 GR-INSTR | the orchestrator half passes for every type, FT-003 included; the grain proposal (#13) is not built |
+| LR-009 GR-CBS | the orchestrator half passes; reading back by allocation ID and keeping the allocation need #11 and #13 |
+| LR-009 GR-L5 | a confirmed posting is mirrored once with its split (test passes); the grain flow (#13) is not built |
+| LR-009 GR-SEC | the engine and orchestrator halves pass; the grain flow (#13) is not built |
+| LR-009 GR-RESOLVE | the orchestrator half passes; the grain flow (#13) is not built |
+| LR-009 GR-003 | the reservation and posting halves pass; the grain proposal (#13) is not built |
+| LR-009 GR-004 | the reservation and posting halves pass; the grain proposal (#13) is not built |
+| LR-009 GR-009 | the reservation names the most the loan can take and the posting check stops anything above it (tests pass); the grain proposal (#13) is not built |
+| LR-009 GR-010 | the engine half passes; the grain flow that raises the request (#13) is not built |
+| LR-009 GR-011 | a changed amount voids the approval (test passes); the grain flow (#13) is not built |
+| LR-009 GR-014 | the orchestrator half passes; the grain flow (#13) is not built |
+| LR-009 GR-015 | an FT-003 posting starts its reconciliation (simulator; check O on the sandbox); the grain flow (#13) is not built |
+| LR-009 GR-017 | the orchestrator half passes; the grain flow (#13) is not built |
+| LR-009 GR-018 | the orchestrator half passes; the grain flow (#13) is not built |
+| LR-009 GR-021 | in-memory test passes; the grain flow (#13) is not built and no TxnReadbackRealDbTests exist |
+| LR-009 GR-024 | CRMS reads and requests refuse another FAC (tests pass); the grain flow (#13) is not built; portal half not evidenced |
+| LR-009 GR-029 | the orchestrator and read-back halves pass; the grain flow (#13) is not built |
+| LR-009 DOD-04 | the engine half passes; the grain flow (#13) is not built |
+| LR-009 DOD-05 | in-memory test passes (real MySQL is check L); the grain flow (#13) is not built |
+| LR-009 DOD-06 | the orchestrator half passes; the grain flow (#13) is not built |
+| LR-009 DOD-07 | the orchestrator half passes; the grain flow (#13) is not built |
+| LR-009 DOD-10 | as GR-024 |
+| LR-010 CS-PARTIAL | a partial cash component leaves the rest owing and the loan unsettled (test passes); the #14 cash intake is not on loan-repayment |
+| LR-010 CS-OVER | an overpaid loan is held as Overpaid and refunded only through all four stages (tests pass); excess on the collection route (#14) is not on loan-repayment |
+| LR-010 CS-RECON3 | the account-debit and loan-posting legs pass; the bank-credit leg of the collection route (#14) is not on loan-repayment |
+| LR-010 CS-SEC | the engine half passes (no self-approval, no administrator bypass, four stages for suspense); import and matching permissions and masking come with #14, not on loan-repayment |
+| LR-010 CS-XPROG | grain and cash are separate sources and programmes are kept apart (tests pass); CPF and NAPEIFP are Wave E; the #14 intake is not on loan-repayment |
+| LR-010 CT-09 | the engine refuses self-approval (test passes); the manual-match screen (#14) is not on loan-repayment |
+| LR-010 DOD-06 | partial and excess follow the agreed rules in the LR-011 flow (tests pass); the #14 cash intake is not on loan-repayment |
+| LR-010 DOD-08 | as CS-RECON3 |
+| LR-010 DOD-10 | the engine half passes; the #14 flows are not on loan-repayment |
+| LR-010 DOD-11 | as CS-XPROG |
+| LR-011 MIX-R007 | one reservation per allocation id passes; the tonnes' exclusivity is LR-007's quantity ledger (Build 1, #11) and the portal's |
+| LR-011 MX-B | nothing unverified is reserved (test passes); the bank-statement match is LR-010's (Build 1, #14) and the grain facts the portal's |
+| LR-011 MX-XGRAIN | the CRMS reserves only what fits, holds the rest by policy and tells the portal what to cut; cutting the tonnes is the portal's |
+| LR-011 MIX-002 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-003 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-005 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-015 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-024 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-025 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-028 | CRMS half passes; portal half not evidenced |
+| LR-011 MIX-030 | CRMS half passes; portal half not evidenced |
+| LR-013 PT-INPUT | CRMS half passes; the LR-011 portal reservation is keyed on allocationId (MixedRepaymentRequestTests.M1_the_portal_reserves_a_grain_offset_once_per_allocation_id_and_learns_what_to_cut), but the LR-009 offset intake (#13) is not built; portal half not evidenced |
+
+**Not done.**
+
+- The grain intake (#11, #13) is not on loan-repayment; a reservation alone reduces nothing (MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting) (1): LR-001 INV-05.
+- The e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree (6): LR-001 INV-09, LR-008 WR-006, LR-008 EWR-024, LR-008 EWR-025, LR-008 DOD-07, LR-008 DOD-12.
+- The grain intake (#11, #13) is not on loan-repayment (2): LR-005 SL-ROUTE-A, LR-016 FAC-011.
+- The GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet (31): LR-005 SL-X7, LR-007 CL-B, LR-007 CL-D, LR-007 CL-E, LR-007 EX-003, LR-007 EX-005, LR-007 WF-E, LR-007 WF-F, LR-007 WF-G, LR-007 VALN, LR-007 API-GMP, LR-007 EVT-GMP, LR-007 EXC-GMP, LR-007 BR-GMP-007-01, LR-007 ST-01, LR-007 ST-05, LR-007 ST-10, LR-007 GMP-002, LR-007 GMP-014, LR-007 GMP-021, LR-007 GMP-022, LR-007 GMP-023, LR-007 GMP-024, LR-007 GMP-025, LR-007 DOD-01, LR-007 DOD-03, LR-007 DOD-04, LR-007 DOD-08, LR-007 DOD-10, LR-007 DOD-11, LR-016 OB-5.
+- The grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) (24): LR-009 GR-ELIG, LR-009 GR-PART, LR-009 GR-SM, LR-009 GR-MAKER, LR-009 GR-REVAL, LR-009 GR-IDEM, LR-009 GR-L7, LR-009 GR-EXC, LR-009 GR-001, LR-009 GR-012, LR-009 GR-013, LR-009 GR-016, LR-009 GR-019, LR-009 GR-020, LR-009 GR-025, LR-009 GR-027, LR-009 GR-028, LR-009 GR-030, LR-009 DOD-01, LR-009 DOD-02, LR-009 DOD-03, LR-009 DOD-08, LR-009 DOD-11, LR-009 DOD-12.
+- The cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree (20): LR-010 CH-A, LR-010 CH-F, LR-010 CS-STATUS, LR-010 CS-MATCH, LR-010 CS-VERIFY, LR-010 CS-ALLOC, LR-010 CS-SUSP, LR-010 CS-IDEM, LR-010 CS-HOWPAY, LR-010 CT-03, LR-010 CT-06, LR-010 CT-07, LR-010 CT-08, LR-010 DOD-01, LR-010 DOD-02, LR-010 DOD-03, LR-010 DOD-04, LR-010 DOD-05, LR-010 DOD-07, LR-010 DOD-12.
+- BOA has not set up virtual accounts; once one credits the borrower's account the nightly debit collects it and the CRMS reads it as CH-E (1): LR-010 CH-B.
+- The CRMS serves a combined mixed summary to the portal, but no test covers that read; portal half not evidenced (1): LR-016 FAC-012.
+- The grain intake (#11, #13) is not on loan-repayment; cash and grain are told apart in the mirror (LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart) (1): LR-016 DOD-05.
+
+### Wave C build notes
+
+#### Wave C: LR-011 mixed repayment (lr/mixed), merged 2026-12-07
+
+Built on lr/mixed (6aaa55e5 to 22d3fdd5), merged into loan-repayment as e97acc4e with no conflicts, and its tables
+added by migration `20261207134547_LoanRepaymentWaveC2` (73c6ae15): RepaymentReservations, FacilityReservationLedgers,
+ExcessValueCases and MixedRepaymentAudits, all new, with check constraints on the amounts and on the loan's reserved
+total against its cap. One reservation ledger per loan holds every reservation through the CRMS (first to reserve wins,
+M3; excess grain cut and held, M2; no grain offset in the RH-SHF nightly debit window on or after a due date); a
+component posts only through the LR-013 orchestrator (FT-004); an overpaid loan is `Overpaid` until a refund approved
+by all four stages has gone through core banking (FT-009); settlement waits for no open reservation, every posting
+reconciled and no open excess case. Everything runs under `MixedRepaymentEnabled`, seeded off. Tests:
+tests/CRMS.Infrastructure.Tests/Mixed (MixedRepaymentTests, ReservationTests, FinalSettlementTests,
+MixedReconciliationTests, MixedHistoryTests, MixedRepaymentRequestTests) and
+tests/CRMS.Domain.Tests/Aggregates/Servicing/MixedRepaymentDomainTests.cs; ReservationRealDbTests are written and skip
+without Docker (TEST checks MX and W). Open: no staff screen; the grain and cash routes (#11, #14) do not yet call
+`RepaymentReservationService.ReserveAsync` and `MixedRepaymentCoordinator.AttachPostingAsync`; FT-004 grain components
+use the single FT-004 account mapping's payment type, so the "GMP offset" payment type needs a component dimension on
+the mapping or grain posted as FT-003.
+
+#### Wave C: what is not on this branch
+
+lr/gmpbatch (#11), lr/ewr (#12), lr/cash (#14) and lr/followups (Wave B follow-ups) all point at 3705467a with no
+commits; lr/grainpost (#13) was not started. When they are committed and merged: their migration comes after WaveC2;
+gmpbatch's own reservation classes and DbSets must give way to the LR-011 ones already here; gmpbatch's `Gmp*`
+exception types must not break the numeric range its quantity scope relies on now that `Mixed*` members exist; and #13
+is written as a change to gmpbatch's grain offset service, not beside it. The LR-013 rows FT-002, FT-003, CBS-025,
+CBS-026 and PT-INPUT, and LR-003 FR-014 and LR-006 L6-SEM, wait for those intakes.
 
 ### Earlier runs
 
@@ -364,9 +530,9 @@ CRMS keep a second balance.
 | E | LR-018 integration; LR-019 CPF and NAPEIFP; LR-020 certification. |
 | — | No CRMS build (portal-only row, or a BOA decision). |
 
-**Components.** On a Wave A or Wave B row the Component column names the real classes, tables or switches that
-carry the row. On later rows it still holds the planned working name from the table below; those are
-not existing classes.
+**Components.** On a Wave A or Wave B row, and on a Wave C row that is not Not done, the Component column names the real classes, tables or switches that
+carry the row. On later rows, and on Wave C rows that are Not done, it still holds the planned working name from the table below; those are
+not existing classes. The LR-011 rows kept the planned names (`Reservation` stands for `RepaymentReservationService`, `FacilityReservationLedger` and `ExcessValueService`; `TxnReadback` for `MixedRepaymentCoordinator` and `LoanServicingSync`); their tests name the real classes.
 
 | Component | What it is |
 |---|---|
@@ -402,8 +568,8 @@ not existing classes.
 | `Portal` | RH-SHF portal work. |
 | `BOA` | BOA decision, configuration or sign-off. |
 
-**Test column.** On a Wave A or Wave B row, the real test class and method (`Class.Method`; `Class.Prefix_*` means
-every test starting with that prefix), or "none" when no test covers the row. On later rows, the planned
+**Test column.** On a Wave A or Wave B row, and on a Wave C row that is not Not done, the real test class and method (`Class.Method`; `Class.Prefix_*` means
+every test starting with that prefix), or "none" when no test covers the row. On later rows and Not done Wave C rows, the planned
 test class (unit or integration in `tests/`), `RealDb` for a real-MySQL
 concurrency test, `Sim` for a test against the core banking simulator, `LiveIntegration` for a check
 against the core banking sandbox (never in the default filter), `UAT` for staging UAT, `Review` for a
@@ -476,14 +642,14 @@ issue in the last section, because codes such as BD-01 and G1 repeat across issu
 | INV-02 | Final offer is not proof of a receivable | CRMS | A | `CreditFacility` (Requested until core banking disburses), `GetFacilityBookingReadinessHandler` | CreditFacilityTests.Create_StartsRequested_MasksTheAccount_KeepsMeasuresApart; FacilityBookingReadinessTests.AFacilityWaitingOnCoreBanking_DoesNotCountAsBooked | 6abd33d, 7e5a252 | Pass (test) |
 | INV-03 | Every facility has one legal borrower | CRMS | A | `CreditFacility` (one borrower name, id and type), `FacilityOrigins` | BookingLifecycleTests.FR_003_AC_02_A_facility_refuses_a_blank_borrower_and_a_limit_above_its_authority; LoanProductVersionTests.AP_02_A_facility_without_its_legal_borrower_is_refused; CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking | 6abd33d, e8f0ad7, b205026, 735ad50 | Pass (test) |
 | INV-04 | Every loan links to its programme and authority | CRMS | A | `FacilityOrigins` (programme, offer id and version on every track); `ApprovalProgrammes.Of` (corporate read as CORPORATE) | BookingLifecycleTests.FR_003_Corporate_and_NAMP_facilities_carry_their_offers_id_and_version; CreditFacilityBackfillTests.CreatesOneFacilityPerDisbursedLoan_OnEveryTrack_WithoutCoreBanking | 6abd33d, e8f0ad7, ace51c9, 735ad50 | Pass (test): corporate lending belongs to no programme, so its column stays empty and approvals and postings read it as CORPORATE |
-| INV-05 | FAC grain collection does not repay BOA by itself | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| INV-05 | FAC grain collection does not repay BOA by itself | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain intake (#11, #13) is not on loan-repayment; a reservation alone reduces nothing (MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting) |
 | INV-06 | Only verified accepted grain with valid e-WR is valued | Portal | — | `Portal` | Portal suite | — | Not started |
 | INV-07 | GMP price controlled and versioned | Portal | — | `Portal` | Portal suite | — | Not started |
 | INV-08 | Financial approval precedes posting | CRMS | B | `ApprovalGate.VerifyAsync`, `ClaimExecutionAsync`; `FinancialPostingOrchestrator` | ApprovalGateTests.MC_008_posting_before_approvals_is_blocked, MC_009_and_STG_6_posting_after_approvals_is_eligible_and_names_what_it_rests_on; PostingOrchestratorTests.CBS_001_* | 21c60b24, ce4f7ac4 | Pass (test) |
-| INV-09 | One e-WR value cannot give both payout and repayment | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| INV-09 | One e-WR value cannot give both payout and repayment | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
 | INV-10 | One repayment event cannot post twice | CRMS | B | unique source, approval and key indexes on `FinancialPostingInstructions`; externalId stored before sending; `PostingFacilityLock` | PostingOrchestratorTests.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting, CBS_007_*, CBS_008_*; PostingOrchestratorRealDbTests (skipped without Docker) | ce4f7ac4, 7979bee3 | Built, needs TEST check: check L (in-memory and simulator tests pass; the race needs MySQL) |
 | INV-11 | Partial repayment supported | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change; PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
-| INV-12 | Excess value never creates a negative debt | CRMS | C | `Reservation` | ReservationTests | — | Not started |
+| INV-12 | Excess value never creates a negative debt | CRMS | C | `RepaymentReservationService`, `FacilityReservationLedger` (cap), `PostingReadiness` | ReservationTests.MIX_R009_a_loan_is_never_reserved_below_zero, MixedRepaymentDomainTests.MX_CALC_*, PostingOrchestratorTests.CBS_R006_a_repayment_above_what_the_loan_owes_is_stopped_before_core_banking_could_make_it_overpaid | 6aaa55e5, fb1ab654, ce4f7ac4 | Pass (test) |
 | INV-13 | Repayment follows the approved waterfall (core banking's) | CRMS | A | `FineractServicingMapper` (core banking's split read as given) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag | 44587c2 | Pass (test) |
 | INV-14 | Existing financial records never silently rewritten | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original | 4d21518 | Pass (test) |
 | INV-15 | Corrections use compensating transactions with evidence | CRMS | D | `Corrections` | ReversalTests | — | Not started |
@@ -787,7 +953,7 @@ The PM's seven extra tests (comment of 18 Nov) are SL-X1 to SL-X7.
 | SL-R03 | Only confirmed receipts reduce obligations | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection`, `ServicingDebitFailure` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Pass (test) |
 | SL-R04 | Allocation follows a versioned approved waterfall (core banking's product order) | CRMS | A | `LoanFinancialEvent` (core banking's split); `LoanProductVersion.CbsTermsJson` (core banking's repayment strategy, compared with core banking) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag; ProductVersionTests.CP_06_Amending_interest_in_core_banking_needs_a_new_approved_version_and_the_old_one_is_kept | 44587c2, 7f38173 | Partial: the split is mirrored as core banking applied it, and each approved product version records core banking's repayment strategy, a change to which needs a new version (tests pass for the rate; none changes the order itself); BOA has set no CRMS allocation policy |
 | SL-R05 | Partial payment allocates only the confirmed amount | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` (received = applied + unapplied) | PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 9ca871b | Pass (test) |
-| SL-R06 | Overpayment follows the approved policy | BOA | C | `Reservation` | ReservationTests | — | Not started |
+| SL-R06 | Overpayment follows the approved policy | BOA | C | `ExcessValueService`, `MixedRepaymentCoordinator` (Overpaid until refunded), FT-009 | FinalSettlementTests.MX_OVERPAID_*, ReservationTests.MIX_R008_excess_follows_the_approved_policy_recorded_with_its_version, ReservationTests.MIX_023_* | 6aaa55e5, fb1ab654 | Pass (test): the agreed default (held as a refundable credit, refunded only through all four stages, its policy version recorded); BOA to confirm the policy; check MX repeats it on TEST |
 | SL-R07 | Reversal appends a compensating event; nothing deleted | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original | 4d21518 | Pass (test) |
 | SL-R08 | One external transaction posts or allocates once | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) on `LoanFinancialEvents` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md (sequential repeat passes; two reads at once need MySQL) |
 | SL-R09 | Core banking differences become exceptions, never adjustments | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch | 4d21518 | Pass (test) |
@@ -801,7 +967,7 @@ The PM's seven extra tests (comment of 18 Nov) are SL-X1 to SL-X7.
 | SL-DB | Mirror and projection tables (event, allocation, projection, reversal, reconciliation run) | CRMS | A | `LoanFinancialEvents`, `LoanBalanceProjections`, `ServicingReconciliationRuns`, `ServicingReconciliationExceptions`, `ServicingExceptionResolutionSteps` (migrations WaveA1 to A3) | LoanServicingSyncTests (in-memory database) | 64f639d, 89e7f8d, 0d8ae36 | Built, needs TEST check: check A in docs/loan-repayment/test-environment-checks.md (migrations not yet applied to any database) |
 | SL-API | Read events, projection, allocation; rebuild projection; run reconciliation; exceptions | CRMS | A | `RhshfServicingController`, `GetPortal*Handler`, `ServicingReconciliationLauncher`, exception resolution, `ProjectionReplay`, `Request/Confirm/RejectProjectionRebuildHandler`, Admin > Servicing Reconciliation (Rebuild a balance) | ProjectionRebuildTests.*; PortalServicingReadTests; ServicingReconciliationFixesTests | 9ca871b, 4343339, fe4f6ee, f54c2725 | Pass (test). The Rebuild a balance card needs a browser check on TEST |
 | SL-SEC | Separate permissions for view, adjust, reverse, reconcile, resolve, audit; no self-approval | CRMS | B | `ApprovalRoles` (IC/FC per stage), `PostingPermissions` (View, Submit, Resolve, ViewAudit), `ServicingExceptionRoles`, `ProjectionRebuildRequest` | ApprovalEngineTests.ROLE_ICM_ICC_FCM_FCC_each_stage_needs_its_own_role, SOD_001_maker_cannot_approve_own_submission; PostingControlsTests.PERM_POST_*; ProjectionRebuildTests.SL_API_and_INT_020_* | 21c60b24, ce4f7ac4, f54c2725 | Partial: adjust, reverse, reconcile and resolve each need their own role and a second person (tests pass); the audit read uses the same role set as view, so there is no separate audit permission |
-| SL-ROUTE-A | Route A: grain repayment credited to an identified facility | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| SL-ROUTE-A | Route A: grain repayment credited to an identified facility | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain intake (#11, #13) is not on loan-repayment |
 | SL-ROUTE-B | Route B: ordinary GMP settlement, no loan effect | Portal | — | `Portal` | Portal suite | — | Not started |
 | SL-ROUTE-C | Route C: settlement sweep, assessment only, off | BOA | — | `BOA` | Sign-off | — | Not started |
 | SL-Q2 | #75/#78 payments never become PrincipalDisbursed | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Partial: CRMS half passes (drawn principal comes only from core banking's disbursement; no CRMS path takes #75/#78 payments); portal half not evidenced |
@@ -821,10 +987,10 @@ The PM's seven extra tests (comment of 18 Nov) are SL-X1 to SL-X7.
 | SL-T06 | Partial repayment allocation and residual | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change (₦1.5m against a larger loan); PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
 | SL-T07 | Overpayment: approved treatment (core banking: overpaid) | CRMS | A | `LoanServicingSync`, `LoanBalanceProjection`, `ServicingReconciliationRules` (LoanOverpaid) | LoanServicingSyncTests.An_overpaid_loan_is_held; CoreBankingSimulatorTests.Overpayment_is_accepted_and_the_loan_becomes_overpaid | 4d21518, bb6722d, fa11bbf | Pass (test) |
 | SL-T08 | Duplicate repayment: one allocation | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
-| SL-T09 | Concurrent repayments: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| SL-T09 | Concurrent repayments: no over-allocation | CRMS | C | `FacilityReservationLedger` (concurrency token, CK_FacilityReservationLedgers_WithinCap) | ReservationTests.MIX_013_*; ReservationRealDbTests.* (skipped without CRMS_REALDB_TESTS=1) | 6aaa55e5, fb1ab654 | Built, needs TEST check: check MX (in-memory tests pass; the race needs MySQL) |
 | SL-T10 | Out-of-order events: safe hold or replay | CRMS | A | `LoanServicingSync` (replays read as adjustments); outbox waits for FACILITY_BOOKED | LoanServicingSyncTests.A_replay_that_moves_a_later_repayments_split_is_recorded_as_an_adjustment, A_servicing_update_waits_while_the_cases_FACILITY_BOOKED_has_not_gone | 4d21518, 4343339 | Pass (test) |
-| SL-T11 | Wrong borrower or facility rejected | CRMS | C | `GrainOffset`, `CollectionRoute` | GrainOffsetTests | — | Not started |
-| SL-T12 | Wrong currency rejected | CRMS | C | `GrainOffset`, `CollectionRoute` | GrainOffsetTests | — | Not started |
+| SL-T11 | Wrong borrower or facility rejected | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_018_*, PostingOrchestratorTests.CBS_004_and_CBS_R004_a_posting_naming_another_borrower_is_blocked, MixedRepaymentTests.MIX_017_*, PostingOrchestratorTests.CBS_003_and_CBS_R003_a_posting_for_the_wrong_facility_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and the posting refuse a wrong borrower or facility (tests pass); the grain and cash intakes (#11, #14) are not on loan-repayment |
+| SL-T12 | Wrong currency rejected | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_019_*, PostingOrchestratorTests.CBS_016_and_CBS_R005_a_posting_in_the_wrong_currency_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and the posting refuse a wrong currency (tests pass); the grain and cash intakes (#11, #14) are not on loan-repayment |
 | SL-T13 | Reversal: compensating entries, original kept | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original (simulator) | 4d21518 | Pass (test) |
 | SL-T14 | Duplicate reversal: no double reversal | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
 | SL-T15 | Core banking mismatch: reconciliation hold | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch, A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile | 4d21518 | Pass (test) |
@@ -832,14 +998,14 @@ The PM's seven extra tests (comment of 18 Nov) are SL-X1 to SL-X7.
 | SL-T17 | Maker self-approval rejected | CRMS | B | `ApprovalRequest` (maker-checker by user id) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, MC_002_IC_maker_self_approval_is_denied, MC_006_FC_maker_self_approval_is_denied | 21c60b24 | Pass (test) |
 | SL-T18 | Cross-programme access denied | CRMS | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal | 9ca871b | Pass (test) |
 | SL-T19 | Historical replay reconstructs the audit | CRMS | A | `ProjectionReplay.Replay` (as known at a past moment) | ProjectionRebuildTests.SL_T19_and_INT_025_Historical_replay_reconstructs_what_the_CRMS_knew_at_each_read | 4d21518, f54c2725 | Pass (test) |
-| SL-T20 | Settlement: zero obligations and reconciled closure | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
+| SL-T20 | Settlement: zero obligations and reconciled closure | CRMS | C | `MixedRepaymentCoordinator` (`IFacilitySettlementGate`), `LoanServicingSync` | FinalSettlementTests.MIX_026_and_MX_SETTLE_*, FinalSettlementTests.MX_SETTLE_* | fb1ab654 | Pass (test) |
 | SL-X1 | ₦15,000 receipt: principal untouched, ₦10,000 interest still due | CRMS | A | `LoanFinancialEvent` (core banking's split); simulator charges in the RH-SHF order | Lr005SubledgerTests.SL_X1_A_15000_receipt_pays_the_5000_charge_and_10000_interest_and_leaves_principal_untouched | 44587c2, 7068554 | Pass (test) |
 | SL-X2 | Reversing ₦100,000 restores charges, interest, principal; original kept | CRMS | A | `LoanFinancialEvent`, `LoanEventLedger` | Lr005SubledgerTests.SL_X2_Reversing_100000_restores_charges_interest_and_principal_and_keeps_the_original | 4d21518, 7068554 | Pass (test) |
 | SL-X3 | Duplicate receipt notification: no duplicate allocation | CRMS | A | unique index (FacilityId, CbsTransactionId, Revision) | LoanServicingSyncTests.Reading_twice_records_each_transaction_once (sequential) | 4d21518, 64f639d | Built, needs TEST check: check C in docs/loan-repayment/test-environment-checks.md |
-| SL-X4 | Concurrent allocation stays within the amount available | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
+| SL-X4 | Concurrent allocation stays within the amount available | CRMS | C | `FacilityReservationLedger` (concurrency token, CK_FacilityReservationLedgers_WithinCap) | ReservationTests.MIX_013_*; ReservationRealDbTests.* (skipped without CRMS_REALDB_TESTS=1) | 6aaa55e5, fb1ab654 | Built, needs TEST check: check MX (in-memory tests pass; the race needs MySQL) |
 | SL-X5 | CRMS/core banking discrepancy visible, never a clean balance | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `LoanBalanceProjection.ReconciliationStatus` | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch, Without_the_reconciliation_switch_a_read_records_no_exception_but_still_shows_the_mismatch | 4d21518 | Pass (test) |
 | SL-X6 | Supplier payments from drawn principal add no principal (holds today) | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.The_projection_takes_core_bankings_figures_and_versions_only_on_change | 4d21518 | Partial: CRMS half passes (drawn principal is core banking's disbursement only); portal half not evidenced |
-| SL-X7 | Same GMP quantity not both settled and applied to the loan | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| SL-X7 | Same GMP quantity not both settled and applied to the loan | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | AC-01 | Existing architecture assessed | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 items 1 and 2 |
 | AC-02 | Financial authority boundaries documented | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #9 item 1; #5 item 1 |
 | AC-03 | Confirmed events idempotent | CRMS | A | unique indexes on events and portal events | LoanServicingSyncTests.Reading_twice_records_each_transaction_once, A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Built, needs TEST check: checks C and D in docs/loan-repayment/test-environment-checks.md |
@@ -889,7 +1055,7 @@ there is no separate `REPAYMENT_ALLOCATED`.
 | L6-TECH | Typed DTOs, decimal, DateOnly, UTC, timeouts, retries only when safe, correlation IDs | CRMS | A | typed DTOs, decimal, DateOnly, UTC; `RhshfCallbackDispatcher` (timeouts retried with the same frozen event); correlation id per read | Lr006OperationsTests.L6_TECH_One_reads_updates_share_its_correlation_id_and_a_retry_sends_the_same_event; PortalServicingReadTests; LoanServicingSyncTests | 9ca871b, 4d21518, 46811f44 | Pass (test) |
 | L6-SEC | FAC sees only its own facilities; corrections maker-checker; no admin overwrite | Both | A | `RhshfServicingController`, `GetPortal*Handler`, `Request/Confirm/RejectServicingExceptionResolveHandler` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal; ServicingReconciliationFixesTests.A_resolution_needs_a_second_person_and_then_the_next_read_is_clean | 9ca871b, 4343339 | Partial: CRMS half passes (own facilities only; corrections need two people); portal half not evidenced |
 | L6-EXC | Reconciliation exception states with severity, owner, expected/actual, audit | CRMS | A | `ServicingReconciliationException` (type, severity, owner, expected, actual, resolution steps) | LoanServicingSyncTests.A_difference_from_core_banking_is_held_as_an_exception_and_shown_as_a_mismatch; ServicingReconciliationFixesTests.A_rejected_resolution_leaves_the_difference_open_with_the_reason_kept, A_second_unposted_debit_is_its_own_exception_and_leaves_the_first_and_its_proposed_resolution_alone, A_resolved_unposted_debit_read_again_beside_a_new_one_is_not_raised_again | 4d21518, 4343339, 0d8ae36, ff11c4c | Pass (test). One exception per debit without a loan posting (SubjectKey, migration WaveA4). The Resolve/Confirm/Reject screen needs a browser check on TEST |
-| L6-SEM | PM correction: received, verified, confirmed, allocated, posted, reversed never conflated; no double add | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile, A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Partial: Wave A sends only posted and reversed repayments, held back while the loan does not reconcile (tests pass); received and verified states come with Wave C intake |
+| L6-SEM | PM correction: received, verified, confirmed, allocated, posted, reversed never conflated; no double add | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_held_back_from_the_portal_while_the_loan_does_not_reconcile, A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Partial: Wave A sends only posted and reversed repayments, held back while the loan does not reconcile (tests pass); LR-011 adds REPAYMENT_RESERVED, kept apart from posted; received and verified states wait for the grain and cash intakes (#11, #14), not on loan-repayment |
 | L6-78 | Manual #78 booking linked or held, never overwritten or duplicated | Both | B | FACILITY_BOOKED match keys (case reference, cycle, facility reference, core banking loan id, EOPs with snapshot hashes) | Lr006ContractTests.INT_001_A_valid_booking_links_the_FACs_facility_with_every_identifier | f2a96c97 | Partial: CRMS half passes (every match key sent, booking held when it does not match its case); linking, confirming or superseding a manual #78 booking is the portal's; portal half not evidenced |
 | L6-ORDER | Independent version streams per family; duplicates, gaps, replay, polling races handled | Both | A | `ServicingPortalEvent` (unique FacilityId, Family, FamilyVersion; families repayment, balance, facility, schedule), `RhshfCallbackDispatcher` | LoanServicingSyncTests.Each_family_counts_its_own_versions_and_a_failed_debit_is_announced; Lr006ContractTests.INT_008_*, INT_011_*, L6_ORDER_and_L6_IDS_* | 4d21518, 4343339, a7bdf7c, f2a96c97 | Partial: CRMS half passes (per-family version streams with no gaps, schedule versions only go up, nothing goes before FACILITY_BOOKED); portal half not evidenced |
 | L6-RECDET | Detect missing/duplicate facility, mismatches, stale projection, CBS failure | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `RhshfBookingGuardProbe`, `ServicingReconciliationJob` (FacilityMissing) | LoanServicingSyncTests (mismatch, unavailable, overpaid); DuplicateKeyRefusalTests.Guard_probe_names_each_case_and_cycle_with_two_booked_rows; Lr006OperationsTests.L6_RECDET_* | 4d21518, cf2e585, 46811f44 | Pass (test) |
@@ -954,83 +1120,83 @@ the PM on 16 Nov. The PM's ten mandatory staging tests for that rule are ST-01 t
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
 | CL-A | Classification A: ordinary GMP sale, no loan effect | Portal | — | `Portal` | Portal suite | — | Not started |
-| CL-B | Classification B: loan repayment / debt offset through the CRMS | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| CL-B | Classification B: loan repayment / debt offset through the CRMS | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | CL-C | Classification C: unclassified, no settlement | Portal | — | `Portal` | Portal suite | — | Not started |
-| CL-D | Classification D: reconciliation hold, both routes blocked | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| CL-E | Classification E: cancelled or reversed, history immutable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| CL-D | Classification D: reconciliation hold, both routes blocked | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| CL-E | Classification E: cancelled or reversed, history immutable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | EX-001 | One economic quantity, one settlement route | Portal | — | `Portal` | Portal suite | — | Not started |
 | EX-002 | e-WR quantity cannot support incompatible claims | Portal | — | `Portal` | Portal suite | — | Not started |
-| EX-003 | No double financial benefit (sale and offset) | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EX-003 | No double financial benefit (sale and offset) | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | EX-004 | Route approved before execution | Portal | — | `Portal` | Portal suite | — | Not started |
-| EX-005 | Classifying as repayment posts nothing; only confirmed posting counts | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EX-005 | Classifying as repayment posts nothing; only confirmed posting counts | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | EX-006 | Classifying as sale releases no funds | Portal | — | `Portal` | Portal suite | — | Not started |
 | EX-007 | No silent reclassification | Portal | — | `Portal` | Portal suite | — | Not started |
-| EX-008 | Timeout: query the destination before any retry; status by allocation ID | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| EX-008 | Timeout: query the destination before any retry; status by allocation ID | Both | C | `FinancialPostingOrchestrator` (read-back only) | PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both) | ce4f7ac4 | Partial: an unknown outcome is read back from core banking, never resent (tests pass); status by allocation ID needs the #11 intake, not on loan-repayment |
 | EX-009 | Allocations never exceed accepted quantity | Portal | — | `Portal` | Portal suite | — | Not started |
-| EX-010 | No cross-programme reuse; each allocation ID posts once | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| EX-010 | No cross-programme reuse; each allocation ID posts once | Both | C | `RepaymentReservation` (unique Channel + SourceKey), `PostingReadiness` | ReservationTests.MIX_012_*, ReservationTests.MIX_010_CRMS_half_the_same_allocation_id_for_a_different_amount_is_refused_not_reserved_again, PostingControlsTests.PROG_POST_and_DOD_10_the_rhshf_portal_posts_only_grain_offsets_on_its_own_facilities_and_corporate_loans_take_no_grain | 6aaa55e5, ce4f7ac4 | Partial: each allocation ID reserves and posts once, and a corporate loan takes no grain (in-memory tests pass; real MySQL is check MX); the #11 intake is not on loan-repayment |
 | WF-A | Stage A: batch eligibility | Portal | — | `Portal` | Portal suite | — | Not started |
 | WF-B | Stage B: maker proposes route, quantity, value, facility | Portal | — | `Portal` | Portal suite | — | Not started |
 | WF-C | Stage C: independent checker approval | Portal | — | `Portal` | Portal suite | — | Not started |
 | WF-D | Stage D: exclusive quantity reservation | Portal | — | `Portal` | Portal suite | — | Not started |
-| WF-E | Stage E: offset routed to the CRMS posting workflow | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| WF-F | Stage F: confirmation only on the CRMS confirmed update | Both | C | `GrainOffset`, `Events` | GrainOffsetTests | — | Not started |
-| WF-G | Stage G: batch reconciliation of quantities, values and references | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| WF-E | Stage E: offset routed to the CRMS posting workflow | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| WF-F | Stage F: confirmation only on the CRMS confirmed update | Both | C | `GrainOffset`, `Events` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| WF-G | Stage G: batch reconciliation of quantities, values and references | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | QTY | Qu = Qa − Qr − Qs, never negative; reservations not counted twice | Portal | — | `Portal` | Portal suite | — | Not started |
-| VALN | V = Q × P; N = V − D; offset is the confirmed amount, not gross value | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| DBINV | No overlapping claims, duplicate instruction or duplicate core banking repayment | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| API-GMP | Eligibility, propose, approve, reserve, instruct, status, reconcile, correct, reverse, audit | Both | C | `GrainOffset` | OpenApiDocumentTests | — | Not started |
-| EVT-GMP | Classification, reservation, confirmation, hold and reversal events; no success before confirmation | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
-| SEC-GMP | Maker-checker on classification, correction and reversal; scope limits; no admin bypass | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| EXC-GMP | Exceptions: duplicates, over-allocation, wrong party, price, pending, unknown, mismatch | Both | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | — | Not started |
-| BR-GMP-007-01 | One batch may split across cash and offset with quantity-level exclusivity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| OFFSET-CAP | Offset never exceeds the eligible outstanding obligation; excess held or routed to cash | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| ST-01 | 30 MT split 20 MT offset, 10 MT cash | Both | C | `GrainOffset` | UAT | — | Not started |
+| VALN | V = Q × P; N = V − D; offset is the confirmed amount, not gross value | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| DBINV | No overlapping claims, duplicate instruction or duplicate core banking repayment | Both | C | `RepaymentReservation`, `FinancialPostingInstruction` unique indexes | ReservationTests.MIX_012_*, ReservationTests.MIX_010_CRMS_half_the_same_allocation_id_for_a_different_amount_is_refused_not_reserved_again, PostingOrchestratorTests.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting | 6aaa55e5, ce4f7ac4 | Partial: no duplicate reservation, instruction or posting per source (in-memory tests pass; real MySQL is checks L and MX); the #11 quantity claims are not on loan-repayment |
+| API-GMP | Eligibility, propose, approve, reserve, instruct, status, reconcile, correct, reverse, audit | Both | C | `GrainOffset` | OpenApiDocumentTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| EVT-GMP | Classification, reservation, confirmation, hold and reversal events; no success before confirmation | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| SEC-GMP | Maker-checker on classification, correction and reversal; scope limits; no admin bypass | Both | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: as GMP-019; classification, correction and reversal flows (#11, LR-014) are not on loan-repayment |
+| EXC-GMP | Exceptions: duplicates, over-allocation, wrong party, price, pending, unknown, mismatch | Both | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| BR-GMP-007-01 | One batch may split across cash and offset with quantity-level exclusivity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| OFFSET-CAP | Offset never exceeds the eligible outstanding obligation; excess held or routed to cash | Both | C | `RepaymentReservationService` (cap at the live outstanding, ExcessGrain cut-and-hold), `PostingReadiness` | ReservationTests.MX_XGRAIN_*, ReservationTests.MX_CALC_*, PostingOrchestratorTests.CBS_R006_a_repayment_above_what_the_loan_owes_is_stopped_before_core_banking_could_make_it_overpaid | 6aaa55e5, fb1ab654, ce4f7ac4 | Partial: the LR-011 reservation caps an offset at what core banking says is owed and holds the rest, and a posting above it is stopped (tests pass); the GMP offset intake (#11) that should call it is not on loan-repayment |
+| ST-01 | 30 MT split 20 MT offset, 10 MT cash | Both | C | `GrainOffset` | UAT | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | ST-02 | Several partial allocations in one route | Portal | — | `Portal` | Portal suite | — | Not started |
 | ST-03 | Over-allocation rejected | Portal | — | `Portal` | Portal suite | — | Not started |
 | ST-04 | Concurrent competing allocations | Portal | — | `Portal` | Portal suite | — | Not started |
-| ST-05 | Partial settlement success and failure | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| ST-05 | Partial settlement success and failure | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | ST-06 | Cancel an unsettled allocation | Portal | — | `Portal` | Portal suite | — | Not started |
 | ST-07 | Reverse a confirmed allocation | Both | D | `Corrections` | ReversalTests | — | Not started |
 | ST-08 | e-WR quantity reconciliation | Portal | — | `Portal` | Portal suite | — | Not started |
-| ST-09 | Independent maker-checker | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| ST-10 | Final batch-level reconciliation | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| ST-09 | Independent maker-checker | Both | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: the engine half passes; the staging run needs the #11 flow |
+| ST-10 | Final batch-level reconciliation | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | PT-1-12 | Portal's own tests 1 to 12 for the approved rule (comment of 16 Nov) | Portal | — | `Portal` | Portal suite | — | Not started |
 | GMP-001 | Valid ordinary sale: cash route permitted | Portal | — | `Portal` | Portal suite | — | Not started |
-| GMP-002 | Valid debt offset: CRMS route permitted | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-002 | Valid debt offset: CRMS route permitted | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | GMP-003 | Unclassified batch blocked | Portal | — | `Portal` | Portal suite | — | Not started |
-| GMP-004 | Duplicate classification: no duplicate obligation (allocation ID stops duplicate offset) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| GMP-004 | Duplicate classification: no duplicate obligation (allocation ID stops duplicate offset) | Both | C | `RepaymentReservation` (unique Channel + SourceKey), posting source unique per type | ReservationTests.MIX_012_*, ReservationTests.MIX_010_CRMS_half_the_same_allocation_id_for_a_different_amount_is_refused_not_reserved_again, PostingOrchestratorTests.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting | 6aaa55e5, ce4f7ac4 | Partial: one reservation and one posting per allocation ID (in-memory tests pass; real MySQL is checks L and MX); the #11 intake is not on loan-repayment |
 | GMP-005 | Same batch for cash and offset refused | Portal | — | `Portal` | Portal suite | — | Not started |
 | GMP-006 | Same e-WR reused blocked | Portal | — | `Portal` | Portal suite | — | Not started |
 | GMP-007 | Partial allocation: only remainder available | Portal | — | `Portal` | Portal suite | — | Not started |
 | GMP-008 | Over-allocation rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| GMP-009 | Wrong borrower rejected | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GMP-010 | Wrong facility rejected | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GMP-009 | Wrong borrower rejected | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_018_*, PostingOrchestratorTests.CBS_004_and_CBS_R004_a_posting_naming_another_borrower_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and the posting refuse a wrong borrower (tests pass); the #11 intake is not on loan-repayment |
+| GMP-010 | Wrong facility rejected | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_017_*, PostingOrchestratorTests.CBS_003_and_CBS_R003_a_posting_for_the_wrong_facility_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and the posting refuse a wrong facility (tests pass); the #11 intake is not on loan-repayment |
 | GMP-011 | Unapproved price held | Portal | — | `Portal` | Portal suite | — | Not started |
-| GMP-012 | Pending offset leaves the balance | CRMS | C | `GrainOffset`, `Projection` | GrainOffsetTests | — | Not started |
-| GMP-013 | Confirmed offset: one effective repayment | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| GMP-014 | Duplicate callback applied once (same update ID on resend) | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
-| GMP-015 | Core banking timeout: unknown held | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
+| GMP-012 | Pending offset leaves the balance | CRMS | C | `RepaymentReservation`, `LoanBalanceProjection` | MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting | fb1ab654 | Partial: a reserved offset reduces nothing before core banking confirms it (test passes); the #11 intake is not on loan-repayment |
+| GMP-013 | Confirmed offset: one effective repayment | CRMS | C | FT-003 in `FinancialPostingOrchestrator` | PostingTransactionTypeTests.FT_003_and_CBS_025_a_grain_offset_posts_with_the_gmp_payment_type_and_reconciles | ce4f7ac4 | Partial: an FT-003 offset posts once and reconciles against the simulator (test passes; check O on the sandbox); the #11 intake is not on loan-repayment |
+| GMP-014 | Duplicate callback applied once (same update ID on resend) | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| GMP-015 | Core banking timeout: unknown held | CRMS | C | `FinancialPostingOrchestrator` | PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both) | ce4f7ac4 | Partial: the posting half passes (unknown held, read back, never resent); the #11 intake is not on loan-repayment |
 | GMP-016 | Confirmed cash sale blocks offset of that quantity | Portal | — | `Portal` | Portal suite | — | Not started |
 | GMP-017 | Approved reversal keeps compensating records | CRMS | D | `Corrections` | ReversalTests | — | Not started |
 | GMP-018 | Duplicate reversal refused | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| GMP-019 | Maker self-approval denied (portal classification, CRMS reversal) | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| GMP-020 | Cross-FAC access denied | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GMP-021 | Concurrent cash and offset: exactly one wins (portal locks quantity, CRMS serialises per loan) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GMP-022 | Worker restart keeps the reservation | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GMP-023 | Event replay: no duplicate settlement | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GMP-024 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GMP-025 | No EOP or supplier-payment change (passes today) | CRMS | C | `GrainOffset` | RegressionBeforeAfterTests | — | Not started |
-| DOD-01 | Existing GMP and CRMS architecture assessed | Both | C | `Assessment` | Review | — | Not started |
+| GMP-019 | Maker self-approval denied (portal classification, CRMS reversal) | Both | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: the engine refuses self-approval and an administrator, and routes a grain offset to FC maker then FC checker (tests pass); the grain flow raising the request (#11, #13) is not on loan-repayment; portal half not evidenced |
+| GMP-020 | Cross-FAC access denied | CRMS | C | `RhshfMixedRepaymentController`, `RhshfServicingController` | MixedRepaymentRequestTests.M1_another_FACs_portal_request_and_one_while_switched_off_reserve_nothing, PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9c59edeb, 9ca871b | Partial: another FAC's reservation and read are refused (tests pass); the #11 intake is not on loan-repayment |
+| GMP-021 | Concurrent cash and offset: exactly one wins (portal locks quantity, CRMS serialises per loan) | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| GMP-022 | Worker restart keeps the reservation | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| GMP-023 | Event replay: no duplicate settlement | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| GMP-024 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| GMP-025 | No EOP or supplier-payment change (passes today) | CRMS | C | `GrainOffset` | RegressionBeforeAfterTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| DOD-01 | Existing GMP and CRMS architecture assessed | Both | C | `Assessment` | Review | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | DOD-02 | Every eligible batch has a traceable classification | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-03 | Same quantity cannot settle twice | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| DOD-04 | Cash and offset mutually exclusive per quantity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-03 | Same quantity cannot settle twice | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| DOD-04 | Cash and offset mutually exclusive per quantity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | DOD-05 | Partial allocations controlled | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-06 | Receipt reuse prevented | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-07 | Maker-checker enforced | Both | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-08 | Confirmed repayments reconcile with LR-005 | CRMS | C | `GrainOffset`, `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-07 | Maker-checker enforced | Both | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: the engine half passes; the grain flow (#11, #13) is not on loan-repayment |
+| DOD-08 | Confirmed repayments reconcile with LR-005 | CRMS | C | `GrainOffset`, `NightlyRecon` | NightlyReconTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | DOD-09 | Reversals keep immutable history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-10 | Concurrent attempts cannot double-allocate | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| DOD-11 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-10 | Concurrent attempts cannot double-allocate | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
+| DOD-11 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
@@ -1046,7 +1212,7 @@ values grain; it receives only the authorised offset amount.
 | WR-003 | Warehouse custody verified | Portal | — | `Portal` | Portal suite | — | Not started |
 | WR-004 | Authoritative accepted quantity used | Portal | — | `Portal` | Portal suite | — | Not started |
 | WR-005 | Grade and quality verified | Portal | — | `Portal` | Portal suite | — | Not started |
-| WR-006 | Encumbered receipt not free for settlement; CRMS records pledges only if BOA takes receipts as security | Both | C | `GrainOffset` | Review | — | Not started |
+| WR-006 | Encumbered receipt not free for settlement; CRMS records pledges only if BOA takes receipts as security | Both | C | `GrainOffset` | Review | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
 | WR-007 | Ineligible receipt status held or rejected | Portal | — | `Portal` | Portal suite | — | Not started |
 | WR-008 | No duplicate use of receipt quantity | Portal | — | `Portal` | Portal suite | — | Not started |
 | WR-009 | Verification freshness revalidated before settlement | Portal | — | `Portal` | Portal suite | — | Not started |
@@ -1061,8 +1227,8 @@ values grain; it receives only the authorised offset amount.
 | VAL-006 | Only approved grade adjustments | Portal | — | `Portal` | Portal suite | — | Not started |
 | VAL-007 | Only authorised, itemised deductions | Portal | — | `Portal` | Portal suite | — | Not started |
 | VAL-008 | Net = gross − adjustments − deductions | Portal | — | `Portal` | Portal suite | — | Not started |
-| VAL-009 | Approved currency and precision | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| VAL-010 | Valuation never reduces a loan; only the confirmed posting does | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| VAL-009 | Approved currency and precision | Both | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_019_*, PostingOrchestratorTests.CBS_016_and_CBS_R005_a_posting_in_the_wrong_currency_is_blocked | fb1ab654, ce4f7ac4 | Partial: a non-naira reservation or posting is refused (tests pass); the valuation precision (#12) is not on loan-repayment |
+| VAL-010 | Valuation never reduces a loan; only the confirmed posting does | CRMS | C | `RepaymentReservation`, `LoanBalanceProjection` | MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting | fb1ab654 | Partial: nothing reduces the loan before core banking confirms the posting (test passes); the valuation (#12) is not on loan-repayment |
 | EWR-001 | Valid receipt verified | Portal | — | `Portal` | Portal suite | — | Not started |
 | EWR-002 | Unknown receipt rejected | Portal | — | `Portal` | Portal suite | — | Not started |
 | EWR-003 | Wrong owner held | Portal | — | `Portal` | Portal suite | — | Not started |
@@ -1082,24 +1248,24 @@ values grain; it receives only the authorised offset amount.
 | EWR-017 | 20 MT offset + 10 MT cash against 30 MT | Portal | — | `Portal` | Portal suite | — | Not started |
 | EWR-018 | Allocations above accepted quantity rejected | Portal | — | `Portal` | Portal suite | — | Not started |
 | EWR-019 | Concurrent allocations: no over-allocation | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-020 | Wrong facility rejected (no open loan for that FAC) | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| EWR-021 | Offset above the debt: whole instruction refused with the maximum; portal holds excess | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-020 | Wrong facility rejected (no open loan for that FAC) | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_017_*, PostingOrchestratorTests.CBS_003_and_CBS_R003_a_posting_for_the_wrong_facility_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and the posting refuse a facility that is not the FAC's open loan (tests pass); the e-WR route (#12) is not on loan-repayment |
+| EWR-021 | Offset above the debt: whole instruction refused with the maximum; portal holds excess | Both | C | `RepaymentReservationService` (ExcessGrain cut-and-hold, M2) | ReservationTests.MX_XGRAIN_* | fb1ab654 | Partial: under the agreed default (M2, cut and hold) the CRMS reserves only what fits and tells the portal the most it can take (test passes); the e-WR route (#12) is not on loan-repayment |
 | EWR-022 | Maker self-approval denied | Portal | — | `Portal` | Portal suite | — | Not started |
-| EWR-023 | Cross-FAC access denied (FAC must own the case) | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| EWR-024 | Verification reversal keeps history | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| EWR-025 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| EWR-023 | Cross-FAC access denied (FAC must own the case) | CRMS | C | `RhshfMixedRepaymentController`, `RhshfServicingController` | MixedRepaymentRequestTests.M1_another_FACs_portal_request_and_one_while_switched_off_reserve_nothing, PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9c59edeb, 9ca871b | Partial: another FAC's requests are refused (tests pass); the e-WR route (#12) is not on loan-repayment |
+| EWR-024 | Verification reversal keeps history | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
+| EWR-025 | Historical reconciliation reconstructable | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
 | DOD-01 | Exchange integrations assessed | Portal | — | `Portal` | Review | — | Not started |
 | DOD-02 | Receipt authenticity verified | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-03 | Ownership and encumbrances checked | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-04 | Accepted quantities authoritative | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-05 | Prices versioned | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-06 | Route-specific valuations accurate | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-07 | Partial settlement supported | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| DOD-07 | Partial settlement supported | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
 | DOD-08 | Duplicate receipt use prevented | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-09 | Concurrent allocations within accepted quantity | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-10 | Maker-checker enforced | Portal | — | `Portal` | Portal suite | — | Not started |
 | DOD-11 | Verification evidence immutable | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-12 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-12 | Real-database tests pass | Both | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the e-WR and valuation build (#12, lr/ewr) is not on loan-repayment; its work is uncommitted in its worktree |
 | DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
@@ -1111,64 +1277,64 @@ approval matrix (grain offset: FC maker and FC checker by default).
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| GR-ELIG | Eligibility: batch, accepted quantity, e-WR, no lien, reservation, valuation, borrower, open facility, within debt, not already posted | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-PART | Partial batch: each allocation keeps its own ID, value, route and statuses | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-SM | States: received, refused, awaiting approval, approved, sent, awaiting CBS approval, unknown, posted, reconciled, refused by CBS, hold, reversal | CRMS | C | `GrainOffset` | GrainOffsetStateTests | — | Not started |
-| GR-MAKER | Stage A: maker prepares the proposal | CRMS | C | `GrainOffset`, `ApprovalEngine` | GrainOffsetTests | — | Not started |
-| GR-CHECKER | Stage B: different checker approves or rejects | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| GR-REVAL | Stage C: revalidate loan, balance, approval version and cancellation just before posting | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-CAP | O ≤ min(N, L); excess never posted silently | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-INSTR | Durable instruction before the call; same identity on every retry | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| GR-CBS | Timeout: unknown, read back by allocation ID, never a second instruction, allocation not released | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| GR-IDEM | One posting per allocation; DB constraints; restart and out-of-order safe | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GR-L5 | Confirmed posting read back with its split; projection updated once | CRMS | C | `TxnReadback`, `Projection` | TxnReadbackTests | — | Not started |
-| GR-L7 | Allocation settled only on reconciliation; rejection or reversal never auto-releases | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-ELIG | Eligibility: batch, accepted quantity, e-WR, no lien, reservation, valuation, borrower, open facility, within debt, not already posted | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-PART | Partial batch: each allocation keeps its own ID, value, route and statuses | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-SM | States: received, refused, awaiting approval, approved, sent, awaiting CBS approval, unknown, posted, reconciled, refused by CBS, hold, reversal | CRMS | C | `GrainOffset` | GrainOffsetStateTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-MAKER | Stage A: maker prepares the proposal | CRMS | C | `GrainOffset`, `ApprovalEngine` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-CHECKER | Stage B: different checker approves or rejects | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: the engine half passes; the grain flow (#13) is not built |
+| GR-REVAL | Stage C: revalidate loan, balance, approval version and cancellation just before posting | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-CAP | O ≤ min(N, L); excess never posted silently | Both | C | `RepaymentReservationService`, `PostingReadiness.AgainstLoan` | ReservationTests.MX_XGRAIN_*, ReservationTests.MX_CALC_*, PostingOrchestratorTests.CBS_R006_a_repayment_above_what_the_loan_owes_is_stopped_before_core_banking_could_make_it_overpaid | 6aaa55e5, fb1ab654, ce4f7ac4 | Partial: the cap against the live outstanding and the held excess pass in the LR-011 reservation and the posting check; the grain proposal (#13) that applies O ≤ min(N, L) is not built |
+| GR-INSTR | Durable instruction before the call; same identity on every retry | CRMS | C | `FinancialPostingInstruction` (externalId stored before the call) | PostingOrchestratorTests.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting, PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both) | ce4f7ac4 | Partial: the orchestrator half passes for every type, FT-003 included; the grain proposal (#13) is not built |
+| GR-CBS | Timeout: unknown, read back by allocation ID, never a second instruction, allocation not released | CRMS | C | `FinancialPostingOrchestrator.ResolveAsync` | PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both) | ce4f7ac4 | Partial: the orchestrator half passes; reading back by allocation ID and keeping the allocation need #11 and #13 |
+| GR-IDEM | One posting per allocation; DB constraints; restart and out-of-order safe | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-L5 | Confirmed posting read back with its split; projection updated once | CRMS | C | `ReconcileAsync` (mirror) | PostingOrchestratorTests.CBS_010_a_confirmed_posting_is_mirrored_once_as_the_right_financial_event | ce4f7ac4 | Partial: a confirmed posting is mirrored once with its split (test passes); the grain flow (#13) is not built |
+| GR-L7 | Allocation settled only on reconciliation; rejection or reversal never auto-releases | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
 | GR-L8 | Material verification change blocks posting (portal rechecks before sending) | Portal | — | `Portal` | Portal suite | — | Not started |
-| GR-SEC | Checker cannot change the amount; posting cannot exceed it; no admin bypass | CRMS | C | `ApprovalEngine`, `PostingOrchestrator` | ApprovalEngineTests | — | Not started |
-| GR-EXC | Exceptions never hidden behind a success status | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | — | Not started |
-| GR-RESOLVE | Unknown outcomes: job settles most; officer records, second person confirms | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| GR-001 | Valid grain repayment gives a correct proposal | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-SEC | Checker cannot change the amount; posting cannot exceed it; no admin bypass | CRMS | C | `IApprovalGate`, `PostingReadiness` | ApprovalEngineTests.MC_010_and_SOD_009_amount_changed_after_approval_voids_the_approval, PostingOrchestratorTests.CBS_005_and_CBS_R006_a_posting_above_the_approved_amount_is_blocked, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied | 21c60b24, ce4f7ac4 | Partial: the engine and orchestrator halves pass; the grain flow (#13) is not built |
+| GR-EXC | Exceptions never hidden behind a success status | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-RESOLVE | Unknown outcomes: job settles most; officer records, second person confirms | CRMS | C | `ResolveAsync`, `ResolveUnknownAsNotPostedAsync` | PostingOrchestratorTests.CBS_008_and_CBS_R008_an_unknown_outcome_is_never_resent_and_two_people_resolve_it_then_a_retry_keeps_the_reference, PostingOrchestratorTests.CBS_008_an_unknown_posting_is_not_resolved_before_the_settle_time_has_raised_its_difference | ce4f7ac4 | Partial: the orchestrator half passes; the grain flow (#13) is not built |
+| GR-001 | Valid grain repayment gives a correct proposal | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
 | GR-002 | Invalid warehouse receipt blocked | Portal | — | `Portal` | Portal suite | — | Not started |
-| GR-003 | Wrong borrower blocked | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-004 | Wrong facility blocked | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-003 | Wrong borrower blocked | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_018_*, PostingOrchestratorTests.CBS_004_and_CBS_R004_a_posting_naming_another_borrower_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and posting halves pass; the grain proposal (#13) is not built |
+| GR-004 | Wrong facility blocked | CRMS | C | `RepaymentReservationService`, `PostingReadiness` | MixedRepaymentTests.MIX_017_*, PostingOrchestratorTests.CBS_003_and_CBS_R003_a_posting_for_the_wrong_facility_is_blocked | fb1ab654, ce4f7ac4 | Partial: the reservation and posting halves pass; the grain proposal (#13) is not built |
 | GR-005 | Accepted quantity mismatch blocked | Portal | — | `Portal` | Portal suite | — | Not started |
 | GR-006 | Unapproved price blocked | Portal | — | `Portal` | Portal suite | — | Not started |
 | GR-007 | Partial batch offset quantity correct | Portal | — | `Portal` | Portal suite | — | Not started |
 | GR-008 | Cash/offset conflict refused | Portal | — | `Portal` | Portal suite | — | Not started |
-| GR-009 | Offset above debt refused with the maximum | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-010 | Maker self-approval denied | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| GR-011 | Checker changes amount: new approval needed | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| GR-012 | Duplicate proposal: no duplicate obligation | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GR-013 | Concurrent posting: one effective posting | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GR-014 | Posting timeout: unknown, no blind retry | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| GR-015 | Core banking success starts reconciliation | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| GR-016 | Duplicate success callback applied once | Both | C | `Events` | RepaymentEventTests | — | Not started |
-| GR-017 | Posting rejected: nothing credited | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| GR-018 | Wrong confirmed amount: hold | CRMS | C | `GrainOffset`, `NightlyRecon` | GrainOffsetSimTests | — | Not started |
-| GR-019 | Worker restart: safe recovery | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| GR-020 | Out-of-order callback: no stale overwrite (per-family counts) | Both | C | `Events` | RepaymentEventTests | — | Not started |
-| GR-021 | Confirmed posting: one subledger event | CRMS | C | `TxnReadback` | TxnReadbackRealDbTests | — | Not started |
+| GR-009 | Offset above debt refused with the maximum | CRMS | C | `RepaymentReservationService` | ReservationTests.MX_XGRAIN_*, PostingOrchestratorTests.CBS_R006_a_repayment_above_what_the_loan_owes_is_stopped_before_core_banking_could_make_it_overpaid | fb1ab654, ce4f7ac4 | Partial: the reservation names the most the loan can take and the posting check stops anything above it (tests pass); the grain proposal (#13) is not built |
+| GR-010 | Maker self-approval denied | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: the engine half passes; the grain flow that raises the request (#13) is not built |
+| GR-011 | Checker changes amount: new approval needed | CRMS | C | `IApprovalGate` (amount fingerprint) | ApprovalEngineTests.MC_010_and_SOD_009_amount_changed_after_approval_voids_the_approval | 21c60b24 | Partial: a changed amount voids the approval (test passes); the grain flow (#13) is not built |
+| GR-012 | Duplicate proposal: no duplicate obligation | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-013 | Concurrent posting: one effective posting | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-014 | Posting timeout: unknown, no blind retry | CRMS | C | `FinancialPostingOrchestrator` | PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both) | ce4f7ac4 | Partial: the orchestrator half passes; the grain flow (#13) is not built |
+| GR-015 | Core banking success starts reconciliation | CRMS | C | FT-003 in `FinancialPostingOrchestrator` | PostingTransactionTypeTests.FT_003_and_CBS_025_a_grain_offset_posts_with_the_gmp_payment_type_and_reconciles | ce4f7ac4 | Partial: an FT-003 posting starts its reconciliation (simulator; check O on the sandbox); the grain flow (#13) is not built |
+| GR-016 | Duplicate success callback applied once | Both | C | `Events` | RepaymentEventTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-017 | Posting rejected: nothing credited | CRMS | C | `FineractPostingMapper.Classify`, `ResolveAsync` | PostingOrchestratorTests.CBS_009_core_banking_rejects_the_posting_and_no_repayment_is_confirmed | ce4f7ac4 | Partial: the orchestrator half passes; the grain flow (#13) is not built |
+| GR-018 | Wrong confirmed amount: hold | CRMS | C | `ResolveAsync`, `ReconcileAsync` | PostingOrchestratorTests.CBS_017_core_banking_posting_a_different_amount_holds_the_reconciliation | ce4f7ac4 | Partial: the orchestrator half passes; the grain flow (#13) is not built |
+| GR-019 | Worker restart: safe recovery | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-020 | Out-of-order callback: no stale overwrite (per-family counts) | Both | C | `Events` | RepaymentEventTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-021 | Confirmed posting: one subledger event | CRMS | C | `ReconcileAsync` (mirror) | PostingOrchestratorTests.CBS_010_a_confirmed_posting_is_mirrored_once_as_the_right_financial_event | ce4f7ac4 | Partial: in-memory test passes; the grain flow (#13) is not built and no TxnReadbackRealDbTests exist |
 | GR-022 | Reversal keeps the original | CRMS | D | `Corrections` | ReversalTests | — | Not started |
 | GR-023 | Duplicate reversal refused | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| GR-024 | Cross-FAC access denied | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| GR-025 | Full audit reconstruction | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
+| GR-024 | Cross-FAC access denied | Both | C | `RhshfMixedRepaymentController`, `ApprovalEngine` | MixedRepaymentRequestTests.M1_another_FACs_portal_request_and_one_while_switched_off_reserve_nothing, PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 9c59edeb, 21c60b24 | Partial: CRMS reads and requests refuse another FAC (tests pass); the grain flow (#13) is not built; portal half not evidenced |
+| GR-025 | Full audit reconstruction | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
 | GR-026 | 30 MT split 20/10, independent routes | Portal | — | `Portal` | Portal suite | — | Not started |
-| GR-027 | Partial posting failure: no competing settlement | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| GR-028 | Portal shows the correct confirmed state | Both | C | `Events` | RepaymentEventTests | — | Not started |
-| GR-029 | Core banking unavailable: no assumed repayment | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| GR-030 | Historical balance reconciliation, no unexplained difference | Both | C | `NightlyRecon` | NightlyReconTests | — | Not started |
-| DOD-01 | Eligibility authoritative | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| DOD-02 | Partial settlement preserved | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| DOD-03 | Cash and offset exclusive by quantity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| DOD-04 | Maker-checker enforced | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-05 | Posting instructions idempotent | CRMS | C | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| DOD-06 | Unknown outcomes reconciled safely | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| DOD-07 | Confirmed postings update the subledger once | CRMS | C | `TxnReadback` | TxnReadbackRealDbTests | — | Not started |
-| DOD-08 | Core banking balances reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| GR-027 | Partial posting failure: no competing settlement | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-028 | Portal shows the correct confirmed state | Both | C | `Events` | RepaymentEventTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| GR-029 | Core banking unavailable: no assumed repayment | CRMS | C | `FinancialPostingOrchestrator`, `LoanServicingSync` | PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both), Lr006ContractTests.INT_017_Core_banking_unavailable_assumes_no_success_and_sends_no_figures | ce4f7ac4, f2a96c9 | Partial: the orchestrator and read-back halves pass; the grain flow (#13) is not built |
+| GR-030 | Historical balance reconciliation, no unexplained difference | Both | C | `NightlyRecon` | NightlyReconTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| DOD-01 | Eligibility authoritative | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| DOD-02 | Partial settlement preserved | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| DOD-03 | Cash and offset exclusive by quantity | Both | C | `GrainOffset` | GrainOffsetTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| DOD-04 | Maker-checker enforced | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion` (GrainOffset: FC maker, FC checker) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker | 21c60b24 | Partial: the engine half passes; the grain flow (#13) is not built |
+| DOD-05 | Posting instructions idempotent | CRMS | C | `FinancialPostingInstruction` unique indexes | PostingOrchestratorTests.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting | ce4f7ac4 | Partial: in-memory test passes (real MySQL is check L); the grain flow (#13) is not built |
+| DOD-06 | Unknown outcomes reconciled safely | CRMS | C | `ResolveAsync` | PostingOrchestratorTests.CBS_008_and_CBS_R008_* (both) | ce4f7ac4 | Partial: the orchestrator half passes; the grain flow (#13) is not built |
+| DOD-07 | Confirmed postings update the subledger once | CRMS | C | `ReconcileAsync` (mirror) | PostingOrchestratorTests.CBS_010_a_confirmed_posting_is_mirrored_once_as_the_right_financial_event | ce4f7ac4 | Partial: the orchestrator half passes; the grain flow (#13) is not built |
+| DOD-08 | Core banking balances reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
 | DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-10 | Cross-FAC access denied | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| DOD-11 | Concurrency tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| DOD-12 | Real-database tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
+| DOD-10 | Cross-FAC access denied | CRMS | C | `RhshfMixedRepaymentController`, `ApprovalEngine` | MixedRepaymentRequestTests.M1_another_FACs_portal_request_and_one_while_switched_off_reserve_nothing, PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 9c59edeb, 21c60b24 | Partial: as GR-024 |
+| DOD-11 | Concurrency tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
+| DOD-12 | Real-database tests pass | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not done: the grain posting flow (#13) is not built; it waits for #11 and #12 to be merged (lr/grainpost has no commits) |
 | DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
@@ -1182,54 +1348,54 @@ Section 19 of the issue had no tests; CT-01 to CT-15 are the list the CRMS propo
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| CH-A | Channel A: transfer to a BOA collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CH-B | Channel B: virtual account (credits the borrower's account; nightly debit collects) | BOA | C | `CashRepayment` | CashRepaymentTests | — | Not started |
-| CH-C | Channel C: branch deposit into the borrower's account | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
+| CH-A | Channel A: transfer to a BOA collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CH-B | Channel B: virtual account (credits the borrower's account; nightly debit collects) | BOA | C | `CashRepayment` | CashRepaymentTests | — | Not done: BOA has not set up virtual accounts; once one credits the borrower's account the nightly debit collects it and the CRMS reads it as CH-E |
+| CH-C | Channel C: branch deposit into the borrower's account | CRMS | C | `LoanServicingSync` (teller channel read back) | LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart | 4d21518 | Built, needs TEST check: check V (a teller deposit is read back as its own channel against the simulator) |
 | CH-D | Channel D: payment gateway (none exists; not proposed) | BOA | — | `BOA` | Sign-off | — | Not started |
-| CH-E | Channel E: debit from the borrower's own account (main route) | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
-| CH-F | Channel F: bank statement import, never auto-confirming | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CS-STATUS | Status model: bank-confirmed, matched, posted, reconciled, suspense, unknown, reversed kept distinct | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | — | Not started |
-| CS-MATCH | Match by facility reference, payer account, then two-person manual; never name, amount or narration | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CS-VERIFY | Verified by bank, approved account, positive, currency, not consumed, not disputed | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CS-ALLOC | Confirmed = allocated + unapplied, per transaction and currency (PM invariant) | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | — | Not started |
-| CS-PARTIAL | Partial repayment keeps unpaid obligations; never marks settled | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| CS-OVER | Excess follows BOA policy; no negative balance; no silent fees | CRMS | C | `CollectionRoute`, `Reservation` | CollectionRouteTests | — | Not started |
-| CS-SUSP | Suspense queue for unidentified, ambiguous or disputed money; never posted by the CRMS without two people | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CS-RECON3 | Three-way reconciliation: account debit or bank credit, loan posting, CRMS record | CRMS | C | `CashRepayment`, `NightlyRecon` | NightlyReconTests | — | Not started |
+| CH-E | Channel E: debit from the borrower's own account (main route) | CRMS | C | `LoanServicingSync` (standing-instruction run history and loan transactions read back) | LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart, LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Built, needs TEST check: check V (tests pass against the simulator; only the sandbox shows the real run history) |
+| CH-F | Channel F: bank statement import, never auto-confirming | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-STATUS | Status model: bank-confirmed, matched, posted, reconciled, suspense, unknown, reversed kept distinct | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-MATCH | Match by facility reference, payer account, then two-person manual; never name, amount or narration | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-VERIFY | Verified by bank, approved account, positive, currency, not consumed, not disputed | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-ALLOC | Confirmed = allocated + unapplied, per transaction and currency (PM invariant) | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-PARTIAL | Partial repayment keeps unpaid obligations; never marks settled | CRMS | C | `RepaymentReservationService`, `LoanServicingSync` | MixedRepaymentTests.MIX_004_* | fb1ab654 | Partial: a partial cash component leaves the rest owing and the loan unsettled (test passes); the #14 cash intake is not on loan-repayment |
+| CS-OVER | Excess follows BOA policy; no negative balance; no silent fees | CRMS | C | `MixedRepaymentCoordinator` (Overpaid), `ExcessValueService` | FinalSettlementTests.MX_OVERPAID_*, ReservationTests.MIX_023_* | fb1ab654 | Partial: an overpaid loan is held as Overpaid and refunded only through all four stages (tests pass); excess on the collection route (#14) is not on loan-repayment |
+| CS-SUSP | Suspense queue for unidentified, ambiguous or disputed money; never posted by the CRMS without two people | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-RECON3 | Three-way reconciliation: account debit or bank credit, loan posting, CRMS record | CRMS | C | `ServicingReconciliationRun` | ServicingReconciliationFixesTests.A_nightly_debit_with_no_loan_repayment_in_core_banking_is_held, ServicingReconciliationFixesTests.A_nightly_debit_that_reached_the_loan_raises_nothing | 4343339 | Partial: the account-debit and loan-posting legs pass; the bank-credit leg of the collection route (#14) is not on loan-repayment |
 | CS-REV | Reversals and chargebacks reference the original and compensate | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| CS-IDEM | Unique bank reference, per-facility protection, restart and replay safe | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
-| CS-FAILED | Nightly debit failures read, shown and sent as `REPAYMENT_DEBIT_FAILED`; never change a balance | CRMS | C | `CashRepayment`, `Events` | CashRepaymentTests | — | Not started |
-| CS-SEC | Permissions for import, matching, suspense, reversal, reconciliation; masking; no admin bypass | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| CS-XPROG | RH-SHF, CPF, NAPEIFP attribution; grain and cash kept as separate sources | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
-| CS-HOWPAY | Portal shows the FAC's own BOA account as where to pay (C2) | Both | C | `ReadApi` | ReadApiTests | — | Not started |
-| CT-01 | Full amount due debited and confirmed once | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| CT-02 | Account short: nothing taken, failure shown, retried next night | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| CT-03 | Overdue sweep on, partial payment applied, rest still due | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| CT-04 | Sweep and nightly debit together: overpayment found and held | CRMS | C | `CashRepayment`, `NightlyRecon` | CashRepaymentSimTests | — | Not started |
-| CT-05 | ₦500,000 against ₦450,000 through the borrower's own account | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| CT-06 | ₦500,000 against ₦450,000 through a collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CT-07 | Repeated bank reference posts once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
-| CT-08 | Unidentified money goes to suspense, never posted | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CT-09 | Manual match needs two people; self-approval refused | CRMS | C | `ApprovalEngine`, `CollectionRoute` | CollectionRouteTests | — | Not started |
-| CT-10 | Teller posting straight to the loan is picked up | CRMS | C | `TxnReadback` | TxnReadbackSimTests | — | Not started |
-| CT-11 | Reversal keeps the original and is sent to the portal | CRMS | C | `TxnReadback`, `Events` | RepaymentEventTests | — | Not started |
-| CT-12 | Debit and loan posting disagree: held | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
-| CT-13 | Core banking unavailable: no repayment assumed, stale warning | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
-| CT-14 | Grain offsets and cash shown as separate sources | CRMS | C | `TxnReadback`, `RepaymentsTab` | TxnReadbackTests | — | Not started |
-| CT-15 | Another FAC's repayments cannot be seen | CRMS | C | `ReadApi` | ReadApiAuthorisationTests | — | Not started |
+| CS-IDEM | Unique bank reference, per-facility protection, restart and replay safe | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CS-FAILED | Nightly debit failures read, shown and sent as `REPAYMENT_DEBIT_FAILED`; never change a balance | CRMS | C | `LoanServicingSync`, `ServicingPortalEventWriter` (REPAYMENT_DEBIT_FAILED) | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance, LoanServicingSyncTests.Each_family_counts_its_own_versions_and_a_failed_debit_is_announced, Lr006ContractTests.INT_013_A_pending_or_failed_debit_leaves_the_confirmed_balance_alone | 4d21518, f2a96c9 | Built, needs TEST check: check V (tests pass against the simulator; the sandbox run history and the Repayments tab in a browser) |
+| CS-SEC | Permissions for import, matching, suspense, reversal, reconciliation; masking; no admin bypass | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion` (ManualCollectionMatch IC maker + IC checker, SuspenseAllocation all four) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_028_cash_suspense_resolution_goes_through_all_four_stages_in_order | 21c60b24 | Partial: the engine half passes (no self-approval, no administrator bypass, four stages for suspense); import and matching permissions and masking come with #14, not on loan-repayment |
+| CS-XPROG | RH-SHF, CPF, NAPEIFP attribution; grain and cash kept as separate sources | CRMS | C | `LoanServicingSync` (channel), `PostingReadiness` (programme) | LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart, PostingControlsTests.PROG_POST_and_DOD_10_the_rhshf_portal_posts_only_grain_offsets_on_its_own_facilities_and_corporate_loans_take_no_grain | 4d21518, ce4f7ac4 | Partial: grain and cash are separate sources and programmes are kept apart (tests pass); CPF and NAPEIFP are Wave E; the #14 intake is not on loan-repayment |
+| CS-HOWPAY | Portal shows the FAC's own BOA account as where to pay (C2) | Both | C | `ReadApi` | ReadApiTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CT-01 | Full amount due debited and confirmed once | CRMS | C | `LoanServicingSync`, `ServicingReconciliationRun` | ServicingReconciliationFixesTests.A_nightly_debit_that_reached_the_loan_raises_nothing | 4343339 | Built, needs TEST check: check V (simulator only) |
+| CT-02 | Account short: nothing taken, failure shown, retried next night | CRMS | C | `LoanServicingSync` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Built, needs TEST check: check V (the retry next night is core banking's; simulator only) |
+| CT-03 | Overdue sweep on, partial payment applied, rest still due | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CT-04 | Sweep and nightly debit together: overpayment found and held | CRMS | C | `MixedRepaymentCoordinator` (Overpaid), `ExcessValueService` | FinalSettlementTests.MX_OVERPAID_* | fb1ab654 | Built, needs TEST check: check MX step 3 (the overpayment is held against the simulator; a real sweep needs the sandbox) |
+| CT-05 | ₦500,000 against ₦450,000 through the borrower's own account | CRMS | C | `MixedRepaymentCoordinator` (Overpaid), `ExcessValueService`, FT-009 | FinalSettlementTests.MX_OVERPAID_*, PostingTransactionTypeTests.FT_009_an_overpaid_loan_is_refunded_no_more_than_core_banking_holds_over | fb1ab654, ce4f7ac4 | Built, needs TEST check: check MX step 3 (simulator only) |
+| CT-06 | ₦500,000 against ₦450,000 through a collection account | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CT-07 | Repeated bank reference posts once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CT-08 | Unidentified money goes to suspense, never posted | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| CT-09 | Manual match needs two people; self-approval refused | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion` | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied | 21c60b24 | Partial: the engine refuses self-approval (test passes); the manual-match screen (#14) is not on loan-repayment |
+| CT-10 | Teller posting straight to the loan is picked up | CRMS | C | `LoanServicingSync` | LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart | 4d21518 | Built, needs TEST check: check V (simulator only) |
+| CT-11 | Reversal keeps the original and is sent to the portal | CRMS | C | `LoanFinancialEvent` (compensating row), `ServicingPortalEventWriter` | LoanServicingSyncTests.A_reversal_appends_a_compensating_row_and_never_edits_the_original, LoanServicingSyncTests.A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Pass (test) |
+| CT-12 | Debit and loan posting disagree: held | CRMS | C | `ServicingReconciliationRun` (unposted debit exception) | ServicingReconciliationFixesTests.A_nightly_debit_with_no_loan_repayment_in_core_banking_is_held | 4343339 | Pass (test) |
+| CT-13 | Core banking unavailable: no repayment assumed, stale warning | CRMS | C | `LoanBalanceProjection` (unavailable, never zero; STALE) | LoanServicingSyncTests.When_core_banking_cannot_be_read_the_projection_is_unavailable_and_never_zero, Lr006ContractTests.INT_017_Core_banking_unavailable_assumes_no_success_and_sends_no_figures, Lr006ContractTests.INT_018_A_balance_older_than_the_freshness_limit_is_STALE_with_a_warning | 4d21518, f2a96c9 | Pass (test) |
+| CT-14 | Grain offsets and cash shown as separate sources | CRMS | C | `LoanServicingSync` (channel), Repayments tab | LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart | 4d21518 | Built, needs TEST check: the mirror tells grain from cash (test passes); the Repayments tab has not been opened in a browser, and no grain offset is posted until #11 and #13 land |
+| CT-15 | Another FAC's repayments cannot be seen | CRMS | C | `RhshfServicingController`, `RhshfMixedRepaymentController` | MixedRepaymentRequestTests.M1_another_FACs_portal_request_and_one_while_switched_off_reserve_nothing, PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found | 9ca871b, 9c59edeb | Pass (test) |
 | PT-CASH | Portal shows received, applied and not-applied; never negative; links reversals | Portal | — | `Portal` | Portal suite | — | Not started |
-| DOD-01 | Existing banking integration assessed | CRMS | C | `Assessment` | Review | — | Not started |
-| DOD-02 | Payment verification works | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| DOD-03 | Facility matching accurate | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| DOD-04 | Duplicate receipts prevented | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
-| DOD-05 | Allocation correct | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| DOD-06 | Partial and excess follow approved rules | CRMS | C | `CashRepayment`, `Reservation` | CashRepaymentSimTests | — | Not started |
-| DOD-07 | Suspense controlled | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not started |
-| DOD-08 | Core banking postings reconcile | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
+| DOD-01 | Existing banking integration assessed | CRMS | C | `Assessment` | Review | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| DOD-02 | Payment verification works | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| DOD-03 | Facility matching accurate | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| DOD-04 | Duplicate receipts prevented | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| DOD-05 | Allocation correct | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| DOD-06 | Partial and excess follow approved rules | CRMS | C | `RepaymentReservationService`, `ExcessValueService` | MixedRepaymentTests.MIX_004_*, FinalSettlementTests.MX_OVERPAID_* | fb1ab654 | Partial: partial and excess follow the agreed rules in the LR-011 flow (tests pass); the #14 cash intake is not on loan-repayment |
+| DOD-07 | Suspense controlled | CRMS | C | `CollectionRoute` | CollectionRouteTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
+| DOD-08 | Core banking postings reconcile | CRMS | C | `ServicingReconciliationRun` | ServicingReconciliationFixesTests.A_nightly_debit_with_no_loan_repayment_in_core_banking_is_held, ServicingReconciliationFixesTests.A_nightly_debit_that_reached_the_loan_raises_nothing | 4343339 | Partial: as CS-RECON3 |
 | DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-10 | Maker-checker enforced | CRMS | C | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-11 | Cross-programme boundaries kept | CRMS | C | `CashRepayment` | CashRepaymentTests | — | Not started |
-| DOD-12 | Real-database concurrency tests pass | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
+| DOD-10 | Maker-checker enforced | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion` | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_028_cash_suspense_resolution_goes_through_all_four_stages_in_order | 21c60b24 | Partial: the engine half passes; the #14 flows are not on loan-repayment |
+| DOD-11 | Cross-programme boundaries kept | CRMS | C | `LoanServicingSync`, `PostingReadiness` | LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart, PostingControlsTests.PROG_POST_and_DOD_10_the_rhshf_portal_posts_only_grain_offsets_on_its_own_facilities_and_corporate_loans_take_no_grain | 4d21518, ce4f7ac4 | Partial: as CS-XPROG |
+| DOD-12 | Real-database concurrency tests pass | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not done: the cash and collection-route build (#14, lr/cash) is not on loan-repayment; its work is uncommitted in its worktree |
 | DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
@@ -1243,65 +1409,65 @@ done.
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| MIX-R001 | One authoritative facility balance; no channel keeps its own | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-R002 | Cash and grain keep separate source IDs and references | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
-| MIX-R003 | All confirmed repayments use the same waterfall (core banking's) | CRMS | C | `TxnReadback` | TxnReadbackSimTests | — | Not started |
-| MIX-R004 | Concurrent channels never over-allocate | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-R005 | Pending is not paid | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
-| MIX-R006 | One source transaction, one effective repayment | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-R007 | Grain quantity exclusivity from LR-007 stays | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| MIX-R008 | Excess follows an approved policy | BOA | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-R009 | No negative debt | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-R010 | Repayments, allocations, reversals never silently overwritten | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
-| MX-A | Stage A: register source transaction (cash or grain) | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MX-B | Stage B: verify (bank credit; grain via portal facts) | Both | C | `CashRepayment`, `GrainOffset` | MixedRepaymentTests | — | Not started |
-| MX-C | Stage C: facility eligibility, currency, balance available, no hold, no duplicate | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MX-D | Stage D: durable per-loan reservation, recoverable, reduces nothing before posting | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MX-E | Stage E: post through LR-009 or LR-010, never a second path | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MX-F | Stage F: confirmed posting consumed with its split | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
-| MX-G | Stage G: excess identified and handled | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-H | Stage H: reconcile source, posting, record and balance | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
-| MX-CALC | R = C + G; A = min(R, L); E = max(0, R − L); remaining = max(0, L − A) | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-EX1 | ₦4m cash + ₦6m grain against ₦10m: settles to zero | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-EX2 | ₦7m cash + ₦6m grain against ₦10m: ₦3m excess attributed to its source by reservation order | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-XCASH | Excess cash: unapplied, suspense, advance or approved refund (two-person) | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | — | Not started |
-| MX-XGRAIN | Excess grain: cut the tonnes, hold the rest (M2) | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| MX-PRIO | Cross-channel priority explicit, versioned, recorded on each reservation (M3) | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-CONC | Per-facility locking, durable IDs, replay, out-of-order, restart | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MX-WINDOW | No grain offset posts during the nightly debit run on or after the due date | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-SETTLE | Settled only when core banking closed it, all reconciled, no hold, no open reservation; `FACILITY_SETTLED` | CRMS | C | `Reservation`, `Events` | FinalSettlementTests | — | Not started |
-| MX-OVERPAID | "Overpaid" loan status; not settled until refund done | CRMS | C | `Reservation`, `Projection` | FinalSettlementTests | — | Not started |
-| MX-REV | Reversal of either component compensates only that component; no auto-release of grain | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| MIX-001 | Cash-only repayment allocated correctly | CRMS | C | `CashRepayment` | MixedRepaymentTests | — | Not started |
-| MIX-002 | Grain-only repayment allocated correctly | Both | C | `GrainOffset` | MixedRepaymentTests | — | Not started |
-| MIX-003 | Mixed cash + grain: one reconciled balance | Both | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-004 | Partial cash keeps residual | CRMS | C | `CashRepayment` | MixedRepaymentTests | — | Not started |
-| MIX-005 | Partial grain keeps residual | Both | C | `GrainOffset` | MixedRepaymentTests | — | Not started |
-| MIX-006 | Mixed equal to debt: settlement readiness | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
-| MIX-007 | Mixed above debt: excess case created | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-008 | Excess cash: approved suspense or refund | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-009 | Excess grain: quantity-level reclassification | Portal | — | `Portal` | Portal suite | — | Not started |
-| MIX-010 | Same grain quantity used twice rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| MIX-011 | Duplicate bank callback applied once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
-| MIX-012 | Duplicate grain posting applied once | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| MIX-013 | Concurrent cash and grain: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-014 | Posting timeout: unknown held | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| MIX-015 | Grain offset rejected: balance unchanged | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| MIX-016 | Cash pending: balance unchanged | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
-| MIX-017 | Wrong facility rejected | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-018 | Wrong borrower rejected | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-019 | Wrong currency held (non-naira refused or held) | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-020 | Cash reversal compensates | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| MIX-021 | Grain offset reversal compensates | Both | D | `Corrections` | ReversalTests | — | Not started |
-| MIX-022 | Maker self-approval denied | CRMS | B | `ApprovalRequest` (every money action) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission | 21c60b24 | Partial: the engine refuses self-approval for every money action (test passes); the mixed repayment flow that raises the request is LR-011 (Wave C) |
-| MIX-023 | Refund without approval denied | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | — | Not started |
-| MIX-024 | Cross-programme access denied | Both | C | `ReadApi` | ReadApiAuthorisationTests | — | Not started |
-| MIX-025 | Historical replay gives the same projection | Both | C | `Projection` | BalanceProjectionTests | — | Not started |
-| MIX-026 | Facility settlement: everything reconciled | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
-| MIX-027 | Worker restart: safe recovery | Both | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-028 | Out-of-order events: no stale overwrite | Both | C | `Events` | RepaymentEventTests | — | Not started |
-| MIX-029 | Core banking mismatch: hold | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
-| MIX-030 | Full audit reconstruction | Both | C | `TxnReadback` | TxnReadbackTests | — | Not started |
+| MIX-R001 | One authoritative facility balance; no channel keeps its own | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_003_and_MIX_R001_mixed_cash_and_grain_end_in_one_reconciled_balance_core_banking_holds | 6aaa55e5, fb1ab654 | Pass (test) |
+| MIX-R002 | Cash and grain keep separate source IDs and references | CRMS | C | `TxnReadback` | MixedHistoryTests.MIX_R002_cash_and_grain_keep_their_own_source_ids_verification_and_posting_references | 6aaa55e5, fb1ab654 | Pass (test) |
+| MIX-R003 | All confirmed repayments use the same waterfall (core banking's) | CRMS | C | `TxnReadback` | MixedRepaymentTests.MX_F_and_MIX_R003_a_consumed_reservation_carries_core_bankings_split | fb1ab654 | Built, needs TEST check: the CRMS carries core banking's split and computes none (test passes against the simulator's waterfall); only check O / MX on the sandbox shows core banking's own |
+| MIX-R004 | Concurrent channels never over-allocate | CRMS | C | `Reservation` | ReservationTests.MIX_013_and_MIX_R004_*, ReservationTests.MIX_013_concurrent_*, ReservationRealDbTests.MIX_013_and_MIX_R004_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: the in-memory tests pass (the loan total's concurrency token); the check constraint and a losing save writing nothing need real MySQL (check MX) |
+| MIX-R005 | Pending is not paid | CRMS | C | `Projection` | MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting | fb1ab654 | Pass (test) |
+| MIX-R006 | One source transaction, one effective repayment | CRMS | C | `Reservation` | ReservationTests.MIX_011_and_MIX_R006_*, ReservationRealDbTests.MIX_R006_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory test passes (one reservation and one posting per source); the unique index under two hosts is check MX |
+| MIX-R007 | Grain quantity exclusivity from LR-007 stays | Both | C | `GrainOffset` | ReservationTests.MIX_012_*, ReservationTests.MIX_010_CRMS_half_* | 6aaa55e5 | Partial: one reservation per allocation id passes; the tonnes' exclusivity is LR-007's quantity ledger (Build 1, #11) and the portal's |
+| MIX-R008 | Excess follows an approved policy | BOA | C | `Reservation` | ReservationTests.MIX_R008_excess_follows_the_approved_policy_recorded_with_its_version | fb1ab654 | Pass (test): grain by the ExcessGrain setting in force (its version recorded); cash only by an approved treatment |
+| MIX-R009 | No negative debt | CRMS | C | `Reservation` | ReservationTests.MIX_R009_a_loan_is_never_reserved_below_zero, MixedRepaymentDomainTests.MX_CALC_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MIX-R010 | Repayments, allocations, reversals never silently overwritten | CRMS | C | `TxnReadback` | MixedHistoryTests.MIX_030_and_MIX_R010_*, MixedHistoryTests.MIX_028_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MX-A | Stage A: register source transaction (cash or grain) | CRMS | C | `Reservation` | MixedRepaymentTests.MX_A_and_MX_B_a_source_is_registered_under_its_own_id_and_only_once_verified, MixedRepaymentRequestTests.* | fb1ab654, 9c59edeb | Pass (test) |
+| MX-B | Stage B: verify (bank credit; grain via portal facts) | Both | C | `CashRepayment`, `GrainOffset` | MixedRepaymentTests.MX_A_and_MX_B_* | fb1ab654 | Partial: nothing unverified is reserved (test passes); the bank-statement match is LR-010's (Build 1, #14) and the grain facts the portal's |
+| MX-C | Stage C: facility eligibility, currency, balance available, no hold, no duplicate | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_017_*, MIX_018_*, MIX_019_*, MX_C_*; ReservationTests.MX_C_* | fb1ab654 | Pass (test) |
+| MX-D | Stage D: durable per-loan reservation, recoverable, reduces nothing before posting | CRMS | C | `Reservation` | MixedRepaymentTests.MX_D_and_MIX_R005_*, MixedReconciliationTests.MIX_027_*, ReservationRealDbTests.* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory tests pass; the cross-host race is check MX |
+| MX-E | Stage E: post through LR-009 or LR-010, never a second path | CRMS | C | `PostingOrchestrator` | MixedRepaymentTests.MX_E_a_component_reaches_core_banking_only_through_the_orchestrator_under_its_own_reference | fb1ab654 | Pass (test): FT-004 through the orchestrator; AttachPostingAsync ties a reservation to an LR-009 or LR-010 posting once those routes call it |
+| MX-F | Stage F: confirmed posting consumed with its split | CRMS | C | `TxnReadback` | MixedRepaymentTests.MX_F_and_MIX_R003_* | fb1ab654 | Pass (test) |
+| MX-G | Stage G: excess identified and handled | CRMS | C | `Reservation` | ReservationTests.MX_EX2_*, MIX_007_*, MIX_008_and_MX_XCASH_* | fb1ab654 | Pass (test) |
+| MX-H | Stage H: reconcile source, posting, record and balance | CRMS | C | `NightlyRecon` | MixedReconciliationTests.MX_H_*, MIX_029_* | fb1ab654 | Pass (test) |
+| MX-CALC | R = C + G; A = min(R, L); E = max(0, R − L); remaining = max(0, L − A) | CRMS | C | `Reservation` | ReservationTests.MX_CALC_*, MixedRepaymentDomainTests.MX_CALC_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MX-EX1 | ₦4m cash + ₦6m grain against ₦10m: settles to zero | CRMS | C | `Reservation` | ReservationTests.MX_EX1_four_parts_cash_and_six_parts_grain_against_ten_settle_the_loan_to_zero | fb1ab654 | Pass (test) |
+| MX-EX2 | ₦7m cash + ₦6m grain against ₦10m: ₦3m excess attributed to its source by reservation order | CRMS | C | `Reservation` | ReservationTests.MX_EX2_* (both orders) | fb1ab654 | Pass (test) |
+| MX-XCASH | Excess cash: unapplied, suspense, advance or approved refund (two-person) | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests.MIX_008_and_MX_XCASH_*, ReservationTests.MX_XCASH_*, MixedRepaymentDomainTests.MX_XCASH_* | fb1ab654 | Pass (test): treatments approved by all four stages; a cash refund or suspense move is paid by the LR-010 collection route and recorded here with its reference |
+| MX-XGRAIN | Excess grain: cut the tonnes, hold the rest (M2) | Both | C | `GrainOffset` | ReservationTests.MX_XGRAIN_*, ReservationTests.MX_EX2_seven_cash_then_six_grain_* | fb1ab654, 9c59edeb | Partial: the CRMS reserves only what fits, holds the rest by policy and tells the portal what to cut; cutting the tonnes is the portal's |
+| MX-PRIO | Cross-channel priority explicit, versioned, recorded on each reservation (M3) | CRMS | C | `Reservation` | ReservationTests.MX_PRIO_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MX-CONC | Per-facility locking, durable IDs, replay, out-of-order, restart | CRMS | C | `Reservation` | ReservationTests.MIX_013_*, MixedReconciliationTests.MIX_027_*, MixedHistoryTests.MIX_028_*, ReservationRealDbTests.* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory tests pass; real MySQL is check MX |
+| MX-WINDOW | No grain offset posts during the nightly debit run on or after the due date | CRMS | C | `Reservation` | ReservationTests.MX_WINDOW_* | fb1ab654 | Pass (test) |
+| MX-SETTLE | Settled only when core banking closed it, all reconciled, no hold, no open reservation; `FACILITY_SETTLED` | CRMS | C | `Reservation`, `Events` | FinalSettlementTests.MIX_026_and_MX_SETTLE_*, FinalSettlementTests.MX_SETTLE_* | fb1ab654 | Pass (test) |
+| MX-OVERPAID | "Overpaid" loan status; not settled until refund done | CRMS | C | `Reservation`, `Projection` | FinalSettlementTests.MX_OVERPAID_* | 6aaa55e5, fb1ab654 | Pass (test) against the simulator; check MX repeats it on TEST |
+| MX-REV | Reversal of either component compensates only that component; no auto-release of grain | CRMS | D | `Corrections` | MixedHistoryTests.MIX_020_*, MixedHistoryTests.MIX_021_and_MX_REV_* | fb1ab654 | Pass (test) for the reservation and the picture; the LR-014 corrections register is Wave D |
+| MIX-001 | Cash-only repayment allocated correctly | CRMS | C | `CashRepayment` | MixedRepaymentTests.MIX_001_* | fb1ab654 | Pass (test): the CRMS reserves, posts once and records core banking's split; the split itself is core banking's (check O on the sandbox) |
+| MIX-002 | Grain-only repayment allocated correctly | Both | C | `GrainOffset` | MixedRepaymentTests.MIX_002_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-003 | Mixed cash + grain: one reconciled balance | Both | C | `Reservation` | MixedRepaymentTests.MIX_003_and_MIX_R001_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-004 | Partial cash keeps residual | CRMS | C | `CashRepayment` | MixedRepaymentTests.MIX_004_* | fb1ab654 | Pass (test) |
+| MIX-005 | Partial grain keeps residual | Both | C | `GrainOffset` | MixedRepaymentTests.MIX_005_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-006 | Mixed equal to debt: settlement readiness | CRMS | C | `Reservation` | FinalSettlementTests.MIX_006_* | fb1ab654 | Pass (test) |
+| MIX-007 | Mixed above debt: excess case created | CRMS | C | `Reservation` | ReservationTests.MIX_007_* | fb1ab654 | Pass (test) |
+| MIX-008 | Excess cash: approved suspense or refund | CRMS | C | `Reservation` | ReservationTests.MIX_008_and_MX_XCASH_*, FinalSettlementTests.MX_OVERPAID_a_teller_payment_* | fb1ab654 | Pass (test) |
+| MIX-009 | Excess grain: quantity-level reclassification | Portal | — | `Portal` | Portal suite | — | Not done: portal-side; the CRMS holds the excess value by policy and never posts it (ReservationTests.MX_XGRAIN_*) |
+| MIX-010 | Same grain quantity used twice rejected | Portal | — | `Portal` | Portal suite; ReservationTests.MIX_010_CRMS_half_* | 6aaa55e5 | Partial: the CRMS refuses a second reservation for an allocation id; the quantity check is the portal's |
+| MIX-011 | Duplicate bank callback applied once | CRMS | C | `CollectionRoute` | ReservationTests.MIX_011_and_MIX_R006_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory test passes; the unique index under two hosts is check MX |
+| MIX-012 | Duplicate grain posting applied once | CRMS | C | `GrainOffset` | ReservationTests.MIX_012_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory test passes; check MX on real MySQL |
+| MIX-013 | Concurrent cash and grain: no over-allocation | CRMS | C | `Reservation` | ReservationTests.MIX_013_*, MixedReconciliationTests.MIX_013_*, ReservationRealDbTests.MIX_013_and_MIX_R004_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory tests pass; check MX on real MySQL |
+| MIX-014 | Posting timeout: unknown held | CRMS | C | `PostingOrchestrator` | MixedRepaymentTests.MIX_014_* | fb1ab654 | Pass (test) |
+| MIX-015 | Grain offset rejected: balance unchanged | Both | C | `GrainOffset` | MixedRepaymentTests.MIX_015_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-016 | Cash pending: balance unchanged | CRMS | C | `Projection` | ReservationTests.MIX_016_* | fb1ab654 | Pass (test) |
+| MIX-017 | Wrong facility rejected | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_017_* | fb1ab654 | Pass (test) |
+| MIX-018 | Wrong borrower rejected | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_018_* | fb1ab654 | Pass (test) |
+| MIX-019 | Wrong currency held (non-naira refused or held) | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_019_* | fb1ab654 | Pass (test) |
+| MIX-020 | Cash reversal compensates | CRMS | D | `Corrections` | MixedHistoryTests.MIX_020_* | fb1ab654 | Pass (test) for the component; the LR-014 corrections register is Wave D |
+| MIX-021 | Grain offset reversal compensates | Both | D | `Corrections` | MixedHistoryTests.MIX_021_and_MX_REV_* | fb1ab654 | Partial: CRMS half passes; portal half (tonnes to Held) not evidenced |
+| MIX-022 | Maker self-approval denied | CRMS | B | `ApprovalRequest` (every money action) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ReservationTests.MIX_022_the_person_who_proposed_a_refund_cannot_approve_any_stage_of_it | 21c60b24, fb1ab654 | Pass (test): the mixed flow raises the request, and its proposer and an administrator are refused |
+| MIX-023 | Refund without approval denied | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests.MIX_023_* | fb1ab654 | Pass (test) |
+| MIX-024 | Cross-programme access denied | Both | C | `ReadApi` | MixedRepaymentTests.MIX_024_*, MixedRepaymentRequestTests.M1_another_FACs_* | bc78b0b7, 9c59edeb | Partial: CRMS half passes; portal half not evidenced |
+| MIX-025 | Historical replay gives the same projection | Both | C | `Projection` | MixedHistoryTests.MIX_025_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-026 | Facility settlement: everything reconciled | CRMS | C | `Reservation` | FinalSettlementTests.MIX_026_and_MX_SETTLE_* | fb1ab654 | Pass (test) |
+| MIX-027 | Worker restart: safe recovery | Both | C | `Reservation` | MixedReconciliationTests.MIX_027_* | fb1ab654 | Built, needs TEST check: in-memory test passes; a container restart is check MX; portal half not evidenced |
+| MIX-028 | Out-of-order events: no stale overwrite | Both | C | `Events` | MixedHistoryTests.MIX_028_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-029 | Core banking mismatch: hold | CRMS | C | `NightlyRecon` | MixedReconciliationTests.MIX_029_*, MixedReconciliationTests.MX_H_* | fb1ab654 | Pass (test) |
+| MIX-030 | Full audit reconstruction | Both | C | `TxnReadback` | MixedHistoryTests.MIX_030_and_MIX_R010_* | 6aaa55e5, fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
 
 ## LR-012 (#16): IC/FC maker-checker approval framework
 
@@ -1410,14 +1576,14 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
 | FT-001 | Principal disbursement: consume core banking's confirmation | CRMS | A | `FineractDirectService` (read back after disburse), `CreditFacility`; `FinancialPostingOrchestrator.ConsumeCoreBankingPostingsAsync` | FineractBookingResumeTests.DisburseAnswered200_ButLoanReadsBackUndisbursed_IsNotRecordedAsDisbursed, DisburseGotNoAnswer_LoanReadsBackActive_IsRecordedAsDisbursed; CreditFacilityTests.Unconfirmed_GoesToPendingReconciliation_ThenResumesToActive; PTT.FT_001_core_bankings_disbursement_is_consumed_once_and_its_gl_reconciled | 6a9edac, 6abd33d, ce4f7ac4 | Pass (test) |
-| FT-002 | Cash repayment | CRMS | C | `FinancialPostingOrchestrator` (repayment, cash payment type) | PTT.FT_002_and_CBS_026_a_cash_repayment_reconciles_with_core_banking_and_its_gl | ce4f7ac4, 7979bee3 | Pass (test) for the posting; cash intake and matching are LR-010 (Wave C) |
-| FT-003 | Grain debt offset | CRMS | C | `FinancialPostingOrchestrator` (repayment, GMP payment type) | PTT.FT_003_and_CBS_025_a_grain_offset_posts_with_the_gmp_payment_type_and_reconciles | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the grain allocation is LR-009 (Wave C) |
-| FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `FinancialPostingOrchestrator` (component and group, one in flight per loan, obligation re-read before each send) | PTT.FT_004_and_CBS_027_mixed_components_are_confirmed_apart_and_cannot_over_settle | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-011 reservation is Wave C |
+| FT-002 | Cash repayment | CRMS | C | `FinancialPostingOrchestrator` (repayment, cash payment type) | PTT.FT_002_and_CBS_026_a_cash_repayment_reconciles_with_core_banking_and_its_gl | ce4f7ac4, 7979bee3 | Pass (test) for the posting; cash intake and matching are LR-010 (#14), not on loan-repayment |
+| FT-003 | Grain debt offset | CRMS | C | `FinancialPostingOrchestrator` (repayment, GMP payment type) | PTT.FT_003_and_CBS_025_a_grain_offset_posts_with_the_gmp_payment_type_and_reconciles | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the grain allocation is LR-009 (#13), not built |
+| FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `FinancialPostingOrchestrator` (component and group, one in flight per loan, obligation re-read before each send) | PTT.FT_004_and_CBS_027_mixed_components_are_confirmed_apart_and_cannot_over_settle | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-011 reservation that feeds it is built (MixedRepaymentTests.MX_E_*, fb1ab654) |
 | FT-005 | Interest posting (core banking accrual, read back) | CRMS | A | `LoanFinancialEvent` (interest share, accrual type); consumed FT-005 instructions with their GL check | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag; PTT.FT_005_core_bankings_interest_postings_are_consumed_with_their_gl | 44587c2, ce4f7ac4 | Pass (test) |
 | FT-006 | Approved charges | CRMS | B | `FinancialPostingOrchestrator` (`loans/{id}/charges` with externalId, read back from the loan's charges) | PTT.FT_006_an_approved_charge_is_added_once_under_the_crms_reference_and_found_again, FT_006_a_charge_whose_answer_was_lost_is_found_by_its_reference_not_added_twice | ce4f7ac4, 7979bee3 | Pass (test). A charge rests on an Adjustment approval: the matrix has no charge action |
 | FT-007 | Repayment reversal | CRMS | D | `FinancialPostingOrchestrator` (undo after the CRMS's own guards), `FineractDirectService.UndoLoanTransactionAsync` | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history, FT_007_the_crms_refuses_to_undo_a_transaction_on_another_loan_or_one_already_reversed | 7084cff2, ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-014 reversal case workflow is Wave D |
 | FT-008 | Financial adjustment | CRMS | D | `FinancialPostingOrchestrator` (goodwill credit) | PTT.FT_008_an_approved_adjustment_posts_a_goodwill_credit_and_reconciles | ce4f7ac4, 7979bee3 | Pass (test) for the posting; LR-014 corrections are Wave D |
-| FT-009 | Refund / excess settlement | CRMS | C | `FinancialPostingOrchestrator` (credit balance refund, only up to core banking's overpayment) | PTT.FT_009_an_overpaid_loan_is_refunded_no_more_than_core_banking_holds_over | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the excess-value decision is LR-011 (Wave C) |
+| FT-009 | Refund / excess settlement | CRMS | C | `FinancialPostingOrchestrator` (credit balance refund, only up to core banking's overpayment) | PTT.FT_009_an_overpaid_loan_is_refunded_no_more_than_core_banking_holds_over | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-011 excess decision that raises it is built (FinalSettlementTests.MX_OVERPAID_*, fb1ab654) |
 | FT-010 | Final loan settlement | CRMS | C | `FinancialPostingOrchestrator` (exactly what is owed; reconciled with the loan closed) | PTT.FT_010_and_CBS_029_a_final_settlement_must_be_exactly_what_is_owed_and_leaves_everything_reconciled | ce4f7ac4, 7979bee3 | Pass (test) |
 | FT-CFG | Each type has an approved accounting configuration (payment type and GL account set by BOA) | BOA | B | `PostingAccountMapping` (versioned, two-person, no admin bypass), Admin > Posting Account Mappings | PS.FT_CFG_every_type_has_its_code_operation_approvals_and_switches; PS.PERM_POST_and_CBS_023_...; PO.CBS_015_... | d0203883, 7f2fa173 | Partial: built and tested; BOA must enter and approve the real payment types, charge and GL accounts on TEST |
 | CBS-R001 | Only the authoritative system confirms a posting | CRMS | B | `FinancialPostingOrchestrator.ResolveAsync` | PO.CBS_001_and_CBS_R001_...; PO.CBS_R001_a_success_answer_core_banking_cannot_show_is_never_confirmed | ce4f7ac4 | Pass (test) |
@@ -1452,7 +1618,7 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | API-POST | Submit, status, CBS confirmation, GL confirmation, reconciliation, resolve unknown, reversal, exceptions, audit | CRMS | B | `PostingsController` | OpenApiDocumentTests | 7b11539b | Pass (test). Approving a reversal is the LR-012 approval of its request |
 | PERM-POST | Permissions incl. account mappings under maker-checker; credentials secured; account details masked | CRMS | B | `PostingPermissions`, `PostingAccountMapping` | PC.PERM_POST_... (both); PS.PERM_POST_and_CBS_023_... | ce4f7ac4, d0203883 | Pass (test) |
 | PROG-POST | Programme rules: RH-SHF consumes outcomes only; GMP exclusive offsets; CPF structure; NAPEIFP ESP borrower | CRMS | B | `PostingReadiness` (programme, portal source, no grain on corporate loans) | PC.PROG_POST_and_DOD_10_...; PO.CBS_024_... | ce4f7ac4 | Partial: the RH-SHF and GMP rules pass; the CPF and NAPEIFP borrower structures come with their adapters (LR-019, Wave E) |
-| PT-INPUT | Portal offset instruction carries allocation ID as source ID and idempotency key | Both | C | `PostingSourceSystem.RhshfPortal`; source unique per type | PC.PROG_POST_and_DOD_10_... | ce4f7ac4 | Partial: CRMS half passes; the portal's LR-009 offset intake is Wave C; portal half not evidenced |
+| PT-INPUT | Portal offset instruction carries allocation ID as source ID and idempotency key | Both | C | `PostingSourceSystem.RhshfPortal`; source unique per type | PC.PROG_POST_and_DOD_10_... | ce4f7ac4 | Partial: CRMS half passes; the LR-011 portal reservation is keyed on allocationId (MixedRepaymentRequestTests.M1_the_portal_reserves_a_grain_offset_once_per_allocation_id_and_learns_what_to_cut), but the LR-009 offset intake (#13) is not built; portal half not evidenced |
 | PT-PENDING | Portal shows confirmed only on Reconciled; other states "pending with BOA" | Both | B | POSTING_STATUS_CHANGED `confirmed` only when reconciled | PC.PT_PENDING_... (both); PTT.CBS_030_... | ce4f7ac4 | Partial: CRMS half passes; portal half not evidenced |
 | PT-REFS | CRMS sends instruction ID, CBS reference, GL reference and the separate statuses | CRMS | B | `PortalPostingPayload` | PTT.CBS_030_and_PM_TRACE_... | ce4f7ac4 | Pass (test) |
 | PT-78FEED | Optional feed of confirmed disbursements to #78 LoanBooking (G3) | Both | B | FACILITY_BOOKED (Wave A) on the core-banking-confirmed disbursement, behind ServicingPortalEventsEnabled | FacilityPortalEventTests | dbc98be | Partial: the CRMS half is the existing FACILITY_BOOKED; portal half not evidenced |
@@ -1480,9 +1646,9 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | CBS-022 | Out-of-order callback: no stale overwrite | CRMS | B | `TakeReadBack` | PO.CBS_022_an_older_read_back_arriving_late_never_overwrites_a_newer_state | d0203883 | Pass (test) |
 | CBS-023 | Maker self-approval denied | CRMS | B | `ApprovalEngine`, `PostingAccountMapping` | PO.CBS_023_a_maker_cannot_approve_their_own_mapping_or_their_own_money_request; PS.PERM_POST_and_CBS_023_... | d0203883 | Pass (test) |
 | CBS-024 | Cross-programme access denied | CRMS | B | `PostingReadiness` | PO.CBS_024_a_posting_across_programmes_is_denied | ce4f7ac4 | Pass (test) |
-| CBS-025 | Grain: correct CBS/GL reconciliation | CRMS | C | FT-003 | PTT.FT_003_and_CBS_025_... | ce4f7ac4 | Pass (test) for the posting; grain intake Wave C |
-| CBS-026 | Cash: correct CBS/GL reconciliation | CRMS | C | FT-002 | PTT.FT_002_and_CBS_026_... | ce4f7ac4 | Pass (test) for the posting; cash intake Wave C |
-| CBS-027 | Mixed: no over-settlement | CRMS | C | FT-004 | PTT.FT_004_and_CBS_027_... | ce4f7ac4 | Pass (test) for the posting; the LR-011 reservation (Wave C) adds the same guard at intake |
+| CBS-025 | Grain: correct CBS/GL reconciliation | CRMS | C | FT-003 | PTT.FT_003_and_CBS_025_... | ce4f7ac4 | Pass (test) for the posting; grain intake (#11, #13) not on loan-repayment |
+| CBS-026 | Cash: correct CBS/GL reconciliation | CRMS | C | FT-002 | PTT.FT_002_and_CBS_026_... | ce4f7ac4 | Pass (test) for the posting; cash intake (#14) not on loan-repayment |
+| CBS-027 | Mixed: no over-settlement | CRMS | C | FT-004 | PTT.FT_004_and_CBS_027_... | ce4f7ac4 | Pass (test) for the posting; the LR-011 reservation adds the same guard at intake (ReservationTests.MIX_013_*; real MySQL is check MX) |
 | CBS-028 | Replay: same projection | CRMS | B | `LoanServicingSync` through `ReconcileAsync` | PTT.CBS_028_reading_core_banking_again_gives_the_same_mirror_and_projection | ce4f7ac4 | Pass (test) |
 | CBS-029 | Final settlement: all reconciled | CRMS | C | FT-010 | PTT.FT_010_and_CBS_029_... | ce4f7ac4 | Pass (test) |
 | CBS-030 | Audit: full trace from origin to programme | CRMS | B | `FinancialPostingAudit`, `GetPostingDetailHandler` | PTT.CBS_030_and_PM_TRACE_a_5_million_repayment_is_traced_from_origin_to_programme | ce4f7ac4 | Pass (test) |
@@ -1712,7 +1878,7 @@ its tests FAC-001 to FAC-030; the rules carry an `R` here.
 | OB-2 | Per-transaction principal, interest and charge split | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher`, `RhshfServicingController`, `GetPortal*Handler` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source; PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 4d21518, 9ca871b | Pass (test) |
 | OB-3 | As-of date and reconciliation status | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher`, `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Pass (test) |
 | OB-4 | Certified flag on opening balances | CRMS | D | `HistOnboarding`, `StatementFeed` | StatementFeedTests | — | Not started |
-| OB-5 | GMP batch, commodity, quantity and valuation reference for grain | CRMS | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
+| OB-5 | GMP batch, commodity, quantity and valuation reference for grain | CRMS | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not done: the GMP batch build (#11, lr/gmpbatch) is not on loan-repayment; its work is uncommitted in its worktree, so nothing here is built or tested yet |
 | OB-6 | Linked reversal events | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_reversal_is_sent_naming_the_repayment_it_undoes | 4d21518 | Pass (test) |
 | FAC-001 | One facility shown | Portal | — | `Portal` | Portal suite | — | Not started |
 | FAC-002 | Several facilities shown | Portal | — | `Portal` | Portal suite | — | Not started |
@@ -1724,8 +1890,8 @@ its tests FAC-001 to FAC-030; the rules carry an `R` here.
 | FAC-008 | Active schedule shown | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_schedule_is_core_bankings_and_its_history_keeps_every_version | 9ca871b | Partial: CRMS half passes (active schedule served); portal half not evidenced |
 | FAC-009 | Superseded schedule in history only | Both | B | `ScheduleVersions` | ScheduleVersionTests.FAC_009_History_serves_active_and_superseded_versions_never_held_ones | d9bbfeb | Partial: CRMS half passes (history marks each version ACTIVE or SUPERSEDED and never serves a held one, ScheduleVersionsEnabled); portal half not evidenced |
 | FAC-010 | Cash shown once | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.Reading_twice_records_each_transaction_once, A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (recorded and sent once); portal half not evidenced |
-| FAC-011 | Grain shown once | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not started |
-| FAC-012 | Mixed shown combined | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| FAC-011 | Grain shown once | Both | C | `GrainOffset`, `Events` | RepaymentEventTests | — | Not done: the grain intake (#11, #13) is not on loan-repayment |
+| FAC-012 | Mixed shown combined | Both | C | `MixedRepaymentSummaryBuilder`, `RhshfMixedRepaymentController` (GET v1/credit-profiles/{reference}/mixed-repayment) | none | bc78b0b7, 9c59edeb | Not done: the CRMS serves a combined mixed summary to the portal, but no test covers that read; portal half not evidenced |
 | FAC-013 | Pending shown separately | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Partial: CRMS half passes (failed debits kept apart from repayments); portal half not evidenced |
 | FAC-014 | Reversed: correct history | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked | 9ca871b | Partial: CRMS half passes (reversed repayment kept and marked); portal half not evidenced |
 | FAC-015 | Certified opening shown | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
@@ -1748,7 +1914,7 @@ its tests FAC-001 to FAC-030; the rules carry an `R` here.
 | DOD-02 | Offers not shown as booked loans | Both | A | `RhshfServicingController`, `GetPortal*Handler` (404 without a booked facility) | Lr006ContractTests.INT_002_An_approved_offer_not_yet_booked_shows_no_facility_to_the_portal; RepaymentsViewTests.A_case_with_no_booked_loan_shows_no_facility | 05c6dfb, f2a96c97 | Partial: CRMS half passes (portal read tested); portal half not evidenced |
 | DOD-03 | Balances from authoritative sources | Both | A | `RhshfServicingController`, `GetPortal*Handler` | PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status | 9ca871b | Partial: CRMS half passes (core banking's figures only); portal half not evidenced |
 | DOD-04 | Schedules accurate and versioned | Both | B | `ScheduleVersion` | ScheduleVersionTests; AmortisationGoldenMasterTests | d9bbfeb, 0da824a | Partial: CRMS half passes (versions recorded from core banking, checked against independent references on the simulator; the sandbox golden master waits for BOA's test products); portal half not evidenced |
-| DOD-05 | Cash and grain displayed correctly | Both | C | `Events` | RepaymentEventTests | — | Not started |
+| DOD-05 | Cash and grain displayed correctly | Both | C | `Events` | RepaymentEventTests | — | Not done: the grain intake (#11, #13) is not on loan-repayment; cash and grain are told apart in the mirror (LoanServicingSyncTests.Channels_tell_standing_instruction_teller_and_grain_apart) |
 | DOD-06 | Pending distinct from confirmed | Both | A | `LoanServicingSync`, `LoanBalanceProjection` | LoanServicingSyncTests.A_failed_nightly_debit_is_recorded_once_and_changes_no_balance | 4d21518 | Partial: CRMS half passes (pending kept apart); portal half not evidenced |
 | DOD-07 | Statements reconcile | Both | D | `StatementFeed` | StatementFeedTests | — | Not started |
 | DOD-08 | Opening balances certified | Both | D | `HistOnboarding` | StatementFeedTests | — | Not started |

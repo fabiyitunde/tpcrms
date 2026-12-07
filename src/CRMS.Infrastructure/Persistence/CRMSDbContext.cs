@@ -270,6 +270,13 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Posting.PostingAccountMapping> PostingAccountMappings => Set<Domain.Aggregates.Posting.PostingAccountMapping>();
     public DbSet<Domain.Aggregates.Posting.PostingFacilityLock> PostingFacilityLocks => Set<Domain.Aggregates.Posting.PostingFacilityLock>();
 
+    // Mixed cash and grain repayment (CRMS-LR-011): the per-loan repayment reservations every channel shares, with
+    // their running total, the excess-value cases and one append-only audit for both. None is a child collection of a
+    // loaded aggregate (each is added through its own set), so none needs the flip below.
+    public DbSet<SV.RepaymentReservation> RepaymentReservations => Set<SV.RepaymentReservation>();
+    public DbSet<SV.FacilityReservationLedger> FacilityReservationLedgers => Set<SV.FacilityReservationLedger>();
+    public DbSet<SV.ExcessValueCase> ExcessValueCases => Set<SV.ExcessValueCase>();
+    public DbSet<SV.MixedRepaymentAudit> MixedRepaymentAudits => Set<SV.MixedRepaymentAudit>();
     // Warehouse receipts and commodity valuation (CRMS-LR-008): each receipt's verification record with its history
     // (history lines are appended to a loaded receipt, so they are in the flip below), the price versions, the route
     // allocations with their valuation lines (added with the allocation), the pledges and the relayed status notices.
