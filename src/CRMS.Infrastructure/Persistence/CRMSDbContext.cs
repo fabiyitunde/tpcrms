@@ -228,6 +228,13 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     // A resolution step is appended to an exception already loaded, so it does need the flip below.
     public DbSet<SV.ServicingExceptionResolutionStep> ServicingExceptionResolutionSteps => Set<SV.ServicingExceptionResolutionStep>();
 
+    // Product versions and programme mappings (CRMS-LR-002). Each is its own aggregate added through its own
+    // set, never through a collection, so none needs the Modified-to-Added flip below.
+    public DbSet<Domain.Aggregates.ProductCatalog.LoanProductVersion> LoanProductVersions => Set<Domain.Aggregates.ProductCatalog.LoanProductVersion>();
+    public DbSet<Domain.Aggregates.ProductCatalog.ProgrammeProductMapping> ProgrammeProductMappings => Set<Domain.Aggregates.ProductCatalog.ProgrammeProductMapping>();
+    public DbSet<Domain.Aggregates.ProductCatalog.ProductConfigurationChange> ProductConfigurationChanges => Set<Domain.Aggregates.ProductCatalog.ProductConfigurationChange>();
+    public DbSet<Domain.Aggregates.ProductCatalog.ProductTermsException> ProductTermsExceptions => Set<Domain.Aggregates.ProductCatalog.ProductTermsException>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

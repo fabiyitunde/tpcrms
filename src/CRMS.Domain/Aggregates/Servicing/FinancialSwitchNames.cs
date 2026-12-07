@@ -42,6 +42,9 @@ public static class FinancialSwitchNames
     public const string ExposureOverdueFromCoreBanking = nameof(ExposureOverdueFromCoreBanking);
     public const string RhshfCoreBankingDisbursementDate = nameof(RhshfCoreBankingDisbursementDate);
 
+    // Product configuration (CRMSQA#6).
+    public const string ProductVersioningEnabled = nameof(ProductVersioningEnabled);
+
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
     {
@@ -50,6 +53,7 @@ public static class FinancialSwitchNames
         public const string BookingCorrections = "Booking corrections";
         public const string EstimateCorrections = "Estimate corrections";
         public const string CoreBankingFacts = "Core banking facts";
+        public const string ProductConfiguration = "Product configuration";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -171,6 +175,16 @@ public static class FinancialSwitchNames
         new(RhshfCoreBankingDisbursementDate, "RH-SHF: core banking's disbursement date",
             "An RH-SHF loan's disbursement date shown is core banking's, not the moment the officer pressed the button. The date is captured either way.",
             StandardDeactivation, Groups.CoreBankingFacts),
+
+        new(ProductVersioningEnabled, "Product versions and programme mappings",
+            "A product's terms come from its approved version in force on the day: an offer or a booking is refused when no version " +
+            "is in force, the product is retired, the programme is not mapped to it, the borrower type is not allowed, the amount " +
+            "or tenor is outside the version, or core banking's product no longer matches the version (which also opens a product " +
+            "terms exception). The offer and the facility record the version they were made on, and the product's own terms can no " +
+            "longer be edited directly. A version can be approved only while this is on. Off, products work as before. " +
+            "Scope it to a product code or a programme to pilot it on one product first.",
+            StandardDeactivation + " Versions, mappings and their history are kept; offers and facilities keep the version they recorded.",
+            Groups.ProductConfiguration),
     ];
 
     public static Definition? Find(string name) =>

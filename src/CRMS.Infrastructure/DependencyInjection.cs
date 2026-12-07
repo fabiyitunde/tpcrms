@@ -458,6 +458,21 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.SubmitServicingPolicyVersionHandler>();
         services.AddScoped<Application.Servicing.ApproveServicingPolicyVersionHandler>();
         services.AddScoped<Application.Servicing.RejectServicingPolicyVersionHandler>();
+        // Product versions and programme mappings (CRMS-LR-002, CRMSQA#6): Admin > Product Versions, and the
+        // check every offer and booking goes through while ProductVersioningEnabled is on.
+        services.AddScoped<IProductConfigurationRepository, ProductConfigurationRepository>();
+        services.AddScoped<Application.ProductCatalog.Versions.IProductVersionGate, Application.ProductCatalog.Versions.ProductVersionGate>();
+        services.AddScoped<Application.ProductCatalog.Versions.GetProductRegisterHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.ProposeProductVersionHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.SubmitProductVersionHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.ApproveProductVersionHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.RejectProductVersionHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.RequestProductRetirementHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.DecideProductRetirementHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.ProposeProgrammeMappingHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.RequestProgrammeMappingEndHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.DecideProgrammeMappingHandler>();
+        services.AddScoped<Application.ProductCatalog.Versions.CheckProductTermsHandler>();
         // Whether the one-booking-per-cycle index on RH-SHF bookings is in place (CRMSQA#7).
         services.AddScoped<Application.Servicing.IRhshfBookingGuardProbe, Persistence.Repositories.Servicing.RhshfBookingGuardProbe>();
         services.AddScoped<Application.Servicing.GetRhshfBookingGuardStatusHandler>();
