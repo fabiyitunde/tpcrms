@@ -1,15 +1,20 @@
-# Loan repayment wave A: checks on the TEST environment
+# Loan repayment waves A and B: checks on the TEST environment
 
 The real-MySQL tests (`tests/CRMS.Infrastructure.Tests/RealDb`) need Docker, which cannot run on the
 development laptop. They stay in the code, compile, and skip unless `CRMS_REALDB_TESTS=1` is set. The
 guards they would prove are checked here instead, on TEST, after each deploy of the
-`loan-repayment` work.
+`loan-repayment` work. Checks M to S (Wave B) also cover what only a real browser, real MySQL and the
+core banking sandbox can show: the new switches, every two-person approval, postings read back from
+core banking, a reschedule, a drawdown, a booking and the portal updates.
 
 Every SQL statement below is **read-only** (`SELECT` / `SHOW`). Run them against the TEST database
 only. The one exception, creating the booking index by hand in check A, is marked and is additive.
+Clicks that change core banking (checks O, P, Q, R) are made only on TEST loans in the TEST core banking,
+with small amounts, never on a production copy.
 
 Covers CRMSQA#7, #9, #24 (CRMS-LR-001..020): FIX-02, FIX-03, BK-06, BK-07, INV-01, INV-03, INV-04,
-SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033).
+SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033); Wave B: CRMSQA#6,
+#7, #8, #10, #16, #17 (LR-002, LR-003, LR-004, LR-006, LR-012, LR-013) in checks H to S.
 
 ## Before you start
 
@@ -43,13 +48,15 @@ Record the result of each check (pass / fail, date, who) in the QA issue it belo
 ```sql
 SELECT MigrationId, ProductVersion
 FROM __EFMigrationsHistory
-WHERE MigrationId LIKE '%LoanRepaymentWaveA%'
+WHERE MigrationId LIKE '%LoanRepaymentWave%'
 ORDER BY MigrationId;
 ```
 
 Expected: `20261205054146_LoanRepaymentWaveA1`, `20261205063056_LoanRepaymentWaveA2`,
-`20261207002504_LoanRepaymentWaveA3` and `20261207010717_LoanRepaymentWaveA4`, as far as the
-deployed build carries them. One row each.
+`20261207002504_LoanRepaymentWaveA3`, `20261207010717_LoanRepaymentWaveA4`,
+`20261207061452_LoanRepaymentWaveB1` and `20261207074118_LoanRepaymentWaveB2`, as far as the
+deployed build carries them. One row each. In the start-up log of the deploy, an "Applying migration"
+line for each new one; the exit code alone proves nothing.
 
 ```sql
 SELECT Name, COUNT(*) AS Copies FROM FinancialSwitches GROUP BY Name HAVING COUNT(*) > 1;
@@ -57,7 +64,8 @@ SELECT COUNT(*) AS Switches FROM FinancialSwitches;
 ```
 
 Expected: no rows from the first (the intranet and the API seed the switches together at start-up;
-a duplicate insert is refused and dropped), and 24 switches. Fewer means the start-up seeding
+a duplicate insert is refused and dropped), and 24 switches with the Wave A build or 43 with the
+Wave B build (check M lists them). Fewer means the start-up seeding
 failed: look in the start-up log for `Servicing controls could not be seeded`. Start-up carries on
 regardless, and a switch with no row reads off.
 
@@ -610,3 +618,276 @@ LIMIT 10;
 Expected: `Matched` with debits equal to credits equal to the amount, and the posting `Reconciled`. A posting still
 `Pending` on GL after 30 minutes means TEST's core banking has no accounting rule for the product: raise it with
 Finance, do not post again.
+
+---
+
+# Wave B checks (M to S)
+
+**Logins for M to S.** Give TEST logins one role each in **Administration > Users**, and keep a SystemAdmin
+login that holds none of the others:
+
+| Login | Role | Used in |
+|---|---|---|
+| Admin A, Admin B | SystemAdmin (one may be RiskManager instead) | switches, matrix, acting assignments, product versions (M, N) |
+| Officer | DisbursementOfficer | booking, drawdown (N, Q, R) |
+| GM | GMFinance | booking and drawdown checker, schedule checker (N, P, Q, R) |
+| Credit | CreditOfficer | schedule maker (P) |
+| Risk | RiskManager | schedule checker, differences and rebuilds (N, P) |
+| ICM, ICC | InternalControlMaker, InternalControlChecker | money approvals (N, O) |
+| FCM, FCC | FinancialControlMaker, FinancialControlChecker | money approvals, mappings, postings (N, O) |
+
+Turn each switch on for the RH-SHF programme only, where Financial Controls offers a scope. Every switch is
+turned on by one person (**Request a change**, **Send for approval**) and approved by another (**Approve**).
+Turn them all back off the same way at the end and record it in the QA issue.
+
+## M. Wave B switches: registered, off, two-person (CRMS-LR-020 SW-*, LR-002 AC-13, LR-003 FR-019, AC-17)
+
+**Click-through.** Admin A opens **Administration > Financial Controls**, tab **Switches**. Under the headings
+Money approvals, Product configuration, Schedules, Portal contract and webhook security, Loan booking and Core
+banking posting, every switch reads Off. The environment-wide ones (Previews marked Indicative / Not booked, the
+four portal and webhook security switches, RH-SHF: approved amount may be below the EOP total, Booking
+reconciliation dashboard, Booking: readiness checked before booking) offer no programme or product field.
+
+**SQL**
+
+```sql
+SELECT Name, IsOn, Environment, ProgrammeScope, ProductScope, PendingIsOn
+FROM FinancialSwitches
+WHERE Name IN ('ApprovalEngineEnabled','ProductVersioningEnabled','ScheduleVersionsEnabled','IndicativePreviewMarking',
+  'ServicingPortalBalanceTotals','ServicingPortalLifecycleUpdates','ServicingPortalRefreshRequests',
+  'PortalInboundRequestSigning','PortalInboundLimits','WebhookSigningKeyRotation','WebhookV1SignatureRetired',
+  'FacilityBookingMakerChecker','FacilityBookingReadinessGate','FacilityPartialDrawdowns',
+  'FacilityBookingReconciliation','FacilityBookingEvents','RhshfOfferBelowEop',
+  'PostingOrchestratorEnabled','GlReconciliationEnabled')
+ORDER BY Name;
+
+SELECT Version, Status, EffectiveFrom, MakerName, CheckerName,
+       RulesJson LIKE '%FacilityBooking%' AS HasBooking,
+       RulesJson LIKE '%FacilityDrawdown%' AS HasDrawdown,
+       RulesJson LIKE '%HistoricalFacilityLink%' AS HasLink
+FROM ApprovalMatrixVersions ORDER BY Version;
+```
+
+Expected: 19 rows, every `IsOn = 0` and `PendingIsOn` NULL on first deploy. Exactly one matrix version `Active`,
+with all three `Has...` columns 1 (if an earlier build seeded version 1 without them, version 1 reads
+`Superseded` and version 2 is the active system version). In Financial Controls, tab **Servicing policy**:
+the approval escalation threshold and the four IC/FC approval limits read as not set.
+
+## N. Two-person approvals: the maker never decides, an administrator has no way round it (LR-002 CP-03, LR-003 BK-05, FR-006, FR-008, LR-004 GOV, LR-005 SL-T17, AC-10, LR-006 INT-020, DOD-08, LR-012 SOD-001, SOD-007, MC-020, LR-013 CBS-023)
+
+For each flow: the maker raises it, then **the same login tries to decide it** (expected: refused, or no decide
+button), then **an administrator who does not hold the checker role tries to decide it** (expected: refused, for
+example "A system administrator cannot act as ..." or "You do not hold ..."), then the named checker decides it.
+Flows 1 to 3 use the control roles, where SystemAdmin is a valid second person but never on their own request.
+
+| Flow | Switch(es) on | Maker does | Checker |
+|---|---|---|---|
+| 1. Approval matrix version | none | Admin A: Admin > Approval Matrix, **Propose a new version** (the current rules, effective tomorrow), **Send for approval** | Admin B: **Approve** |
+| 2. Acting assignment | `ApprovalEngineEnabled` | Admin A: Admin > Acting Assignments, FCC stands in for ICC for one day | Admin B |
+| 3. Product version | `ProductVersioningEnabled` (scope: one TEST product code) | Admin A: Admin > Product Versions, **Propose and send for approval** | Admin B |
+| 4. Posting account mapping | none | FCM: Admin > Posting Account Mappings, **Propose** (Cash repayment, RHSHF; payment type and GL ids from BOA Finance) | FCC: **Approve** |
+| 5. Money request | `ApprovalEngineEnabled` | Officer: My approvals, Raise a request (Adjustment, ₦1,000), **Save draft**, upload a file, **Submit for approval** | ICM Recommend, ICC Approve, FCM Recommend, FCC Approve. ICM then tries the ICC step: refused |
+| 6. Booking request | `ApprovalEngineEnabled`, `FacilityBookingMakerChecker`, `FacilityBookingReconciliation` | Officer: Admin > Booking Reconciliation, **Raise booking request** on an RH-SHF case at Disbursement | GM: My approvals, approve the booking |
+| 7. Schedule change | `ScheduleVersionsEnabled` | Credit: case > Repayments, schedule panel, **Ask for a change**, **Ask for approval** | Risk: **Approve** (check P carries it through) |
+| 8. Close a reconciliation difference | `ServicingReadBackEnabled`, `ServicingReconciliationEnabled` | Risk: Admin > Servicing Reconciliation, an open difference, Resolve | GM: Confirm |
+| 9. Balance rebuild | as 8 | Risk: Admin > Servicing Reconciliation, Rebuild a balance | GM: approve the rebuild |
+
+**SQL** (each must return no rows)
+
+```sql
+-- A maker never decided their own item.
+SELECT 'matrix' AS Flow, CAST(Version AS CHAR) AS Item FROM ApprovalMatrixVersions WHERE CheckerUserId = MakerUserId
+UNION ALL SELECT 'delegation', Id FROM ApprovalDelegations WHERE ApprovedByUserId = RequestedByUserId
+UNION ALL SELECT 'product', Id FROM LoanProductVersions WHERE CheckerUserId = MakerUserId
+UNION ALL SELECT 'mapping', Id FROM PostingAccountMappings WHERE DecidedByUserId = RequestedByUserId
+UNION ALL SELECT 'booking', Id FROM FacilityBookingRequests WHERE CheckerUserId = RequestedByUserId
+UNION ALL SELECT 'drawdown', Id FROM FacilityDrawdowns WHERE DecidedByUserId = RequestedByUserId
+UNION ALL SELECT 'schedule', Id FROM ScheduleAmendmentRequests WHERE DecidedByUserId = RequestedByUserId
+UNION ALL SELECT 'difference', Id FROM ServicingReconciliationExceptions WHERE ResolvedByUserId = ResolutionRequestedByUserId
+UNION ALL SELECT 'rebuild', Id FROM ServicingProjectionRebuilds WHERE DecidedByUserId = RequestedByUserId;
+
+-- No one decided two stages of one version of a money request, and the requester decided none.
+SELECT ApprovalRequestId, RequestVersion, DeciderUserId, COUNT(*) AS Stages
+FROM ApprovalDecisions
+GROUP BY ApprovalRequestId, RequestVersion, DeciderUserId
+HAVING COUNT(*) > 1;
+SELECT r.Reference FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE d.DeciderUserId = r.RequestedByUserId;
+```
+
+Expected: no rows, and on screen each refusal above. Record which login was refused where.
+
+## O. A posting against the core banking sandbox, confirmed by reading it back (LR-013 FT-002, CBS-001, CBS-002, CBS-018, PT-PENDING, REC4; LR-012 STG-7, MC-009; LR-001 INV-08)
+
+Needs flow 4 of check N approved (a Cash repayment mapping for RHSHF with BOA Finance's TEST payment type and GL
+ids), and on for RH-SHF: `ApprovalEngineEnabled`, `LoanRepaymentEngineEnabled`, `CashRepaymentPostingEnabled`,
+`PostingOrchestratorEnabled`, `ServicingReadBackEnabled`; for the GL step also `ServicingReconciliationEnabled` and
+`GlReconciliationEnabled`; for the portal step `ServicingPortalEventsEnabled`. Use a booked RH-SHF TEST loan with
+something owing.
+
+1. Officer: My approvals, Raise a request, action manual collection match, the loan, ₦1,000, a description; carry it
+   through ICM, ICC, FCM and FCC as in check N flow 5.
+2. FCM: **Posting queue**, **Raise**, choose the approval, tick Send now. The posting page shows Sending, then
+   Confirmed with a core banking reference, then Reconciled once the GL journal is read.
+3. In core banking (Loans > the loan > Transactions): one repayment of ₦1,000 whose external id is the posting's
+   `CRMS-PI-...` reference.
+4. On the posting page press **Read back from core banking** twice. Nothing new is posted; the status stays.
+5. Try to raise a second posting from the same approval. Expected: refused, the approval is already used.
+6. Next morning, after the nightly run: Admin > Servicing Reconciliation shows the run and no GL difference for the loan.
+
+**SQL**
+
+```sql
+SELECT i.Reference, i.Status, i.ReconciliationStatus, i.GlStatus, i.ExternalTransactionReference, i.AttemptCount,
+       c.CbsReference, c.ConfirmedAmount, c.Source
+FROM FinancialPostingInstructions i
+LEFT JOIN FinancialPostingConfirmations c ON c.InstructionId = i.Id
+ORDER BY i.CreatedAt DESC LIMIT 3;
+
+-- The CRMS mirror holds the same transaction, under the posting's reference, once.
+SELECT CbsTransactionId, ExternalId, EventType, Amount, PrincipalPortion, InterestPortion, Revision
+FROM LoanFinancialEvents WHERE ExternalId LIKE 'CRMS-PI-%' ORDER BY FirstSeenAt DESC LIMIT 3;
+
+-- The GL journal checked.
+SELECT CbsTransactionId, Kind, Status, ExpectedAmount, ActualDebit, ActualCredit, GlJournalReference
+FROM GlPostingReconciliations ORDER BY CreatedAt DESC LIMIT 5;
+
+-- The portal told, confirmed only once Reconciled.
+SELECT EventType, Family, FamilyVersion, OccurredAt FROM ServicingPortalEvents
+WHERE Family = 'Posting' ORDER BY OccurredAt DESC LIMIT 5;
+```
+
+Expected: `Confirmed` then `Reconciled`, one attempt, a confirmation from the read-back; one mirror row with
+`Revision = 0`; GL `Matched` with debit = credit = 1000; posting updates in order. A posting left `Unknown` is
+**not** resent: press **Read back from core banking**, and if core banking has no such transaction, two people
+resolve it as never posted.
+
+## P. A reschedule carried out by core banking after two people approve it (LR-004 GOV, AM-023, AM-024, DB-REQ; LR-016 FAC-R008, OB-1, DOD-04)
+
+Needs `ScheduleVersionsEnabled` on for RH-SHF and a reschedule reason code in TEST core banking matching
+`Servicing:RescheduleReasonCodeId` (default 1). Use a booked RH-SHF TEST loan.
+
+1. Credit: case > **Repayments**, schedule panel, **Read schedule from core banking**. Version 1, Active, with
+   opening and closing principal per line (**Lines**).
+2. Credit: **Ask for a change**, kind Reschedule (for example one extra instalment from the last due date),
+   a reason, **Ask for approval**. The active schedule is unchanged.
+3. Credit tries **Approve** on their own request: refused. An administrator without a checker role tries: refused.
+4. Risk: **Approve**. The request goes Approved, CreatedInCoreBanking, Applied. If it stops at
+   CreatedInCoreBanking or OutcomeUnknown, press **Finish in core banking**; it never creates a second request.
+5. In core banking: Loans > the loan > Reschedule requests shows exactly one request, approved, whose comment
+   carries the CRMS reference. The loan's schedule shows the change.
+6. Optional: change the loan's schedule directly in core banking, then **Read schedule from core banking**.
+   Expected: a Held version, the active one unchanged, and **Ask to adopt held version N** for two people.
+
+```sql
+SELECT Reference, Kind, Status, RequestedByName, DecidedByName, CbsRescheduleRequestId, LastError
+FROM ScheduleAmendmentRequests ORDER BY RequestedAt DESC LIMIT 3;
+
+SELECT s.Sequence, s.Action, s.ActorName, s.OccurredAt, s.Note
+FROM ScheduleAmendmentSteps s JOIN ScheduleAmendmentRequests a ON a.Id = s.ScheduleAmendmentRequestId
+WHERE a.Reference = '...' ORDER BY s.Sequence;
+
+SELECT FacilityReference, VersionNumber, Status, Source, InstalmentCount, TotalPrincipal, MaturityDate
+FROM ScheduleVersions WHERE FacilityReference = '...-C1' ORDER BY VersionNumber;
+```
+
+Expected: the change `Applied` with one core banking request id; versions 1 `Superseded`, 2 `Active` (a held one
+`Held`); `TotalPrincipal` the same on both, since a reschedule moves dates, not principal. With
+`ServicingPortalLifecycleUpdates` and `ServicingPortalEventsEnabled` also on, `ServicingPortalEvents` holds one
+`ScheduleSuperseded` and one `ScheduleActivated` for the loan.
+
+## Q. A drawdown on a progressive RH-SHF facility (LR-003 FR-004, BK-13, BK-15, BI-02, BI-03, BI-05, BI-06, BD-04; LR-001 FC5; LR-005 SL-SCN-B)
+
+Needs BOA's core banking team to have set the TEST RH-SHF loan product to allow several disbursements (tranches),
+and on for RH-SHF: `ApprovalEngineEnabled`, `FacilityBookingMakerChecker`, `FacilityPartialDrawdowns`,
+`FacilityBookingReconciliation`. Drawdowns have no button on the case page; use the API reference at `/scalar/v1`
+on the TEST API, signed in with `POST api/v1/Auth/login` as Officer (and as GM for the decision). The API takes the
+track and basis as numbers: RH-SHF is `2`, Progressive is `1`.
+
+1. Officer: `POST api/crms/facility-booking-requests` with `{"track": 2, "sourceId": "<case id>", "drawdownBasis": 1,
+   "note": "TEST progressive"}`. GM approves it on My approvals.
+2. Officer: on the case, **Book Disbursement**. Core banking approves the loan for the limit and disburses nothing;
+   the facility's drawn principal is 0.
+3. Officer: `POST api/crms/facilities/{facilityId}/drawdowns` with `{"amount": 1000, "utilisationReference": "TEST-1"}`.
+   Officer then tries `POST .../drawdowns/{drawdownId}/decision` with `{"approve": true}`: refused, own drawdown.
+4. GM: approves it (My approvals, or the decision call). Officer: `POST .../drawdowns/{drawdownId}/send`.
+5. Officer: `POST .../drawdowns/{drawdownId}/send` again. Expected: nothing new is sent. If an answer was lost,
+   `POST .../drawdowns/{drawdownId}/resolve` reads it back.
+6. Repeat 3 and 4 for a second ₦1,000. Then ask for one above the undrawn limit: refused.
+
+```sql
+SELECT FacilityReference, Status, ApprovedAmount, FacilityLimit, BookedPrincipal, DrawnPrincipal
+FROM CreditFacilities WHERE FacilityReference = '...-C1';
+
+SELECT d.Sequence, d.Status, d.Amount, d.DisbursedAmount, d.ExternalId, d.CbsTransactionId, d.RequestedByName, d.DecidedByName
+FROM FacilityDrawdowns d JOIN CreditFacilities f ON f.Id = d.CreditFacilityId
+WHERE f.FacilityReference = '...-C1' ORDER BY d.Sequence;
+```
+
+Expected: two drawdowns `Confirmed`, each with its own external id and core banking transaction id;
+`DrawnPrincipal` 2000; `FacilityLimit` and `ApprovedAmount` unchanged; core banking shows two tranches on the loan.
+The undrawn amount is never shown as owed.
+
+## R. Booking with maker-checker, an unclear outcome, and a historical link (LR-003 FR-006, FR-007, FR-016, FR-017, BK-04, BK-10, BK-11, BK-16, BI-06, BI-08, BI-11, AC-08; LR-006 INV-02)
+
+Needs on for RH-SHF: `ApprovalEngineEnabled`, `FacilityBookingMakerChecker`, `FacilityBookingReadinessGate`,
+`FacilityBookingReconciliation`; for step 5 also `HistoricalFacilityOnboardingEnabled`.
+
+1. With no approved request, Officer presses **Book Disbursement** on an RH-SHF case at Disbursement. Expected:
+   refused with the reason; nothing reaches core banking.
+2. Officer: Admin > Booking Reconciliation, **Raise booking request**; GM approves it; Officer presses
+   **Book Disbursement**. Core banking holds one loan whose external id is `{reference}-C{cycle}`.
+3. Admin > Booking Reconciliation: the case has moved from awaiting approval to booked.
+4. Unclear outcome: if a booking on TEST stops at an unconfirmed outcome (a core banking timeout), press
+   **Read back** on its row. Expected: the loan is found by its reference and the request reads Booked; no second
+   loan is created. **Book Disbursement** again continues the same request; it never needs a second approval.
+5. Historical link: for a loan booked in core banking without the CRMS, list it with
+   `GET api/crms/credit-offers/2/{sourceId}/core-banking-loans`, ask with `POST api/crms/facility-links`, and have a
+   second person decide it. **Book Disbursement** on that case is then refused: it is never booked again.
+
+```sql
+SELECT Reference, Status, RequestedByName, CheckerName, InstructionReference, CbsLoanId, LastOutcomeText
+FROM FacilityBookingRequests ORDER BY RequestedAt DESC LIMIT 5;
+
+SELECT e.Sequence, e.FromStatus, e.ToStatus, e.ActorName, e.OccurredAt
+FROM FacilityBookingRequestEvents e JOIN FacilityBookingRequests r ON r.Id = e.FacilityBookingRequestId
+WHERE r.Reference = '...' ORDER BY e.Sequence;
+
+-- One facility per case and cycle, one per core banking loan.
+SELECT Track, SourceId, Cycle, COUNT(*) FROM CreditFacilities GROUP BY Track, SourceId, Cycle HAVING COUNT(*) > 1;
+SELECT CbsLoanId, COUNT(*) FROM CreditFacilities WHERE CbsLoanId IS NOT NULL GROUP BY CbsLoanId HAVING COUNT(*) > 1;
+```
+
+Expected: the trail AwaitingApproval, Approved, Submitted, Booked; no rows from the duplicate queries; in core
+banking one loan per case reference and cycle.
+
+## S. Portal updates of the Wave B families (LR-006 L6-ORDER, L6-SCHED, INT-001, INT-008, INT-010, INT-011; LR-003 EVT-BK; LR-013 PT-PENDING; LR-016 OB-1)
+
+Agree a time with the portal team first. Needs `ServicingPortalEventsEnabled` and, per family,
+`ServicingPortalLifecycleUpdates` (FACILITY_AMENDED/CLOSED, SCHEDULE_ISSUED/AMENDED), `ScheduleVersionsEnabled`
+(SCHEDULE_ACTIVATED/SUPERSEDED in place of ISSUED/AMENDED), `FacilityBookingEvents` (FACILITY_BOOKING_*,
+FACILITY_DRAWDOWN_CONFIRMED, FACILITY_RECONCILED) and `ServicingPortalBalanceTotals` (the totals block). Run it after
+R, P and O on the same RH-SHF TEST case so each family has something to send.
+
+```sql
+-- Per facility and family, versions from 1 with no gaps and no duplicates.
+SELECT FacilityId, Family, COUNT(*) AS Events, MIN(FamilyVersion) AS First, MAX(FamilyVersion) AS Last
+FROM ServicingPortalEvents GROUP BY FacilityId, Family
+HAVING MIN(FamilyVersion) <> 1 OR MAX(FamilyVersion) <> COUNT(*);
+
+-- Each update sent once, under one event id, and how delivery went.
+SELECT EventType, EventId, AttemptNumber, ResponseStatusCode, Succeeded, SentAt, NextRetryAt
+FROM RhshfCallbackAttempts WHERE ServicingPortalEventId IS NOT NULL
+ORDER BY CreatedAt DESC LIMIT 20;
+
+-- One schedule stream per loan: never both pairs for one facility.
+SELECT FacilityId FROM ServicingPortalEvents WHERE Family = 'Schedule'
+GROUP BY FacilityId
+HAVING SUM(EventType IN ('ScheduleIssued','ScheduleAmended')) > 0
+   AND SUM(EventType IN ('ScheduleActivated','ScheduleSuperseded')) > 0;
+```
+
+Expected: no rows from the first and third queries; every attempt ends `Succeeded = 1` with a 2xx code, and Admin >
+Servicing Reconciliation shows no updates waiting. The portal team confirms each update was accepted and
+de-duplicated on `eventId`, and that nothing about the facility arrived before `FACILITY_BOOKED`. If the portal is to
+see only one schedule pair, turn `ScheduleVersionsEnabled` on together with `ServicingPortalLifecycleUpdates`.
