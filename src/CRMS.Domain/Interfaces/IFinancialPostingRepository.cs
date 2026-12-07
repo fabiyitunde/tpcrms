@@ -22,7 +22,8 @@ public interface IFinancialPostingRepository
     /// <summary>The queue: newest first, without children.</summary>
     Task<IReadOnlyList<FinancialPostingInstruction>> GetQueueAsync(IReadOnlyCollection<PostingStatus>? statuses, Guid? facilityId, int take,
         CancellationToken ct = default);
-    /// <summary>Instructions the worker still has something to do for: queued, in flight, or confirmed and not reconciled.</summary>
+    /// <summary>Instructions the worker still has something to do for: queued, in flight, or confirmed and not yet reconciled.
+    /// One on hold waits for a person (and the nightly GL check, or Read back, looks again); the worker does not re-read it every pass.</summary>
     Task<IReadOnlyList<Guid>> GetIdsToWorkAsync(int take, CancellationToken ct = default);
     Task AddAsync(FinancialPostingInstruction instruction, CancellationToken ct = default);
 

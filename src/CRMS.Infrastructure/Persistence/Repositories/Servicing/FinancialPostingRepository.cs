@@ -56,7 +56,7 @@ public class FinancialPostingRepository : IFinancialPostingRepository
             .Where(i => i.Status == PostingStatus.Queued || i.Status == PostingStatus.Sending || i.Status == PostingStatus.Sent
                         || i.Status == PostingStatus.Unknown
                         || ((i.Status == PostingStatus.Confirmed || i.Status == PostingStatus.Reversed)
-                            && i.ReconciliationStatus != PostingReconciliationStatus.Reconciled))
+                            && i.ReconciliationStatus == PostingReconciliationStatus.NotReconciled))
             .OrderBy(i => i.CreatedAt).Select(i => i.Id).Take(Math.Clamp(take, 1, 500)).ToListAsync(ct);
 
     public async Task AddAsync(FinancialPostingInstruction instruction, CancellationToken ct = default) =>
