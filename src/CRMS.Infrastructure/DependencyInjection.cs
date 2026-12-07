@@ -1194,6 +1194,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.Mixed.GetPortalMixedRepaymentHandler>();
         services.AddScoped<Application.Servicing.Mixed.ReservePortalGrainHandler>();
         services.AddScoped<Application.Servicing.Mixed.ReserveCashSourceHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ReservationReleaseService>();
+        services.AddScoped<Application.Servicing.Mixed.RequestReservationReleaseHandler>();
+        services.AddScoped<Application.Servicing.Mixed.ReleaseReservationHandler>();
+        services.AddScoped<Application.Servicing.Mixed.CancelPortalGrainReservationHandler>();
         services.AddHostedService<BackgroundServices.MixedRepaymentBackgroundService>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
