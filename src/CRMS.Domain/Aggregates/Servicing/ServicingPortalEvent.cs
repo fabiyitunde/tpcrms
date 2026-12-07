@@ -49,7 +49,8 @@ public class ServicingPortalEvent : AggregateRoot
     public static ServicingPortalEventFamily FamilyOf(RhshfCallbackEventType type) => type switch
     {
         RhshfCallbackEventType.RepaymentConfirmed or RhshfCallbackEventType.RepaymentReversed
-            or RhshfCallbackEventType.RepaymentDebitFailed => ServicingPortalEventFamily.Repayment,
+            or RhshfCallbackEventType.RepaymentDebitFailed or RhshfCallbackEventType.RepaymentReserved
+            or RhshfCallbackEventType.ExcessValueDetected or RhshfCallbackEventType.ExcessValueResolved => ServicingPortalEventFamily.Repayment,
         RhshfCallbackEventType.BalanceUpdated => ServicingPortalEventFamily.Balance,
         RhshfCallbackEventType.FacilitySettled or RhshfCallbackEventType.FacilityAmended
             or RhshfCallbackEventType.FacilityClosed => ServicingPortalEventFamily.Facility,
