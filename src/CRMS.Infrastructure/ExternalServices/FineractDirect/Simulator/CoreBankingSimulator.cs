@@ -525,6 +525,87 @@ public sealed class CoreBankingSimulator
         }
     }
 
+    // ── The other loan postings the CRMS sends (CRMS-LR-013) ─────────────────────────────────────
+
+    private readonly List<SimLoanCharge> _charges = [];
+    private long _nextLoanChargeId = 600;
+
+    /// <summary>POST /loans/{id}/transactions?command=goodwillCredit: a credit to the loan, allocated like a repayment.</summary>
+    public SimResult<SimTransaction> GoodwillCredit(long loanId, DateOnly transactionDate, decimal amount, string? externalId,
+        string? idempotencyKey = null, SimPaymentType? paymentType = null) =>
+        Post(loanId, SimTransactionType.GoodwillCredit, transactionDate, amount, externalId, idempotencyKey, paymentType);
+
+    /// <summary>POST /loans/{id}/transactions?command=creditBalanceRefund: pays an overpaid loan's credit back out. Only on an
+    /// overpaid loan, and for no more than the overpayment.</summary>
+    public SimResult<SimTransaction> CreditBalanceRefund(long loanId, DateOnly transactionDate, decimal amount, string? externalId,
+        string? idempotencyKey = null, SimPaymentType? paymentType = null)
+    {
+        lock (_gate)
+        {
+            if (_loans.TryGetValue(loanId, out var loan))
+            {
+                if (loan.Status != SimLoanStatus.Overpaid)
+                    return SimResult<SimTransaction>.Rule("error.msg.loan.credit.balance.refund.account.is.not.overpaid",
+                        "Loan: credit balance refund is allowed only on an overpaid loan.");
+                if (amount > loan.Overpaid)
+                    return SimResult<SimTransaction>.Rule("error.msg.transactionAmount.invalid.must.be.>zero.and<=overpaidamount",
+                        "Transaction amount cannot be more than the overpaid amount.");
+            }
+            return Post(loanId, SimTransactionType.CreditBalanceRefund, transactionDate, amount, externalId, idempotencyKey, paymentType,
+                allowedOn: [SimLoanStatus.Overpaid]);
+        }
+    }
+
+    private SimResult<SimTransaction> Post(long loanId, SimTransactionType type, DateOnly transactionDate, decimal amount, string? externalId,
+        string? idempotencyKey, SimPaymentType? paymentType, SimLoanStatus[]? allowedOn = null)
+    {
+        lock (_gate)
+        {
+            if (!_loans.TryGetValue(loanId, out var loan))
+                return SimResult<SimTransaction>.NotFound("error.msg.loan.id.invalid", $"Loan with identifier {loanId} does not exist");
+            if (amount <= 0)
+                return SimResult<SimTransaction>.Validation("transactionAmount", "The parameter `transactionAmount` must be greater than 0.");
+            if (!(allowedOn ?? [SimLoanStatus.Active, SimLoanStatus.Overpaid]).Contains(loan.Status))
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.not.allowed", "The loan is not in a state that allows this transaction.");
+            if (transactionDate > Today)
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.cannot.be.a.future.date", "The transaction date cannot be in the future.");
+            if (!string.IsNullOrWhiteSpace(externalId) && _transactions.Values.Any(t => t.ExternalId == externalId))
+                return SimResult<SimTransaction>.DataIntegrity();
+            var tx = NewTransaction(loan, type, transactionDate, amount, string.IsNullOrWhiteSpace(externalId) ? null : externalId, idempotencyKey);
+            tx.PaymentType = paymentType;
+            Recalculate(loan);
+            PostJournal(tx, reversal: false);
+            return SimResult<SimTransaction>.Ok(tx);
+        }
+    }
+
+    /// <summary>
+    /// POST /loans/{id}/charges with core banking's charge id and the CRMS's externalId, which core banking keeps unique
+    /// on the loan-charge table: a second charge with it is refused with the generic integrity error.
+    /// </summary>
+    public SimResult<SimLoanCharge> AddCharge(long loanId, long chargeId, DateOnly dueOn, decimal amount, string? externalId)
+    {
+        lock (_gate)
+        {
+            if (!string.IsNullOrWhiteSpace(externalId) && _charges.Any(c => c.ExternalId == externalId))
+                return SimResult<SimLoanCharge>.DataIntegrity();
+            var added = AddCharge(loanId, dueOn, amount);
+            if (!added.IsSuccess)
+                return added.Status == System.Net.HttpStatusCode.NotFound
+                    ? SimResult<SimLoanCharge>.NotFound(added.Code!, added.Message!)
+                    : SimResult<SimLoanCharge>.Rule(added.Code!, added.Message!);
+            var charge = new SimLoanCharge(_nextLoanChargeId++, loanId, chargeId, amount, dueOn,
+                string.IsNullOrWhiteSpace(externalId) ? null : externalId);
+            _charges.Add(charge);
+            return SimResult<SimLoanCharge>.Ok(charge);
+        }
+    }
+
+    public IReadOnlyList<SimLoanCharge> ChargesOf(long loanId)
+    {
+        lock (_gate) return _charges.Where(c => c.LoanId == loanId).OrderBy(c => c.Id).ToList();
+    }
+
     // ── Internals ────────────────────────────────────────────────────────────────────────────────
 
     private SimSavingsAccount Savings(long id) =>
@@ -551,7 +632,7 @@ public sealed class CoreBankingSimulator
     {
         foreach (var p in loan.Schedule) { p.PrincipalPaid = 0; p.InterestPaid = 0; p.FeePaid = 0; }
         loan.Overpaid = 0;
-        foreach (var tx in _transactions.Values.Where(t => t.LoanId == loan.Id && t.Type == SimTransactionType.Repayment)
+        foreach (var tx in _transactions.Values.Where(t => t.LoanId == loan.Id && t.Type is SimTransactionType.Repayment or SimTransactionType.GoodwillCredit)
                      .OrderBy(t => t.Date).ThenBy(t => t.Id))
         {
             tx.PrincipalPortion = tx.InterestPortion = tx.OverpaymentPortion = tx.FeePortion = 0;
@@ -571,6 +652,9 @@ public sealed class CoreBankingSimulator
             loan.Overpaid += left;
             tx.OutstandingAfter = loan.Schedule.Sum(p => p.PrincipalDue - p.PrincipalPaid);
         }
+        // A credit balance refund pays the overpayment back out.
+        loan.Overpaid -= _transactions.Values
+            .Where(t => t.LoanId == loan.Id && t.Type == SimTransactionType.CreditBalanceRefund && !t.Reversed).Sum(t => t.Amount);
 
         if (loan.Status is SimLoanStatus.Active or SimLoanStatus.Closed or SimLoanStatus.Overpaid)
         {
@@ -597,6 +681,11 @@ public sealed class CoreBankingSimulator
             lines.Add((SimGlAccount.InterestReceivable, !reversal, tx.Amount));
             lines.Add((SimGlAccount.InterestIncome, reversal, tx.Amount));
         }
+        else if (tx.Type == SimTransactionType.CreditBalanceRefund)
+        {
+            lines.Add((SimGlAccount.OverpaymentLiability, !reversal, tx.Amount));
+            lines.Add((SimGlAccount.FundSource, reversal, tx.Amount));
+        }
         else
         {
             // A reversal undoes what the repayment posted when it was made, so read its original split
@@ -608,16 +697,36 @@ public sealed class CoreBankingSimulator
             }
             else
             {
-                lines.Add((SimGlAccount.FundSource, true, tx.Amount));
+                lines.Add((tx.Type == SimTransactionType.GoodwillCredit ? SimGlAccount.GoodwillExpense : SimGlAccount.FundSource, true, tx.Amount));
                 if (tx.FeePortion > 0) lines.Add((SimGlAccount.FeeIncome, false, tx.FeePortion));
                 if (tx.PrincipalPortion > 0) lines.Add((SimGlAccount.LoanPortfolio, false, tx.PrincipalPortion));
                 if (tx.InterestPortion > 0) lines.Add((SimGlAccount.InterestIncome, false, tx.InterestPortion));
                 if (tx.OverpaymentPortion > 0) lines.Add((SimGlAccount.OverpaymentLiability, false, tx.OverpaymentPortion));
             }
         }
-        foreach (var (account, debit, amount) in lines)
-            _journal.Add(new SimJournalEntry(_nextJournalId++, tx.LoanId, tx.Id, $"L{tx.Id}", account, debit, amount, tx.Date, now, visible, reversal));
+        // A broken accounting rule: one credit line left out.
+        if (!reversal && UnbalancedJournalNext > 0 && lines.Count > 1)
+        {
+            UnbalancedJournalNext--;
+            lines.RemoveAt(lines.Count - 1);
+        }
+        // A journal written twice for the one transaction.
+        var copies = 1;
+        if (!reversal && DuplicateJournalNext > 0)
+        {
+            DuplicateJournalNext--;
+            copies = 2;
+        }
+        for (var c = 0; c < copies; c++)
+            foreach (var (account, debit, amount) in lines)
+                _journal.Add(new SimJournalEntry(_nextJournalId++, tx.LoanId, tx.Id, $"L{tx.Id}", account, debit, amount, tx.Date, now, visible, reversal));
     }
+
+    /// <summary>The next <c>n</c> postings are journalled twice (CRMS-LR-013 CBS-013).</summary>
+    public int DuplicateJournalNext { get; set; }
+
+    /// <summary>The next <c>n</c> postings are journalled with a credit line missing (CRMS-LR-013 CBS-014).</summary>
+    public int UnbalancedJournalNext { get; set; }
 
     /// <summary>
     /// Monthly instalments with the simple product settings (equal principal unless the product is equal
@@ -795,6 +904,8 @@ public enum SimTransactionType
     Disbursement = 1,
     Repayment = 2,
     Accrual = 10,
+    CreditBalanceRefund = 20,
+    GoodwillCredit = 23,
 }
 
 public sealed record SimClient(long Id, string DisplayName, int OfficeId, string OfficeName, string? ExternalId, string? MobileNo);
@@ -945,6 +1056,9 @@ public sealed class SimTransaction(long id, long loanId, SimTransactionType type
     public SimPaymentType? PaymentType { get; set; }
 }
 
+/// <summary>A charge added to a loan (POST /loans/{id}/charges).</summary>
+public sealed record SimLoanCharge(long Id, long LoanId, long ChargeId, decimal Amount, DateOnly DueDate, string? ExternalId);
+
 /// <summary>A core banking payment type as a repayment names it (paymentTypeId on the request).</summary>
 public sealed record SimPaymentType(long Id, string Name, bool IsCashPayment)
 {
@@ -960,6 +1074,7 @@ public sealed record SimGlAccount(int Id, string Name, string GlCode, string Typ
     public static readonly SimGlAccount OverpaymentLiability = new(22, "Loan overpayments", "220500", "LIABILITY");
     public static readonly SimGlAccount InterestReceivable = new(13, "Interest receivable on loans", "130500", "ASSET");
     public static readonly SimGlAccount FeeIncome = new(42, "Fee income on loans", "410200", "INCOME");
+    public static readonly SimGlAccount GoodwillExpense = new(51, "Goodwill credits granted", "510900", "EXPENSE");
 }
 
 public sealed record SimJournalEntry(long Id, long LoanId, long LoanTransactionId, string TransactionRef, SimGlAccount GlAccount,

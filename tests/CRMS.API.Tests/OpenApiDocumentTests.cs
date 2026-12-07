@@ -263,6 +263,8 @@ public class OpenApiDocumentTests : IAsyncLifetime
         "POST /api/crms/facilities/{id}/booking/resolve",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/withdraw",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/retry",
+        "POST /api/crms/postings/{id}/send",
+        "POST /api/crms/postings/{id}/read-back",
         "POST /api/v1/LoanProducts/{id}/activate",
         "POST /api/v1/namp/applications/{id}/submit",
         "POST /api/v1/namp/applications/{id}/ratify",

@@ -1156,6 +1156,24 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetServicingOutboxHealthHandler>();
         services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
 
+        // Core banking / GL posting and confirmation (CRMS-LR-013, CRMSQA#17): the orchestrator, its GL check (also run
+        // by the nightly reconciliation), the two-person account mappings, the staff and API handlers, and the worker.
+        // Nothing is sent unless PostingOrchestratorEnabled and the type's own switches are on (all off).
+        services.AddSingleton(configuration.GetSection(Application.Posting.PostingSettings.SectionName)
+            .Get<Application.Posting.PostingSettings>() ?? new Application.Posting.PostingSettings());
+        services.AddScoped<IFinancialPostingRepository, Persistence.Repositories.Servicing.FinancialPostingRepository>();
+        services.AddScoped<Application.Posting.GlReconciliationService>();
+        services.AddScoped<Application.Posting.FinancialPostingOrchestrator>();
+        services.AddScoped<Application.Posting.SubmitPostingInstructionHandler>();
+        services.AddScoped<Application.Posting.ActOnPostingHandler>();
+        services.AddScoped<Application.Posting.GetPostingQueueHandler>();
+        services.AddScoped<Application.Posting.GetPostingDetailHandler>();
+        services.AddScoped<Application.Posting.ProposePostingAccountMappingHandler>();
+        services.AddScoped<Application.Posting.DecidePostingAccountMappingHandler>();
+        services.AddScoped<Application.Posting.GetPostingAccountMappingsHandler>();
+        services.AddScoped<Application.Posting.GetPostableApprovalsHandler>();
+        services.AddHostedService<BackgroundServices.PostingWorkerBackgroundService>();
+
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.
         // Everything users or the portal see is behind ScheduleVersionsEnabled and IndicativePreviewMarking (off).

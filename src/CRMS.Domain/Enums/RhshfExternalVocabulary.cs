@@ -70,6 +70,7 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.BookingReconRequired => "FACILITY_BOOKING_RECONCILIATION_REQUIRED",
         RhshfCallbackEventType.DrawdownConfirmed => "FACILITY_DRAWDOWN_CONFIRMED",
         RhshfCallbackEventType.FacilityReconciled => "FACILITY_RECONCILED",
+        RhshfCallbackEventType.PostingStatusChanged => "POSTING_STATUS_CHANGED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 

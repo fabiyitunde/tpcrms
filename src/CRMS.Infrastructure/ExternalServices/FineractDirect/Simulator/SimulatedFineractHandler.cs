@@ -69,6 +69,7 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             _ => command,
         };
         if (s.Length == 3 && s[2].Equals("transactions", StringComparison.OrdinalIgnoreCase)) return command ?? "transaction";
+        if (s.Length == 3 && s[2].Equals("charges", StringComparison.OrdinalIgnoreCase)) return "charge";
         if (s.Length == 4) return command ?? "transaction";
         return null;
     }
@@ -227,11 +228,39 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
             }
         }
 
+        if (s.Length == 3 && s[2].Equals("charges", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_sim.FindLoan(loanId) is not { } chargedLoan)
+                return NotFound($"Loan with identifier {loanId} does not exist", "error.msg.loan.id.invalid");
+            if (method == HttpMethod.Get)
+                return Ok(new JsonArray(_sim.ChargesOf(loanId).Select(c => (JsonNode)new JsonObject
+                {
+                    ["id"] = c.Id,
+                    ["chargeId"] = c.ChargeId,
+                    ["name"] = $"Charge {c.ChargeId}",
+                    ["amount"] = c.Amount,
+                    ["dueDate"] = DateJson(c.DueDate),
+                    ["externalId"] = c.ExternalId,
+                    ["currency"] = new JsonObject { ["code"] = "NGN" },
+                }).ToArray()));
+            if (method == HttpMethod.Post)
+            {
+                if (body is null) return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The request body is empty.");
+                var due = ParseDate(Str(body, "dueDate"), Str(body, "dateFormat"));
+                if (due is null)
+                    return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The parameter `dueDate` is mandatory.", "dueDate");
+                var r = _sim.AddCharge(loanId, (long)Num(body, "chargeId"), due.Value, Num(body, "amount"), Str(body, "externalId"));
+                if (!r.IsSuccess) return Fail(r);
+                return Ok(CommandJson(chargedLoan.ClientId, loanId, r.Value!.Id));
+            }
+        }
+
         if (s.Length >= 3 && s[2].Equals("transactions", StringComparison.OrdinalIgnoreCase))
         {
             if (s.Length == 3 && method == HttpMethod.Post)
             {
-                if (!string.Equals(command, "repayment", StringComparison.OrdinalIgnoreCase))
+                var kind = command?.ToLowerInvariant();
+                if (kind is not ("repayment" or "goodwillcredit" or "creditbalancerefund"))
                     return Error(HttpStatusCode.BadRequest, "error.msg.command.unsupported", $"Transaction command '{command}' is not simulated.");
                 if (body is null) return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The request body is empty.");
                 var date = ParseDate(Str(body, "transactionDate"), Str(body, "dateFormat"));
@@ -245,7 +274,12 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                     _ when paymentTypeId == SimPaymentType.GmpOffset.Id => SimPaymentType.GmpOffset,
                     _ => new SimPaymentType(paymentTypeId, $"Payment type {paymentTypeId}", false),
                 };
-                var r = _sim.Repay(loanId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), idempotencyKey, paymentType);
+                var r = kind switch
+                {
+                    "goodwillcredit" => _sim.GoodwillCredit(loanId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), idempotencyKey, paymentType),
+                    "creditbalancerefund" => _sim.CreditBalanceRefund(loanId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), idempotencyKey, paymentType),
+                    _ => _sim.Repay(loanId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), idempotencyKey, paymentType),
+                };
                 if (!r.IsSuccess) return Fail(r);
                 var cmd = CommandJson(_sim.FindLoan(loanId)!.ClientId, loanId, r.Value!.Id);
                 cmd["changes"] = new JsonObject
@@ -636,6 +670,8 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         {
             SimTransactionType.Disbursement => new JsonObject { ["id"] = 1, ["code"] = "loanTransactionType.disbursement", ["value"] = "Disbursement", ["disbursement"] = true, ["repayment"] = false },
             SimTransactionType.Accrual => new JsonObject { ["id"] = 10, ["code"] = "loanTransactionType.accrual", ["value"] = "Accrual", ["disbursement"] = false, ["repayment"] = false, ["accrual"] = true },
+            SimTransactionType.CreditBalanceRefund => new JsonObject { ["id"] = 20, ["code"] = "loanTransactionType.creditBalanceRefund", ["value"] = "Credit Balance Refund", ["disbursement"] = false, ["repayment"] = false },
+            SimTransactionType.GoodwillCredit => new JsonObject { ["id"] = 23, ["code"] = "loanTransactionType.goodwillCredit", ["value"] = "Goodwill Credit", ["disbursement"] = false, ["repayment"] = false },
             _ => new JsonObject { ["id"] = 2, ["code"] = "loanTransactionType.repayment", ["value"] = "Repayment", ["disbursement"] = false, ["repayment"] = true },
         },
         ["date"] = DateJson(t.Date),

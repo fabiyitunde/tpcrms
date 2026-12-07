@@ -47,7 +47,13 @@ public static class ServicingReconciliationRules
             // a read not finding it again proves nothing either.
             or ServicingExceptionType.FacilityBorrowerMismatch or ServicingExceptionType.FacilityProgrammeMismatch
             or ServicingExceptionType.FacilitySeasonMismatch or ServicingExceptionType.FacilityEopMismatch
-            or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch);
+            or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch)
+        // The posting checks (CRMS-LR-013) are the posting orchestrator's and its GL check's, not the read-back's: they clear
+        // only when that check finds the posting right, or a person resolves them.
+        && !IsPostingCheck(type);
+
+    public static bool IsPostingCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Posting", StringComparison.Ordinal);
 
     /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
     /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history

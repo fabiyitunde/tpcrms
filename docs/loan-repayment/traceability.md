@@ -129,7 +129,7 @@ Things a passing test here does not cover: the portal endpoints are tested throu
 | LR-006 INT-018 | the stale status and the 24-hour setting are built; no test forces a stale read; portal half not evidenced |
 | LR-006 INT-025 | re-reading gives the same events and no new projection version; no replay from stored events; portal half not evidenced |
 | LR-006 DOD-10 | with every switch off the old behaviour runs (tests pass); no before/after regression run on TEST; portal half not evidenced |
-| LR-013 FT-005 | interest shares are mirrored; no test of accrual or interest-posting rows |
+| LR-013 FT-005 | now Pass: consumed interest postings with their GL check (PostingTransactionTypeTests.FT_005_..., lr/posting) |
 | LR-016 SEC16 | FAC isolation and no internal notes pass (tests); rate limiting and write refusal are not tested; portal half not evidenced |
 | LR-016 FAC-004 | the portal read for an unbooked case is not tested; portal half not evidenced |
 | LR-016 FAC-006 | stale status built, no test forces it; portal half not evidenced |
@@ -155,6 +155,17 @@ as a never-edited version, holds a change nobody approved, changes a schedule on
 reschedule after two people approve, and serves the portal from the versions. Switches `ScheduleVersionsEnabled`
 and `IndicativePreviewMarking`, both off. The Wave A Partial rows SCOPE-4, BR-001, BR-002, BR-003 and BR-006 of
 LR-004 now pass. Not yet: the RealDb race (TEST check J) and the sandbox golden-master run (BOA's test products).
+
+### Wave B: LR-013 posting orchestrator (lr/posting)
+
+Built 2026-12-07 on `lr/posting` (7084cff2 to the register commit); design in `docs/loan-repayment/lr-013-posting.md`.
+The CRMS now sends approved postings (FT-002 to FT-004, FT-006 to FT-010) to core banking once, under an externalId
+stored first, confirms them only from the loan read back and its GL journal, never resends an unknown outcome, and
+consumes FT-001 and FT-005. The nightly run also checks the GL of every mirrored transaction (GlReconciliationEnabled),
+closing the Wave A "GL never reconciled" gap. Switches PostingOrchestratorEnabled and GlReconciliationEnabled are new
+and off. Rows changed outside LR-013: LR-012 STG-7, MC-009, MC-022, MC-023, MC-024 and DOD-08 now pass through the
+orchestrator; the Wave A partial LR-013 FT-005 passes. Not yet: the real-MySQL tests (TEST check L), BOA's mappings,
+staging UAT.
 
 ### Wave B: the LR-006 contracts and the LR-005 rows above (branch lr/contracts)
 
@@ -1167,7 +1178,7 @@ the orchestrator's own calling of it is LR-013's.
 | STG-4 | Stage 4: FC maker recommendation | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.MC_005_valid_FC_maker_review_is_submitted | 21c60b24 | Pass (test) |
 | STG-5 | Stage 5: FC checker final decision | CRMS | B | `ApprovalRequest.Decide` | ApprovalEngineTests.MC_007_valid_FC_checker_approval_is_financially_approved | 21c60b24 | Pass (test) |
 | STG-6 | Stage 6: posting readiness rechecks approvals, identities, amount, mapping, duplicates, holds | CRMS | B | `IApprovalGate.VerifyAsync`, `ClaimExecutionAsync` | ApprovalGateTests.MC_009_and_STG_6_posting_after_approvals_is_eligible_and_names_what_it_rests_on, MC_024, MC_030 | 21c60b24 | Partial: the gate rechecks every decision on the exact version, distinct signers, amount, loan, action, open reconciliation differences and one posting per approval (tests pass); source-transaction eligibility, duplicate posting in core banking and balance freshness are the orchestrator's (LR-013) |
-| STG-7 | Stage 7: the posting orchestrator executes; the engine never posts | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not done: LR-013. The engine has no posting path by construction |
+| STG-7 | Stage 7: the posting orchestrator executes; the engine never posts | CRMS | B | `FinancialPostingOrchestrator` (LR-013) | PostingOrchestratorTests.CBS_001_and_CBS_R001_..., CBS_002_and_CBS_R002_... | 21c60b24, ce4f7ac4 | Pass (test). The engine still has no posting path; the orchestrator calls the gate at submission and before every send |
 | DELEG | Acting delegation with dates, approved by a second person, expiry refused | CRMS | B | `ApprovalDelegation`, Admin > Acting Assignments | ApprovalEngineTests.SOD_006_and_DELEG_..., MC_015_expired_delegation_is_denied, DELEG_a_stand_in_is_still_bound_by_the_separate_people_rule | 21c60b24, 4552e4eb | Pass (test) |
 | EVID | Evidence fingerprinted on upload, never replaced; reviewers only | CRMS | B | `ApprovalEvidence`, `AddApprovalEvidenceHandler`, `GetApprovalEvidenceFileHandler`, `/api/approval-evidence` (signed) | ApprovalEngineTests.EVID_evidence_is_fingerprinted_on_upload_and_readable_only_by_reviewers, MC_012 | 21c60b24, 4552e4eb | Pass (test); the signed link not opened in a browser |
 | SOD-001 | Maker cannot approve own submission | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission | 21c60b24 | Pass (test) |
@@ -1188,7 +1199,7 @@ the orchestrator's own calling of it is LR-013's.
 | MC-006 | FC maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_006_FC_maker_self_approval_is_denied | 21c60b24 | Pass (test) |
 | MC-007 | Valid FC checker: financially approved | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_007_valid_FC_checker_approval_is_financially_approved | 21c60b24 | Pass (test) |
 | MC-008 | Posting before approvals blocked | CRMS | B | `IApprovalGate` (for `PostingOrchestrator`) | ApprovalGateTests.MC_008_posting_before_approvals_is_blocked | 21c60b24 | Pass (test) at the gate; the orchestrator calling it is LR-013 |
-| MC-009 | Posting after approvals eligible | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_009_and_STG_6_... | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
+| MC-009 | Posting after approvals eligible | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_009_and_STG_6_... | 21c60b24 | Pass (test) at the gate and through the orchestrator (PostingOrchestratorTests.CBS_001_..., ce4f7ac4) |
 | MC-010 | Amount changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_010_and_SOD_009_amount_changed_after_approval_voids_the_approval | 21c60b24 | Pass (test) |
 | MC-011 | Facility changed after approval voids it | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_011_facility_changed_after_approval_voids_it | 21c60b24 | Pass (test) |
 | MC-012 | Evidence replaced: reapproval | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_012_and_EVID_replaced_evidence_needs_approval_again_from_the_first_stage | 21c60b24 | Pass (test) |
@@ -1201,9 +1212,9 @@ the orchestrator's own calling of it is LR-013's.
 | MC-019 | Duplicate approval request idempotent | CRMS | B | `ApprovalEngine` (unique IdempotencyKey) | ApprovalEngineTests.MC_019_duplicate_approval_request_is_idempotent | 21c60b24 | Pass (test) |
 | MC-020 | Super Admin bypass denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied | 21c60b24 | Pass (test) |
 | MC-021 | Cross-programme access denied | Both | B | `ApprovalEngine` | ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24 | Partial: CRMS half passes; portal half not evidenced |
-| MC-022 | Reversal without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_022_reversal_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
-| MC-023 | Refund without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_023_refund_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
-| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_024_reconciliation_mismatch_holds_the_posting | 21c60b24 | Pass (test) at the gate; orchestrator is LR-013 |
+| MC-022 | Reversal without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_022_reversal_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; the orchestrator posts a reversal only on a Reversal approval (PostingTransactionTypeTests.FT_007_..., ce4f7ac4) |
+| MC-023 | Refund without approval denied | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_023_refund_without_approval_is_denied | 21c60b24 | Pass (test) at the gate; the orchestrator posts a refund only on a Refund or excess-value approval (PostingTransactionTypeTests.FT_009_..., ce4f7ac4) |
+| MC-024 | Reconciliation mismatch: posting hold | CRMS | B | `IApprovalGate` | ApprovalGateTests.MC_024_reconciliation_mismatch_holds_the_posting | 21c60b24 | Pass (test) at the gate; the orchestrator holds the send (PostingOrchestratorTests.CBS_017_..., ce4f7ac4) |
 | MC-025 | Historical approval replay: complete audit | CRMS | B | `ApprovalRequestEvent`, `GetApprovalRequestHandler` | ApprovalEngineTests.MC_025_historical_approval_replay_is_complete | 21c60b24 | Pass (test) |
 | MC-026 | Routine automated repayment: policy-based control | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.MC_026_and_ROUTINE_... | 21c60b24 | Pass (test) |
 | MC-027 | Grain repayment approval stage sequence (portal grain facts, CRMS money facts) | Both | B | `ApprovalMatrixVersion`, `ApprovalPolicyController` | ApprovalMatrixTests.MC_027_grain_offset_money_facts_go_FC_maker_then_FC_checker, A1_the_portal_reads_the_stages_from_the_one_matrix | 21c60b24, 04c2e17a | Partial: CRMS half passes; portal half not evidenced |
@@ -1217,7 +1228,7 @@ the orchestrator's own calling of it is LR-013's.
 | DOD-05 | Limits enforced | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_014_and_SOD_005_... | 21c60b24 | Pass (test) |
 | DOD-06 | Evidence immutable and auditable | CRMS | B | `ApprovalEvidence` | ApprovalEngineTests.EVID_..., MC_012 | 21c60b24 | Pass (test) |
 | DOD-07 | Material amendments void approvals | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_010, MC_011, MC_012 | 21c60b24 | Pass (test) |
-| DOD-08 | Posting cannot bypass readiness | CRMS | B | `IApprovalGate` (for `PostingOrchestrator`) | ApprovalGateTests | 21c60b24 | Partial: the gate is built and tested; the orchestrator that must call it is LR-013 |
+| DOD-08 | Posting cannot bypass readiness | CRMS | B | `IApprovalGate` (for `PostingOrchestrator`) | ApprovalGateTests | 21c60b24 | Pass (test): the orchestrator checks the gate and readiness before every send (PostingControlsTests.ORCH_B_and_DOD_03_..., ce4f7ac4) |
 | DOD-09 | Reversals and adjustments need authority | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.COVER_..._DOD_09_..., ApprovalGateTests.MC_022 | 21c60b24 | Pass (test) |
 | DOD-10 | Cross-programme isolation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24 | Pass (test) |
 | DOD-11 | Real-database concurrency tests pass | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | 21c60b24 | Built, needs TEST check: written, skipped without Docker; check H on TEST |
@@ -1235,100 +1246,108 @@ so every de-duplication is a CRMS database constraint; GL entries come from core
 rules and are read through `GET /journalentries`. The issue's rules are CBS-001 to CBS-010 and its tests
 CBS-001 to CBS-030; the rules carry an `R` here.
 
+Built on `lr/posting` (7084cff2 to the register commit); design and deliverables A to D in
+`docs/loan-repayment/lr-013-posting.md`. New switches `PostingOrchestratorEnabled` and `GlReconciliationEnabled`;
+LoanRepaymentEngineEnabled, CashRepaymentPostingEnabled, GrainRepaymentPostingEnabled, MixedRepaymentEnabled and
+FinancialReversalEnabled gate their types; all off. Test classes (tests/CRMS.Infrastructure.Tests/Posting unless
+noted): PostingOrchestratorTests (PO), PostingTransactionTypeTests (PTT), GlReadbackTests (GL),
+CoreBankingPostingContractTests (CBC), PostingControlsTests (PC), PostingStateTests (Domain.Tests, PS),
+PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST check L).
+
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| FT-001 | Principal disbursement: consume core banking's confirmation | CRMS | A | `FineractDirectService` (read back after disburse), `CreditFacility` | FineractBookingResumeTests.DisburseAnswered200_ButLoanReadsBackUndisbursed_IsNotRecordedAsDisbursed, DisburseGotNoAnswer_LoanReadsBackActive_IsRecordedAsDisbursed; CreditFacilityTests.Unconfirmed_GoesToPendingReconciliation_ThenResumesToActive | 6a9edac, 6abd33d | Pass (test) |
-| FT-002 | Cash repayment | CRMS | C | `CashRepayment`, `CollectionRoute` | CashRepaymentTests | — | Not started |
-| FT-003 | Grain debt offset | CRMS | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| FT-005 | Interest posting (core banking accrual, read back) | CRMS | A | `LoanFinancialEvent` (interest share, accrual type) | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag | 44587c2 | Partial: interest shares are mirrored; no test of accrual or interest-posting rows |
-| FT-006 | Approved charges | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| FT-007 | Repayment reversal | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| FT-008 | Financial adjustment | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| FT-009 | Refund / excess settlement | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| FT-010 | Final loan settlement | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
-| FT-CFG | Each type has an approved accounting configuration (payment type and GL account set by BOA) | BOA | B | `PostingOrchestrator` | Review | — | Not started |
-| CBS-R001 | Only the authoritative system confirms a posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-R002 | No posting before the LR-012 approval is complete | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-R003 | Facility validated | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-R004 | Borrower matches the facility's legal borrower | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-R005 | Currency validated | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-R006 | Amount within approval and eligible obligation | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-R007 | One effective posting per instruction (DB-enforced; core banking ignores Idempotency-Key) | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| CBS-R008 | Timeout becomes Unknown; no retry under a new identity | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| CBS-R009 | Not reconciled until core banking and GL both confirm | CRMS | B | `PostingOrchestrator`, `NightlyRecon` | PostingOrchestratorSimTests | — | Not started |
-| CBS-R010 | Confirmed postings never overwritten or deleted | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| SM-POST | States Draft to Reconciled plus reversal states; approval, CBS and GL statuses held separately | CRMS | B | `PostingOrchestrator` | PostingStateTests | — | Not started |
-| ORCH-A | Stage A: receive instruction | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| ORCH-B | Stage B: verify LR-012 approval reference, version, authority | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| ORCH-C | Stage C: validate facility, borrower, amount, currency, type, mapping, source, state, duplicates | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| ORCH-D | Stage D: persist instruction before submitting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| ORCH-E | Stage E: submit through the existing core banking adapter (`IFineractDirectService`) | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| ORCH-F | Stage F: resolve Confirmed / Rejected / Pending / Unknown by read-back | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| ORCH-G | Stage G: confirm GL entries | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| ORCH-H | Stage H: sync the mirror through the confirmed-event path | CRMS | B | `TxnReadback` | TxnReadbackTests | — | Not started |
-| ORCH-I | Stage I: notify the originating programme | CRMS | B | `Events` | RepaymentEventTests | — | Not started |
-| INSTR | Instruction contract fields; immutable after submission except status | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| GL-ASSESS | Establish how GL entries arise (core banking accounting rules, `/journalentries`) | CRMS | B | `Assessment` | Review | — | Not started |
-| GL-FIELDS | Per transaction: event type, mapping, debit/credit, currency, amount, dates, references, status | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| GL-BAL | Total debits = total credits; no hardcoded account numbers | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| REC4 | Four-way match: instruction, core banking transaction, GL entries, CRMS mirror | CRMS | B | `NightlyRecon`, `PostingOrchestrator` | NightlyReconTests | — | Not started |
-| EXC-POST | Exception types (missing/duplicate posting or journal, wrong party/amount/currency, unknown, delayed GL, unbalanced) with owners; no synthetic entries | CRMS | B | `NightlyRecon` | NightlyReconTests | — | Not started |
-| IDEM-POST | Unique instruction, durable key, unique CBS reference, outbox/inbox, restart, out-of-order, cross-instance protection | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| REV-POST | Reversal: original reference, reason, maker-checker, own instruction ID, CBS and GL confirmation | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| TBL-POST | Tables: instruction, attempt, confirmation, GL reconciliation, exception, audit | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| API-POST | Submit, status, CBS confirmation, GL confirmation, reconciliation, resolve unknown, reversal, exceptions, audit | CRMS | B | `PostingOrchestrator` | OpenApiDocumentTests | — | Not started |
-| PERM-POST | Permissions incl. account mappings under maker-checker; credentials secured; account details masked | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| PROG-POST | Programme rules: RH-SHF consumes outcomes only; GMP exclusive offsets; CPF structure; NAPEIFP ESP borrower | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| PT-INPUT | Portal offset instruction carries allocation ID as source ID and idempotency key | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| PT-PENDING | Portal shows confirmed only on Reconciled; other states "pending with BOA" | Both | B | `Events` | RepaymentEventTests | — | Not started |
-| PT-REFS | CRMS sends instruction ID, CBS reference, GL reference and the separate statuses | CRMS | B | `Events` | RepaymentEventTests | — | Not started |
-| PT-78FEED | Optional feed of confirmed disbursements to #78 LoanBooking (G3) | Both | B | `Lr006Rest` | FacilityEventTests | — | Not started |
-| CBS-001 | Valid posting gets core banking confirmation | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| CBS-002 | Missing approval blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-003 | Wrong facility blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-004 | Wrong borrower blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-005 | Amount over approval blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-006 | Duplicate instruction: one posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| CBS-007 | Concurrent requests: no double posting | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| CBS-008 | Timeout: Unknown with safe read-back | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| CBS-009 | Core banking rejects: no confirmed repayment | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| CBS-010 | Core banking confirms: correct event | CRMS | B | `PostingOrchestrator`, `Events` | PostingOrchestratorSimTests | — | Not started |
-| CBS-011 | Duplicate callback applied once | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| CBS-012 | Missing GL: hold | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| CBS-013 | Duplicate journal: exception | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| CBS-014 | Unbalanced journal: exception | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| CBS-015 | Wrong mapping blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-016 | Wrong currency blocked | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-017 | Amount mismatch: hold | CRMS | B | `PostingOrchestrator`, `NightlyRecon` | PostingOrchestratorSimTests | — | Not started |
-| CBS-018 | GL delayed: pending, not reconciled | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| CBS-019 | Reversal: compensating posting | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| CBS-020 | Duplicate reversal: none | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| CBS-021 | Worker restart: safe recovery | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| CBS-022 | Out-of-order callback: no stale overwrite | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-023 | Maker self-approval denied | CRMS | B | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| CBS-024 | Cross-programme access denied | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| CBS-025 | Grain: correct CBS/GL reconciliation | CRMS | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| CBS-026 | Cash: correct CBS/GL reconciliation | CRMS | C | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| CBS-027 | Mixed: no over-settlement | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| CBS-028 | Replay: same projection | CRMS | B | `Projection` | BalanceProjectionTests | — | Not started |
-| CBS-029 | Final settlement: all reconciled | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
-| CBS-030 | Audit: full trace from origin to programme | CRMS | B | `PostingOrchestrator` | PostingAuditTraceTests | — | Not started |
-| L13-UAT | Staging UAT: disbursement, cash, grain, mixed, interest, charges, duplicate, timeout, GL delay, mismatch, reversal, settlement | BOA | E | `Certification` | UAT | — | Not started |
-| PM-TRACE | ₦5m example traced origin → approvals → CBS ref → GL → mirror → programme | CRMS | B | `PostingOrchestrator` | PostingAuditTraceTests | — | Not started |
-| DOD-01 | CBS/GL architecture assessed | CRMS | B | `Assessment` | Review | — | Not started |
-| DOD-02 | Posting ownership documented | CRMS | B | `Assessment` | Review | — | Not started |
-| DOD-03 | Approvals enforced | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| DOD-04 | Duplicate posting prevented | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| DOD-05 | Unknown outcomes resolved safely | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| DOD-06 | CBS confirmation independently verified | CRMS | B | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| DOD-07 | GL entries reconcile | CRMS | B | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| DOD-08 | Mirror reflects confirmed events once | CRMS | B | `TxnReadback` | TxnReadbackRealDbTests | — | Not started |
-| DOD-09 | Reversals keep history | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-10 | Cross-programme boundaries intact | CRMS | B | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| DOD-11 | Real-database concurrency tests pass | CRMS | B | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| FT-001 | Principal disbursement: consume core banking's confirmation | CRMS | A | `FineractDirectService` (read back after disburse), `CreditFacility`; `FinancialPostingOrchestrator.ConsumeCoreBankingPostingsAsync` | FineractBookingResumeTests.DisburseAnswered200_ButLoanReadsBackUndisbursed_IsNotRecordedAsDisbursed, DisburseGotNoAnswer_LoanReadsBackActive_IsRecordedAsDisbursed; CreditFacilityTests.Unconfirmed_GoesToPendingReconciliation_ThenResumesToActive; PTT.FT_001_core_bankings_disbursement_is_consumed_once_and_its_gl_reconciled | 6a9edac, 6abd33d, ce4f7ac4 | Pass (test) |
+| FT-002 | Cash repayment | CRMS | C | `FinancialPostingOrchestrator` (repayment, cash payment type) | PTT.FT_002_and_CBS_026_a_cash_repayment_reconciles_with_core_banking_and_its_gl | ce4f7ac4, 7979bee3 | Pass (test) for the posting; cash intake and matching are LR-010 (Wave C) |
+| FT-003 | Grain debt offset | CRMS | C | `FinancialPostingOrchestrator` (repayment, GMP payment type) | PTT.FT_003_and_CBS_025_a_grain_offset_posts_with_the_gmp_payment_type_and_reconciles | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the grain allocation is LR-009 (Wave C) |
+| FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `FinancialPostingOrchestrator` (component and group, one in flight per loan, obligation re-read before each send) | PTT.FT_004_and_CBS_027_mixed_components_are_confirmed_apart_and_cannot_over_settle | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-011 reservation is Wave C |
+| FT-005 | Interest posting (core banking accrual, read back) | CRMS | A | `LoanFinancialEvent` (interest share, accrual type); consumed FT-005 instructions with their GL check | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag; PTT.FT_005_core_bankings_interest_postings_are_consumed_with_their_gl | 44587c2, ce4f7ac4 | Pass (test) |
+| FT-006 | Approved charges | CRMS | B | `FinancialPostingOrchestrator` (`loans/{id}/charges` with externalId, read back from the loan's charges) | PTT.FT_006_an_approved_charge_is_added_once_under_the_crms_reference_and_found_again, FT_006_a_charge_whose_answer_was_lost_is_found_by_its_reference_not_added_twice | ce4f7ac4, 7979bee3 | Pass (test). A charge rests on an Adjustment approval: the matrix has no charge action |
+| FT-007 | Repayment reversal | CRMS | D | `FinancialPostingOrchestrator` (undo after the CRMS's own guards), `FineractDirectService.UndoLoanTransactionAsync` | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history, FT_007_the_crms_refuses_to_undo_a_transaction_on_another_loan_or_one_already_reversed | 7084cff2, ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-014 reversal case workflow is Wave D |
+| FT-008 | Financial adjustment | CRMS | D | `FinancialPostingOrchestrator` (goodwill credit) | PTT.FT_008_an_approved_adjustment_posts_a_goodwill_credit_and_reconciles | ce4f7ac4, 7979bee3 | Pass (test) for the posting; LR-014 corrections are Wave D |
+| FT-009 | Refund / excess settlement | CRMS | C | `FinancialPostingOrchestrator` (credit balance refund, only up to core banking's overpayment) | PTT.FT_009_an_overpaid_loan_is_refunded_no_more_than_core_banking_holds_over | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the excess-value decision is LR-011 (Wave C) |
+| FT-010 | Final loan settlement | CRMS | C | `FinancialPostingOrchestrator` (exactly what is owed; reconciled with the loan closed) | PTT.FT_010_and_CBS_029_a_final_settlement_must_be_exactly_what_is_owed_and_leaves_everything_reconciled | ce4f7ac4, 7979bee3 | Pass (test) |
+| FT-CFG | Each type has an approved accounting configuration (payment type and GL account set by BOA) | BOA | B | `PostingAccountMapping` (versioned, two-person, no admin bypass), Admin > Posting Account Mappings | PS.FT_CFG_every_type_has_its_code_operation_approvals_and_switches; PS.PERM_POST_and_CBS_023_...; PO.CBS_015_... | d0203883, 7f2fa173 | Partial: built and tested; BOA must enter and approve the real payment types, charge and GL accounts on TEST |
+| CBS-R001 | Only the authoritative system confirms a posting | CRMS | B | `FinancialPostingOrchestrator.ResolveAsync` | PO.CBS_001_and_CBS_R001_...; PO.CBS_R001_a_success_answer_core_banking_cannot_show_is_never_confirmed | ce4f7ac4 | Pass (test) |
+| CBS-R002 | No posting before the LR-012 approval is complete | CRMS | B | `IApprovalGate` at submission and before every send | PO.CBS_002_and_CBS_R002_...; PC.ORCH_B_and_DOD_03_... | ce4f7ac4 | Pass (test) |
+| CBS-R003 | Facility validated | CRMS | B | `PostingReadiness` | PO.CBS_003_and_CBS_R003_... | ce4f7ac4 | Pass (test) |
+| CBS-R004 | Borrower matches the facility's legal borrower | CRMS | B | `PostingReadiness` (instruction, approval and core banking client) | PO.CBS_004_and_CBS_R004_... | ce4f7ac4 | Pass (test) |
+| CBS-R005 | Currency validated | CRMS | B | `PostingReadiness` (instruction, facility, approval, mapping, loan) | PO.CBS_016_and_CBS_R005_... | ce4f7ac4 | Pass (test) |
+| CBS-R006 | Amount within approval and eligible obligation | CRMS | B | `IApprovalGate`, `PostingReadiness.AgainstLoan` | PO.CBS_005_and_CBS_R006_...; PO.CBS_R006_a_repayment_above_what_the_loan_owes_... | ce4f7ac4 | Pass (test) |
+| CBS-R007 | One effective posting per instruction (DB-enforced; core banking ignores Idempotency-Key) | CRMS | B | unique key, source and approval indexes; externalId fixed before sending | PO.CBS_006_and_CBS_R007_...; CBC.IDEM_POST_* ; RealDb.CBS_006_and_DOD_04_... | ce4f7ac4 | Pass (test, in-memory); the real-MySQL test runs on TEST check L |
+| CBS-R008 | Timeout becomes Unknown; no retry under a new identity | CRMS | B | `FinancialPostingOrchestrator` (read-back only; retry keeps the externalId) | PO.CBS_008_and_CBS_R008_... (both) | ce4f7ac4 | Pass (test) |
+| CBS-R009 | Not reconciled until core banking and GL both confirm | CRMS | B | `FinancialPostingInstruction.Reconcile`, `GlReconciliationService` | GL.CBS_018_and_CBS_R009_...; PS.CBS_R009_... | ce4f7ac4 | Pass (test) |
+| CBS-R010 | Confirmed postings never overwritten or deleted | CRMS | B | `FinancialPostingInstruction` (forward-only), repository with no delete | PO.CBS_R010_... | d0203883 | Pass (test) |
+| SM-POST | States Draft to Reconciled plus reversal states; approval, CBS and GL statuses held separately | CRMS | B | `PostingLifecycleStage` worked out from four stored statuses | PS.SM_POST_the_issues_states_are_worked_out_from_the_separate_statuses | d0203883 | Pass (test) |
+| ORCH-A | Stage A: receive instruction | CRMS | B | `SubmitAsync`, `SubmitPostingInstructionHandler`, POST /api/crms/postings | PO.CBS_001_...; PC.PERM_POST_... | ce4f7ac4, 7b11539b | Pass (test) |
+| ORCH-B | Stage B: verify LR-012 approval reference, version, authority | CRMS | B | `IApprovalGate.VerifyAsync` (accepts only the claiming posting) | PC.ORCH_B_and_DOD_03_...; PC.ORCH_B_the_gate_accepts_the_posting_that_claimed_the_approval_and_no_other | ce4f7ac4 | Pass (test) |
+| ORCH-C | Stage C: validate facility, borrower, amount, currency, type, mapping, source, state, duplicates | CRMS | B | `PostingReadiness` | PO.CBS_003/004/005/015/016/024 | ce4f7ac4 | Pass (test) |
+| ORCH-D | Stage D: persist instruction before submitting | CRMS | B | `BeginSend` saved with the lock before the call | PO.CBS_021_... (both) | ce4f7ac4 | Pass (test); real-MySQL on TEST check L |
+| ORCH-E | Stage E: submit through the existing core banking adapter (`IFineractDirectService`) | CRMS | B | `FineractDirectService.Posting` | CBC.ORCH_E_... | 7084cff2 | Pass (test) |
+| ORCH-F | Stage F: resolve Confirmed / Rejected / Pending / Unknown by read-back | CRMS | B | `FineractPostingMapper.Classify`, `ResolveAsync` | CBC.ORCH_F_... (8 cases); PO.CBS_008, CBS_009 | 7084cff2, ce4f7ac4 | Pass (test) |
+| ORCH-G | Stage G: confirm GL entries | CRMS | B | `GlReconciliationService`, `GlJournalCheck` | GL.* | ce4f7ac4 | Pass (test) |
+| ORCH-H | Stage H: sync the mirror through the confirmed-event path | CRMS | B | `ReconcileAsync` calls `LoanServicingSync` | PO.CBS_010_...; PTT.CBS_028_... | ce4f7ac4 | Pass (test) |
+| ORCH-I | Stage I: notify the originating programme | CRMS | B | POSTING_STATUS_CHANGED (family POSTING) through `ServicingPortalEventWriter` | PTT.CBS_030_and_PM_TRACE_...; PC.PT_PENDING_... (both) | ce4f7ac4 | Pass (test) |
+| INSTR | Instruction contract fields; immutable after submission except status | CRMS | B | `FinancialPostingInstruction` | PS.INSTR_... (both) | d0203883 | Pass (test) |
+| GL-ASSESS | Establish how GL entries arise (core banking accounting rules, `/journalentries`) | CRMS | B | `Assessment` | Review: lr-013-posting.md part A | register commit | Pass (review) |
+| GL-FIELDS | Per transaction: event type, mapping, debit/credit, currency, amount, dates, references, status | CRMS | B | `GlPostingReconciliation`, mapping accounts | GL.GL_FIELDS_journal_lines_outside_the_approved_account_mapping_are_held; PTT.FT_002_... | d0203883, ce4f7ac4 | Pass (test) |
+| GL-BAL | Total debits = total credits; no hardcoded account numbers | CRMS | B | `GlJournalCheck` | GL.CBS_014_and_GL_BAL_...; GL.GL_BAL_the_check_reads_the_totals_not_core_bankings_reversed_flag | d0203883 | Pass (test) |
+| REC4 | Four-way match: instruction, core banking transaction, GL entries, CRMS mirror | CRMS | B | `ReconcileAsync`; the nightly `ServicingReconciliationJob` GL step | GL.REC4_the_nightly_run_now_checks_the_gl_of_every_mirrored_transaction_including_ones_the_crms_did_not_post; PO.CBS_001_... | ce4f7ac4 | Pass (test). Closes the Wave A "GL never reconciled" gap, behind GlReconciliationEnabled |
+| EXC-POST | Exception types (missing/duplicate posting or journal, wrong party/amount/currency, unknown, delayed GL, unbalanced) with owners; no synthetic entries | CRMS | B | 14 `ServicingExceptionType.Posting*`, `PostingExceptions` (owners Loan Operations or Financial Control); never cleared by the read-back | GL.*; PO.CBS_017, CBS_R001, CBS_008 | d0203883, ce4f7ac4 | Pass (test) |
+| IDEM-POST | Unique instruction, durable key, unique CBS reference, outbox/inbox, restart, out-of-order, cross-instance protection | CRMS | B | unique indexes, `PostingFacilityLock`, concurrency tokens, the portal outbox | PO.CBS_006/007/021/022; CBC.IDEM_POST_*; PS.IDEM_POST_...; RealDb.* | ce4f7ac4 | Pass (test, in-memory); real-MySQL tests on TEST check L |
+| REV-POST | Reversal: original reference, reason, maker-checker, own instruction ID, CBS and GL confirmation | CRMS | D | FT-007 in `FinancialPostingOrchestrator`, POST /postings/{id}/reversal | PTT.FT_007_and_CBS_019_...; PTT.CBS_020_... (both) | ce4f7ac4, 7b11539b | Partial: the reversal posting is built and tested; the LR-014 reversal case (reason codes, financial impact, compensation workflow) is Wave D |
+| TBL-POST | Tables: instruction, attempt, confirmation, GL reconciliation, exception, audit | CRMS | B | 7 new tables; the exception register reused | PO.*; PTT.CBS_030_... | ce4f7ac4 | Pass (test); the migration is the integrator's |
+| API-POST | Submit, status, CBS confirmation, GL confirmation, reconciliation, resolve unknown, reversal, exceptions, audit | CRMS | B | `PostingsController` | OpenApiDocumentTests | 7b11539b | Pass (test). Approving a reversal is the LR-012 approval of its request |
+| PERM-POST | Permissions incl. account mappings under maker-checker; credentials secured; account details masked | CRMS | B | `PostingPermissions`, `PostingAccountMapping` | PC.PERM_POST_... (both); PS.PERM_POST_and_CBS_023_... | ce4f7ac4, d0203883 | Pass (test) |
+| PROG-POST | Programme rules: RH-SHF consumes outcomes only; GMP exclusive offsets; CPF structure; NAPEIFP ESP borrower | CRMS | B | `PostingReadiness` (programme, portal source, no grain on corporate loans) | PC.PROG_POST_and_DOD_10_...; PO.CBS_024_... | ce4f7ac4 | Partial: the RH-SHF and GMP rules pass; the CPF and NAPEIFP borrower structures come with their adapters (LR-019, Wave E) |
+| PT-INPUT | Portal offset instruction carries allocation ID as source ID and idempotency key | Both | C | `PostingSourceSystem.RhshfPortal`; source unique per type | PC.PROG_POST_and_DOD_10_... | ce4f7ac4 | Partial: CRMS half passes; the portal's LR-009 offset intake is Wave C; portal half not evidenced |
+| PT-PENDING | Portal shows confirmed only on Reconciled; other states "pending with BOA" | Both | B | POSTING_STATUS_CHANGED `confirmed` only when reconciled | PC.PT_PENDING_... (both); PTT.CBS_030_... | ce4f7ac4 | Partial: CRMS half passes; portal half not evidenced |
+| PT-REFS | CRMS sends instruction ID, CBS reference, GL reference and the separate statuses | CRMS | B | `PortalPostingPayload` | PTT.CBS_030_and_PM_TRACE_... | ce4f7ac4 | Pass (test) |
+| PT-78FEED | Optional feed of confirmed disbursements to #78 LoanBooking (G3) | Both | B | FACILITY_BOOKED (Wave A) on the core-banking-confirmed disbursement, behind ServicingPortalEventsEnabled | FacilityPortalEventTests | dbc98be | Partial: the CRMS half is the existing FACILITY_BOOKED; portal half not evidenced |
+| CBS-001 | Valid posting gets core banking confirmation | CRMS | B | `FinancialPostingOrchestrator` | PO.CBS_001_and_CBS_R001_a_valid_authorised_posting_is_confirmed_by_core_banking_and_reconciled | ce4f7ac4 | Pass (test) |
+| CBS-002 | Missing approval blocked | CRMS | B | `IApprovalGate` | PO.CBS_002_and_CBS_R002_a_posting_whose_approval_is_not_complete_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-003 | Wrong facility blocked | CRMS | B | `PostingReadiness` | PO.CBS_003_and_CBS_R003_a_posting_for_the_wrong_facility_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-004 | Wrong borrower blocked | CRMS | B | `PostingReadiness` | PO.CBS_004_and_CBS_R004_a_posting_naming_another_borrower_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-005 | Amount over approval blocked | CRMS | B | `IApprovalGate`, `PostingReadiness` | PO.CBS_005_and_CBS_R006_a_posting_above_the_approved_amount_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-006 | Duplicate instruction: one posting | CRMS | B | unique source, approval and key | PO.CBS_006_and_CBS_R007_the_same_instruction_twice_gives_one_effective_posting; RealDb.CBS_006_and_DOD_04_... | ce4f7ac4 | Pass (test); real-MySQL on TEST check L |
+| CBS-007 | Concurrent requests: no double posting | CRMS | B | concurrency tokens, `PostingFacilityLock` | PO.CBS_007_concurrent_sends_of_one_instruction_do_not_double_post, CBS_007_never_two_postings_in_flight_on_one_loan; RealDb.CBS_007_* | ce4f7ac4 | Pass (test, in-memory); real-MySQL on TEST check L |
+| CBS-008 | Timeout: Unknown with safe read-back | CRMS | B | `ResolveAsync` | PO.CBS_008_and_CBS_R008_... (both); CBC.CBS_008_... | ce4f7ac4 | Pass (test) |
+| CBS-009 | Core banking rejects: no confirmed repayment | CRMS | B | `FineractPostingMapper.Classify`, `ResolveAsync` | PO.CBS_009_core_banking_rejects_the_posting_and_no_repayment_is_confirmed | ce4f7ac4 | Pass (test) |
+| CBS-010 | Core banking confirms: correct event | CRMS | B | `ReconcileAsync` (mirror) | PO.CBS_010_a_confirmed_posting_is_mirrored_once_as_the_right_financial_event | ce4f7ac4 | Pass (test) |
+| CBS-011 | Duplicate callback applied once | CRMS | B | `Confirm` is idempotent; mirror rows unique | PO.CBS_011_reading_the_same_confirmation_twice_applies_it_once | ce4f7ac4 | Pass (test) |
+| CBS-012 | Missing GL: hold | CRMS | B | `GlReconciliationService` | GL.CBS_012_a_gl_journal_still_missing_is_delayed_then_missing_and_holds_the_posting | ce4f7ac4 | Pass (test) |
+| CBS-013 | Duplicate journal: exception | CRMS | B | `GlJournalCheck` | GL.CBS_013_a_duplicated_gl_journal_is_a_reconciliation_exception | ce4f7ac4 | Pass (test) |
+| CBS-014 | Unbalanced journal: exception | CRMS | B | `GlJournalCheck` | GL.CBS_014_and_GL_BAL_an_unbalanced_gl_journal_is_a_reconciliation_exception | ce4f7ac4 | Pass (test) |
+| CBS-015 | Wrong mapping blocked | CRMS | B | `PostingReadiness` (mapping in force, version recorded) | PO.CBS_015_a_posting_with_no_approved_account_mapping_or_a_changed_one_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-016 | Wrong currency blocked | CRMS | B | `PostingReadiness` | PO.CBS_016_and_CBS_R005_a_posting_in_the_wrong_currency_is_blocked | ce4f7ac4 | Pass (test) |
+| CBS-017 | Amount mismatch: hold | CRMS | B | `ResolveAsync`, `ReconcileAsync` | PO.CBS_017_core_banking_posting_a_different_amount_holds_the_reconciliation | ce4f7ac4 | Pass (test) |
+| CBS-018 | GL delayed: pending, not reconciled | CRMS | B | `GlPostingReconciliation.Record` (grace) | GL.CBS_018_and_CBS_R009_a_late_gl_journal_is_pending_not_reconciled_until_it_appears | ce4f7ac4 | Pass (test) |
+| CBS-019 | Reversal: compensating posting | CRMS | D | FT-007 | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history | ce4f7ac4 | Pass (test) |
+| CBS-020 | Duplicate reversal: none | CRMS | D | one reversal per transaction; undo guards | PTT.CBS_020_a_duplicate_reversal_reverses_nothing_twice, CBS_020_an_undo_whose_answer_was_lost_is_never_sent_again | 7084cff2, ce4f7ac4 | Pass (test) |
+| CBS-021 | Worker restart: safe recovery | CRMS | B | `ProcessAsync` (a stale Sending is read back) | PO.CBS_021_... (both); RealDb.CBS_021_... | ce4f7ac4 | Pass (test); real-MySQL on TEST check L |
+| CBS-022 | Out-of-order callback: no stale overwrite | CRMS | B | `TakeReadBack` | PO.CBS_022_an_older_read_back_arriving_late_never_overwrites_a_newer_state | d0203883 | Pass (test) |
+| CBS-023 | Maker self-approval denied | CRMS | B | `ApprovalEngine`, `PostingAccountMapping` | PO.CBS_023_a_maker_cannot_approve_their_own_mapping_or_their_own_money_request; PS.PERM_POST_and_CBS_023_... | d0203883 | Pass (test) |
+| CBS-024 | Cross-programme access denied | CRMS | B | `PostingReadiness` | PO.CBS_024_a_posting_across_programmes_is_denied | ce4f7ac4 | Pass (test) |
+| CBS-025 | Grain: correct CBS/GL reconciliation | CRMS | C | FT-003 | PTT.FT_003_and_CBS_025_... | ce4f7ac4 | Pass (test) for the posting; grain intake Wave C |
+| CBS-026 | Cash: correct CBS/GL reconciliation | CRMS | C | FT-002 | PTT.FT_002_and_CBS_026_... | ce4f7ac4 | Pass (test) for the posting; cash intake Wave C |
+| CBS-027 | Mixed: no over-settlement | CRMS | C | FT-004 | PTT.FT_004_and_CBS_027_... | ce4f7ac4 | Pass (test) for the posting; the LR-011 reservation (Wave C) adds the same guard at intake |
+| CBS-028 | Replay: same projection | CRMS | B | `LoanServicingSync` through `ReconcileAsync` | PTT.CBS_028_reading_core_banking_again_gives_the_same_mirror_and_projection | ce4f7ac4 | Pass (test) |
+| CBS-029 | Final settlement: all reconciled | CRMS | C | FT-010 | PTT.FT_010_and_CBS_029_... | ce4f7ac4 | Pass (test) |
+| CBS-030 | Audit: full trace from origin to programme | CRMS | B | `FinancialPostingAudit`, `GetPostingDetailHandler` | PTT.CBS_030_and_PM_TRACE_a_5_million_repayment_is_traced_from_origin_to_programme | ce4f7ac4 | Pass (test) |
+| L13-UAT | Staging UAT: disbursement, cash, grain, mixed, interest, charges, duplicate, timeout, GL delay, mismatch, reversal, settlement | BOA | E | `Certification` | UAT | — | Not done: needs the migration on TEST, BOA's mappings and BOA's testers; TEST check L is the CRMS's part |
+| PM-TRACE | ₦5m example traced origin → approvals → CBS ref → GL → mirror → programme | CRMS | B | posting page, GET /api/crms/postings/{id} | PTT.CBS_030_and_PM_TRACE_... | ce4f7ac4, 7f2fa173 | Pass (test) |
+| DOD-01 | CBS/GL architecture assessed | CRMS | B | `Assessment` | Review: lr-013-posting.md part A | register commit | Pass (review) |
+| DOD-02 | Posting ownership documented | CRMS | B | `Assessment` | Review: lr-013-posting.md ownership matrix | register commit | Pass (review) |
+| DOD-03 | Approvals enforced | CRMS | B | `IApprovalGate` | PO.CBS_002_...; PC.ORCH_B_and_DOD_03_... | ce4f7ac4 | Pass (test) |
+| DOD-04 | Duplicate posting prevented | CRMS | B | unique indexes, externalId | PO.CBS_006_...; RealDb.CBS_006_and_DOD_04_... | ce4f7ac4 | Pass (test, in-memory); real-MySQL on TEST check L |
+| DOD-05 | Unknown outcomes resolved safely | CRMS | B | `ResolveAsync`, `ResolveUnknownAsNotPostedAsync` | PO.CBS_008_and_CBS_R008_... (both) | ce4f7ac4 | Pass (test) |
+| DOD-06 | CBS confirmation independently verified | CRMS | B | `ResolveAsync` | PO.CBS_R001_a_success_answer_core_banking_cannot_show_is_never_confirmed | ce4f7ac4 | Pass (test) |
+| DOD-07 | GL entries reconcile | CRMS | B | `GlReconciliationService` | GL.* | ce4f7ac4 | Pass (test) |
+| DOD-08 | Mirror reflects confirmed events once | CRMS | B | `ReconcileAsync` | PO.CBS_010_..., CBS_011_... | ce4f7ac4 | Pass (test) |
+| DOD-09 | Reversals keep history | CRMS | D | FT-007 | PTT.FT_007_and_CBS_019_... | ce4f7ac4 | Pass (test) for the posting; LR-014 workflow Wave D |
+| DOD-10 | Cross-programme boundaries intact | CRMS | B | `PostingReadiness` | PO.CBS_024_...; PC.PROG_POST_and_DOD_10_... | ce4f7ac4 | Pass (test) |
+| DOD-11 | Real-database concurrency tests pass | CRMS | B | `PostingOrchestratorRealDbTests` | RealDb.* | 7979bee3 | Partial: written; they run only with CRMS_REALDB_TESTS=1 (no Docker on this machine); TEST check L covers the same guards |
+| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not done: BOA's |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not done: BOA's; every switch stays off |
 
 ## LR-014 (#18): reversals, cancellations and exception management
 

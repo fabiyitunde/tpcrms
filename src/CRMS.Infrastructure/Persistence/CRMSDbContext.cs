@@ -259,6 +259,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<SV.ScheduleAmendmentRequest> ScheduleAmendmentRequests => Set<SV.ScheduleAmendmentRequest>();
     public DbSet<SV.ScheduleAmendmentStep> ScheduleAmendmentSteps => Set<SV.ScheduleAmendmentStep>();
 
+    // The posting orchestrator (CRMS-LR-013): instructions with their attempts, confirmations and audit (all three
+    // appended to a loaded instruction, so all three are in the flip below), the GL checks, the approved account
+    // mappings and the per-loan posting locks.
+    public DbSet<Domain.Aggregates.Posting.FinancialPostingInstruction> FinancialPostingInstructions => Set<Domain.Aggregates.Posting.FinancialPostingInstruction>();
+    public DbSet<Domain.Aggregates.Posting.FinancialPostingAttempt> FinancialPostingAttempts => Set<Domain.Aggregates.Posting.FinancialPostingAttempt>();
+    public DbSet<Domain.Aggregates.Posting.FinancialPostingConfirmation> FinancialPostingConfirmations => Set<Domain.Aggregates.Posting.FinancialPostingConfirmation>();
+    public DbSet<Domain.Aggregates.Posting.FinancialPostingAudit> FinancialPostingAudits => Set<Domain.Aggregates.Posting.FinancialPostingAudit>();
+    public DbSet<Domain.Aggregates.Posting.GlPostingReconciliation> GlPostingReconciliations => Set<Domain.Aggregates.Posting.GlPostingReconciliation>();
+    public DbSet<Domain.Aggregates.Posting.PostingAccountMapping> PostingAccountMappings => Set<Domain.Aggregates.Posting.PostingAccountMapping>();
+    public DbSet<Domain.Aggregates.Posting.PostingFacilityLock> PostingFacilityLocks => Set<Domain.Aggregates.Posting.PostingFacilityLock>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -581,6 +592,24 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             var existsInDb = await ScheduleVersionLines.AnyAsync(l => l.Id == entry.Entity.Id, cancellationToken);
             if (!existsInDb)
                 entry.State = EntityState.Added;
+        }
+
+        // A posting instruction's attempts, confirmations and audit rows are appended to a loaded instruction and
+        // never edited afterwards (CRMS-LR-013).
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Posting.FinancialPostingAttempt>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Posting.FinancialPostingConfirmation>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Posting.FinancialPostingAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
         }
 
         return await base.SaveChangesAsync(cancellationToken);

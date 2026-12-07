@@ -1,0 +1,148 @@
+@page "/admin/posting-mappings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,GMFinance,RiskManager,Auditor,SystemAdmin")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@using CRMS.Application.Posting
+@using CRMS.Domain.Aggregates.Posting
+
+<PageTitle>Posting Account Mappings - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Posting Account Mappings</h1>
+        <p class="page-subtitle">
+            For each kind of posting, the core banking payment type (or charge) the CRMS posts it with and the GL accounts core banking's
+            accounting rules should hit, which the GL check compares against. A Financial Control maker or GM Finance proposes a version;
+            a different Financial Control checker or GM Finance approves it. No role approves its own proposal. A posting records the version
+            it was approved under, and is stopped if the mapping changes before it is sent.
+        </p>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+<div class="card mb-4">
+    <div class="card-header"><h3 class="card-title" style="margin: 0;">Propose a version</h3></div>
+    <div class="card-body pm-form">
+        <label>Transaction type
+            <select class="form-control form-control-sm" @bind="type">
+                @foreach (var r in FinancialTransactionTypes.All.Where(r => !r.IsConsumed))
+                {
+                    <option value="@r.Type">@r.Code @r.Label</option>
+                }
+            </select>
+        </label>
+        <label>Programme (blank for every programme) <input class="form-control form-control-sm" @bind="programme" /></label>
+        <label>Currency <input class="form-control form-control-sm" maxlength="3" @bind="currency" /></label>
+        @if (FinancialTransactionTypes.Of(type).NeedsPaymentType)
+        {
+            <label>Core banking payment type id <input type="number" class="form-control form-control-sm" @bind="paymentTypeId" /></label>
+        }
+        @if (FinancialTransactionTypes.Of(type).Operation == CoreBankingPostingOperation.AddCharge)
+        {
+            <label>Core banking charge id <input type="number" class="form-control form-control-sm" @bind="chargeId" /></label>
+        }
+        <label>GL account core banking should debit (its GL account id; blank not to check) <input type="number" class="form-control form-control-sm" @bind="debitGl" /></label>
+        <label>GL accounts it may credit (ids, comma-separated; blank not to check) <input class="form-control form-control-sm" @bind="creditGls" /></label>
+        <label>Accounting treatment <textarea class="form-control form-control-sm" rows="2" @bind="description"></textarea></label>
+        <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="ProposeAsync">Propose</button></div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        @if (mappings.Count == 0)
+        {
+            <div class="pm-muted">No mappings yet. No posting can be raised for a type until one is approved.</div>
+        }
+        else
+        {
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Type</th><th>Programme</th><th>Version</th><th>Status</th><th>Payment type / charge</th><th>Debit GL</th><th>Credit GLs</th><th>Treatment</th><th>Proposed</th><th>Decided</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var m in mappings)
+                        {
+                            <tr>
+                                <td>@m.TransactionTypeCode</td><td>@m.Programme</td><td>v@(m.Version)</td><td>@m.Status</td>
+                                <td>@(m.CbsPaymentTypeId?.ToString() ?? m.CbsChargeId?.ToString() ?? "")</td><td>@m.DebitGlAccountId</td><td>@m.CreditGlAccountIds</td>
+                                <td>@m.Description</td>
+                                <td>@m.RequestedByName, @m.RequestedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td>@m.DecidedByName @(m.DecisionNote is { } n ? $"({n})" : "")</td>
+                                <td>
+                                    @if (m.Status == nameof(PostingAccountMappingStatus.PendingApproval))
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(m, true)">Approve</button>
+                                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => DecideAsync(m, false)">Reject</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <input class="form-control form-control-sm mt-2" style="max-width: 420px;" placeholder="Reason, when rejecting" @bind="note" />
+        }
+    </div>
+</div>
+
+<style>
+    .pm-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+    .pm-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .pm-muted { color: var(--gray-500); font-size: 13px; }
+</style>
+
+@code {
+    private IReadOnlyList<PostingAccountMappingDto> mappings = [];
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private FinancialTransactionType type = FinancialTransactionType.CashRepayment;
+    private string? programme;
+    private string currency = "NGN";
+    private long? paymentTypeId;
+    private long? chargeId;
+    private long? debitGl;
+    private string? creditGls;
+    private string? description;
+    private string? note;
+
+    protected override async Task OnInitializedAsync() => mappings = await AppService.GetPostingMappingsAsync();
+
+    private async Task ProposeAsync()
+    {
+        busy = true;
+        try
+        {
+            var credits = (creditGls ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => long.TryParse(s, out var v) ? v : 0).Where(v => v > 0).ToList();
+            var r = await AppService.ProposePostingMappingAsync(type, programme, currency, paymentTypeId, chargeId, debitGl, credits, description ?? "");
+            messageOk = r.Success;
+            message = r.Success ? "Proposed. A different person must approve it before it is used." : r.Error;
+            mappings = await AppService.GetPostingMappingsAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DecideAsync(PostingAccountMappingDto m, bool approve)
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.DecidePostingMappingAsync(m.Id, approve, note, m.RowVersion);
+            messageOk = r.Success;
+            message = r.Success ? (approve ? "Approved; it is now the mapping in force." : "Rejected.") : r.Error;
+            mappings = await AppService.GetPostingMappingsAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

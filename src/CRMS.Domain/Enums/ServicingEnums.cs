@@ -233,6 +233,38 @@ public enum ServicingExceptionType
     /// <summary>A case booked in core banking (an RH-SHF disbursement recorded as booked) has no facility record
     /// (CRMS-LR-006 L6-RECDET). Held against no facility: its reference is the case and cycle.</summary>
     FacilityMissing,
+
+    // A posting the CRMS sent, or a transaction it mirrors, against core banking and its GL (CRMS-LR-013 §10).
+    // Each is held against the instruction (subject key POST:{id}:{type}) or the core banking transaction
+    // (GL:{loan}:{txn}:{kind}). An open one holds every further posting on the loan (the approval gate's
+    // MC-024); no synthetic entry is ever made to hide it.
+    /// <summary>Core banking answered that it posted the instruction, but the loan read back does not show it.</summary>
+    PostingMissingFromCoreBanking,
+    /// <summary>Core banking's GL journal for the transaction is still missing after the longer limit.</summary>
+    PostingGlEntryMissing,
+    /// <summary>More than one core banking transaction carries the instruction's reference.</summary>
+    PostingDuplicateCbs,
+    /// <summary>The GL journal holds the transaction more than once.</summary>
+    PostingDuplicateGlJournal,
+    /// <summary>The transaction core banking holds under the reference is on another loan.</summary>
+    PostingWrongFacility,
+    /// <summary>The loan core banking posted to belongs to another client than the facility's borrower.</summary>
+    PostingWrongBorrower,
+    /// <summary>Core banking posted, or the GL journalled, a different amount from the instruction.</summary>
+    PostingAmountMismatch,
+    PostingCurrencyMismatch,
+    /// <summary>The GL journal hit accounts other than the approved account mapping names.</summary>
+    PostingInvalidAccountMapping,
+    /// <summary>Core banking's answer was lost and the read-back has not found the posting after the settle time.</summary>
+    PostingOutcomeUnknown,
+    /// <summary>Core banking holds the transaction but its GL journal has not appeared within the grace period.</summary>
+    PostingGlDelayed,
+    /// <summary>A reversal core banking confirmed does not undo what the original posted.</summary>
+    PostingReversalMismatch,
+    /// <summary>The CRMS mirror does not hold a transaction core banking confirmed.</summary>
+    PostingStaleMirror,
+    /// <summary>The GL journal's debits and credits do not balance.</summary>
+    PostingUnbalancedJournal,
 }
 
 public enum ServicingExceptionSeverity
@@ -273,6 +305,8 @@ public enum ServicingPortalEventFamily
     Schedule,
     /// <summary>The booking lifecycle and drawdowns (CRMS-LR-003 EVT-BK).</summary>
     Booking,
+    /// <summary>POSTING_STATUS_CHANGED (CRMS-LR-013 Stage I): one stream per loan for the postings the CRMS made on it.</summary>
+    Posting,
 }
 
 // ── Schedule versions (CRMS-LR-004) ──────────────────────────────────────────────────────────────

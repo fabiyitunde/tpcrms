@@ -554,3 +554,59 @@ HAVING COUNT(*) > 1;
 
 Expected: no rows from either query. In core banking, the case's reference holds one loan. Turn the
 switches back off afterwards (A asks, B approves).
+
+## L. Postings: one instruction per source and approval, one in flight per loan, never resent (CRMS-LR-013 CBS-006, CBS-007, CBS-021, IDEM-POST, DOD-04, DOD-11)
+
+Needs the Wave B posting migration applied, an approved cash account mapping (Admin > Posting Account Mappings,
+proposed by one Financial Control person and approved by another), and **Posting to core banking**
+(`PostingOrchestratorEnabled`), **Loan repayment engine** and **Cash repayment posting** turned on for RH-SHF on TEST
+by two people. Use a test loan in the TEST core banking only, and small amounts. Raise two manual-matching approvals
+for the same loan and complete them in My approvals.
+
+1. Officers A and B open the Posting queue in two browsers and both raise a posting from the first approval at the
+   same moment, with **Send now** ticked.
+2. Raise a posting from the second approval without sending it; on its page press **Send now** in both browsers at
+   once.
+3. Restart the intranet container while a posting is being sent (raise one with Send now and restart straight
+   away), then wait two minutes for the worker on the other host.
+
+```sql
+-- One instruction per source transaction and per approval.
+SELECT SourceSystem, SourceTransactionId, TransactionType, COUNT(*) AS Copies
+FROM FinancialPostingInstructions
+GROUP BY SourceSystem, SourceTransactionId, TransactionType
+HAVING COUNT(*) > 1;
+SELECT ApprovalRequestId, COUNT(*) FROM FinancialPostingInstructions
+WHERE ApprovalRequestId IS NOT NULL GROUP BY ApprovalRequestId HAVING COUNT(*) > 1;
+
+-- Never two in flight on one loan.
+SELECT FacilityId, COUNT(*) AS InFlight
+FROM FinancialPostingInstructions
+WHERE Status IN ('Sending', 'Sent', 'Unknown')
+GROUP BY FacilityId
+HAVING COUNT(*) > 1;
+
+-- One attempt per send, and what each came to.
+SELECT i.Reference, i.Status, i.AttemptCount, a.AttemptNumber, a.Outcome, a.ResponseStatus, a.ExternalReference
+FROM FinancialPostingInstructions i
+LEFT JOIN FinancialPostingAttempts a ON a.InstructionId = i.Id
+ORDER BY i.CreatedAt DESC
+LIMIT 10;
+```
+
+Expected: no rows from the first three queries. Each posting shows one attempt (the restarted one may show none and an
+audit step "Recovered"), and ends `Confirmed` with a core banking reference. In core banking (Loans > the loan >
+Transactions) each posting appears once, with its `CRMS-PI-...` external id. Then:
+
+```sql
+-- The GL check of each posting.
+SELECT i.Reference, i.GlStatus, i.ReconciliationStatus, g.GlJournalReference, g.Status, g.ActualDebit, g.ActualCredit
+FROM FinancialPostingInstructions i
+LEFT JOIN GlPostingReconciliations g ON g.InstructionId = i.Id
+ORDER BY i.CreatedAt DESC
+LIMIT 10;
+```
+
+Expected: `Matched` with debits equal to credits equal to the amount, and the posting `Reconciled`. A posting still
+`Pending` on GL after 30 minutes means TEST's core banking has no accounting rule for the product: raise it with
+Finance, do not post again.

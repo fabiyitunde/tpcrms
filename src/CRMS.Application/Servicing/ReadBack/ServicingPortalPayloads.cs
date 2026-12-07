@@ -44,7 +44,9 @@ public record ServicingPortalEnvelope(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleVersionPayload? ActiveSchedule = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalScheduleSupersededPayload? ScheduleSuperseded = null,
     /// <summary>The booking lifecycle and drawdowns (CRMS-LR-003 EVT-BK).</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBookingPayload? Booking = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBookingPayload? Booking = null,
+    /// <summary>POSTING_STATUS_CHANGED (CRMS-LR-013 Stage I).</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalPostingPayload? Posting = null);
 
 /// <summary>
 /// A booking or drawdown update (CRMS-LR-003 EVT-BK): which request, which offer, how much, where it stands, and
@@ -249,6 +251,7 @@ public static class ServicingPortalVocabulary
         ServicingPortalEventFamily.Facility => "FACILITY",
         ServicingPortalEventFamily.Schedule => "SCHEDULE",
         ServicingPortalEventFamily.Booking => "BOOKING",
+        ServicingPortalEventFamily.Posting => "POSTING",
         _ => family.ToString().ToUpperInvariant(),
     };
 
@@ -453,3 +456,32 @@ public class ServicingPortalEventWriter
         knownKeys.Add(key);
     }
 }
+
+/// <summary>
+/// A posting the CRMS made on the loan (CRMS-LR-013 Stage I, PT-PENDING, PT-REFS). The approval, core banking, GL and
+/// reconciliation statuses are sent apart; <c>confirmed</c> is true only once the posting is reconciled (core banking
+/// and its GL both confirmed it and the CRMS's record holds it). Anything else, including a posting core banking holds
+/// whose GL is still pending, is to be shown as pending with BOA. <c>sourceTransactionId</c> is what the originating
+/// programme sent (for a grain offset, the portal's allocation id).
+/// </summary>
+public record PortalPostingPayload(
+    Guid InstructionId,
+    string InstructionReference,
+    string TransactionType,
+    string TransactionTypeCode,
+    string SourceSystem,
+    string SourceTransactionId,
+    decimal Amount,
+    string Currency,
+    DateOnly ValueDate,
+    DateOnly? PostingDate,
+    string Stage,
+    string PostingStatus,
+    string ApprovalStatus,
+    string GlStatus,
+    string ReconciliationStatus,
+    bool Confirmed,
+    string? CbsReference,
+    string? GlReference,
+    string? ReversesCbsReference,
+    DateTime? ReconciledAt);

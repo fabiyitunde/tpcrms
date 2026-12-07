@@ -174,7 +174,87 @@ public interface IFineractDirectService
     /// </summary>
     Task<Result<FineractTrancheResult>> DisburseTrancheAsync(FineractTrancheRequest request, CancellationToken ct = default) =>
         Task.FromResult(Result.Failure<FineractTrancheResult>("Drawdowns are not available from this core banking connection."));
+    // ── Postings (CRMS-LR-013). Only the posting orchestrator calls these, after two people approved the money
+    // action and the approval was re-checked. Each answer is classified, never thrown: Committed, Rejected (nothing
+    // applied), or Unknown (it may have been applied; read the loan back, never send again under a new reference).
+    // The defaults send nothing and answer Blocked, for stand-ins without core banking.
+
+    /// <summary>POST /loans/{id}/transactions?command=repayment|goodwillCredit|creditBalanceRefund with the CRMS's externalId.</summary>
+    Task<FineractWriteResult> PostLoanTransactionAsync(FineractLoanTransactionRequest request, CancellationToken ct = default) =>
+        Task.FromResult(FineractWriteResult.NotAvailable("Posting is not available from this core banking connection."));
+
+    /// <summary>
+    /// POST /loans/{loanId}/transactions/{transactionId}?command=undo. Core banking checks neither that the transaction
+    /// belongs to the loan nor that it is not already reversed, so the CRMS reads the loan first and refuses either.
+    /// </summary>
+    Task<FineractWriteResult> UndoLoanTransactionAsync(long loanId, long transactionId, DateOnly transactionDate, string? note,
+        CancellationToken ct = default) =>
+        Task.FromResult(FineractWriteResult.NotAvailable("Reversal is not available from this core banking connection."));
+
+    /// <summary>POST /loans/{id}/charges with core banking's charge id and the CRMS's externalId.</summary>
+    Task<FineractWriteResult> AddLoanChargeAsync(FineractLoanChargeRequest request, CancellationToken ct = default) =>
+        Task.FromResult(FineractWriteResult.NotAvailable("Charges are not available from this core banking connection."));
+
+    /// <summary>GET /loans/{id}/charges: the charges on the loan with their externalIds, the only way back to one.</summary>
+    Task<Result<IReadOnlyList<FineractLoanCharge>>> GetLoanChargesAsync(long loanId, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<IReadOnlyList<FineractLoanCharge>>("Loan charges are not available from this core banking connection."));
 }
+
+/// <summary>How core banking answered a posting.</summary>
+public enum FineractWriteOutcome
+{
+    /// <summary>Success, naming the resource it created.</summary>
+    Committed,
+    /// <summary>Success, but core banking parked it for a second user to approve there: nothing applied yet.</summary>
+    AwaitingCoreBankingApproval,
+    /// <summary>A validation or business-rule refusal: nothing was applied.</summary>
+    Rejected,
+    /// <summary>No answer, a server error, or core banking's generic data-integrity error (which is also how a
+    /// duplicate externalId is refused): it may or may not have been applied.</summary>
+    Unknown,
+    /// <summary>The CRMS did not send it (its own guard, or no posting on this connection).</summary>
+    Blocked,
+    /// <summary>The CRMS did not send it because the loan already shows the effect (an undo already applied).</summary>
+    AlreadyApplied,
+}
+
+/// <summary>One posting call and its answer, kept on the attempt row. <see cref="RequestBody"/> carries no credentials.</summary>
+public sealed record FineractWriteResult(
+    FineractWriteOutcome Outcome,
+    long? ResourceId,
+    int? HttpStatus,
+    string? RequestBody,
+    string? ResponseBody,
+    string? Error,
+    DateTime StartedAtUtc,
+    DateTime CompletedAtUtc,
+    string Operation = "")
+{
+    public static FineractWriteResult NotAvailable(string error) =>
+        new(FineractWriteOutcome.Blocked, null, null, null, null, error, DateTime.UtcNow, DateTime.UtcNow);
+}
+
+/// <summary>A loan transaction the CRMS posts. <paramref name="Command"/> is repayment, goodwillCredit or creditBalanceRefund.</summary>
+public sealed record FineractLoanTransactionRequest(
+    long LoanId,
+    string Command,
+    DateOnly TransactionDate,
+    decimal Amount,
+    string ExternalId,
+    long? PaymentTypeId,
+    string? Note,
+    string? IdempotencyKey = null);
+
+public sealed record FineractLoanChargeRequest(
+    long LoanId,
+    long ChargeId,
+    decimal Amount,
+    DateOnly DueDate,
+    string ExternalId,
+    string? IdempotencyKey = null);
+
+/// <summary>A charge on a loan as core banking holds it.</summary>
+public sealed record FineractLoanCharge(long Id, long ChargeId, string? Name, decimal Amount, DateOnly? DueDate, string? ExternalId, string? CurrencyCode);
 
 /// <summary>Criteria for <see cref="IFineractDirectService.FindClientsAsync"/>; null ones are not sent.</summary>
 public record FineractClientSearch(
