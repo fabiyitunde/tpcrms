@@ -1019,13 +1019,19 @@ public class RhshfCreditProfile : AggregateRoot
     /// re-entry (every other path out of Ratification sets InternalStage away from Ratification).</summary>
     public Result Ratify(
         Guid finalApproverId, RhshfRatificationOutcome outcome, decimal? approvedAmount, string? notes,
-        RhshfProfilingStage? returnToStage, IReadOnlyCollection<Guid> excludedActorIds, string? reasonCode = null)
+        RhshfProfilingStage? returnToStage, IReadOnlyCollection<Guid> excludedActorIds, string? reasonCode = null,
+        bool offerMayBeBelowEop = false)
     {
         if (Status != RhshfCaseStatus.UnderReview || InternalStage != RhshfInternalStage.Ratification)
             return Result.Failure("Case is not at the ratification stage.");
         if (excludedActorIds.Contains(finalApproverId))
             return Result.Failure("The Final Approver must be a different person from this cycle's appraiser, risk officer, and approving committee members.");
-        if (outcome == RhshfRatificationOutcome.Ratified && approvedAmount != TotalEopValue)
+        // CRMS-LR-003 BK-01 (switch RhshfOfferBelowEop): the offer, not the EOP, is the credit authority, so it may be
+        // less than the EOP total, never more and never nothing.
+        if (outcome == RhshfRatificationOutcome.Ratified && offerMayBeBelowEop
+            && (approvedAmount is not > 0 || approvedAmount > TotalEopValue || decimal.Round(approvedAmount.Value, 2) != approvedAmount))
+            return Result.Failure("The approved amount must be more than zero and no more than the total EOP value.");
+        if (outcome == RhshfRatificationOutcome.Ratified && !offerMayBeBelowEop && approvedAmount != TotalEopValue)
             return Result.Failure("Approved amount must equal the total EOP value exactly — no partial approval in v1.");
 
         _ratifications.Add(new RhshfRatification(Id, CurrentCycleNumber, finalApproverId, outcome, approvedAmount, notes));

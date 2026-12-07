@@ -34,7 +34,16 @@
                 <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--gray-200);">
                     <div style="color: var(--gray-600); font-size: 0.78rem;">Facility to ratify</div>
                     <div style="font-size: 1.35rem; font-weight: 700; color: var(--primary, #14532d);">@Currency @TotalEopValue.ToString("N2")</div>
-                    <div style="color: var(--gray-500); font-size: 0.74rem;">Must equal the total EOP value exactly — RH-SHF has no partial approval.</div>
+                    @if (OfferMayBeBelowEop && Intent == "Ratified")
+                    {
+                        <div style="color: var(--gray-500); font-size: 0.74rem;">The offer is the credit authority: it may be below the EOP total, never above it.</div>
+                        <label style="display: block; margin-top: 6px; font-size: 0.78rem; color: var(--gray-600);">Amount to approve (@Currency)</label>
+                        <input type="number" step="0.01" min="0.01" max="@TotalEopValue" class="form-control" @bind="approvedAmount" style="max-width: 220px;" />
+                    }
+                    else
+                    {
+                        <div style="color: var(--gray-500); font-size: 0.74rem;">Must equal the total EOP value exactly — RH-SHF has no partial approval.</div>
+                    }
                 </div>
             </div>
 
@@ -177,6 +186,12 @@
 @code {
     [Parameter, EditorRequired] public string Intent { get; set; } = "Ratified";
     [Parameter] public decimal TotalEopValue { get; set; }
+    /// <summary>CRMS-LR-003 BK-01 (switch RhshfOfferBelowEop): the approved amount may be set below the EOP total.</summary>
+    [Parameter] public bool OfferMayBeBelowEop { get; set; }
+    private decimal? approvedAmount;
+    private decimal AmountToRatify => OfferMayBeBelowEop && approvedAmount is > 0 ? approvedAmount.Value : TotalEopValue;
+
+    protected override void OnParametersSet() => approvedAmount ??= TotalEopValue;
     [Parameter] public string Currency { get; set; } = "NGN";
 
     // Context for the decision. All of it is already loaded by the Detail page, so showing it here
@@ -227,7 +242,7 @@
     private RhshfReasonCodeType? ReasonType => Intent switch { "ReturnToFac" => RhshfReasonCodeType.Correction, "Declined" => RhshfReasonCodeType.Decline, _ => null };
     private bool RequiresNotes => Intent != "Ratified";
     private string Title => Intent switch { "ReturnToFac" => "Return to FAC", "Declined" => "Decline Ratification", _ => "Ratify Case" };
-    private string ConfirmLabel => Intent switch { "ReturnToFac" => "Return to FAC", "Declined" => "Confirm Decline", _ => $"Ratify ({Currency} {TotalEopValue:N2})" };
+    private string ConfirmLabel => Intent switch { "ReturnToFac" => "Return to FAC", "Declined" => "Confirm Decline", _ => $"Ratify ({Currency} {AmountToRatify:N2})" };
     private string ConfirmButtonClass => Intent switch { "Declined" => "btn-danger", "ReturnToFac" => "btn-warning", _ => "btn-success" };
 
     private async Task Confirm()
@@ -240,6 +255,11 @@
         if (ReasonType is not null && reasonCode is null)
         {
             clientError = "Pick a reason.";
+            return;
+        }
+        if (Intent == "Ratified" && OfferMayBeBelowEop && (approvedAmount is not > 0 || approvedAmount > TotalEopValue))
+        {
+            clientError = "The amount to approve must be more than zero and no more than the total EOP value.";
             return;
         }
         var needsOverride = Intent == "Ratified" && OfferGaps.Count > 0;
@@ -257,7 +277,7 @@
         var outcome = Enum.Parse<RhshfRatificationOutcome>(Intent);
         await OnConfirm.InvokeAsync((
             outcome,
-            outcome == RhshfRatificationOutcome.Ratified ? TotalEopValue : null,
+            outcome == RhshfRatificationOutcome.Ratified ? AmountToRatify : null,
             string.IsNullOrWhiteSpace(notes) ? null : notes,
             Intent == "ReturnToFac" ? returnToStage : null,
             needsOverride ? overrideReason.Trim() : null,

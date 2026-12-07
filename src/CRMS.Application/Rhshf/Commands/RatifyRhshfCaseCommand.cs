@@ -1,6 +1,7 @@
 using CRMS.Application.Common;
 using CRMS.Application.Rhshf.Interfaces;
 using CRMS.Application.Rhshf.Services;
+using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
@@ -38,6 +39,7 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
     private readonly IRhshfReasonCodeRepository? _reasonCodes;
     private readonly IRhshfCollateralRepository? _collateral;
     private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
+    private readonly IFinancialSwitches? _switches;
 
     public RatifyRhshfCaseHandler(
         IRhshfCreditProfileRepository repo,
@@ -50,10 +52,12 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
         IUnitOfWork uow,
         IRhshfReasonCodeRepository? reasonCodes = null,
         IRhshfCollateralRepository? collateral = null,
-        ProductCatalog.Versions.IProductVersionGate? productGate = null)
+        ProductCatalog.Versions.IProductVersionGate? productGate = null,
+        IFinancialSwitches? switches = null)
     {
         _collateral = collateral;
         _productGate = productGate;
+        _switches = switches;
         _reasonCodes = reasonCodes;
         _repo = repo;
         _committeeRepo = committeeRepo;
@@ -120,7 +124,10 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
                 return ApplicationResult.Failure(productGate.Refusal!);
         }
 
-        var result = profile.Ratify(request.FinalApproverId, request.Outcome, request.ApprovedAmount, request.Notes, request.ReturnToStage, excludedActorIds, reasonCode);
+        // CRMS-LR-003 BK-01: with RhshfOfferBelowEop on, the offer may be approved below the EOP total.
+        var belowEop = await _switches.SwitchedOnAsync(Domain.Aggregates.Servicing.FinancialSwitchNames.RhshfOfferBelowEop, ct);
+        var result = profile.Ratify(request.FinalApproverId, request.Outcome, request.ApprovedAmount, request.Notes, request.ReturnToStage, excludedActorIds, reasonCode,
+            offerMayBeBelowEop: belowEop);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 
