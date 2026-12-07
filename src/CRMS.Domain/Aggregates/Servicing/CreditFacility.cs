@@ -259,7 +259,10 @@ public class CreditFacility : AggregateRoot
         {
             CbsLoanId = loanId;
             BookingDate ??= BankDate(at);
-            BookedPrincipal ??= details.Principal ?? ApprovedAmount;
+            // A loan approved for its limit and not drawn (BD-04) owes nothing yet (BD-01): booked principal waits for
+            // the first confirmed drawdown.
+            if (!details.ApprovedLimitOnly)
+                BookedPrincipal ??= details.Principal ?? ApprovedAmount;
         }
         if (!string.IsNullOrWhiteSpace(details.CbsLoanAccountNumber))
             CbsLoanAccountNumber = details.CbsLoanAccountNumber;
@@ -480,7 +483,8 @@ public record FacilityBookingAttemptDetails(
     string? ErrorText = null,
     FacilityExposureResult? Exposure = null,
     DateTime? AttemptedAt = null,
-    DateOnly? DisbursedOn = null);
+    DateOnly? DisbursedOn = null,
+    bool ApprovedLimitOnly = false);
 
 /// <summary>
 /// What the party-exposure lookup found for the borrower just before booking (FR-015). Recorded, never

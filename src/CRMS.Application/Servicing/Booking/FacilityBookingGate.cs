@@ -108,8 +108,13 @@ public class FacilityBookingGate : IFacilityBookingGate
             return FacilityBookingGateResult.Refuse(
                 $"Only a {BookingRoles.MakerRole(request.Track)} can book a {BookingRoles.TrackLabel(request.Track)} loan. Nothing has been sent to Core Banking.");
 
+        // Core banking already holds this loan disbursed and the facility records it (settled by reading it back):
+        // the path only records it on the case, resuming the same loan by its reference. Nothing new is booked.
+        if (facility is { IsLive: true })
+            return FacilityBookingGateResult.Allow;
+
         // BI-08: no booking without an approved request.
-        var booking = facility is null ? null : await _requests.GetOpenForFacilityAsync(facility.Id, ct);
+        var booking =facility is null ? null : await _requests.GetOpenForFacilityAsync(facility.Id, ct);
         if (facility is null || booking is null || !booking.MayBook || booking.ApprovalRequestId is not { } approvalId)
             return FacilityBookingGateResult.Refuse(
                 booking is { Status: FacilityBookingRequestStatus.AwaitingApproval }

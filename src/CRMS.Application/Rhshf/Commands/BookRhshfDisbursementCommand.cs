@@ -194,7 +194,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             if (_facilities is not null && _origin is not null)
                 await _facilities.RecordAsync(_origin, FacilityBookingAttemptFactory.FromBooking(
                     booking, profile.ApprovedAmount.Value, request.DisbursementOfficerId, _exposure,
-                    errorText: "Approved for the limit in Core Banking; drawn in parts."), ct);
+                    errorText: "Approved for the limit in Core Banking; drawn in parts.") with { ApprovedLimitOnly = true }, ct);
             return ApplicationResult.Success();
         }
 

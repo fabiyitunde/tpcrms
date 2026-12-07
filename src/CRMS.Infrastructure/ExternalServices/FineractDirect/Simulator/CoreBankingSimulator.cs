@@ -99,7 +99,8 @@ public sealed class CoreBankingSimulator
         lock (_gate) _timeoutsAfterCommit[operation] = _timeoutsAfterCommit.GetValueOrDefault(operation) + times;
     }
 
-    /// <summary>The next call of <paramref name="operation"/> is refused, with nothing committed.</summary>
+    /// <summary>The next call of <paramref name="operation"/> is refused, with nothing committed. Besides the writes,
+    /// "read" (GET loans/{id}) and "lookup" (GET loans?externalId=) can be refused, as when core banking is down.</summary>
     public void RejectNext(string operation, HttpStatusCode status, string message)
     {
         lock (_gate)
@@ -107,6 +108,16 @@ public sealed class CoreBankingSimulator
             if (!_rejections.TryGetValue(operation, out var queue))
                 _rejections[operation] = queue = new Queue<(HttpStatusCode, string)>();
             queue.Enqueue((status, message));
+        }
+    }
+
+    /// <summary>Forgets every timeout and refusal still queued: core banking is reachable again.</summary>
+    public void ClearFaults()
+    {
+        lock (_gate)
+        {
+            _timeoutsAfterCommit.Clear();
+            _rejections.Clear();
         }
     }
 
