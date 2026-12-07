@@ -219,8 +219,10 @@ public class ApproveScheduleAmendmentHandler : IRequestHandler<ApproveScheduleAm
             request.IpAddress, newValues: new { amendment.Kind, amendment.ApprovalReference, request.Note }, ct: ct);
 
         var outcome = await _executor.ExecuteAsync(amendment, ct);
+        // The executor may have re-read the request after a lost race; answer with it as it now stands.
+        var latest = await _versions.GetAmendmentAsync(amendment.Id, ct) ?? amendment;
         return outcome.IsSuccess
-            ? ApplicationResult<ScheduleAmendmentDto>.Success(ScheduleAmendmentDto.From(amendment))
+            ? ApplicationResult<ScheduleAmendmentDto>.Success(ScheduleAmendmentDto.From(latest))
             : ApplicationResult<ScheduleAmendmentDto>.Failure($"Approved, but not yet applied: {outcome.Error}");
     }
 }
@@ -310,9 +312,12 @@ public class RetryScheduleAmendmentHandler : IRequestHandler<RetryScheduleAmendm
         if (!roles.Allowed && !ScheduleAmendmentRoles.CanDecide(roles.Roles))
             return ApplicationResult<ScheduleAmendmentDto>.Failure(roles.Refusal!);
 
+        // A send already claimed and not yet answered is refused by the executor until its settle time has
+        // passed, and is then looked up in core banking by the CRMS reference before anything is sent again.
         var outcome = await _executor.ExecuteAsync(amendment, ct);
+        var latest = await _versions.GetAmendmentAsync(amendment.Id, ct) ?? amendment;
         return outcome.IsSuccess
-            ? ApplicationResult<ScheduleAmendmentDto>.Success(ScheduleAmendmentDto.From(amendment))
+            ? ApplicationResult<ScheduleAmendmentDto>.Success(ScheduleAmendmentDto.From(latest))
             : ApplicationResult<ScheduleAmendmentDto>.Failure(outcome.Error);
     }
 }
@@ -379,18 +384,41 @@ public class ScheduleAmendmentExecutor
         // 1. Make sure core banking holds the request exactly once.
         if (amendment.CbsRescheduleRequestId is null)
         {
+            // A send someone already started, with no answer recorded, may still be on its way: never send again
+            // while it could be. Once the settle time has passed it is treated as a lost answer and looked up.
+            if (amendment.SendInFlightSince is { } claimedAt)
+            {
+                if (now - claimedAt < TimeSpan.FromMinutes(Math.Max(0, _settings.RescheduleSendSettleMinutes)))
+                    return Result.Failure("This change is being sent to core banking right now. Wait a few minutes and reload; it is never sent twice.");
+                amendment.RecordOutcomeUnknown($"Sent to core banking at {claimedAt:yyyy-MM-dd HH:mm} UTC with no answer recorded.", now);
+                if (!await _versions.TrySaveAsync(ct))
+                    return Result.Failure(LostRace);
+            }
             if (amendment.Status == ScheduleAmendmentStatus.OutcomeUnknown)
             {
                 var found = await FindInCoreBankingAsync(amendment, loanId, ct);
                 if (found.IsFailure)
                     return await SaveAnd(Result.Failure($"Core banking could not be asked whether it holds the request: {found.Error}"), ct);
                 if (found.Value is { } existing)
+                {
+                    var id = amendment.Id;
                     amendment.RecordCreatedInCoreBanking(existing.Id, now);
+                    if (!await _versions.TrySaveAsync(ct))
+                    {
+                        var reconciled = await ReconcileCreatedAsync(id, existing.Id, ct);
+                        if (reconciled.IsFailure)
+                            return reconciled;
+                        amendment = reconciled.Value;
+                    }
+                }
             }
             if (amendment.CbsRescheduleRequestId is null)
             {
+                // The claim is saved before core banking is called. If it cannot be saved, someone else changed
+                // or claimed the request at the same moment, and only they may send it.
                 amendment.RecordSent(now);
-                await _versions.TrySaveAsync(ct);
+                if (!await _versions.TrySaveAsync(ct))
+                    return Result.Failure(LostRace);
                 var created = await _cbs.CreateRescheduleRequestAsync(new FineractRescheduleRequest(
                     loanId, amendment.RescheduleFromDate!.Value, today, _settings.RescheduleReasonCodeId, amendment.CoreBankingComment,
                     amendment.GraceOnPrincipal, amendment.GraceOnInterest, amendment.ExtraTerms, amendment.NewInterestRate,
@@ -403,8 +431,17 @@ public class ScheduleAmendmentExecutor
                         amendment.RecordFailed(created.Error, _clock());
                     return await SaveAnd(Result.Failure(created.Error), ct);
                 }
+                var amendmentId = amendment.Id;
                 amendment.RecordCreatedInCoreBanking(created.Value, _clock());
-                await _versions.TrySaveAsync(ct);
+                if (!await _versions.TrySaveAsync(ct))
+                {
+                    // Core banking holds the request but the CRMS could not write that down. Read the request
+                    // again and record it there; never send it a second time.
+                    var reconciled = await ReconcileCreatedAsync(amendmentId, created.Value, ct);
+                    if (reconciled.IsFailure)
+                        return reconciled;
+                    amendment = reconciled.Value;
+                }
             }
         }
 
@@ -444,6 +481,40 @@ public class ScheduleAmendmentExecutor
         return amendment.Status == ScheduleAmendmentStatus.Applied
             ? Result.Success()
             : Result.Failure(captured.Version?.HeldReason ?? captured.Error ?? "Core banking's new schedule was not recorded.");
+    }
+
+    private const string LostRace =
+        "Someone else changed or started sending this schedule change at the same moment, so nothing was sent from here. Reload to see it as it is now.";
+
+    /// <summary>
+    /// Core banking created request <paramref name="cbsRequestId"/> but the CRMS's record of it could not be
+    /// saved (another writer changed the amendment first). Reads the amendment again and records the request
+    /// there. Nothing is ever sent to core banking from here.
+    /// </summary>
+    private async Task<Result<ScheduleAmendmentRequest>> ReconcileCreatedAsync(Guid amendmentId, long cbsRequestId, CancellationToken ct)
+    {
+        _logger.LogWarning("Core banking holds reschedule request {CbsRequestId} for amendment {AmendmentId}, but recording it lost a race; re-reading.",
+            cbsRequestId, amendmentId);
+        var fresh = await _versions.GetAmendmentAsync(amendmentId, ct);
+        var held = $"Core banking holds reschedule request {cbsRequestId} for this change";
+        if (fresh is null)
+            return Result.Failure<ScheduleAmendmentRequest>($"{held}, but the change could not be read again. Reload; it will not be sent twice.");
+        if (fresh.CbsRescheduleRequestId == cbsRequestId)
+            return Result.Success(fresh);
+        if (fresh.CbsRescheduleRequestId is { } other)
+        {
+            _logger.LogError("Amendment {Reference} has two core banking reschedule requests: {Recorded} recorded and {Created} created.",
+                fresh.Reference, other, cbsRequestId);
+            return Result.Failure<ScheduleAmendmentRequest>(
+                $"{held}, but the CRMS already records request {other}. Check both in core banking before going further.");
+        }
+        if (!fresh.AwaitsReadBack)
+            return Result.Failure<ScheduleAmendmentRequest>($"{held}, but the CRMS now shows the change as {fresh.Status}. Check it in core banking.");
+        fresh.RecordCreatedInCoreBanking(cbsRequestId, _clock());
+        if (!await _versions.TrySaveAsync(ct))
+            return Result.Failure<ScheduleAmendmentRequest>(
+                $"{held}, but the CRMS could not record it yet. A retry finds it by its reference and never sends it again.");
+        return Result.Success(fresh);
     }
 
     private async Task<Result<FineractRescheduleRequestState?>> FindInCoreBankingAsync(ScheduleAmendmentRequest amendment, long loanId, CancellationToken ct)

@@ -33,6 +33,12 @@ public class ServicingReadBackSettings
     /// bank names the code value, the amendment fails with core banking's own message and nothing changes.</summary>
     public long RescheduleReasonCodeId { get; set; } = 1;
 
+    /// <summary>How long a schedule amendment the CRMS has started sending to core banking, with no answer
+    /// recorded, is left alone before a retry may treat its answer as lost. Until then a retry is refused, so a
+    /// request still on its way is never sent twice; after it, the retry looks the request up in core banking by
+    /// the CRMS reference before it sends anything.</summary>
+    public int RescheduleSendSettleMinutes { get; set; } = 10;
+
     /// <summary>The least time between two reads of one loan the RH-SHF portal can ask for (RequestAuthoritativeRefresh,
     /// CRMS-LR-006 L6-OP11). A request sooner is answered with the last read and when the next is possible.</summary>
     public int PortalRefreshMinIntervalMinutes { get; set; } = 15;

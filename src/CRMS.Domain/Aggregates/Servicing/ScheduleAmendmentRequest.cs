@@ -90,6 +90,16 @@ public class ScheduleAmendmentRequest : AggregateRoot
     public bool AwaitsReadBack => Status is ScheduleAmendmentStatus.Approved or ScheduleAmendmentStatus.CreatedInCoreBanking
         or ScheduleAmendmentStatus.OutcomeUnknown;
 
+    /// <summary>
+    /// When the CRMS claimed the send to core banking for an approved request that has no answer recorded yet
+    /// (no core banking request id, no refusal, no lost answer). While this is set the request may be on its way
+    /// to core banking, so nothing may send it again; once the settle time has passed with still no answer, the
+    /// request is treated as one whose answer was lost, and looked up in core banking by its reference first.
+    /// </summary>
+    public DateTime? SendInFlightSince => Status == ScheduleAmendmentStatus.Approved && CbsRescheduleRequestId is null
+        ? _steps.Where(s => s.Action == ScheduleAmendmentAction.SentToCoreBanking).Select(s => (DateTime?)s.OccurredAt).LastOrDefault()
+        : null;
+
     public static Result<ScheduleAmendmentRequest> Request(
         CreditFacility facility, ScheduleVersion? active, ScheduleAmendmentKind kind, ScheduleAmendmentTerms terms,
         string reason, string approvalReference, Guid userId, string userName, IEnumerable<string> roles, DateTime now)

@@ -102,6 +102,7 @@ public class ScheduleAmendmentRequestConfiguration : IEntityTypeConfiguration<Sc
         builder.Ignore(x => x.DomainEvents);
         builder.Ignore(x => x.IsOpen);
         builder.Ignore(x => x.AwaitsReadBack);
+        builder.Ignore(x => x.SendInFlightSince);
         builder.Ignore(x => x.CoreBankingComment);
     }
 }
