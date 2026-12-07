@@ -85,6 +85,7 @@ public class ServicingPolicyVersionTests
             "CapBasis", "BackdatingAllowed", "ReservationPriority", "RhshfDebitWindow", "RhshfDebitWindowHours", "ExcessGrain", "BalanceFreshnessHours",
             "ArrearsBuckets", "ParThresholds", "UnknownOutcomeResolution", "ReversedGrainReallocation", "ExceptionRegister",
             "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate", "ReservationStaleHours",
+            "GrainPendingAlertHours",
             "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",
             "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker",
         ];

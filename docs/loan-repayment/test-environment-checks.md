@@ -1061,6 +1061,51 @@ and the GMP offset payment type (if it shows the cash payment type, the FT-004 m
 the LR-011 open item); the excess case held with no `PostingInstructionId`. In core banking the loan shows one repayment
 per allocation, under its `CRMS-PI-...` external id.
 
+## GMP. GMP allocation intake: one claim per tonne, an offset only through two people and core banking (LR-007 CL-B, CL-D, CL-E, EX-003, EX-005, EX-008, EX-010, WF-E, WF-F, WF-G, OFFSET-CAP, GMP-002 to GMP-025, DOD-03, DOD-08, DOD-10, DOD-11)
+
+Needs `GrainRepaymentPostingEnabled` and `ServicingPortalEventsEnabled` on for RH-SHF, `PostingOrchestratorEnabled` and
+`ApprovalEngineEnabled` on, an approved Grain offset (FT-003) account mapping with BOA Finance's TEST "GMP offset" payment
+type, and the LR-007 tables migrated. `MixedRepaymentEnabled` may stay off: grain uses the same per-loan ledger under its
+own switch. Use a TEST loan with L left to pay.
+
+1. With the portal key, `POST /v1/grain-allocations` a DEBT_OFFSET of 10 MT from a 30 MT batch, revision 1. Send it
+   again unchanged, then revision 1 with 11 MT. Expected: ACCEPTED/RESERVED; the repeat answers the same
+   (`replayed: true`); the changed revision 1 is 409. One reservation in `RepaymentReservations` under the allocation id.
+2. Send an ORDINARY_SALE of 20 MT of the same batch, then a DEBT_OFFSET of 1 MT more. Expected: the sale ACCEPTED,
+   the offset REJECTED `OVER_ALLOCATED`; `GrainQuantityLedgers` shows 10 MT offset, 20 MT cash, 0 unallocated.
+3. Send a DEBT_OFFSET from another batch naming the same e-WR. Expected: REJECTED `RECEIPT_REUSED`.
+4. Send an offset worth more than L from a new batch. Expected: cut to whole kilograms, `heldQuantityMt` > 0,
+   `maximumAmount` = what core banking said was owed less what is reserved; an excess case held by policy.
+5. Staff (DisbursementOfficer): **Grain intake**, open the first allocation, **Send for approval**. FCM recommends, FCC
+   approves. Within five minutes the grain worker raises the FT-003 posting and the posting worker sends it. Expected:
+   one repayment in core banking with the GMP offset payment type and the `CRMS-PI-...` external id; the allocation
+   Posted then Reconciled; REPAYMENT_RECEIVED earlier, REPAYMENT_CONFIRMED only now.
+6. Send revision 2 of that allocation as CANCELLED. Expected: REVERSAL_REQUESTED and a GmpReversalPending exception.
+   **Raise the reversal**; four people approve it. Expected: core banking undoes the repayment once; the allocation is
+   Reversed and its 10 MT held, not unallocated.
+7. Run the nightly reconciliation. Expected: no GMP exception is cleared by it.
+8. On two hosts at once, send a sale and an offset for the last tonnes of one batch. Expected: one is ACCEPTED, the other
+   REJECTED `OVER_ALLOCATED` or answered 503 and then refused on a resend; the ledger never claims more than accepted.
+
+```sql
+-- One allocation per portal id and one message per revision.
+SELECT PortalAllocationId, COUNT(*) FROM GrainAllocations GROUP BY PortalAllocationId HAVING COUNT(*) > 1;
+SELECT GrainAllocationId, Revision, COUNT(*) FROM GrainAllocationMessages GROUP BY GrainAllocationId, Revision HAVING COUNT(*) > 1;
+-- The quantity invariant, and the register against the allocations.
+SELECT * FROM GrainQuantityLedgers WHERE CashMt + OffsetMt + HeldMt > AcceptedMt OR CashMt < 0 OR OffsetMt < 0 OR HeldMt < 0;
+SELECT l.BatchReference, l.CashMt + l.OffsetMt + l.HeldMt AS Register, SUM(a.AppliedQuantityMt + a.HeldQuantityMt) AS Allocations
+FROM GrainQuantityLedgers l JOIN GrainAllocations a ON a.EconomicQuantityKey = l.EconomicQuantityKey AND a.Status NOT IN ('Refused','Cancelled')
+GROUP BY l.BatchReference, l.CashMt, l.OffsetMt, l.HeldMt HAVING Register <> Allocations;
+-- One allocation per reservation and per posting.
+SELECT ReservationId, COUNT(*) FROM GrainAllocations WHERE ReservationId IS NOT NULL GROUP BY ReservationId HAVING COUNT(*) > 1;
+SELECT PostingInstructionId, COUNT(*) FROM GrainAllocations WHERE PostingInstructionId IS NOT NULL GROUP BY PostingInstructionId HAVING COUNT(*) > 1;
+-- The exceptions it raised, still open after the nightly run.
+SELECT ExceptionType, Status, SubjectKey FROM ServicingReconciliationExceptions WHERE SubjectKey LIKE 'GMP:%';
+```
+
+Expected: no rows from the first six queries (the second register query lists a batch only while a refused or
+cancelled allocation's tonnes are still being given back). Record the ids in the register's GMP rows.
+
 ## V. Cash: the nightly debit read back, and the bank statement import with two-person matching (LR-010 CH-E, CH-C, CS-FAILED, CT-01, CT-02, CT-10, CT-14, CH-F, CS-MATCH, CS-SUSP, CS-IDEM, CT-06 to CT-09)
 
 Needs `ServicingReadBackEnabled`, `ServicingReconciliationEnabled` and `ServicingPortalEventsEnabled` on for RH-SHF.
