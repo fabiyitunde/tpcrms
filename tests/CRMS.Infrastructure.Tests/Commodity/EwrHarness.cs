@@ -69,9 +69,9 @@ internal sealed class EwrHarness
 
     private EwrHarness(MixedHarness m) => M = m;
 
-    public static async Task<EwrHarness> StartAsync(bool switchesOn = true)
+    public static async Task<EwrHarness> StartAsync(bool switchesOn = true, Func<CRMSDbContext>? make = null)
     {
-        var h = new EwrHarness(await MixedHarness.StartAsync());
+        var h = new EwrHarness(await MixedHarness.StartAsync(make: make));
         if (switchesOn)
         {
             h.Switches.On[FinancialSwitchNames.CommodityReceiptVerificationEnabled] = null;
