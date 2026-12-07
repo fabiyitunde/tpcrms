@@ -1243,65 +1243,65 @@ done.
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| MIX-R001 | One authoritative facility balance; no channel keeps its own | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-R002 | Cash and grain keep separate source IDs and references | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
-| MIX-R003 | All confirmed repayments use the same waterfall (core banking's) | CRMS | C | `TxnReadback` | TxnReadbackSimTests | — | Not started |
-| MIX-R004 | Concurrent channels never over-allocate | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-R005 | Pending is not paid | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
-| MIX-R006 | One source transaction, one effective repayment | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-R007 | Grain quantity exclusivity from LR-007 stays | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| MIX-R008 | Excess follows an approved policy | BOA | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-R009 | No negative debt | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-R010 | Repayments, allocations, reversals never silently overwritten | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
-| MX-A | Stage A: register source transaction (cash or grain) | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MX-B | Stage B: verify (bank credit; grain via portal facts) | Both | C | `CashRepayment`, `GrainOffset` | MixedRepaymentTests | — | Not started |
-| MX-C | Stage C: facility eligibility, currency, balance available, no hold, no duplicate | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MX-D | Stage D: durable per-loan reservation, recoverable, reduces nothing before posting | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MX-E | Stage E: post through LR-009 or LR-010, never a second path | CRMS | C | `PostingOrchestrator` | PostingOrchestratorTests | — | Not started |
-| MX-F | Stage F: confirmed posting consumed with its split | CRMS | C | `TxnReadback` | TxnReadbackTests | — | Not started |
-| MX-G | Stage G: excess identified and handled | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-H | Stage H: reconcile source, posting, record and balance | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
-| MX-CALC | R = C + G; A = min(R, L); E = max(0, R − L); remaining = max(0, L − A) | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-EX1 | ₦4m cash + ₦6m grain against ₦10m: settles to zero | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-EX2 | ₦7m cash + ₦6m grain against ₦10m: ₦3m excess attributed to its source by reservation order | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-XCASH | Excess cash: unapplied, suspense, advance or approved refund (two-person) | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | — | Not started |
-| MX-XGRAIN | Excess grain: cut the tonnes, hold the rest (M2) | Both | C | `GrainOffset` | GrainOffsetTests | — | Not started |
-| MX-PRIO | Cross-channel priority explicit, versioned, recorded on each reservation (M3) | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-CONC | Per-facility locking, durable IDs, replay, out-of-order, restart | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MX-WINDOW | No grain offset posts during the nightly debit run on or after the due date | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MX-SETTLE | Settled only when core banking closed it, all reconciled, no hold, no open reservation; `FACILITY_SETTLED` | CRMS | C | `Reservation`, `Events` | FinalSettlementTests | — | Not started |
-| MX-OVERPAID | "Overpaid" loan status; not settled until refund done | CRMS | C | `Reservation`, `Projection` | FinalSettlementTests | — | Not started |
-| MX-REV | Reversal of either component compensates only that component; no auto-release of grain | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| MIX-001 | Cash-only repayment allocated correctly | CRMS | C | `CashRepayment` | MixedRepaymentTests | — | Not started |
-| MIX-002 | Grain-only repayment allocated correctly | Both | C | `GrainOffset` | MixedRepaymentTests | — | Not started |
-| MIX-003 | Mixed cash + grain: one reconciled balance | Both | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-004 | Partial cash keeps residual | CRMS | C | `CashRepayment` | MixedRepaymentTests | — | Not started |
-| MIX-005 | Partial grain keeps residual | Both | C | `GrainOffset` | MixedRepaymentTests | — | Not started |
-| MIX-006 | Mixed equal to debt: settlement readiness | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
-| MIX-007 | Mixed above debt: excess case created | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-008 | Excess cash: approved suspense or refund | CRMS | C | `Reservation` | ReservationTests | — | Not started |
-| MIX-009 | Excess grain: quantity-level reclassification | Portal | — | `Portal` | Portal suite | — | Not started |
-| MIX-010 | Same grain quantity used twice rejected | Portal | — | `Portal` | Portal suite | — | Not started |
-| MIX-011 | Duplicate bank callback applied once | CRMS | C | `CollectionRoute` | CollectionRouteRealDbTests | — | Not started |
-| MIX-012 | Duplicate grain posting applied once | CRMS | C | `GrainOffset` | GrainOffsetRealDbTests | — | Not started |
-| MIX-013 | Concurrent cash and grain: no over-allocation | CRMS | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-014 | Posting timeout: unknown held | CRMS | C | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| MIX-015 | Grain offset rejected: balance unchanged | Both | C | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| MIX-016 | Cash pending: balance unchanged | CRMS | C | `Projection` | BalanceProjectionTests | — | Not started |
-| MIX-017 | Wrong facility rejected | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-018 | Wrong borrower rejected | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-019 | Wrong currency held (non-naira refused or held) | CRMS | C | `Reservation` | MixedRepaymentTests | — | Not started |
-| MIX-020 | Cash reversal compensates | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| MIX-021 | Grain offset reversal compensates | Both | D | `Corrections` | ReversalTests | — | Not started |
-| MIX-022 | Maker self-approval denied | CRMS | B | `ApprovalRequest` (every money action) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission | 21c60b24 | Partial: the engine refuses self-approval for every money action (test passes); the mixed repayment flow that raises the request is LR-011 (Wave C) |
-| MIX-023 | Refund without approval denied | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests | — | Not started |
-| MIX-024 | Cross-programme access denied | Both | C | `ReadApi` | ReadApiAuthorisationTests | — | Not started |
-| MIX-025 | Historical replay gives the same projection | Both | C | `Projection` | BalanceProjectionTests | — | Not started |
-| MIX-026 | Facility settlement: everything reconciled | CRMS | C | `Reservation` | FinalSettlementTests | — | Not started |
-| MIX-027 | Worker restart: safe recovery | Both | C | `Reservation` | ReservationRealDbTests | — | Not started |
-| MIX-028 | Out-of-order events: no stale overwrite | Both | C | `Events` | RepaymentEventTests | — | Not started |
-| MIX-029 | Core banking mismatch: hold | CRMS | C | `NightlyRecon` | NightlyReconTests | — | Not started |
-| MIX-030 | Full audit reconstruction | Both | C | `TxnReadback` | TxnReadbackTests | — | Not started |
+| MIX-R001 | One authoritative facility balance; no channel keeps its own | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_003_and_MIX_R001_mixed_cash_and_grain_end_in_one_reconciled_balance_core_banking_holds | 6aaa55e5, fb1ab654 | Pass (test) |
+| MIX-R002 | Cash and grain keep separate source IDs and references | CRMS | C | `TxnReadback` | MixedHistoryTests.MIX_R002_cash_and_grain_keep_their_own_source_ids_verification_and_posting_references | 6aaa55e5, fb1ab654 | Pass (test) |
+| MIX-R003 | All confirmed repayments use the same waterfall (core banking's) | CRMS | C | `TxnReadback` | MixedRepaymentTests.MX_F_and_MIX_R003_a_consumed_reservation_carries_core_bankings_split | fb1ab654 | Pass (test) against the simulator's waterfall; check O on the sandbox shows core banking's own |
+| MIX-R004 | Concurrent channels never over-allocate | CRMS | C | `Reservation` | ReservationTests.MIX_013_and_MIX_R004_*, ReservationTests.MIX_013_concurrent_*, ReservationRealDbTests.MIX_013_and_MIX_R004_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: the in-memory tests pass (the loan total's concurrency token); the check constraint and a losing save writing nothing need real MySQL (check MX) |
+| MIX-R005 | Pending is not paid | CRMS | C | `Projection` | MixedRepaymentTests.MX_D_and_MIX_R005_a_reservation_is_durable_and_reduces_nothing_before_posting | fb1ab654 | Pass (test) |
+| MIX-R006 | One source transaction, one effective repayment | CRMS | C | `Reservation` | ReservationTests.MIX_011_and_MIX_R006_*, ReservationRealDbTests.MIX_R006_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory test passes (one reservation and one posting per source); the unique index under two hosts is check MX |
+| MIX-R007 | Grain quantity exclusivity from LR-007 stays | Both | C | `GrainOffset` | ReservationTests.MIX_012_*, ReservationTests.MIX_010_CRMS_half_* | 6aaa55e5 | Partial: one reservation per allocation id passes; the tonnes' exclusivity is LR-007's quantity ledger (Build 1, #11) and the portal's |
+| MIX-R008 | Excess follows an approved policy | BOA | C | `Reservation` | ReservationTests.MIX_R008_excess_follows_the_approved_policy_recorded_with_its_version | fb1ab654 | Pass (test): grain by the ExcessGrain setting in force (its version recorded); cash only by an approved treatment |
+| MIX-R009 | No negative debt | CRMS | C | `Reservation` | ReservationTests.MIX_R009_a_loan_is_never_reserved_below_zero, MixedRepaymentDomainTests.MX_CALC_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MIX-R010 | Repayments, allocations, reversals never silently overwritten | CRMS | C | `TxnReadback` | MixedHistoryTests.MIX_030_and_MIX_R010_*, MixedHistoryTests.MIX_028_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MX-A | Stage A: register source transaction (cash or grain) | CRMS | C | `Reservation` | MixedRepaymentTests.MX_A_and_MX_B_a_source_is_registered_under_its_own_id_and_only_once_verified, MixedRepaymentRequestTests.* | fb1ab654, 9c59edeb | Pass (test) |
+| MX-B | Stage B: verify (bank credit; grain via portal facts) | Both | C | `CashRepayment`, `GrainOffset` | MixedRepaymentTests.MX_A_and_MX_B_* | fb1ab654 | Partial: nothing unverified is reserved (test passes); the bank-statement match is LR-010's (Build 1, #14) and the grain facts the portal's |
+| MX-C | Stage C: facility eligibility, currency, balance available, no hold, no duplicate | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_017_*, MIX_018_*, MIX_019_*, MX_C_*; ReservationTests.MX_C_* | fb1ab654 | Pass (test) |
+| MX-D | Stage D: durable per-loan reservation, recoverable, reduces nothing before posting | CRMS | C | `Reservation` | MixedRepaymentTests.MX_D_and_MIX_R005_*, MixedReconciliationTests.MIX_027_*, ReservationRealDbTests.* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory tests pass; the cross-host race is check MX |
+| MX-E | Stage E: post through LR-009 or LR-010, never a second path | CRMS | C | `PostingOrchestrator` | MixedRepaymentTests.MX_E_a_component_reaches_core_banking_only_through_the_orchestrator_under_its_own_reference | fb1ab654 | Pass (test): FT-004 through the orchestrator; AttachPostingAsync ties a reservation to an LR-009 or LR-010 posting once those routes call it |
+| MX-F | Stage F: confirmed posting consumed with its split | CRMS | C | `TxnReadback` | MixedRepaymentTests.MX_F_and_MIX_R003_* | fb1ab654 | Pass (test) |
+| MX-G | Stage G: excess identified and handled | CRMS | C | `Reservation` | ReservationTests.MX_EX2_*, MIX_007_*, MIX_008_and_MX_XCASH_* | fb1ab654 | Pass (test) |
+| MX-H | Stage H: reconcile source, posting, record and balance | CRMS | C | `NightlyRecon` | MixedReconciliationTests.MX_H_*, MIX_029_* | fb1ab654 | Pass (test) |
+| MX-CALC | R = C + G; A = min(R, L); E = max(0, R − L); remaining = max(0, L − A) | CRMS | C | `Reservation` | ReservationTests.MX_CALC_*, MixedRepaymentDomainTests.MX_CALC_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MX-EX1 | ₦4m cash + ₦6m grain against ₦10m: settles to zero | CRMS | C | `Reservation` | ReservationTests.MX_EX1_four_parts_cash_and_six_parts_grain_against_ten_settle_the_loan_to_zero | fb1ab654 | Pass (test) |
+| MX-EX2 | ₦7m cash + ₦6m grain against ₦10m: ₦3m excess attributed to its source by reservation order | CRMS | C | `Reservation` | ReservationTests.MX_EX2_* (both orders) | fb1ab654 | Pass (test) |
+| MX-XCASH | Excess cash: unapplied, suspense, advance or approved refund (two-person) | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests.MIX_008_and_MX_XCASH_*, ReservationTests.MX_XCASH_*, MixedRepaymentDomainTests.MX_XCASH_* | fb1ab654 | Pass (test): treatments approved by all four stages; a cash refund or suspense move is paid by the LR-010 collection route and recorded here with its reference |
+| MX-XGRAIN | Excess grain: cut the tonnes, hold the rest (M2) | Both | C | `GrainOffset` | ReservationTests.MX_XGRAIN_*, ReservationTests.MX_EX2_seven_cash_then_six_grain_* | fb1ab654, 9c59edeb | Partial: the CRMS reserves only what fits, holds the rest by policy and tells the portal what to cut; cutting the tonnes is the portal's |
+| MX-PRIO | Cross-channel priority explicit, versioned, recorded on each reservation (M3) | CRMS | C | `Reservation` | ReservationTests.MX_PRIO_* | 6aaa55e5, fb1ab654 | Pass (test) |
+| MX-CONC | Per-facility locking, durable IDs, replay, out-of-order, restart | CRMS | C | `Reservation` | ReservationTests.MIX_013_*, MixedReconciliationTests.MIX_027_*, MixedHistoryTests.MIX_028_*, ReservationRealDbTests.* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory tests pass; real MySQL is check MX |
+| MX-WINDOW | No grain offset posts during the nightly debit run on or after the due date | CRMS | C | `Reservation` | ReservationTests.MX_WINDOW_* | fb1ab654 | Pass (test) |
+| MX-SETTLE | Settled only when core banking closed it, all reconciled, no hold, no open reservation; `FACILITY_SETTLED` | CRMS | C | `Reservation`, `Events` | FinalSettlementTests.MIX_026_and_MX_SETTLE_*, FinalSettlementTests.MX_SETTLE_* | fb1ab654 | Pass (test) |
+| MX-OVERPAID | "Overpaid" loan status; not settled until refund done | CRMS | C | `Reservation`, `Projection` | FinalSettlementTests.MX_OVERPAID_* | 6aaa55e5, fb1ab654 | Pass (test) against the simulator; check MX repeats it on TEST |
+| MX-REV | Reversal of either component compensates only that component; no auto-release of grain | CRMS | D | `Corrections` | MixedHistoryTests.MIX_020_*, MixedHistoryTests.MIX_021_and_MX_REV_* | fb1ab654 | Pass (test) for the reservation and the picture; the LR-014 corrections register is Wave D |
+| MIX-001 | Cash-only repayment allocated correctly | CRMS | C | `CashRepayment` | MixedRepaymentTests.MIX_001_* | fb1ab654 | Pass (test) |
+| MIX-002 | Grain-only repayment allocated correctly | Both | C | `GrainOffset` | MixedRepaymentTests.MIX_002_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-003 | Mixed cash + grain: one reconciled balance | Both | C | `Reservation` | MixedRepaymentTests.MIX_003_and_MIX_R001_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-004 | Partial cash keeps residual | CRMS | C | `CashRepayment` | MixedRepaymentTests.MIX_004_* | fb1ab654 | Pass (test) |
+| MIX-005 | Partial grain keeps residual | Both | C | `GrainOffset` | MixedRepaymentTests.MIX_005_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-006 | Mixed equal to debt: settlement readiness | CRMS | C | `Reservation` | FinalSettlementTests.MIX_006_* | fb1ab654 | Pass (test) |
+| MIX-007 | Mixed above debt: excess case created | CRMS | C | `Reservation` | ReservationTests.MIX_007_* | fb1ab654 | Pass (test) |
+| MIX-008 | Excess cash: approved suspense or refund | CRMS | C | `Reservation` | ReservationTests.MIX_008_and_MX_XCASH_*, FinalSettlementTests.MX_OVERPAID_a_teller_payment_* | fb1ab654 | Pass (test) |
+| MIX-009 | Excess grain: quantity-level reclassification | Portal | — | `Portal` | Portal suite | — | Not done: portal-side; the CRMS holds the excess value by policy and never posts it (ReservationTests.MX_XGRAIN_*) |
+| MIX-010 | Same grain quantity used twice rejected | Portal | — | `Portal` | Portal suite; ReservationTests.MIX_010_CRMS_half_* | 6aaa55e5 | Partial: the CRMS refuses a second reservation for an allocation id; the quantity check is the portal's |
+| MIX-011 | Duplicate bank callback applied once | CRMS | C | `CollectionRoute` | ReservationTests.MIX_011_and_MIX_R006_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory test passes; the unique index under two hosts is check MX |
+| MIX-012 | Duplicate grain posting applied once | CRMS | C | `GrainOffset` | ReservationTests.MIX_012_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory test passes; check MX on real MySQL |
+| MIX-013 | Concurrent cash and grain: no over-allocation | CRMS | C | `Reservation` | ReservationTests.MIX_013_*, MixedReconciliationTests.MIX_013_*, ReservationRealDbTests.MIX_013_and_MIX_R004_* | 6aaa55e5, fb1ab654 | Built, needs TEST check: in-memory tests pass; check MX on real MySQL |
+| MIX-014 | Posting timeout: unknown held | CRMS | C | `PostingOrchestrator` | MixedRepaymentTests.MIX_014_* | fb1ab654 | Pass (test) |
+| MIX-015 | Grain offset rejected: balance unchanged | Both | C | `GrainOffset` | MixedRepaymentTests.MIX_015_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-016 | Cash pending: balance unchanged | CRMS | C | `Projection` | ReservationTests.MIX_016_* | fb1ab654 | Pass (test) |
+| MIX-017 | Wrong facility rejected | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_017_* | fb1ab654 | Pass (test) |
+| MIX-018 | Wrong borrower rejected | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_018_* | fb1ab654 | Pass (test) |
+| MIX-019 | Wrong currency held (non-naira refused or held) | CRMS | C | `Reservation` | MixedRepaymentTests.MIX_019_* | fb1ab654 | Pass (test) |
+| MIX-020 | Cash reversal compensates | CRMS | D | `Corrections` | MixedHistoryTests.MIX_020_* | fb1ab654 | Pass (test) for the component; the LR-014 corrections register is Wave D |
+| MIX-021 | Grain offset reversal compensates | Both | D | `Corrections` | MixedHistoryTests.MIX_021_and_MX_REV_* | fb1ab654 | Partial: CRMS half passes; portal half (tonnes to Held) not evidenced |
+| MIX-022 | Maker self-approval denied | CRMS | B | `ApprovalRequest` (every money action) | ApprovalEngineTests.SOD_001_maker_cannot_approve_own_submission, ReservationTests.MIX_022_the_person_who_proposed_a_refund_cannot_approve_any_stage_of_it | 21c60b24, fb1ab654 | Pass (test): the mixed flow raises the request, and its proposer and an administrator are refused |
+| MIX-023 | Refund without approval denied | CRMS | C | `Reservation`, `ApprovalEngine` | ReservationTests.MIX_023_* | fb1ab654 | Pass (test) |
+| MIX-024 | Cross-programme access denied | Both | C | `ReadApi` | MixedRepaymentTests.MIX_024_*, MixedRepaymentRequestTests.M1_another_FACs_* | bc78b0b7, 9c59edeb | Partial: CRMS half passes; portal half not evidenced |
+| MIX-025 | Historical replay gives the same projection | Both | C | `Projection` | MixedHistoryTests.MIX_025_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-026 | Facility settlement: everything reconciled | CRMS | C | `Reservation` | FinalSettlementTests.MIX_026_and_MX_SETTLE_* | fb1ab654 | Pass (test) |
+| MIX-027 | Worker restart: safe recovery | Both | C | `Reservation` | MixedReconciliationTests.MIX_027_* | fb1ab654 | Built, needs TEST check: in-memory test passes; a container restart is check MX; portal half not evidenced |
+| MIX-028 | Out-of-order events: no stale overwrite | Both | C | `Events` | MixedHistoryTests.MIX_028_* | fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
+| MIX-029 | Core banking mismatch: hold | CRMS | C | `NightlyRecon` | MixedReconciliationTests.MIX_029_*, MixedReconciliationTests.MX_H_* | fb1ab654 | Pass (test) |
+| MIX-030 | Full audit reconstruction | Both | C | `TxnReadback` | MixedHistoryTests.MIX_030_and_MIX_R010_* | 6aaa55e5, fb1ab654 | Partial: CRMS half passes; portal half not evidenced |
 
 ## LR-012 (#16): IC/FC maker-checker approval framework
 
