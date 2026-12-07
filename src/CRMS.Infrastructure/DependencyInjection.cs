@@ -1212,6 +1212,40 @@ public static class DependencyInjection
         services.AddScoped<Application.Grain.GetGrainBatchHandler>();
         services.AddScoped<Application.Grain.ActOnGrainAllocationHandler>();
         services.AddHostedService<BackgroundServices.GrainOffsetBackgroundService>();
+        // Exchange and e-WR verification, commodity valuation and receipt pledges (CRMS-LR-008, CRMSQA#12). No exchange
+        // offers a receipt interface yet, so the only adapter is the manual fallback; an exchange adapter is one more
+        // IExchangeReceiptVerifier registration. Nothing works unless its switch is on (all three off).
+        services.AddSingleton(configuration.GetSection(Application.Commodity.CommoditySettings.SectionName)
+            .Get<Application.Commodity.CommoditySettings>() ?? new Application.Commodity.CommoditySettings());
+        services.AddScoped<ICommodityRepository, Persistence.Repositories.Servicing.CommodityRepository>();
+        // The LR-007 allocation register as the e-WR side reads it. Until #11 (GrainAllocation) is wired here, this stand-in
+        // knows no allocation, so nothing is valued and no pledge is taken.
+        services.AddScoped<Application.Commodity.IGrainAllocationLookup, Application.Commodity.UnwiredGrainAllocationLookup>();
+        services.AddSingleton<Application.Commodity.IExchangeReceiptVerifier, Application.Commodity.ManualReceiptVerifier>();
+        services.AddSingleton<Application.Commodity.IExchangeReceiptVerifiers, Application.Commodity.ExchangeReceiptVerifiers>();
+        services.AddScoped<Application.Commodity.CommodityExceptionWriter>();
+        services.AddScoped<Application.Commodity.CommodityOffsetEvidence>();
+        services.AddScoped<Application.Commodity.RegisterWarehouseReceiptHandler>();
+        services.AddScoped<Application.Commodity.VerifyReceiptWithExchangeHandler>();
+        services.AddScoped<Application.Commodity.RecordManualReceiptVerificationHandler>();
+        services.AddScoped<Application.Commodity.DecideManualReceiptVerificationHandler>();
+        services.AddScoped<Application.Commodity.RequestReceiptReversalHandler>();
+        services.AddScoped<Application.Commodity.DecideReceiptReversalHandler>();
+        services.AddScoped<Application.Commodity.ApplyReceiptStatusNoticeHandler>();
+        services.AddScoped<Application.Commodity.ProposeCommodityPriceHandler>();
+        services.AddScoped<Application.Commodity.DecideCommodityPriceHandler>();
+        services.AddScoped<Application.Commodity.PreviewCommodityValuationHandler>();
+        services.AddScoped<Application.Commodity.RequestCommodityValuationHandler>();
+        services.AddScoped<Application.Commodity.DecideCommodityValuationHandler>();
+        services.AddScoped<Application.Commodity.RequestValuationReleaseHandler>();
+        services.AddScoped<Application.Commodity.DecideValuationReleaseHandler>();
+        services.AddScoped<Application.Commodity.RequestReceiptPledgeHandler>();
+        services.AddScoped<Application.Commodity.ReceiptPledgeDecisionHandler>();
+        services.AddScoped<Application.Commodity.GetWarehouseReceiptsHandler>();
+        services.AddScoped<Application.Commodity.GetCommodityPricesHandler>();
+        services.AddScoped<Application.Commodity.GetReceiptHistoryHandler>();
+        services.AddScoped<Application.Commodity.ReconcileCommodityReceiptsHandler>();
+        services.AddScoped<Application.Commodity.GetReceiptEligibilityHandler>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.

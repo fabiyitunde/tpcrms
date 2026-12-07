@@ -27,6 +27,11 @@ public static class ServicingPolicyKeys
     public const string HistoricalCutoverDate = nameof(HistoricalCutoverDate);
     public const string ReservationStaleHours = nameof(ReservationStaleHours);
 
+    // Warehouse receipts and commodity valuation (CRMS-LR-008). Defaults until BOA answers E5.
+    public const string ReceiptVerificationFreshnessHours = nameof(ReceiptVerificationFreshnessHours);
+    public const string CommodityPriceMaxAgeDays = nameof(CommodityPriceMaxAgeDays);
+    public const string CommodityValuationTolerance = nameof(CommodityValuationTolerance);
+
     // Money approvals (CRMS-LR-012). None has a default: BOA sets each one, and until then it is unset.
     public const string ApprovalEscalationThreshold = nameof(ApprovalEscalationThreshold);
     public const string ApprovalLimitInternalControlMaker = nameof(ApprovalLimitInternalControlMaker);
@@ -107,6 +112,15 @@ public static class ServicingPolicyKeys
             "A grain offset reserved but not posted, or an ordinary sale the portal has not confirmed paid, for longer than this is raised " +
             "in the exception register (CRMS-LR-007 §10).",
             typeof(int), "72"),
+        new(ReceiptVerificationFreshnessHours, "Receipt verification freshness (hours)",
+            "How long a warehouse receipt verification stays good for. An older one must be verified again before any of the receipt is allocated or pledged.",
+            typeof(int), "24"),
+        new(CommodityPriceMaxAgeDays, "Commodity price age limit (days)",
+            "How many days after its quote date a commodity price may still value grain. An older price is stale and blocks the valuation.",
+            typeof(int), "7"),
+        new(CommodityValuationTolerance, "Grain offset valuation tolerance (NGN)",
+            "How far a grain offset amount may differ from the approved valuation of the allocation it names before it is refused as a valuation discrepancy.",
+            typeof(decimal), "0"),
         new(ApprovalEscalationThreshold, "Approval escalation threshold (NGN)",
             "Any money action the approval matrix gives fewer than four stages needs all four (IC maker, IC checker, FC maker, FC checker) when its amount is above this. " +
             "Not set until BOA decides it; while unset, nothing is escalated by amount.",

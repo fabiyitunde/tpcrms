@@ -312,6 +312,29 @@ public enum ServicingExceptionType
     GmpPartialSettlementDiscrepancy,
     /// <summary>The portal asked for a posted offset to be undone; waiting for the reversal's approval and core banking.</summary>
     GmpReversalPending,
+
+    // Warehouse receipts and commodity valuation (CRMS-LR-008 §15). Held against the receipt (subject key
+    // EWR:{receipt key}:{type}) or the allocation's facility; resolving one never writes money.
+    ReceiptUnknown,
+    ReceiptDuplicate,
+    ReceiptWrongOwner,
+    ReceiptWrongCommodity,
+    ReceiptWrongWarehouse,
+    ReceiptWrongGrade,
+    ReceiptQuantityMismatch,
+    ReceiptPledged,
+    ReceiptCancelled,
+    ReceiptExpired,
+    /// <summary>Suspended, disputed or of unknown status at the registry.</summary>
+    ReceiptDisputed,
+    ExchangeUnavailable,
+    ExchangeInvalidResponse,
+    CommodityPriceMissing,
+    CommodityPriceStale,
+    CommodityValuationDiscrepancy,
+    CommoditySettlementQuantityConflict,
+    CommodityWrongFacility,
+    CommodityReconciliationMismatch,
 }
 
 /// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>

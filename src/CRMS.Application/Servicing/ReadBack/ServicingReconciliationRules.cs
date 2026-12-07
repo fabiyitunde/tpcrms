@@ -57,7 +57,9 @@ public static class ServicingReconciliationRules
         && !IsMixedRepaymentCheck(type)
         // A GMP allocation's differences (CRMS-LR-007) are found by the grain intake and its worker, never by the read-back:
         // a read not finding one again proves nothing. The grain offset service clears them itself, or a person resolves them.
-        && !ServicingExceptionScopes.QuantityScoped(type);
+        && !ServicingExceptionScopes.QuantityScoped(type)
+        // The warehouse receipt and valuation checks (CRMS-LR-008) are about grain, not the loan read back.
+        && !IsCommodityCheck(type);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);
@@ -74,6 +76,10 @@ public static class ServicingReconciliationRules
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch
             or ServicingExceptionType.MixedReservationOverCap;
+
+    public static bool IsCommodityCheck(ServicingExceptionType type) =>
+        type.ToString() is var n && (n.StartsWith("Receipt", StringComparison.Ordinal) || n.StartsWith("Commodity", StringComparison.Ordinal)
+                                     || n.StartsWith("Exchange", StringComparison.Ordinal));
 
     /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
     /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history

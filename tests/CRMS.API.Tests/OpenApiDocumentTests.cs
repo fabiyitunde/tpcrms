@@ -261,6 +261,9 @@ public class OpenApiDocumentTests : IAsyncLifetime
         "POST /api/crms/facilities/{id}/drawdowns/{drawdownId}/send",
         "POST /api/crms/facilities/{id}/drawdowns/{drawdownId}/resolve",
         "POST /api/crms/facilities/{id}/booking/resolve",
+        // CRMS-LR-008: asking the exchange to verify a receipt and the receipt quantity check take no body.
+        "POST /api/crms/commodity/receipts/{id}/verify",
+        "POST /api/crms/commodity/receipts/reconcile",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/withdraw",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/retry",
         "POST /api/crms/postings/{id}/send",
