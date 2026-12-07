@@ -1,0 +1,291 @@
+@page "/servicing/cash"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@using CRMS.Application.Cash
+@using CRMS.Domain.Aggregates.Cash
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>Cash statement imports - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Cash statement imports</h1>
+        <p class="page-subtitle">
+            Repayments paid into a BOA collection account, read from the bank's statements. Importing confirms nothing: each line is
+            matched (virtual account, then payment reference, then the payer's own BOA account) or held in suspense, and reaches a loan only
+            after two people approve it and the posting orchestrator posts it. Repayments from the borrower's own account are core banking's
+            nightly debit and show on the loan's Repayments tab.
+        </p>
+    </div>
+    <div style="display: flex; gap: 6px;">
+        <a class="btn btn-secondary btn-sm" href="/servicing/cash/match-queue">Match queue</a>
+        <a class="btn btn-secondary btn-sm" href="/servicing/cash/suspense">Suspense</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (view is null)
+{
+    <div class="alert alert-danger">@(error ?? "The cash route could not be loaded.")</div>
+}
+else
+{
+    @if (!view.RouteSwitchOn || !view.RouteSettingOn)
+    {
+        <div class="alert alert-warning mb-4">
+            The collection-account route is off (@(view.RouteSwitchOn ? "" : "Admin > Financial Controls, \"Cash: collection-account route\"; ")@(view.RouteSettingOn ? "" : "the bank's Collection-account route setting")).
+            Accounts can be set up, but nothing can be imported, matched or released until it is on.
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Import a statement</h3></div>
+        <div class="card-body ci-form">
+            <label>Collection account
+                <select class="form-control form-control-sm" @bind="accountId">
+                    <option value="">Choose an active collection account</option>
+                    @foreach (var a in view.Accounts.Where(a => a.Kind == nameof(CashCollectionAccountKind.CollectionAccount) && a.Status == nameof(CashCollectionAccountStatus.Active)))
+                    {
+                        <option value="@a.Id">@a.BankCode @a.AccountNumber · @a.AccountName (@a.Currency)</option>
+                    }
+                </select>
+            </label>
+            <label>Statement file (CSV or MT940)
+                <InputFile OnChange="PickAsync" accept=".csv,.sta,.mt940,.940,.txt" />
+            </label>
+            <div>
+                <button class="btn btn-primary btn-sm" disabled="@(busy || file is null || !Guid.TryParse(accountId, out _))" @onclick="ImportAsync">Import</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Imports</h3></div>
+        <div class="card-body">
+            @if (view.Imports.Count == 0)
+            {
+                <div class="ci-muted">No statements imported yet.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Reference</th><th>Account</th><th>File</th><th>Period</th><th class="text-right">Lines</th><th class="text-right">New</th><th class="text-right">Credits</th><th>By</th><th>When</th></tr></thead>
+                        <tbody>
+                            @foreach (var i in view.Imports)
+                            {
+                                <tr style="cursor: pointer;" @onclick="() => OpenAsync(i.Id)">
+                                    <td class="ci-mono">@i.Reference</td>
+                                    <td class="ci-mono">@i.BankCode @i.AccountNumber</td>
+                                    <td>@i.FileName (@i.Format)</td>
+                                    <td>@i.PeriodFrom?.ToString("dd MMM") – @i.PeriodTo?.ToString("dd MMM yyyy")</td>
+                                    <td class="text-right">@i.LinesRead</td>
+                                    <td class="text-right">@i.LinesAdded</td>
+                                    <td class="text-right">@i.Currency @i.CreditsTotal.ToString("N2")</td>
+                                    <td>@i.ImportedByName</td>
+                                    <td>@i.ImportedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (detail is not null)
+            {
+                <h4 class="mt-4">@detail.Import.Reference: lines</h4>
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Bank reference</th><th>Value date</th><th class="text-right">Amount</th><th>Payer</th><th>Payment reference</th><th>Status</th><th>Stage</th><th>Loan</th><th>Matched by</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in detail.Lines)
+                            {
+                                <tr>
+                                    <td class="ci-mono">@l.LineReference</td>
+                                    <td>@l.ValueDate.ToString("dd MMM yyyy")</td>
+                                    <td class="text-right">@(l.Direction == "Debit" ? "-" : "")@l.Currency @l.Amount.ToString("N2")</td>
+                                    <td class="ci-mono">@l.PayerAccountMasked</td>
+                                    <td class="ci-mono">@l.PaymentReference</td>
+                                    <td>@l.Status</td>
+                                    <td>@l.Stage</td>
+                                    <td class="ci-mono">@l.FacilityReference</td>
+                                    <td>@l.MatchMethod</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Collection and virtual accounts</h3></div>
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Kind</th><th>Account</th><th>Name</th><th>Loan</th><th>Status</th><th>Proposed by</th><th>Decided by</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var a in view.Accounts)
+                        {
+                            <tr>
+                                <td>@a.Kind</td>
+                                <td class="ci-mono">@a.BankCode @a.AccountNumber (@a.Currency)</td>
+                                <td>@a.AccountName</td>
+                                <td class="ci-mono">@a.FacilityReference</td>
+                                <td>@a.Status</td>
+                                <td>@a.RequestedByName</td>
+                                <td>@a.DecidedByName</td>
+                                <td>
+                                    @if (a.Status == nameof(CashCollectionAccountStatus.PendingApproval))
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(a.Id, true)">Approve</button>
+                                        <button class="btn btn-secondary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick="() => DecideAsync(a.Id, false)">Reject</button>
+                                    }
+                                    else if (a.Status == nameof(CashCollectionAccountStatus.Active))
+                                    {
+                                        <button class="btn btn-secondary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick="() => RetireAsync(a.Id)">Retire</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <label class="ci-form mt-2">Reason (for a rejection or retirement) <input class="form-control form-control-sm" @bind="note" /></label>
+            <h4 class="mt-4">Propose an account</h4>
+            <div class="ci-form">
+                <label>Kind
+                    <select class="form-control form-control-sm" @bind="kind">
+                        <option value="@CashCollectionAccountKind.CollectionAccount">Collection account</option>
+                        <option value="@CashCollectionAccountKind.VirtualAccount">Virtual account for one loan</option>
+                    </select>
+                </label>
+                <label>Bank code <input class="form-control form-control-sm" @bind="bankCode" /></label>
+                <label>Account number <input class="form-control form-control-sm" @bind="accountNumber" /></label>
+                <label>Account name <input class="form-control form-control-sm" @bind="accountName" /></label>
+                <label>Currency <input class="form-control form-control-sm" @bind="currency" /></label>
+                @if (kind == CashCollectionAccountKind.CollectionAccount)
+                {
+                    <label>Programme it collects for (blank for any) <input class="form-control form-control-sm" @bind="programme" /></label>
+                }
+                else
+                {
+                    <label>Collection account it sits under <input class="form-control form-control-sm" @bind="parent" /></label>
+                    <label>Loan reference <input class="form-control form-control-sm" @bind="facilityReference" /></label>
+                }
+                <label>What it is for <input class="form-control form-control-sm" @bind="description" /></label>
+                <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="ProposeAsync">Propose</button></div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .ci-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+    .ci-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .ci-muted { color: var(--gray-500); font-size: 13px; }
+    .ci-mono { font-family: monospace; font-size: 12px; }
+</style>
+
+@code {
+    private const long MaxBytes = 10 * 1024 * 1024;
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private CashOverviewDto? view;
+    private CashImportDetailDto? detail;
+    private string accountId = "";
+    private IBrowserFile? file;
+    private string? note;
+    private CashCollectionAccountKind kind = CashCollectionAccountKind.CollectionAccount;
+    private string bankCode = "BOA";
+    private string accountNumber = "";
+    private string accountName = "";
+    private string currency = "NGN";
+    private string? programme;
+    private string? parent;
+    private string? facilityReference;
+    private string description = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetCashOverviewAsync();
+        view = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private void PickAsync(InputFileChangeEventArgs e) => file = e.File;
+
+    private async Task ImportAsync()
+    {
+        if (file is null || !Guid.TryParse(accountId, out var id)) return;
+        busy = true;
+        try
+        {
+            if (file.Size > MaxBytes)
+            {
+                (message, messageOk) = ("The file is larger than 10 MB.", false);
+                return;
+            }
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(MaxBytes).CopyToAsync(ms);
+            var r = await AppService.ImportCashStatementAsync(id, file.Name, ms.ToArray());
+            (message, messageOk) = r.Success
+                ? (r.Data!.AlreadyImported
+                    ? $"This file was already imported as {r.Data.Reference}; nothing was added."
+                    : $"Imported {r.Data.Reference}: {r.Data.LinesRead} lines read, {r.Data.LinesAdded} new, {r.Data.LinesAlreadyHeld} already held.", true)
+                : (r.Error, false);
+            await LoadAsync();
+            if (r.Success) await OpenAsync(r.Data!.Id);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task OpenAsync(Guid importId)
+    {
+        var r = await AppService.GetCashImportAsync(importId);
+        detail = r.Success ? r.Data : null;
+        if (!r.Success) (message, messageOk) = (r.Error, false);
+    }
+
+    private async Task DecideAsync(Guid id, bool approve)
+    {
+        busy = true;
+        var r = await AppService.DecideCashAccountAsync(id, approve, note);
+        (message, messageOk) = r.Success ? ($"Account {r.Data!.Status}.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task RetireAsync(Guid id)
+    {
+        busy = true;
+        var r = await AppService.RetireCashAccountAsync(id, note ?? "");
+        (message, messageOk) = r.Success ? ("Account retired.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task ProposeAsync()
+    {
+        busy = true;
+        var r = await AppService.ProposeCashAccountAsync(kind, bankCode, accountNumber, accountName, currency, programme, parent, facilityReference, description);
+        (message, messageOk) = r.Success ? ("Account proposed. A different person must approve it.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+}
