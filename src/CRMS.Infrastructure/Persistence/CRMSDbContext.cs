@@ -270,6 +270,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Posting.PostingAccountMapping> PostingAccountMappings => Set<Domain.Aggregates.Posting.PostingAccountMapping>();
     public DbSet<Domain.Aggregates.Posting.PostingFacilityLock> PostingFacilityLocks => Set<Domain.Aggregates.Posting.PostingFacilityLock>();
 
+    // Warehouse receipts and commodity valuation (CRMS-LR-008): each receipt's verification record with its history
+    // (history lines are appended to a loaded receipt, so they are in the flip below), the price versions, the route
+    // allocations with their valuation lines (added with the allocation), the pledges and the relayed status notices.
+    public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptVerification> WarehouseReceiptVerifications => Set<Domain.Aggregates.Commodity.WarehouseReceiptVerification>();
+    public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptVerificationEvent> WarehouseReceiptVerificationEvents => Set<Domain.Aggregates.Commodity.WarehouseReceiptVerificationEvent>();
+    public DbSet<Domain.Aggregates.Commodity.CommodityPriceVersion> CommodityPriceVersions => Set<Domain.Aggregates.Commodity.CommodityPriceVersion>();
+    public DbSet<Domain.Aggregates.Commodity.CommodityAllocation> CommodityAllocations => Set<Domain.Aggregates.Commodity.CommodityAllocation>();
+    public DbSet<Domain.Aggregates.Commodity.CommodityValuationLine> CommodityValuationLines => Set<Domain.Aggregates.Commodity.CommodityValuationLine>();
+    public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptPledge> WarehouseReceiptPledges => Set<Domain.Aggregates.Commodity.WarehouseReceiptPledge>();
+    public DbSet<Domain.Aggregates.Commodity.ReceiptStatusNotice> ReceiptStatusNotices => Set<Domain.Aggregates.Commodity.ReceiptStatusNotice>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -607,6 +618,18 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Posting.FinancialPostingAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // A warehouse receipt's history lines are appended to a loaded receipt and never edited (CRMS-LR-008 EWR-024).
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Commodity.WarehouseReceiptVerificationEvent>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // Valuation lines are written with their allocation and never edited; listed for the same reason.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Commodity.CommodityValuationLine>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

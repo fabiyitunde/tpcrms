@@ -69,6 +69,11 @@ public static class FinancialSwitchNames
     public const string PostingOrchestratorEnabled = nameof(PostingOrchestratorEnabled);
     public const string GlReconciliationEnabled = nameof(GlReconciliationEnabled);
 
+    // Exchange and e-WR verification, commodity valuation and receipt pledges (CRMS-LR-008, CRMSQA#12).
+    public const string CommodityReceiptVerificationEnabled = nameof(CommodityReceiptVerificationEnabled);
+    public const string CommodityValuationEnabled = nameof(CommodityValuationEnabled);
+    public const string WarehouseReceiptPledgesEnabled = nameof(WarehouseReceiptPledgesEnabled);
+
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
     {
@@ -83,6 +88,7 @@ public static class FinancialSwitchNames
         public const string PortalContract = "Portal contract and webhook security";
         public const string LoanBooking = "Loan booking";
         public const string Posting = "Core banking posting";
+        public const string Commodity = "Warehouse receipts and commodity valuation";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -327,6 +333,27 @@ public static class FinancialSwitchNames
             "Off, the nightly run compares loan figures only, as before.",
             StandardDeactivation,
             Groups.Posting),
+
+        new(CommodityReceiptVerificationEnabled, "Warehouse receipts: verification",
+            "Staff may register electronic warehouse receipts (e-WR) and verify them: from the exchange where an adapter exists, otherwise " +
+            "by one IC officer recording what was checked, with the evidence fingerprinted, and a second IC officer confirming it. The portal " +
+            "may relay exchange status notices and read whether a receipt is verified, fresh, pledged and how much of it is free. " +
+            "Nothing here moves money or changes a loan. Off, nothing can be registered, verified or relayed, and the portal's read answers not enabled.",
+            StandardDeactivation + " Receipts, verifications and their history are kept; a verification waiting for its second officer waits.",
+            Groups.Commodity),
+        new(CommodityValuationEnabled, "Commodity prices and valuation",
+            "FC officers may propose commodity prices per commodity, grade and route (ordinary sale, loan offset), approved by a second FC officer, " +
+            "and allocate verified grain to a route with its valuation fixed at that moment (tonnes x the approved price, less itemised adjustments " +
+            "and deductions), approved by a second FC officer. A loan offset is capped at what core banking says the loan owes. A valuation never " +
+            "reduces a loan: only a confirmed posting does. Needs Warehouse receipts: verification on. Off, nothing can be priced, valued or allocated.",
+            StandardDeactivation + " Prices and allocations already approved are kept, with their figures; none is worked out again.",
+            Groups.Commodity),
+        new(WarehouseReceiptPledgesEnabled, "Warehouse receipts as loan security",
+            "A verified warehouse receipt may be recorded as security for a loan (the exchange, receipt number and pledged quantity), by one IC " +
+            "officer and approved by a second, and released the same way. A pledged receipt cannot be allocated to a sale or an offset, and the " +
+            "portal's eligibility read shows it as pledged. Off, no pledge can be recorded or released.",
+            StandardDeactivation + " Pledges already recorded stay in force and keep blocking their receipts until released.",
+            Groups.Commodity),
     ];
 
     public static Definition? Find(string name) =>

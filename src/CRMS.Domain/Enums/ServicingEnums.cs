@@ -268,6 +268,29 @@ public enum ServicingExceptionType
     PostingStaleMirror,
     /// <summary>The GL journal's debits and credits do not balance.</summary>
     PostingUnbalancedJournal,
+
+    // Warehouse receipts and commodity valuation (CRMS-LR-008 §15). Held against the receipt (subject key
+    // EWR:{receipt key}:{type}) or the allocation's facility; resolving one never writes money.
+    ReceiptUnknown,
+    ReceiptDuplicate,
+    ReceiptWrongOwner,
+    ReceiptWrongCommodity,
+    ReceiptWrongWarehouse,
+    ReceiptWrongGrade,
+    ReceiptQuantityMismatch,
+    ReceiptPledged,
+    ReceiptCancelled,
+    ReceiptExpired,
+    /// <summary>Suspended, disputed or of unknown status at the registry.</summary>
+    ReceiptDisputed,
+    ExchangeUnavailable,
+    ExchangeInvalidResponse,
+    CommodityPriceMissing,
+    CommodityPriceStale,
+    CommodityValuationDiscrepancy,
+    CommoditySettlementQuantityConflict,
+    CommodityWrongFacility,
+    CommodityReconciliationMismatch,
 }
 
 public enum ServicingExceptionSeverity

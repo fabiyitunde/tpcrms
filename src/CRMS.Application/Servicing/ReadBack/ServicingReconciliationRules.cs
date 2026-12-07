@@ -50,10 +50,16 @@ public static class ServicingReconciliationRules
             or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch)
         // The posting checks (CRMS-LR-013) are the posting orchestrator's and its GL check's, not the read-back's: they clear
         // only when that check finds the posting right, or a person resolves them.
-        && !IsPostingCheck(type);
+        && !IsPostingCheck(type)
+        // The warehouse receipt and valuation checks (CRMS-LR-008) are about grain, not the loan read back.
+        && !IsCommodityCheck(type);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);
+
+    public static bool IsCommodityCheck(ServicingExceptionType type) =>
+        type.ToString() is var n && (n.StartsWith("Receipt", StringComparison.Ordinal) || n.StartsWith("Commodity", StringComparison.Ordinal)
+                                     || n.StartsWith("Exchange", StringComparison.Ordinal));
 
     /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
     /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history
