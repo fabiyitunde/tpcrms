@@ -196,7 +196,10 @@ public class OpenApiDocumentTests : IAsyncLifetime
             var security = o.Op.GetProperty("security").EnumerateArray().SelectMany(r => r.EnumerateObject().Select(p => p.Name));
             Assert.Equal(["Bearer"], security);
             var needsRole = o.Op.TryGetProperty("description", out var d) && d.GetString()!.Contains("SystemAdmin, RiskManager");
-            Assert.True(needsRole == (o.Method != "get"), $"{Id(o)}: only changes are limited to the managing roles");
+            // The version history names the staff who made each change, so it is read only by the managing
+            // roles too (CRMS-LR-002 CP-14, SEC-11).
+            var managersOnlyRead = o.Path.EndsWith("/versions");
+            Assert.True(needsRole == (o.Method != "get" || managersOnlyRead), $"{Id(o)}: only changes are limited to the managing roles");
         }
     }
 

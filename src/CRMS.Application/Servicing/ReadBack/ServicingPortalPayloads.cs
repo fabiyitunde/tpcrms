@@ -150,6 +150,7 @@ public static class ServicingPortalVocabulary
         FacilityBorrowerType.CooperativeMember => "COOPERATIVE_MEMBER",
         FacilityBorrowerType.Esp => "ESP",
         FacilityBorrowerType.Individual => "INDIVIDUAL",
+        FacilityBorrowerType.Cooperative => "COOPERATIVE",
         _ => "CORPORATE",
     };
 

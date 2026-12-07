@@ -84,7 +84,11 @@ public record RhshfPortalFacilityPayload(
     decimal ApprovedAmount,
     decimal FacilityLimit,
     decimal? BookedPrincipal,
-    decimal? DrawnPrincipal);
+    decimal? DrawnPrincipal,
+    /// <summary>The product and the version of it the loan was booked on (CRMS-LR-002 CP-24). Only on a
+    /// facility booked while ProductVersioningEnabled was on; omitted otherwise.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProductCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ProductVersion = null);
 
 /// <summary>Builds the envelope off the profile's CURRENT state, not the state when the event fired.
 /// A retry that lands after the case has moved on therefore reports where the case is now — with a
@@ -156,7 +160,9 @@ public static class RhshfWebhookPayloadBuilder
         ApprovedAmount: facility.ApprovedAmount,
         FacilityLimit: facility.FacilityLimit,
         BookedPrincipal: facility.BookedPrincipal,
-        DrawnPrincipal: facility.DrawnPrincipal);
+        DrawnPrincipal: facility.DrawnPrincipal,
+        ProductCode: facility.ProductVersionNumber is null ? null : facility.ProductCode,
+        ProductVersion: facility.ProductVersionNumber);
 
     public static string ToExternalFacilityStatus(CreditFacilityStatus status) => status switch
     {

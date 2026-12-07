@@ -37,12 +37,13 @@ public class IssueCorrectedRhshfOfferHandler : IRequestHandler<IssueCorrectedRhs
     private readonly RhshfOfferDocumentDataBuilder _documentDataBuilder;
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _uow;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public IssueCorrectedRhshfOfferHandler(
         IRhshfCreditProfileRepository repo, IRhshfOfferRepository offerRepo,
         IRhshfOfferDocumentGenerator offerDocumentGenerator,
         RhshfOfferDocumentDataBuilder documentDataBuilder,
-        IFileStorageService fileStorage, IUnitOfWork uow)
+        IFileStorageService fileStorage, IUnitOfWork uow, ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _repo = repo;
         _offerRepo = offerRepo;
@@ -50,6 +51,7 @@ public class IssueCorrectedRhshfOfferHandler : IRequestHandler<IssueCorrectedRhs
         _documentDataBuilder = documentDataBuilder;
         _fileStorage = fileStorage;
         _uow = uow;
+        _productGate = productGate;
     }
 
     public async Task<ApplicationResult> Handle(IssueCorrectedRhshfOfferCommand request, CancellationToken ct = default)
@@ -86,6 +88,19 @@ public class IssueCorrectedRhshfOfferHandler : IRequestHandler<IssueCorrectedRhs
         // shares one DbContext, so a half-applied change left tracked here — offer superseded, no
         // replacement — would be saved by the next unrelated action on the page. A failure after
         // this point leaves at worst an unreferenced file.
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: a corrected offer is made
+        // on the version in force today. Asked before anything on the case changes.
+        Domain.Aggregates.ProductCatalog.LoanProductVersion? productVersion = null;
+        if (_productGate is not null)
+        {
+            var gate = await _productGate.CheckAsync(new ProductCatalog.Versions.ProductGateRequest(
+                null, profile.ProgrammeCode, FacilityBorrowerType.Fac, profile.ApprovedAmount.Value, null,
+                Domain.Aggregates.Servicing.CreditFacility.BankDate(DateTime.UtcNow), "Offer", Segment: LoanProductType.Rhshf), ct);
+            if (!gate.Allowed)
+                return ApplicationResult.Failure(gate.Refusal!);
+            productVersion = gate.Version;
+        }
+
         var version = profile.OfferVersion + 1;
         var build = await _documentDataBuilder.BuildAsync(profile, profile.ApprovedAmount.Value, ct, offerVersion: version);
         var pdfBytes = await _offerDocumentGenerator.GenerateAsync(build.Data, ct);
@@ -107,6 +122,8 @@ public class IssueCorrectedRhshfOfferHandler : IRequestHandler<IssueCorrectedRhs
 
         corrected.Value.RecordSuppressedProductFees(build.SuppressedProductFees);
         RhshfOfferDocumentDataBuilder.RecordTerms(corrected.Value, build.Data);
+        if (productVersion is not null)
+            corrected.Value.RecordProductVersion(productVersion.Id, productVersion.VersionNumber);
         await _offerRepo.AddAsync(corrected.Value, ct);
 
         await _uow.SaveChangesAsync(ct);

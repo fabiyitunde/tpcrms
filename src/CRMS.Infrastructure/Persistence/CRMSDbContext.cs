@@ -238,6 +238,12 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Approvals.ApprovalRequestEvent> ApprovalRequestEvents => Set<Domain.Aggregates.Approvals.ApprovalRequestEvent>();
     public DbSet<Domain.Aggregates.Approvals.ApprovalMatrixVersion> ApprovalMatrixVersions => Set<Domain.Aggregates.Approvals.ApprovalMatrixVersion>();
     public DbSet<Domain.Aggregates.Approvals.ApprovalDelegation> ApprovalDelegations => Set<Domain.Aggregates.Approvals.ApprovalDelegation>();
+    // Product versions and programme mappings (CRMS-LR-002). Each is its own aggregate added through its own
+    // set, never through a collection, so none needs the Modified-to-Added flip below.
+    public DbSet<Domain.Aggregates.ProductCatalog.LoanProductVersion> LoanProductVersions => Set<Domain.Aggregates.ProductCatalog.LoanProductVersion>();
+    public DbSet<Domain.Aggregates.ProductCatalog.ProgrammeProductMapping> ProgrammeProductMappings => Set<Domain.Aggregates.ProductCatalog.ProgrammeProductMapping>();
+    public DbSet<Domain.Aggregates.ProductCatalog.ProductConfigurationChange> ProductConfigurationChanges => Set<Domain.Aggregates.ProductCatalog.ProductConfigurationChange>();
+    public DbSet<Domain.Aggregates.ProductCatalog.ProductTermsException> ProductTermsExceptions => Set<Domain.Aggregates.ProductCatalog.ProductTermsException>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

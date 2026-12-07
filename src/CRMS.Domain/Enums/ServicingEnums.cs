@@ -12,8 +12,9 @@ public enum FacilityTrack
     Rhshf,
 }
 
-/// <summary>Who is legally liable on the facility (CRMS-LR-003 FR-009). CooperativeMember and Esp are
-/// for CPF and NAPEIFP, which the CRMS does not book yet.</summary>
+/// <summary>Who is legally liable on the facility (CRMS-LR-003 FR-009), and the borrower types a product
+/// version may be offered to (CRMS-LR-002). CooperativeMember, Cooperative and Esp are for CPF and
+/// NAPEIFP, which the CRMS does not book yet.</summary>
 public enum FacilityBorrowerType
 {
     Fac,
@@ -21,6 +22,9 @@ public enum FacilityBorrowerType
     Individual,
     CooperativeMember,
     Esp,
+    /// <summary>A cooperative borrowing in its own name (CRMS-LR-002 Dec 4). Never the borrower on a
+    /// member's facility: CPF books each member as the individual borrower.</summary>
+    Cooperative,
 }
 
 /// <summary>

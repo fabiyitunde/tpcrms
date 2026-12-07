@@ -44,7 +44,11 @@ public record PortalFacilityDto(
     string? LoanAccountNumber,
     string? RepaymentAccountMasked,
     DateOnly? BookingDate,
-    DateOnly? DisbursementDate);
+    DateOnly? DisbursementDate,
+    /// <summary>The product and version the loan was booked on (CRMS-LR-002 CP-24); omitted for a facility
+    /// booked before product versions were switched on.</summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ProductCode = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ProductVersion = null);
 
 /// <summary>One instalment as core banking scheduled it.</summary>
 public record PortalScheduleRowDto(
@@ -216,7 +220,8 @@ public class GetPortalFacilityHandler : IRequestHandler<GetPortalFacilityQuery, 
             f.Id, f.FacilityReference, f.SourceReference, f.Cycle, f.Programme, f.Season, f.BorrowerPartyId,
             ServicingPortalVocabulary.ParticipantType(f.BorrowerType), f.Status.ToString(), f.Version, f.Currency, f.ApprovedAmount,
             f.FacilityLimit, f.BookedPrincipal, f.DrawnPrincipal, f.CbsLoanAccountNumber, f.RepaymentAccountNumberMasked,
-            f.BookingDate, f.DisbursementDate));
+            f.BookingDate, f.DisbursementDate,
+            f.ProductVersionNumber is null ? null : f.ProductCode, f.ProductVersionNumber));
     }
 }
 

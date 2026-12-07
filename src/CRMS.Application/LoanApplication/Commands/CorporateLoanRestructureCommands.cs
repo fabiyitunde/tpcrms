@@ -216,15 +216,18 @@ public class IssueRatifiedOfferLetterHandler : IRequestHandler<IssueRatifiedOffe
     private readonly ILoanApplicationRepository _repository;
     private readonly ILoanProductRepository _productRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public IssueRatifiedOfferLetterHandler(
         ILoanApplicationRepository repository,
         ILoanProductRepository productRepository,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _repository = repository;
         _productRepository = productRepository;
         _unitOfWork = unitOfWork;
+        _productGate = productGate;
     }
 
     public async Task<ApplicationResult> Handle(IssueRatifiedOfferLetterCommand request, CancellationToken ct = default)
@@ -232,6 +235,20 @@ public class IssueRatifiedOfferLetterHandler : IRequestHandler<IssueRatifiedOffe
         var loanApp = await _repository.GetByIdWithChecklistAsync(request.ApplicationId, ct);
         if (loanApp == null)
             return ApplicationResult.Failure("Loan application not found");
+
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the offer is made on the
+        // version in force today, or not at all. Asked before anything on the application changes.
+        if (_productGate is not null && loanApp.ApprovedAmount is { } approved)
+        {
+            var gate = await _productGate.CheckAsync(new ProductCatalog.Versions.ProductGateRequest(
+                loanApp.LoanProductId, Domain.Aggregates.ProductCatalog.ProgrammeProductMapping.CorporateProgramme,
+                loanApp.Type == LoanApplicationType.Retail ? FacilityBorrowerType.Individual : FacilityBorrowerType.Corporate,
+                approved.Amount, loanApp.ApprovedTenorMonths, CreditFacility.BankDate(DateTime.UtcNow), "Offer"), ct);
+            if (!gate.Allowed)
+                return ApplicationResult.Failure(gate.Refusal!);
+            if (gate.Version is { } version)
+                loanApp.RecordOfferProductVersion(version.Id, version.VersionNumber);
+        }
 
         var issueResult = loanApp.IssueRatifiedOfferLetter(request.UserId);
         if (issueResult.IsFailure)
@@ -377,6 +394,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
     private readonly ILogger<CompleteCorporateDisbursementHandler> _logger;
     private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public CompleteCorporateDisbursementHandler(
         ILoanApplicationRepository repository,
@@ -385,7 +403,8 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         IUnitOfWork unitOfWork,
         ILogger<CompleteCorporateDisbursementHandler> logger,
         IFinancialSwitches switches,
-        IFacilityBookingRecorder? facilities = null)
+        IFacilityBookingRecorder? facilities = null,
+        ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _repository = repository;
         _productRepo = productRepo;
@@ -394,6 +413,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         _logger = logger;
         _switches = switches;
         _facilities = facilities;
+        _productGate = productGate;
     }
 
     public async Task<ApplicationResult> Handle(CompleteCorporateDisbursementCommand request, CancellationToken ct = default)
@@ -431,6 +451,20 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         if (product?.FineractProductId is null or <= 0)
             return ApplicationResult.Failure("Loan product is not mapped to a Fineract product — contact system admin.");
 
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the version in force today
+        // must allow this booking. A retry resuming a loan core banking already created is not asked again.
+        ProductCatalog.Versions.ProductGateResult? productGate = null;
+        if (_productGate is not null && application.FineractLoanId is null)
+        {
+            productGate = await _productGate.CheckAsync(new ProductCatalog.Versions.ProductGateRequest(
+                product.Id, Domain.Aggregates.ProductCatalog.ProgrammeProductMapping.CorporateProgramme,
+                application.Type == LoanApplicationType.Retail ? FacilityBorrowerType.Individual : FacilityBorrowerType.Corporate,
+                application.ApprovedAmount.Amount, application.ApprovedTenorMonths.Value, CreditFacility.BankDate(DateTime.UtcNow), "Booking",
+                OfferedOnVersionId: application.OfferProductVersionId), ct);
+            if (!productGate.Allowed)
+                return ApplicationResult.Failure(productGate.Refusal!);
+        }
+
         var bookingRequest = new FineractLoanBookingRequest(
             ClientId: accountResult.Value.ClientId,
             ProductId: product.FineractProductId.Value,
@@ -459,6 +493,8 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         // The facility record and the Farmer 360 check (CRMS-LR-003): recorded beside the booking, never
         // deciding it.
         var origin = _facilities is null ? null : FacilityOrigins.ForCorporate(application, product);
+        if (origin is not null && productGate?.Version is { } productVersion)
+            origin = origin with { ProductVersionId = productVersion.Id, ProductVersionNumber = productVersion.VersionNumber };
         var exposure = origin is null ? null
             : await _facilities!.CheckExposureAsync(
                 origin, new FacilityBorrowerIdentifiers(null, null, [application.AccountNumber]), request.UserId, ct);

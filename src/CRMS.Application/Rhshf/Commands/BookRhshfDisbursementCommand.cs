@@ -38,6 +38,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     private readonly IRhshfDisbursementLookup _bookings;
     private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     // The facility record is kept beside the booking, never instead of it; without a recorder (older
     // tests) the booking runs exactly as it always has.
@@ -47,7 +48,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     public BookRhshfDisbursementHandler(
         IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow,
         IRhshfOfferRepository offerRepo, IRhshfDisbursementLookup bookings, IFinancialSwitches switches,
-        IFacilityBookingRecorder? facilities = null)
+        IFacilityBookingRecorder? facilities = null, ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _repo = repo;
         _productRepo = productRepo;
@@ -57,6 +58,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         _bookings = bookings;
         _switches = switches;
         _facilities = facilities;
+        _productGate = productGate;
     }
 
     public async Task<ApplicationResult> Handle(BookRhshfDisbursementCommand request, CancellationToken ct = default)
@@ -119,6 +121,22 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             if (accepted.IsFailure)
                 return ApplicationResult.Failure(accepted.Error);
             (tenorMonths, annualRate) = accepted.Value;
+        }
+
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the version in force
+        // today must allow this booking, and must book the terms the accepted offer was made on. A retry
+        // that resumes a loan core banking already created is not a new booking and is not asked again.
+        var resumesLoan = profile.Disbursements.Any(d => d.CycleNumber == profile.CurrentCycleNumber && d.FineractLoanId is not null);
+        if (_productGate is not null && !resumesLoan)
+        {
+            var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
+            var gate = await _productGate.CheckAsync(new ProductCatalog.Versions.ProductGateRequest(
+                product.Id, profile.ProgrammeCode, FacilityBorrowerType.Fac, profile.ApprovedAmount.Value, tenorMonths,
+                CreditFacility.BankDate(DateTime.UtcNow), "Booking", OfferedOnVersionId: offer?.ProductVersionId), ct);
+            if (!gate.Allowed)
+                return ApplicationResult.Failure(gate.Refusal!);
+            if (gate.Version is { } version && _origin is not null)
+                _origin = _origin with { ProductVersionId = version.Id, ProductVersionNumber = version.VersionNumber };
         }
 
         var bookingRequest = new FineractLoanBookingRequest(

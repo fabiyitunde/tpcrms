@@ -729,6 +729,17 @@ public class NampApplication : AggregateRoot
 
     public void SetApprovedInterestRate(decimal rate) => ApprovedInterestRate = rate;
 
+    /// <summary>The product version in force on the day the offer was made at ratification (CRMS-LR-002),
+    /// recorded only while ProductVersioningEnabled is on.</summary>
+    public Guid? OfferProductVersionId { get; private set; }
+    public int? OfferProductVersionNumber { get; private set; }
+
+    public void RecordOfferProductVersion(Guid versionId, int versionNumber)
+    {
+        OfferProductVersionId = versionId;
+        OfferProductVersionNumber = versionNumber;
+    }
+
     public void SetResolvedTenor(int tenorMonths) => RequestedTenorMonths = tenorMonths;
 
     /// <summary>Records a loan core banking created, approved AND disbursed.</summary>

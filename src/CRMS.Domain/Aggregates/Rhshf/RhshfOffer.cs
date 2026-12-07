@@ -46,6 +46,17 @@ public class RhshfOffer : AggregateRoot
     /// the actual disbursement date.</summary>
     public decimal? EstimatedInterest { get; private set; }
 
+    /// <summary>The product version in force on the day the offer was made (CRMS-LR-002), recorded only
+    /// while ProductVersioningEnabled is on; null on every other offer.</summary>
+    public Guid? ProductVersionId { get; private set; }
+    public int? ProductVersionNumber { get; private set; }
+
+    public void RecordProductVersion(Guid versionId, int versionNumber)
+    {
+        ProductVersionId = versionId;
+        ProductVersionNumber = versionNumber;
+    }
+
     public void RecordTerms(int tenorMonths, decimal interestRatePercent, decimal estimatedInterest)
     {
         TenorMonths = tenorMonths;

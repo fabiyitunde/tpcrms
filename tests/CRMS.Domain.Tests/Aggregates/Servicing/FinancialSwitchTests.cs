@@ -190,13 +190,13 @@ public class FinancialSwitchTests
     }
 
     [Fact]
-    public void All_twenty_four_switches_are_catalogued_with_a_label_description_and_deactivation_procedure()
+    public void All_twenty_six_switches_are_catalogued_with_a_label_description_and_deactivation_procedure()
     {
         // The twelve repayment-module and servicing switches, the eleven booking, estimate and core
         // banking fact corrections that were configuration flags before (CRMSQA#6-#9), and the Farmer 360
-        // check at booking, and the money approval engine (CRMSQA#16).
-        Assert.Equal(25, FinancialSwitchNames.All.Count);
-        Assert.Equal(25, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
+        // check at booking, the money approval engine (CRMSQA#16) and product versions (CRMSQA#6, LR-002).
+        Assert.Equal(26, FinancialSwitchNames.All.Count);
+        Assert.Equal(26, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
         Assert.All(FinancialSwitchNames.All, d =>
         {
             Assert.False(string.IsNullOrWhiteSpace(d.Label));

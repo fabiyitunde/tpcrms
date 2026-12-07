@@ -551,6 +551,7 @@ public class RatifyNampDecisionHandler
     private readonly IFileStorageService _fileStorage;
     private readonly IUnitOfWork _uow;
     private readonly IFinancialSwitches? _switches;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public RatifyNampDecisionHandler(
         INampApplicationRepository repo,
@@ -563,9 +564,11 @@ public class RatifyNampDecisionHandler
         IFileStorageService fileStorage,
         INampStageAuthorizer auth,
         IUnitOfWork uow,
-        IFinancialSwitches? switches = null)
+        IFinancialSwitches? switches = null,
+        ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _switches = switches;
+        _productGate = productGate;
         _repo = repo;
         _productRepo = productRepo;
         _fineractService = fineractService;
@@ -617,6 +620,14 @@ public class RatifyNampDecisionHandler
         var interestRate = fineractProduct.AnnualInterestRate;
         // In months: the product's number of repayments times its repayment interval.
         var tenorMonths  = fineractProduct.DefaultNumberOfRepayments * Math.Max(1, fineractProduct.RepaymentEvery);
+
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the offer is made on the
+        // version in force today, or not at all. Asked before anything on the application changes.
+        var productGate = await NampProductGate.CheckAsync(_productGate, app, tenorMonths, "Offer", null, ct);
+        if (!productGate.Allowed)
+            return ApplicationResult<NampApplicationDto>.Failure(productGate.Refusal!);
+        if (productGate.Version is { } offerVersion)
+            app.RecordOfferProductVersion(offerVersion.Id, offerVersion.VersionNumber);
 
         // Lock both onto the application so downstream steps (offer letter, deployment) read from the app
         app.SetApprovedInterestRate(interestRate);
@@ -1184,6 +1195,7 @@ public class ConfirmNampDeploymentHandler
     private readonly ILogger<ConfirmNampDeploymentHandler> _logger;
     private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public ConfirmNampDeploymentHandler(
         INampApplicationRepository repo,
@@ -1193,7 +1205,8 @@ public class ConfirmNampDeploymentHandler
         IUnitOfWork uow,
         ILogger<ConfirmNampDeploymentHandler> logger,
         IFinancialSwitches switches,
-        IFacilityBookingRecorder? facilities = null)
+        IFacilityBookingRecorder? facilities = null,
+        ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _repo           = repo;
         _auth           = auth;
@@ -1203,6 +1216,7 @@ public class ConfirmNampDeploymentHandler
         _logger         = logger;
         _switches       = switches;
         _facilities     = facilities;
+        _productGate    = productGate;
     }
 
     public async Task<ApplicationResult<NampApplicationDto>> Handle(
@@ -1252,6 +1266,15 @@ public class ConfirmNampDeploymentHandler
             return ApplicationResult<NampApplicationDto>.Failure(
                 "Loan tenor is not set — ratification must complete before deployment.");
 
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the version in force today
+        // must allow this booking and book the terms the offer was made on. A loan core banking already
+        // created is being resumed, not booked, and is not asked again.
+        var productGate = app.FineractLoanId is not null
+            ? ProductCatalog.Versions.ProductGateResult.NotApplicable
+            : await NampProductGate.CheckAsync(_productGate, app, app.RequestedTenorMonths.Value, "Booking", app.OfferProductVersionId, ct);
+        if (!productGate.Allowed)
+            return ApplicationResult<NampApplicationDto>.Failure(productGate.Refusal!);
+
         var bookingRequest = new FineractLoanBookingRequest(
             ClientId: app.FineractClientId.Value,
             ProductId: fineractProductId,
@@ -1269,6 +1292,8 @@ public class ConfirmNampDeploymentHandler
         // deciding it.
         var origin = _facilities is null ? null
             : FacilityOrigins.ForNamp(app, null) with { CbsProductId = fineractProductId };
+        if (origin is not null && productGate.Version is { } bookedVersion)
+            origin = origin with { ProductVersionId = bookedVersion.Id, ProductVersionNumber = bookedVersion.VersionNumber };
         var exposure = origin is null ? null
             : await _facilities!.CheckExposureAsync(
                 origin, new FacilityBorrowerIdentifiers(app.Bvn, app.Nin, [app.BoaAccountNumber]), request.UserId, ct);
@@ -1364,6 +1389,7 @@ public class RetryNampFineractBookingHandler
     private readonly ILogger<RetryNampFineractBookingHandler> _logger;
     private readonly IFacilityBookingRecorder? _facilities;
     private readonly IFinancialSwitches? _switches;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public RetryNampFineractBookingHandler(
         INampApplicationRepository repo,
@@ -1373,9 +1399,11 @@ public class RetryNampFineractBookingHandler
         IUnitOfWork uow,
         ILogger<RetryNampFineractBookingHandler> logger,
         IFacilityBookingRecorder? facilities = null,
-        IFinancialSwitches? switches = null)
+        IFinancialSwitches? switches = null,
+        ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _switches        = switches;
+        _productGate     = productGate;
         _repo            = repo;
         _auth            = auth;
         _productRepo     = productRepo;
@@ -1443,6 +1471,15 @@ public class RetryNampFineractBookingHandler
         if (app.RequestedTenorMonths is null or <= 0)
             return ApplicationResult<NampApplicationDto>.Failure("Loan tenor is not set.");
 
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the version in force today
+        // must allow this booking and book the terms the offer was made on. A loan core banking already
+        // created is being resumed, not booked, and is not asked again.
+        var productGate = app.FineractLoanId is not null
+            ? ProductCatalog.Versions.ProductGateResult.NotApplicable
+            : await NampProductGate.CheckAsync(_productGate, app, app.RequestedTenorMonths.Value, "Booking", app.OfferProductVersionId, ct);
+        if (!productGate.Allowed)
+            return ApplicationResult<NampApplicationDto>.Failure(productGate.Refusal!);
+
         var bookingRequest = new FineractLoanBookingRequest(
             ClientId: app.FineractClientId!.Value,
             ProductId: fineractProductId,
@@ -1458,6 +1495,8 @@ public class RetryNampFineractBookingHandler
 
         var origin = _facilities is null ? null
             : FacilityOrigins.ForNamp(app, null) with { CbsProductId = fineractProductId };
+        if (origin is not null && productGate.Version is { } bookedVersion)
+            origin = origin with { ProductVersionId = bookedVersion.Id, ProductVersionNumber = bookedVersion.VersionNumber };
         var exposure = origin is null ? null
             : await _facilities!.CheckExposureAsync(
                 origin, new FacilityBorrowerIdentifiers(app.Bvn, app.Nin, [app.BoaAccountNumber]), request.UserId, ct);
@@ -1546,5 +1585,24 @@ public class MarkNampClosedHandler
         await _uow.SaveChangesAsync(ct);
 
         return ApplicationResult<NampApplicationDto>.Success(GetNampApplicationByIdHandler.MapToDto(app));
+    }
+}
+
+/// <summary>The product version check for a NAMP offer or booking (CRMS-LR-002). Without a gate (older
+/// tests and tools) it answers "not applicable", the behaviour before product versions.</summary>
+internal static class NampProductGate
+{
+    public static Task<ProductCatalog.Versions.ProductGateResult> CheckAsync(
+        ProductCatalog.Versions.IProductVersionGate? gate, NampApplication app, int? tenorMonths, string purpose,
+        Guid? offeredOnVersionId, CancellationToken ct)
+    {
+        if (gate is null || app.LoanProductId == Guid.Empty || app.LoanAmount is not { } amount)
+            return Task.FromResult(ProductCatalog.Versions.ProductGateResult.NotApplicable);
+        var borrower = app.ApplicantCategory == NampApplicantCategory.AgroServiceCompany
+            ? FacilityBorrowerType.Corporate
+            : FacilityBorrowerType.Individual;
+        return gate.CheckAsync(new ProductCatalog.Versions.ProductGateRequest(
+            app.LoanProductId, Domain.Aggregates.ProductCatalog.ProgrammeProductMapping.NampProgramme, borrower, amount, tenorMonths,
+            Domain.Aggregates.Servicing.CreditFacility.BankDate(DateTime.UtcNow), purpose, OfferedOnVersionId: offeredOnVersionId), ct);
     }
 }

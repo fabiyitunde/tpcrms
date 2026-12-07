@@ -1,0 +1,417 @@
+@page "/admin/product-versions"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@using CRMS.Application.ProductCatalog.Versions
+@using CRMS.Domain.Enums
+
+<PageTitle>Product Versions - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Product Versions</h1>
+        <p class="page-subtitle">Each product's terms by version and date, the programmes allowed to use it, and any difference from core banking.</p>
+    </div>
+    <div>
+        <button class="btn btn-secondary" disabled="@busy" @onclick="CheckAsync">
+            <span class="material-symbols-outlined" style="font-size: 18px;">sync</span> Check against core banking
+        </button>
+    </div>
+</div>
+
+<div class="alert alert-info mb-4" style="display: flex; gap: 8px; align-items: flex-start;">
+    <span class="material-symbols-outlined" style="font-size: 20px;">info</span>
+    <span>
+        A system administrator or a risk manager proposes a change; a different system administrator or risk manager approves it. Nobody can approve
+        their own change. Interest, schedule and charges stay in core banking: a version records the terms core banking holds when it is drafted,
+        and an offer or booking is refused if core banking no longer matches. Versions take effect only where the switch
+        <strong>Product versions and programme mappings</strong> is on (Admin &gt; Financial Controls).
+    </span>
+</div>
+
+@if (checkResult is not null)
+{
+    <div class="alert @(checkResult.Different > 0 || checkResult.Unreadable > 0 ? "alert-warning" : "alert-success") mb-4">
+        Checked @checkResult.VersionsChecked version(s) in force today: @checkResult.Matching match core banking, @checkResult.Different differ, @checkResult.Unreadable could not be read.
+        @foreach (var n in checkResult.Notes) { <div class="pv-muted">@n</div> }
+    </div>
+}
+
+@if (loading)
+{
+    <div style="display: flex; justify-content: center; padding: var(--space-12);"><span class="material-symbols-outlined pv-spin" style="font-size: 32px; color: var(--primary-500);">progress_activity</span></div>
+}
+else if (view is null)
+{
+    <div class="alert alert-danger">The product register could not be loaded.</div>
+}
+else
+{
+    @foreach (var p in view.Products)
+    {
+        <div class="card pv-card">
+            <div class="pv-head">
+                <div>
+                    <h3 class="pv-title">@p.Code <span class="pv-muted">@p.Name</span></h3>
+                    <div class="pv-muted">@p.Segment · product @p.ProductStatus · core banking product @(p.CbsProductId?.ToString() ?? "not linked")</div>
+                </div>
+                <div class="pv-right">
+                    <span class="pv-pill @(p.VersioningOn ? "on" : "off")">Versioning @(p.VersioningOn ? "on" : "off")</span>
+                    @if (p.InForce is { } f)
+                    {
+                        <span class="pv-muted">Version @f.VersionNumber in force today (@f.Status)</span>
+                    }
+                    else
+                    {
+                        <span class="pv-muted">No version in force today</span>
+                    }
+                </div>
+            </div>
+
+            @if (p.OpenExceptions.Count > 0)
+            {
+                <div class="pv-exception">
+                    <strong>Core banking differs from the approved version.</strong> Offers and bookings on this product are refused until core banking is put back
+                    or a new version carrying core banking's terms is approved.
+                    @foreach (var e in p.OpenExceptions)
+                    {
+                        <div class="pv-muted">Version @e.VersionNumber, seen @e.Occurrences time(s) since @e.FirstSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") (@e.DetectedDuring):</div>
+                        <pre class="pv-pre">@e.Differences</pre>
+                    }
+                </div>
+            }
+
+            <table class="pv-table">
+                <thead><tr><th>Version</th><th>Status</th><th>Dates</th><th>Terms</th><th>Maker / checker</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var v in p.Versions)
+                {
+                    <tr>
+                        <td>v@(v.VersionNumber) @if (v.InForceToday) { <span class="pv-pill on">in force</span> }</td>
+                        <td>@v.Status
+                            @if (v.PendingRetireFrom is { } pr) { <div class="pv-pill other">Retirement from @pr.ToString("dd MMM yyyy") waiting</div> }
+                            @if (v.RetiredFrom is { } rf) { <div class="pv-muted">Retired from @rf.ToString("dd MMM yyyy") by @v.RetiredByName</div> }
+                        </td>
+                        <td>@v.EffectiveFrom.ToString("dd MMM yyyy") to @(v.EffectiveTo?.ToString("dd MMM yyyy") ?? "open")</td>
+                        <td>
+                            <div>@v.Category · @string.Join(", ", v.EligibleBorrowerTypes)</div>
+                            <div>@v.Currency @v.MinAmount.ToString("N2") to @v.MaxAmount.ToString("N2") · @v.MinTenorMonths to @v.MaxTenorMonths months · grace @v.GraceMonths</div>
+                            <div>Channels: @string.Join(", ", v.RepaymentChannels) · approval @v.ApprovalReference</div>
+                            <details class="pv-details"><summary>Core banking terms and policies</summary>
+                                @foreach (var t in v.CbsTerms) { <div>@t</div> }
+                                <div class="pv-muted">Read @v.CbsTermsReadAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") · fingerprint @v.CbsTermsFingerprint[..12]</div>
+                                @if (v.InterestPolicy is not null) { <div>Interest policy: @v.InterestPolicy</div> }
+                                @if (v.RepaymentPolicy is not null) { <div>Repayment policy: @v.RepaymentPolicy</div> }
+                                @if (v.GracePolicy is not null) { <div>Grace policy: @v.GracePolicy</div> }
+                                @if (v.FeePolicy is not null) { <div>Fee policy: @v.FeePolicy</div> }
+                                @if (v.CollateralPolicy is not null) { <div>Collateral policy: @v.CollateralPolicy</div> }
+                                @if (v.DisbursementPolicy is not null) { <div>Disbursement policy: @v.DisbursementPolicy</div> }
+                                <div>Reason: @v.Reason</div>
+                                @if (v.RejectionReason is not null) { <div>Rejected: @v.RejectionReason</div> }
+                            </details>
+                        </td>
+                        <td>@v.MakerName<br /><span class="pv-muted">@(v.CheckerName ?? "-")</span></td>
+                        <td class="pv-actions">
+                            @if (v.Status == "Draft" && v.MakerUserId == CurrentUserId)
+                            {
+                                <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => Run(p.Code, AppService.SubmitProductVersionAsync(v.Id))">Send for approval</button>
+                            }
+                            @if (v.Status == "PendingApproval" && v.MakerUserId != CurrentUserId)
+                            {
+                                <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => Run(p.Code, AppService.ApproveProductVersionAsync(v.Id, v.Revision))">Approve</button>
+                            }
+                            @if (v.Status is "Draft" or "PendingApproval")
+                            {
+                                <input class="form-control form-control-sm" placeholder="Reason to reject" value="@notes.GetValueOrDefault(v.Id)" @onchange="e => notes[v.Id] = e.Value?.ToString()" />
+                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => Run(p.Code, AppService.RejectProductVersionAsync(v.Id, notes.GetValueOrDefault(v.Id) ?? string.Empty))">Reject</button>
+                            }
+                            @if (v.Status == "Active" && v.PendingRetireFrom is null)
+                            {
+                                <input type="date" class="form-control form-control-sm" value="@DateText(retireFrom, p.ProductId)" @onchange="e => SetDate(retireFrom, p.ProductId, e)" />
+                                <input class="form-control form-control-sm" placeholder="Reason to retire" value="@notes.GetValueOrDefault(v.Id)" @onchange="e => notes[v.Id] = e.Value?.ToString()" />
+                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => Run(p.Code, AppService.RequestProductRetirementAsync(p.ProductId, retireFrom.GetValueOrDefault(p.ProductId, view.Today), notes.GetValueOrDefault(v.Id) ?? string.Empty))">Ask to retire</button>
+                            }
+                            @if (v.PendingRetireFrom is not null)
+                            {
+                                @if (v.RetirementRequestedByUserId != CurrentUserId)
+                                {
+                                    <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => Run(p.Code, AppService.DecideProductRetirementAsync(p.ProductId, true, null, v.Revision))">Approve retirement</button>
+                                }
+                                <input class="form-control form-control-sm" placeholder="Reason to reject" value="@notes.GetValueOrDefault(v.Id)" @onchange="e => notes[v.Id] = e.Value?.ToString()" />
+                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => Run(p.Code, AppService.DecideProductRetirementAsync(p.ProductId, false, notes.GetValueOrDefault(v.Id), v.Revision))">Reject retirement</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (p.Versions.Count == 0) { <tr><td colspan="6" class="pv-muted">No versions yet.</td></tr> }
+                </tbody>
+            </table>
+
+            @if (proposingFor == p.ProductId)
+            {
+                <div class="pv-form">
+                    <label>Category
+                        <select class="form-control form-control-sm" @bind="draft.Category">
+                            @foreach (var c in view.Categories) { <option value="@c">@c</option> }
+                        </select>
+                    </label>
+                    <div>Borrower types:
+                        @foreach (var b in view.BorrowerTypes)
+                        {
+                            <label class="pv-check"><input type="checkbox" checked="@draft.BorrowerTypes.Contains(b)" @onchange="e => Toggle(draft.BorrowerTypes, b, e)" /> @b</label>
+                        }
+                    </div>
+                    <div>Repayment channels:
+                        @foreach (var c in view.RepaymentChannels)
+                        {
+                            <label class="pv-check"><input type="checkbox" checked="@draft.Channels.Contains(c)" @onchange="e => Toggle(draft.Channels, c, e)" /> @c</label>
+                        }
+                    </div>
+                    <div class="pv-row">
+                        <label>Currency <input class="form-control form-control-sm" @bind="draft.Currency" /></label>
+                        <label>Minimum amount <input type="number" class="form-control form-control-sm" @bind="draft.MinAmount" /></label>
+                        <label>Maximum amount <input type="number" class="form-control form-control-sm" @bind="draft.MaxAmount" /></label>
+                    </div>
+                    <div class="pv-row">
+                        <label>Minimum tenor (months) <input type="number" class="form-control form-control-sm" @bind="draft.MinTenor" /></label>
+                        <label>Maximum tenor (months) <input type="number" class="form-control form-control-sm" @bind="draft.MaxTenor" /></label>
+                        <label>Grace (months) <input type="number" class="form-control form-control-sm" @bind="draft.Grace" /></label>
+                    </div>
+                    <div class="pv-row">
+                        <label>Effective from <input type="date" class="form-control form-control-sm" @bind="draft.From" /></label>
+                        <label>Effective to (optional) <input type="date" class="form-control form-control-sm" @bind="draft.To" /></label>
+                        <label>Approval reference <input class="form-control form-control-sm" @bind="draft.ApprovalReference" /></label>
+                    </div>
+                    <details><summary>Policy references (optional)</summary>
+                        <label>Interest policy <input class="form-control form-control-sm" @bind="draft.InterestPolicy" /></label>
+                        <label>Repayment policy <input class="form-control form-control-sm" @bind="draft.RepaymentPolicy" /></label>
+                        <label>Grace policy <input class="form-control form-control-sm" @bind="draft.GracePolicy" /></label>
+                        <label>Fee policy <input class="form-control form-control-sm" @bind="draft.FeePolicy" /></label>
+                        <label>Collateral policy <input class="form-control form-control-sm" @bind="draft.CollateralPolicy" /></label>
+                        <label>Disbursement policy <input class="form-control form-control-sm" @bind="draft.DisbursementPolicy" /></label>
+                    </details>
+                    <label>Reason <input class="form-control form-control-sm" @bind="draft.Reason" /></label>
+                    <div class="pv-actions">
+                        <button class="btn btn-sm btn-secondary" @onclick="() => proposingFor = null">Cancel</button>
+                        <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => ProposeAsync(p)">Propose and send for approval</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="pv-actions"><button class="btn btn-sm btn-secondary" @onclick="() => StartProposal(p)">Propose a new version</button></div>
+            }
+
+            <h4 class="pv-sub">Programmes allowed to use this product</h4>
+            <table class="pv-table">
+                <thead><tr><th>Programme</th><th>Status</th><th>Dates</th><th>Approval</th><th>Maker / checker</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var m in p.Mappings)
+                {
+                    <tr>
+                        <td>@m.ProgrammeCode @if (m.InForceToday) { <span class="pv-pill on">today</span> }</td>
+                        <td>@m.Status @if (m.PendingEndDate is { } pe) { <div class="pv-pill other">End after @pe.ToString("dd MMM yyyy") waiting</div> }</td>
+                        <td>@m.EffectiveFrom.ToString("dd MMM yyyy") to @(m.EffectiveTo?.ToString("dd MMM yyyy") ?? "open")</td>
+                        <td>@m.ApprovalReference</td>
+                        <td>@m.MakerName<br /><span class="pv-muted">@(m.CheckerName ?? "-")</span></td>
+                        <td class="pv-actions">
+                            @if ((m.Status == "PendingApproval" && m.MakerUserId != CurrentUserId) || (m.PendingEndDate is not null && m.EndRequestedByUserId != CurrentUserId))
+                            {
+                                <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="() => Run(p.Code, AppService.DecideProgrammeMappingAsync(m.Id, true, null, m.Revision))">Approve</button>
+                            }
+                            @if (m.Status == "PendingApproval" || m.PendingEndDate is not null)
+                            {
+                                <input class="form-control form-control-sm" placeholder="Reason to reject" value="@notes.GetValueOrDefault(m.Id)" @onchange="e => notes[m.Id] = e.Value?.ToString()" />
+                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => Run(p.Code, AppService.DecideProgrammeMappingAsync(m.Id, false, notes.GetValueOrDefault(m.Id), m.Revision))">Reject</button>
+                            }
+                            @if (m.Status == "Active" && m.PendingEndDate is null)
+                            {
+                                <input type="date" class="form-control form-control-sm" value="@DateText(endDates, m.Id)" @onchange="e => SetDate(endDates, m.Id, e)" />
+                                <input class="form-control form-control-sm" placeholder="Reason to end" value="@notes.GetValueOrDefault(m.Id)" @onchange="e => notes[m.Id] = e.Value?.ToString()" />
+                                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => Run(p.Code, AppService.RequestProgrammeMappingEndAsync(m.Id, endDates.GetValueOrDefault(m.Id, view.Today), notes.GetValueOrDefault(m.Id) ?? string.Empty))">Ask to end</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (p.Mappings.Count == 0) { <tr><td colspan="6" class="pv-muted">No programme may use this product yet.</td></tr> }
+                </tbody>
+            </table>
+            <div class="pv-row">
+                <label>Programme code <input class="form-control form-control-sm" @bind="mapping.Programme" placeholder="e.g. NAMP, CORPORATE, or the RH-SHF programme code" /></label>
+                <label>From <input type="date" class="form-control form-control-sm" @bind="mapping.From" /></label>
+                <label>To (optional) <input type="date" class="form-control form-control-sm" @bind="mapping.To" /></label>
+                <label>Approval reference <input class="form-control form-control-sm" @bind="mapping.ApprovalReference" /></label>
+                <label>Reason <input class="form-control form-control-sm" @bind="mapping.Reason" /></label>
+                <button class="btn btn-sm btn-secondary" disabled="@busy" @onclick="() => ProposeMappingAsync(p)">Propose mapping</button>
+            </div>
+
+            @if (messages.TryGetValue(p.Code, out var msg))
+            {
+                <div class="@(msg.Ok ? "pv-ok" : "pv-err")">@msg.Text</div>
+            }
+
+            <details class="pv-details"><summary>History (@p.History.Count)</summary>
+                <table class="pv-table">
+                    <thead><tr><th>When</th><th>What</th><th>Who</th><th>Detail</th></tr></thead>
+                    <tbody>
+                    @foreach (var h in p.History)
+                    {
+                        <tr><td>@h.OccurredAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td><td>@h.Action @(h.VersionNumber is { } n ? $"v{n}" : h.ProgrammeCode)</td><td>@h.ActorName</td><td>@h.Detail</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </details>
+        </div>
+    }
+}
+
+<style>
+    .pv-spin { animation: pv-spin 1s linear infinite; }
+    @@keyframes pv-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .pv-card { padding: var(--space-5) var(--space-6); margin-bottom: var(--space-4); }
+    .pv-head { display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+    .pv-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .pv-title { font-size: var(--text-lg); margin: 0; }
+    .pv-sub { font-size: var(--text-base); margin: var(--space-4) 0 var(--space-2); }
+    .pv-muted { color: var(--gray-500); font-size: var(--text-xs); }
+    .pv-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+    .pv-pill.on { background: #d1fae5; color: #047857; }
+    .pv-pill.off { background: var(--gray-100); color: var(--gray-600); }
+    .pv-pill.other { background: #fef3c7; color: #92400e; }
+    .pv-exception { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid #fca5a5; background: #fef2f2; border-radius: var(--radius-lg); font-size: var(--text-sm); }
+    .pv-pre { white-space: pre-wrap; font-size: var(--text-xs); margin: 4px 0; }
+    .pv-table { width: 100%; margin-top: var(--space-3); font-size: var(--text-xs); border-collapse: collapse; }
+    .pv-table th, .pv-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--gray-100); vertical-align: top; }
+    .pv-actions { display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: var(--space-2); }
+    .pv-actions .form-control { max-width: 180px; }
+    .pv-form { display: grid; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--text-sm); max-width: 820px; }
+    .pv-row { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: flex-end; margin-top: var(--space-2); font-size: var(--text-sm); }
+    .pv-check { margin-right: var(--space-3); }
+    .pv-details { margin-top: var(--space-2); font-size: var(--text-xs); }
+    .pv-details summary { cursor: pointer; color: var(--gray-600); }
+    .pv-ok { color: #047857; font-size: var(--text-sm); margin-top: var(--space-2); }
+    .pv-err { color: #b91c1c; font-size: var(--text-sm); margin-top: var(--space-2); }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private ProductRegisterView? view;
+    private ProductTermsCheckResult? checkResult;
+    private Guid? proposingFor;
+    private VersionDraft draft = new();
+    private MappingDraft mapping = new();
+    private readonly Dictionary<Guid, string?> notes = [];
+    private readonly Dictionary<Guid, DateOnly> retireFrom = [];
+    private readonly Dictionary<Guid, DateOnly> endDates = [];
+    private readonly Dictionary<string, (bool Ok, string Text)> messages = [];
+
+    private Guid? CurrentUserId => AuthService.CurrentUser?.Id;
+
+    private sealed class VersionDraft
+    {
+        public string Category { get; set; } = nameof(ProductCategory.InputFinancing);
+        public HashSet<string> BorrowerTypes { get; set; } = [];
+        public HashSet<string> Channels { get; set; } = [];
+        public string Currency { get; set; } = "NGN";
+        public decimal MinAmount { get; set; }
+        public decimal MaxAmount { get; set; }
+        public int MinTenor { get; set; } = 1;
+        public int MaxTenor { get; set; } = 12;
+        public int Grace { get; set; }
+        public DateOnly From { get; set; }
+        public DateOnly? To { get; set; }
+        public string? ApprovalReference { get; set; }
+        public string? InterestPolicy { get; set; }
+        public string? RepaymentPolicy { get; set; }
+        public string? GracePolicy { get; set; }
+        public string? FeePolicy { get; set; }
+        public string? CollateralPolicy { get; set; }
+        public string? DisbursementPolicy { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    private sealed class MappingDraft
+    {
+        public string? Programme { get; set; }
+        public DateOnly From { get; set; }
+        public DateOnly? To { get; set; }
+        public string? ApprovalReference { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        view = await AppService.GetProductRegisterAsync();
+        if (view is not null && mapping.From == default) mapping.From = view.Today;
+        loading = false;
+    }
+
+    private static string? DateText(Dictionary<Guid, DateOnly> dates, Guid key) =>
+        dates.TryGetValue(key, out var d) ? d.ToString("yyyy-MM-dd") : null;
+
+    private static void SetDate(Dictionary<Guid, DateOnly> dates, Guid key, ChangeEventArgs e)
+    {
+        if (DateOnly.TryParse(e.Value?.ToString(), out var d)) dates[key] = d; else dates.Remove(key);
+    }
+
+    private static void Toggle(HashSet<string> set, string value, ChangeEventArgs e)
+    {
+        if (e.Value is true) set.Add(value); else set.Remove(value);
+    }
+
+    private void StartProposal(ProductRegisterEntryDto p)
+    {
+        var from = view!.Today.AddDays(1);
+        draft = p.InForce is { } v
+            ? new VersionDraft
+            {
+                Category = v.Category, BorrowerTypes = v.EligibleBorrowerTypes.ToHashSet(), Channels = v.RepaymentChannels.ToHashSet(),
+                Currency = v.Currency, MinAmount = v.MinAmount, MaxAmount = v.MaxAmount, MinTenor = v.MinTenorMonths, MaxTenor = v.MaxTenorMonths,
+                Grace = v.GraceMonths, From = from, ApprovalReference = null, InterestPolicy = v.InterestPolicy, RepaymentPolicy = v.RepaymentPolicy,
+                GracePolicy = v.GracePolicy, FeePolicy = v.FeePolicy, CollateralPolicy = v.CollateralPolicy, DisbursementPolicy = v.DisbursementPolicy,
+            }
+            : new VersionDraft { From = view.Today };
+        proposingFor = p.ProductId;
+    }
+
+    private async Task ProposeAsync(ProductRegisterEntryDto p)
+    {
+        var d = draft;
+        var category = Enum.TryParse<ProductCategory>(d.Category, out var c) ? c : ProductCategory.Other;
+        var borrowers = d.BorrowerTypes.Select(b => Enum.Parse<FacilityBorrowerType>(b)).ToList();
+        var channels = d.Channels.Select(x => Enum.Parse<RepaymentChannel>(x)).ToList();
+        await Run(p.Code, AppService.ProposeProductVersionAsync((userId, userName) => new ProposeProductVersionCommand(
+            p.ProductId, category, borrowers, channels, d.Currency, d.MinAmount, d.MaxAmount, d.MinTenor, d.MaxTenor, d.Grace,
+            d.From, d.To, d.ApprovalReference ?? string.Empty, d.Reason ?? string.Empty, userId, userName,
+            d.InterestPolicy, d.RepaymentPolicy, d.GracePolicy, d.FeePolicy, d.CollateralPolicy, d.DisbursementPolicy)));
+        if (messages.TryGetValue(p.Code, out var m) && m.Ok) proposingFor = null;
+    }
+
+    private async Task ProposeMappingAsync(ProductRegisterEntryDto p)
+    {
+        await Run(p.Code, AppService.ProposeProgrammeMappingAsync(mapping.Programme ?? string.Empty, p.ProductId, mapping.From, mapping.To,
+            mapping.ApprovalReference ?? string.Empty, mapping.Reason ?? string.Empty));
+        if (messages.TryGetValue(p.Code, out var m) && m.Ok) mapping = new MappingDraft { From = view!.Today };
+    }
+
+    private async Task CheckAsync()
+    {
+        busy = true;
+        checkResult = await AppService.CheckProductTermsAsync();
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task Run(string code, Task<CRMS.Web.Intranet.Models.ApiResponse> action)
+    {
+        busy = true;
+        var result = await action;
+        messages[code] = result.Success ? (true, "Saved.") : (false, result.Error ?? "The change could not be saved.");
+        busy = false;
+        await LoadAsync();
+    }
+}
