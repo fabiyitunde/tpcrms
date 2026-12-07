@@ -55,6 +55,7 @@ public class CollectionRouteService
     private readonly FinancialPostingOrchestrator _orchestrator;
     private readonly IFinancialPostingRepository _postings;
     private readonly IRoleRepository _roles;
+    private readonly ILoanServicingRepository _servicing;
     private readonly IFileStorageService _storage;
     private readonly CashRepaymentSettings _settings;
     private readonly ILogger<CollectionRouteService> _logger;
@@ -64,9 +65,10 @@ public class CollectionRouteService
         CreateApprovalRequestHandler create, AddApprovalEvidenceHandler evidence, SubmitApprovalRequestHandler submit, IFinancialSwitches switches,
         IServicingPolicy policy, RepaymentReservationService reservations, MixedRepaymentCoordinator coordination,
         IRepaymentReservationRepository reservationRepo, FinancialPostingOrchestrator orchestrator, IFinancialPostingRepository postings,
-        IRoleRepository roles, IFileStorageService storage, CashRepaymentSettings settings, ILogger<CollectionRouteService> logger,
-        TimeProvider? clock = null)
+        IRoleRepository roles, ILoanServicingRepository servicing, IFileStorageService storage, CashRepaymentSettings settings,
+        ILogger<CollectionRouteService> logger, TimeProvider? clock = null)
     {
+        _servicing = servicing;
         _reservations = reservations;
         _coordination = coordination;
         _reservationRepo = reservationRepo;
@@ -376,8 +378,11 @@ public class CollectionRouteService
         var facility = await _facilities.GetByIdAsync(line.FacilityId!.Value, ct);
         if (facility is null) return ApplicationResult<CashLineDto>.Failure("The receipt's facility was not found.");
 
+        // The reversal is what settles the receipt's reversal difference, so that one difference does not hold its own fix (MC-024).
+        var mismatch = (await _servicing.GetExceptionsAsync(facility.Id, ct)).FirstOrDefault(x => x.Status == ServicingExceptionStatus.Open
+            && x.SubjectKey == CashReconciliationService.KeyOf(line.Id) + ServicingExceptionType.CashReversalMismatch);
         var raised = await RaiseApprovalAsync(ApprovalActionType.Reversal, facility, posting.Amount, CashSources.ReversalOf(line.Id),
-            posting.ExternalTransactionReference, line.LineReference,
+            posting.ExternalTransactionReference, mismatch?.Id.ToString() ?? line.LineReference,
             $"Reverse posting {posting.Reference} of {line.Currency} {posting.Amount:N2}: the bank returned receipt {line.LineReference} of {line.ValueDate:dd MMM yyyy}. {note.Trim()}",
             $"CASH-REV-{line.Id:N}", line, userId, userName, ct);
         if (raised.IsFailure) return ApplicationResult<CashLineDto>.Failure(raised.Error);

@@ -5,7 +5,9 @@ using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Approvals;
 using CRMS.Domain.Aggregates.Cash;
 using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
+using CRMS.Infrastructure.ExternalServices.FineractDirect.Simulator;
 using CRMS.Infrastructure.Persistence;
 using CRMS.Infrastructure.Persistence.Repositories.Servicing;
 using CRMS.Infrastructure.Tests.Approvals;
@@ -72,7 +74,8 @@ internal sealed class CashHarness
             new AddApprovalEvidenceHandler(Approvals.Repo(db), Approvals.Routing(db), Switches, Approvals.Storage, NullLogger<AddApprovalEvidenceHandler>.Instance, Clock),
             new SubmitApprovalRequestHandler(Approvals.Repo(db), Approvals.Routing(db), Switches, Clock),
             Switches, Approvals.Policy(db), M.Reservations(db, cbs), M.Coordinator(db, cbs), new RepaymentReservationRepository(db), M.Orchestrator(db, cbs),
-            new FinancialPostingRepository(db), Approvals.RoleRepo(), Approvals.Storage, new CashRepaymentSettings(), NullLogger<CollectionRouteService>.Instance,
+            new FinancialPostingRepository(db), Approvals.RoleRepo(), new LoanServicingRepository(db), Approvals.Storage, new CashRepaymentSettings(),
+            NullLogger<CollectionRouteService>.Instance,
             Clock);
 
     public CashReconciliationService Recon(CRMSDbContext db, IFineractDirectService? cbs = null) =>
@@ -115,6 +118,21 @@ internal sealed class CashHarness
         Assert.True(p.IsSuccess, p.Error);
         Assert.True((await DecideAccountAsync(p.Data!.Id, true, ApprovalHarness.FcChecker)).IsSuccess);
         return number;
+    }
+
+    /// <summary>Another booked loan (no core banking behind it) with its own reference and repayment account.</summary>
+    public async Task<(Guid Id, string Reference)> AddActiveFacilityAsync(string repaymentAccount, string programme = PostingHarness.Programme,
+        FacilityTrack track = FacilityTrack.Rhshf, string borrower = "FAC-9")
+    {
+        var reference = $"RHS-{Guid.NewGuid().ToString("N")[..8]}-C1";
+        await using var db = Ctx();
+        var f = CreditFacility.Create(new CreditFacilityOrigin(track, Guid.NewGuid(), 1, reference, reference, "Another Farm Ltd", borrower,
+            FacilityBorrowerType.Fac, programme, "2026-DRY", null, null, null, 77, "RHSHF-IN", "NGN", 1_000_000m, 1_000_000m, repaymentAccount)).Value;
+        f.RecordAttempt(new FacilityBookingAttemptDetails(FacilityBookingOutcome.Disbursed, Guid.NewGuid(), null, CbsLoanId: 990_000 + Random.Shared.Next(9_999),
+            CbsLoanAccountNumber: "LN" + Random.Shared.Next(1_000_000), CbsClientId: 1, Principal: 1_000_000m, DisbursedOn: PostingHarness.Disbursed));
+        db.CreditFacilities.Add(f);
+        await db.SaveChangesAsync();
+        return (f.Id, reference);
     }
 
     public static string Csv(params string[] rows) =>
@@ -208,4 +226,5 @@ internal sealed class CashHarness
     public Task<List<RepaymentReservation>> ReservationsAsync() => M.ReservationsAsync();
     public Task<List<ServicingReconciliationException>> ExceptionsAsync() => M.ExceptionsAsync();
     public decimal Owed => M.Owed;
+    public CoreBankingSimulator Sim => M.Sim;
 }
