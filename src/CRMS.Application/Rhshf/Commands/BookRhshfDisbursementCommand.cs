@@ -39,6 +39,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
     private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
+    private readonly Servicing.Booking.IFacilityBookingGate? _bookingGate;
 
     // The facility record is kept beside the booking, never instead of it; without a recorder (older
     // tests) the booking runs exactly as it always has.
@@ -48,7 +49,8 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
     public BookRhshfDisbursementHandler(
         IRhshfCreditProfileRepository repo, ILoanProductRepository productRepo, IFineractDirectService fineract, IUnitOfWork uow,
         IRhshfOfferRepository offerRepo, IRhshfDisbursementLookup bookings, IFinancialSwitches switches,
-        IFacilityBookingRecorder? facilities = null, ProductCatalog.Versions.IProductVersionGate? productGate = null)
+        IFacilityBookingRecorder? facilities = null, ProductCatalog.Versions.IProductVersionGate? productGate = null,
+        Servicing.Booking.IFacilityBookingGate? bookingGate = null)
     {
         _repo = repo;
         _productRepo = productRepo;
@@ -59,6 +61,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         _switches = switches;
         _facilities = facilities;
         _productGate = productGate;
+        _bookingGate = bookingGate;
     }
 
     public async Task<ApplicationResult> Handle(BookRhshfDisbursementCommand request, CancellationToken ct = default)
@@ -139,6 +142,18 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
                 _origin = _origin with { ProductVersionId = version.Id, ProductVersionNumber = version.VersionNumber };
         }
 
+        // CRMS-LR-003: readiness, the approved booking request and the booking role, when their switches are on;
+        // and never a second loan for a facility linked to one core banking already held.
+        var approveOnly = false;
+        if (_bookingGate is not null)
+        {
+            var cleared = await _bookingGate.CheckAsync(new Servicing.Booking.FacilityBookingGateRequest(
+                FacilityTrack.Rhshf, profile.Id, profile.CurrentCycleNumber, profile.ApprovedAmount.Value, request.DisbursementOfficerId), ct);
+            if (!cleared.Allowed)
+                return ApplicationResult.Failure(cleared.Refusal!);
+            approveOnly = cleared.ApproveOnly;
+        }
+
         var bookingRequest = new FineractLoanBookingRequest(
             ClientId: accountResult.Value.ClientId,
             ProductId: product.FineractProductId.Value,
@@ -155,7 +170,8 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             // tech services fee) is borrowed inside the loan; deducting it again would charge the FAC
             // twice. The offer letter leaves the same charges off, so the loan matches what was accepted.
             ExcludedChargeIds: Services.RhshfFinancedChargeMatcher.FinancedChargeIds(
-                fineractProduct.ProductCharges, Services.RhshfFinancedChargeMatcher.FinancedBy(profile)));
+                fineractProduct.ProductCharges, Services.RhshfFinancedChargeMatcher.FinancedBy(profile)),
+            ApproveOnly: approveOnly);
 
         // Farmer 360 (FR-015): what else this FAC owes or stands behind, recorded on the attempt. It
         // informs; it does not stop the booking.
@@ -170,6 +186,17 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         var booking = bookingResult.Value;
         if (!booking.Booked)
             return await RecordAndSaveAsync(profile, request, null, null, $"Booking did not complete (status: {booking.Status}).", ct, booking);
+
+        // A progressive facility (BD-04): core banking holds the loan approved for the limit, and each drawdown
+        // is disbursed on its own later. Nothing has moved, so nothing is recorded on the case as disbursed.
+        if (approveOnly && booking.Approved && !booking.Disbursed && !booking.AwaitingCoreBankingApproval && !booking.OutcomeUnconfirmed)
+        {
+            if (_facilities is not null && _origin is not null)
+                await _facilities.RecordAsync(_origin, FacilityBookingAttemptFactory.FromBooking(
+                    booking, profile.ApprovedAmount.Value, request.DisbursementOfficerId, _exposure,
+                    errorText: "Approved for the limit in Core Banking; drawn in parts."), ct);
+            return ApplicationResult.Success();
+        }
 
         // Core banking can create (and even approve) the loan and still fail to disburse it. That is a
         // failed disbursement: the money has not moved, so the case must not be recorded as disbursed.

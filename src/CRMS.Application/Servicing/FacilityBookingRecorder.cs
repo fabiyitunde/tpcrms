@@ -49,10 +49,13 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
     private readonly ILogger<FacilityBookingRecorder> _logger;
     private readonly IFineractDirectService? _cbs;
     private readonly IFinancialSwitches? _switches;
+    private readonly IFacilityBookingRequestRepository? _requests;
+    private readonly Booking.IFacilityBookingEvents? _events;
 
     public FacilityBookingRecorder(
         ICreditFacilityRepository facilities, IUnitOfWork uow, ILogger<FacilityBookingRecorder> logger,
-        IPartyExposureService? exposure = null, IFineractDirectService? cbs = null, IFinancialSwitches? switches = null)
+        IPartyExposureService? exposure = null, IFineractDirectService? cbs = null, IFinancialSwitches? switches = null,
+        IFacilityBookingRequestRepository? requests = null, Booking.IFacilityBookingEvents? events = null)
     {
         _facilities = facilities;
         _uow = uow;
@@ -60,6 +63,8 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
         _exposure = exposure;
         _cbs = cbs;
         _switches = switches;
+        _requests = requests;
+        _events = events;
     }
 
     /// <summary>
@@ -199,6 +204,7 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
 
             facility.RecordAttempt(attempt);
             await _uow.SaveChangesAsync(ct);
+            await RecordRequestOutcomeAsync(facility, attempt, ct);
             return facility;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -209,6 +215,42 @@ public class FacilityBookingRecorder : IFacilityBookingRecorder
             if (facility is not null)
                 _facilities.Forget(facility);
             return null;
+        }
+    }
+
+    /// <summary>
+    /// The booking request behind this booking (CRMS-LR-003 FR-007, FR-018), moved to what core banking said,
+    /// with the update the portal hears. Only once the facility itself is saved, and it can never fail the booking.
+    /// </summary>
+    private async Task RecordRequestOutcomeAsync(CreditFacility facility, FacilityBookingAttemptDetails attempt, CancellationToken ct)
+    {
+        if (_requests is null)
+            return;
+        try
+        {
+            var request = await _requests.GetOpenForFacilityAsync(facility.Id, ct);
+            if (request is null || !request.MayBook)
+                return;
+            var before = request.Status;
+            var moved = request.RecordOutcome(facility, attempt.ErrorText, attempt.ActorUserId, attempt.ActorLabel ?? "Booking", DateTime.UtcNow);
+            if (moved.IsFailure || request.Status == before)
+                return;
+            if (!await _requests.TrySaveAsync(ct))
+                return;
+            if (_events is null)
+                return;
+            var type = request.Status switch
+            {
+                FacilityBookingRequestStatus.Failed => RhshfCallbackEventType.FacilityBookingFailed,
+                FacilityBookingRequestStatus.PendingReconciliation => RhshfCallbackEventType.FacilityBookingReconciliationRequired,
+                _ => (RhshfCallbackEventType?)null,
+            };
+            if (type is { } t)
+                await _events.RaiseAsync(facility, t, request, request.LastOutcomeText, ct: ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Facility {Reference}: the booking request could not be moved on; the facility record stands.", facility.FacilityReference);
         }
     }
 }

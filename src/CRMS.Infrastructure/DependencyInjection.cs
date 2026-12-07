@@ -1085,6 +1085,30 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetFacilityBookingReadinessHandler>();
         services.AddScoped<IDomainEventHandler<Domain.Aggregates.Servicing.CreditFacilityBookedEvent>, FacilityBookedCallbackHandler>();
 
+        // Booking requests, drawdowns, links and the booking reconciliation dashboard (CRMS-LR-003). Each is behind
+        // its own two-person switch (FacilityBookingMakerChecker, FacilityBookingReadinessGate, FacilityPartialDrawdowns,
+        // FacilityBookingReconciliation, FacilityBookingEvents, HistoricalFacilityOnboardingEnabled), all off.
+        services.AddScoped<IFacilityBookingRequestRepository, Persistence.Repositories.Servicing.FacilityBookingRequestRepository>();
+        services.AddScoped<Application.Servicing.Booking.IFacilityCaseOrigins, Application.Servicing.Booking.FacilityCaseOrigins>();
+        services.AddScoped<Application.Servicing.Booking.IFacilityBookingEvents, Application.Servicing.Booking.FacilityBookingEvents>();
+        services.AddScoped<Application.Servicing.Booking.IFacilityBookingGate, Application.Servicing.Booking.FacilityBookingGate>();
+        services.AddScoped<Application.Servicing.Booking.IBookingReconciliationReader, Persistence.BookingReconciliationReader>();
+        services.AddScoped<Application.Servicing.Booking.RaiseFacilityBookingRequestHandler>();
+        services.AddScoped<Application.Servicing.Booking.DecideFacilityBookingRequestHandler>();
+        services.AddScoped<Application.Servicing.Booking.CancelFacilityBookingRequestHandler>();
+        services.AddScoped<Application.Servicing.Booking.ResolveFacilityBookingHandler>();
+        services.AddScoped<Application.Servicing.Booking.InvestigateFacilityBookingHandler>();
+        services.AddScoped<Application.Servicing.Booking.GetFacilityBookingRequestHandler>();
+        services.AddScoped<Application.Servicing.Booking.GetFacilityBookingRequestsHandler>();
+        services.AddScoped<Application.Servicing.Booking.GetFacilityDrawdownsHandler>();
+        services.AddScoped<Application.Servicing.Booking.RequestFacilityDrawdownHandler>();
+        services.AddScoped<Application.Servicing.Booking.DecideFacilityDrawdownHandler>();
+        services.AddScoped<Application.Servicing.Booking.FacilityDrawdownExecution>();
+        services.AddScoped<Application.Servicing.Booking.SearchCoreBankingLoansForLinkHandler>();
+        services.AddScoped<Application.Servicing.Booking.RequestHistoricalFacilityLinkHandler>();
+        services.AddScoped<Application.Servicing.Booking.DecideHistoricalFacilityLinkHandler>();
+        services.AddScoped<Application.Servicing.Booking.GetBookingReconciliationDashboardHandler>();
+
         // Servicing read-back (CRMS-LR-005, LR-006, LR-010): core banking's transactions, balances and
         // nightly-debit failures mirrored per facility, the nightly reconciliation, the Repayments tab,
         // the portal's servicing reads and its REPAYMENT_* / BALANCE_* / FACILITY_SETTLED updates. Every

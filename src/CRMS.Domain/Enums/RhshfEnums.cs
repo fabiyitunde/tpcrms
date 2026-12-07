@@ -341,6 +341,15 @@ public enum RhshfCallbackEventType
     FacilityClosed,
     ScheduleIssued,
     ScheduleAmended,
+    /// <summary>The booking lifecycle (CRMS-LR-003 EVT-BK). Raised only while both FacilityBookingEvents and
+    /// ServicingPortalEventsEnabled are on. LoanFacilityBooked is FacilityBooked above.</summary>
+    FacilityBookingRequested,
+    FacilityBookingApproved,
+    FacilityBookingSubmitted,
+    FacilityBookingFailed,
+    FacilityBookingReconciliationRequired,
+    FacilityDrawdownConfirmed,
+    FacilityReconciled,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

@@ -207,16 +207,31 @@ public class FacilityBookingCheck
         {
             var financed = eops.Sum(e => e.LoanAmount);
             var missingIds = eops.Count(e => e.EopId is null);
-            if (financed != f.ApprovedAmount || missingIds > 0)
+            // CRMS-LR-003 BK-01: where the offer was approved below the EOP, the EOPs are checked against the EOP
+            // total the facility recorded, and the offer only has to stay within it.
+            var eopBasis = f.ApprovedEopAmount is { } eopTotal && eopTotal != f.ApprovedAmount ? eopTotal : f.ApprovedAmount;
+            if (financed != eopBasis || missingIds > 0)
                 findings.Add(new(ServicingExceptionType.FacilityEopMismatch, ServicingExceptionSeverity.High,
-                    ServicingReconciliationRules.Money(f.ApprovedAmount),
+                    ServicingReconciliationRules.Money(eopBasis),
                     $"{ServicingReconciliationRules.Money(financed)} over {eops.Count} EOPs{(missingIds > 0 ? $", {missingIds} without an EOP id" : "")}",
                     "The EOPs the case now finances do not match the amount the facility was booked for."));
         }
+        if (f.ApprovedEopAmount is { } eop && f.ApprovedAmount > eop)
+            findings.Add(new(ServicingExceptionType.FacilityEopMismatch, ServicingExceptionSeverity.High,
+                ServicingReconciliationRules.Money(eop), ServicingReconciliationRules.Money(f.ApprovedAmount),
+                "The facility's approved amount is above the EOP total BOA approved."));
 
         var approved = profile.ApprovedAmount;
         var booked = f.BookedPrincipal ?? f.DrawnPrincipal;
-        if (approved is { } a && booked is { } b && a != b)
+        // A facility drawn in parts (BD-04) books what was drawn so far: within the approval, not equal to it.
+        if (f.Drawdowns.Count > 0 && approved is { } limit && booked is { } drawn)
+        {
+            if (drawn > limit)
+                findings.Add(new(ServicingExceptionType.FacilityAmountMismatch, ServicingExceptionSeverity.High,
+                    ServicingReconciliationRules.Money(limit), ServicingReconciliationRules.Money(drawn),
+                    "More has been drawn than the case approved. It is not accepted silently."));
+        }
+        else if (approved is { } a && booked is { } b && a != b)
             findings.Add(new(ServicingExceptionType.FacilityAmountMismatch, ServicingExceptionSeverity.High,
                 ServicingReconciliationRules.Money(a), ServicingReconciliationRules.Money(b),
                 "The principal booked differs from the amount the case approved. It is not accepted silently."));

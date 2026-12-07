@@ -395,6 +395,8 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
     private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
     private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
+    private readonly Servicing.Booking.IFacilityBookingGate? _bookingGate;
+    private readonly IOfferLetterRepository? _offerLetters;
 
     public CompleteCorporateDisbursementHandler(
         ILoanApplicationRepository repository,
@@ -404,7 +406,9 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         ILogger<CompleteCorporateDisbursementHandler> logger,
         IFinancialSwitches switches,
         IFacilityBookingRecorder? facilities = null,
-        ProductCatalog.Versions.IProductVersionGate? productGate = null)
+        ProductCatalog.Versions.IProductVersionGate? productGate = null,
+        Servicing.Booking.IFacilityBookingGate? bookingGate = null,
+        IOfferLetterRepository? offerLetters = null)
     {
         _repository = repository;
         _productRepo = productRepo;
@@ -414,6 +418,8 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         _switches = switches;
         _facilities = facilities;
         _productGate = productGate;
+        _bookingGate = bookingGate;
+        _offerLetters = offerLetters;
     }
 
     public async Task<ApplicationResult> Handle(CompleteCorporateDisbursementCommand request, CancellationToken ct = default)
@@ -477,6 +483,16 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
             CreateRepaymentStandingInstruction: true,
             ExternalId: application.ApplicationNumber);
 
+        // CRMS-LR-003: readiness, the approved booking request and the booking role, when their switches are on;
+        // and never a second loan for a facility linked to one core banking already held. Before the stage is claimed.
+        if (_bookingGate is not null)
+        {
+            var cleared = await _bookingGate.CheckAsync(new Servicing.Booking.FacilityBookingGateRequest(
+                FacilityTrack.Corporate, application.Id, CreditFacility.SingleCycle, application.ApprovedAmount.Amount, request.UserId), ct);
+            if (!cleared.Allowed)
+                return ApplicationResult.Failure(cleared.Refusal!);
+        }
+
         // Confirm and hold the stage first, and save that, so a loan core banking creates can always be
         // recorded against an application still at Disbursement (CRMSQA#7). The old order checked the
         // stage only after core banking had booked.
@@ -492,7 +508,9 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
 
         // The facility record and the Farmer 360 check (CRMS-LR-003): recorded beside the booking, never
         // deciding it.
-        var origin = _facilities is null ? null : FacilityOrigins.ForCorporate(application, product);
+        var offerLetter = _facilities is null || _offerLetters is null ? null
+            : FacilityOrigins.CurrentCorporateOffer(await _offerLetters.GetAllByLoanApplicationIdAsync(application.Id, ct));
+        var origin = _facilities is null ? null : FacilityOrigins.ForCorporate(application, product, offerLetter);
         if (origin is not null && productGate?.Version is { } productVersion)
             origin = origin with { ProductVersionId = productVersion.Id, ProductVersionNumber = productVersion.VersionNumber };
         var exposure = origin is null ? null
