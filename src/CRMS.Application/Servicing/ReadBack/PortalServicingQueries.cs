@@ -58,7 +58,11 @@ public record PortalScheduleRowDto(
     decimal TotalDue,
     decimal TotalPaid,
     decimal TotalOutstanding,
-    bool Complete);
+    bool Complete,
+    /// <summary>Principal owed at the start of the line, and after it (CRMS-LR-004 SCOPE-4). Set when the
+    /// schedule is served from recorded schedule versions (ScheduleVersionsEnabled); null before.</summary>
+    decimal? OpeningPrincipal = null,
+    decimal? ClosingPrincipal = null);
 
 /// <summary>
 /// The schedule core banking holds for the loan. Available is false, with no rows, when core banking
@@ -86,7 +90,11 @@ public record PortalScheduleVersionDto(
     DateTime LastSeenAt,
     int FromProjectionVersion,
     int ToProjectionVersion,
-    IReadOnlyList<PortalScheduleRowDto> Periods);
+    IReadOnlyList<PortalScheduleRowDto> Periods,
+    /// <summary>ACTIVE or SUPERSEDED, and how the version was recorded (BOOKING, CORE_BANKING_READ,
+    /// RESCHEDULE, ADOPTED), when served from schedule versions; the projection versions are then 0.</summary>
+    string? Status = null,
+    string? Source = null);
 
 public record PortalScheduleHistoryDto(string FacilityReference, string Currency, IReadOnlyList<PortalScheduleVersionDto> Versions);
 
@@ -225,12 +233,17 @@ public class GetPortalScheduleHandler : IRequestHandler<GetPortalScheduleQuery, 
     private readonly PortalFacilityResolver _resolver;
     private readonly ILoanServicingRepository _repo;
     private readonly IServicingPolicy? _policy;
+    private readonly IScheduleVersionRepository? _versions;
+    private readonly IFinancialSwitches? _switches;
 
-    public GetPortalScheduleHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo, IServicingPolicy? policy = null)
+    public GetPortalScheduleHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo, IServicingPolicy? policy = null,
+        IScheduleVersionRepository? versions = null, IFinancialSwitches? switches = null)
     {
         _resolver = resolver;
         _repo = repo;
         _policy = policy;
+        _versions = versions;
+        _switches = switches;
     }
 
     public async Task<PortalServicingResult<PortalScheduleDto>> Handle(GetPortalScheduleQuery query, CancellationToken ct = default)
@@ -242,6 +255,25 @@ public class GetPortalScheduleHandler : IRequestHandler<GetPortalScheduleQuery, 
         var hours = await GetRepaymentsViewHandler.FreshnessHoursAsync(_policy, ct);
         var latest = await _repo.GetLatestProjectionAsync(f.Id, ct);
         var available = latest is { IsAvailable: true } ? latest : await _repo.GetLatestAvailableProjectionAsync(f.Id, ct);
+
+        // CRMS-LR-004: the schedule is the recorded active version, with opening and closing principal; what is
+        // paid against each line still comes from core banking's last read.
+        if (_versions is not null && await PortalScheduleVersions.ServedFromVersionsAsync(_switches, f, ct))
+        {
+            var active = await _versions.GetActiveAsync(f.Id, ct);
+            if (active is null)
+                return PortalServicingResult<PortalScheduleDto>.Ok(new PortalScheduleDto(f.FacilityReference, false,
+                    "The schedule has not been recorded from core banking yet.", null, null, null, null,
+                    ServicingPortalVocabulary.Status(ServicingReconciliationStatus.Unavailable), false, f.Currency, []));
+            var staleNow = available is null || latest is null || !latest.IsAvailable
+                           || GetRepaymentsViewHandler.IsStale(available.AsOf, hours, DateTime.UtcNow);
+            var status = staleNow ? ServicingReconciliationStatus.Stale : available!.ReconciliationStatus;
+            return PortalServicingResult<PortalScheduleDto>.Ok(new PortalScheduleDto(
+                f.FacilityReference, true, null, active.VersionNumber, active.Fingerprint, available?.AsOf ?? active.AsOf,
+                available?.ProjectionVersion, ServicingPortalVocabulary.Status(status), staleNow, f.Currency,
+                PortalScheduleVersions.Rows(active, available?.ScheduleJson)));
+        }
+
         if (available?.ScheduleHash is null)
             return PortalServicingResult<PortalScheduleDto>.Ok(new PortalScheduleDto(f.FacilityReference, false,
                 "Core banking's schedule for this loan has not been read yet.", null, null, null, null,
@@ -261,11 +293,16 @@ public class GetPortalScheduleHistoryHandler : IRequestHandler<GetPortalSchedule
 {
     private readonly PortalFacilityResolver _resolver;
     private readonly ILoanServicingRepository _repo;
+    private readonly IScheduleVersionRepository? _versions;
+    private readonly IFinancialSwitches? _switches;
 
-    public GetPortalScheduleHistoryHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo)
+    public GetPortalScheduleHistoryHandler(PortalFacilityResolver resolver, ILoanServicingRepository repo,
+        IScheduleVersionRepository? versions = null, IFinancialSwitches? switches = null)
     {
         _resolver = resolver;
         _repo = repo;
+        _versions = versions;
+        _switches = switches;
     }
 
     public async Task<PortalServicingResult<PortalScheduleHistoryDto>> Handle(GetPortalScheduleHistoryQuery query, CancellationToken ct = default)
@@ -273,6 +310,19 @@ public class GetPortalScheduleHistoryHandler : IRequestHandler<GetPortalSchedule
         var (f, refusal, message) = await _resolver.ResolveAsync(query.Request, ct);
         if (f is null)
             return PortalServicingResult<PortalScheduleHistoryDto>.No(refusal!.Value, message!);
+
+        // Every version the loan has had, active and superseded, never one that is held (FAC-009, BR-007).
+        if (_versions is not null && await PortalScheduleVersions.ServedFromVersionsAsync(_switches, f, ct))
+        {
+            var recorded = (await _versions.GetAllAsync(f.Id, ct)).Where(v => v.Status != ScheduleVersionStatus.Held)
+                .OrderBy(v => v.VersionNumber)
+                .Select(v => new PortalScheduleVersionDto(v.VersionNumber, v.Fingerprint, v.ActivatedAt ?? v.CreatedAt,
+                    v.SupersededAt ?? v.AsOf, 0, 0, PortalScheduleVersions.Rows(v, null),
+                    ScheduleVersionVocabulary.Status(v.Status), ScheduleVersionVocabulary.Source(v.Source)))
+                .ToList();
+            return PortalServicingResult<PortalScheduleHistoryDto>.Ok(new PortalScheduleHistoryDto(f.FacilityReference, f.Currency, recorded));
+        }
+
         var versions = PortalScheduleVersions.Build(await _repo.GetProjectionsAsync(f.Id, ct));
         return PortalServicingResult<PortalScheduleHistoryDto>.Ok(new PortalScheduleHistoryDto(f.FacilityReference, f.Currency, versions));
     }
@@ -385,6 +435,24 @@ public static class PortalScheduleVersions
                 p.ProjectionVersion, Rows(p.ScheduleJson)));
         }
         return versions;
+    }
+
+    /// <summary>Whether the portal's schedule reads are served from recorded schedule versions.</summary>
+    public static async Task<bool> ServedFromVersionsAsync(IFinancialSwitches? switches, CreditFacility f, CancellationToken ct) =>
+        switches is not null && await switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, f.Programme, f.ProductCode, ct);
+
+    /// <summary>A version's lines, with what core banking last reported paid against each (matched on period
+    /// and due date) when a read is given; unpaid otherwise.</summary>
+    public static IReadOnlyList<PortalScheduleRowDto> Rows(ScheduleVersion v, string? scheduleJson)
+    {
+        var paid = BalanceProjectionBuilder.ReadSchedule(scheduleJson)
+            .GroupBy(r => (r.Period, r.DueDate)).ToDictionary(g => g.Key, g => g.First());
+        return v.Lines.OrderBy(l => l.Period).Select(l =>
+        {
+            var p = paid.GetValueOrDefault((l.Period, l.DueDate));
+            return new PortalScheduleRowDto(l.Period, l.FromDate, l.DueDate, l.PrincipalDue, l.InterestDue, l.FeesDue, l.PenaltiesDue,
+                l.TotalDue, p?.TotalPaid ?? 0m, p?.TotalOutstanding ?? l.TotalDue, p?.Complete ?? false, l.OpeningPrincipal, l.ClosingPrincipal);
+        }).ToList();
     }
 
     public static IReadOnlyList<PortalScheduleRowDto> Rows(string? scheduleJson) =>

@@ -36,11 +36,14 @@ public class LoanServicingSync : ILoanServicingSync
     private readonly ServicingReadBackSettings _settings;
     private readonly ILogger<LoanServicingSync> _logger;
     private readonly Func<DateTime> _clock;
+    private readonly IScheduleVersionRecorder? _schedules;
 
     public LoanServicingSync(
         IFineractDirectService cbs, ILoanServicingRepository repo, ServicingPortalEventWriter portal, IFinancialSwitches switches,
-        IUnitOfWork uow, ServicingReadBackSettings settings, ILogger<LoanServicingSync> logger, Func<DateTime>? clock = null)
+        IUnitOfWork uow, ServicingReadBackSettings settings, ILogger<LoanServicingSync> logger, Func<DateTime>? clock = null,
+        IScheduleVersionRecorder? schedules = null)
     {
+        _schedules = schedules;
         _cbs = cbs;
         _repo = repo;
         _portal = portal;
@@ -79,10 +82,22 @@ public class LoanServicingSync : ILoanServicingSync
         //    of repayments core banking recorded without one.
         var (newFailures, successfulDebits) = await ReadStandingInstructionsAsync(facility, loan, events, now, context, ct);
 
+        // 2b. The schedule (CRMS-LR-004): a new version when core banking's schedule changed. A change nobody
+        //     approved in the CRMS is held, and becomes a finding like any other difference.
+        ServicingFinding? scheduleFinding = null;
+        if (_schedules is not null
+            && await _switches.IsOnAsync(FinancialSwitchNames.ScheduleVersionsEnabled, facility.Programme, facility.ProductCode, ct))
+        {
+            var captured = await _schedules.CaptureAsync(facility, loan,
+                new ScheduleCaptureRequest(ScheduleVersionSource.ReadBack, "Read back from core banking.", context.CorrelationId, RaiseExceptions: false), ct);
+            scheduleFinding = captured.Finding;
+        }
+
         // 3. Compare, and hold what differs. A difference a person has resolved, with the same figures
         //    on both sides, is not raised again; it is no longer open, so it does not hold the status.
         var findings = WithoutResolved(
-            ServicingReconciliationRules.Compare(facility, loan, events, ledger, successfulDebits), exceptions);
+            [.. ServicingReconciliationRules.Compare(facility, loan, events, ledger, successfulDebits),
+                .. scheduleFinding is null ? Array.Empty<ServicingFinding>() : [scheduleFinding]], exceptions);
         var (opened, cleared, open) = context.Reconcile
             ? await RecordExceptionsAsync(facility, exceptions, findings, context, now, ct)
             : (0, 0, OpenAfter(exceptions, findings));

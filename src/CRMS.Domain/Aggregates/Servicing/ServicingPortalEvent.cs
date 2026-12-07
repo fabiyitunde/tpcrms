@@ -52,6 +52,7 @@ public class ServicingPortalEvent : AggregateRoot
             or RhshfCallbackEventType.RepaymentDebitFailed => ServicingPortalEventFamily.Repayment,
         RhshfCallbackEventType.BalanceUpdated => ServicingPortalEventFamily.Balance,
         RhshfCallbackEventType.FacilitySettled => ServicingPortalEventFamily.Facility,
+        RhshfCallbackEventType.ScheduleActivated or RhshfCallbackEventType.ScheduleSuperseded => ServicingPortalEventFamily.Schedule,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a servicing update."),
     };
 }

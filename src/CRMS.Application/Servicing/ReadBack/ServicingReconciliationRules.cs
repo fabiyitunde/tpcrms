@@ -38,7 +38,11 @@ public static class ServicingReconciliationRules
         type is not (ServicingExceptionType.TransactionMissingFromCoreBanking or ServicingExceptionType.ReversalWithdrawn
             // A debit is read from the standing-instruction history once, from the last day read on: a
             // later read not seeing it again says nothing about whether it was put right.
-            or ServicingExceptionType.DebitWithoutLoanPosting);
+            or ServicingExceptionType.DebitWithoutLoanPosting
+            // A held schedule stays held when the next read finds it again unchanged; only two people adopting
+            // it, or resolving the exception, closes it.
+            or ServicingExceptionType.ScheduleChangedOutsideCrms or ServicingExceptionType.ScheduleInvariantFailed
+            or ServicingExceptionType.ScheduleProductMismatch);
 
     /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
     /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history

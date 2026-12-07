@@ -42,6 +42,10 @@ public static class FinancialSwitchNames
     public const string ExposureOverdueFromCoreBanking = nameof(ExposureOverdueFromCoreBanking);
     public const string RhshfCoreBankingDisbursementDate = nameof(RhshfCoreBankingDisbursementDate);
 
+    // Schedules (CRMSQA#8, CRMS-LR-004).
+    public const string ScheduleVersionsEnabled = nameof(ScheduleVersionsEnabled);
+    public const string IndicativePreviewMarking = nameof(IndicativePreviewMarking);
+
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
     {
@@ -50,6 +54,7 @@ public static class FinancialSwitchNames
         public const string BookingCorrections = "Booking corrections";
         public const string EstimateCorrections = "Estimate corrections";
         public const string CoreBankingFacts = "Core banking facts";
+        public const string Schedules = "Schedules";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -69,7 +74,7 @@ public static class FinancialSwitchNames
     {
         RhshfBookOnAcceptedOfferTerms, CorporateConditionsPrecedentGate, ClaimStageBeforeBooking, FacilityExposureCheckAtBooking,
         PerPeriodEstimateRate, CoreBankingScheduleDownload, StoredKfsDownload, NampPortalInstalmentAsLetter, NampRequireInterestRate,
-        ProductMethodWording, ExposureOverdueFromCoreBanking, RhshfCoreBankingDisbursementDate,
+        ProductMethodWording, ExposureOverdueFromCoreBanking, RhshfCoreBankingDisbursementDate, IndicativePreviewMarking,
     };
 
     public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);
@@ -171,6 +176,18 @@ public static class FinancialSwitchNames
         new(RhshfCoreBankingDisbursementDate, "RH-SHF: core banking's disbursement date",
             "An RH-SHF loan's disbursement date shown is core banking's, not the moment the officer pressed the button. The date is captured either way.",
             StandardDeactivation, Groups.CoreBankingFacts),
+
+        new(ScheduleVersionsEnabled, "Schedule versions",
+            "The CRMS records each booked loan's schedule from core banking as a version, at booking and whenever core banking changes it, " +
+            "and serves the portal's schedule and schedule history from those versions with opening and closing principal per line. " +
+            "Schedule changes (reschedule, tenor, rate, due date) are asked for by one person, approved by another, and carried out by core banking. " +
+            "Off, nothing is recorded and the portal is served core banking's schedule from the balance snapshots, as before.",
+            StandardDeactivation + " Versions already recorded are kept; amendments not yet sent wait, and none is sent twice.",
+            Groups.Schedules),
+        new(IndicativePreviewMarking, "Previews marked Indicative / Not booked",
+            "Every schedule the CRMS shows before a loan is booked (offer letters, Key Facts Statements, schedule downloads and the portal's estimates) " +
+            "is marked \"Indicative / Not booked\". Off, previews carry the wording they have today.",
+            StandardDeactivation, Groups.Schedules),
     ];
 
     public static Definition? Find(string name) =>

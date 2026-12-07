@@ -330,6 +330,11 @@ public enum RhshfCallbackEventType
     RepaymentDebitFailed,
     BalanceUpdated,
     FacilitySettled,
+    /// <summary>A new schedule version became the active one (CRMS-LR-004 EVT-SCH). Sent only while both
+    /// ScheduleVersionsEnabled and ServicingPortalEventsEnabled are on.</summary>
+    ScheduleActivated,
+    /// <summary>A schedule version was replaced; it stays in the history.</summary>
+    ScheduleSuperseded,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

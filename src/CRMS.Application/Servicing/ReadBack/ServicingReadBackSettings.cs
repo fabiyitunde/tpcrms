@@ -28,6 +28,11 @@ public class ServicingReadBackSettings
     /// is not recorded again.</summary>
     public int DebitFailureLookbackDays { get; set; } = 7;
 
+    /// <summary>Core banking's code value id for the reschedule reason an approved schedule amendment is sent
+    /// with (code "LoanRescheduleReason", CRMS-LR-004). Core banking refuses a reschedule without one; until the
+    /// bank names the code value, the amendment fails with core banking's own message and nothing changes.</summary>
+    public long RescheduleReasonCodeId { get; set; } = 1;
+
     public TimeOnly ReconciliationTime =>
         TimeOnly.TryParse(ReconciliationTimeOfDay, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(2, 0);
 

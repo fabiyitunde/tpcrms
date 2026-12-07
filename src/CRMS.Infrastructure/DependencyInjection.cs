@@ -1077,6 +1077,27 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.GetPortalReconciliationHandler>();
         services.AddHostedService<BackgroundServices.ServicingReconciliationBackgroundService>();
 
+        // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
+        // the CRMS records each schedule, approves changes by two people and has core banking reschedule.
+        // Everything users or the portal see is behind ScheduleVersionsEnabled and IndicativePreviewMarking (off).
+        services.AddScoped<IScheduleVersionRepository, Persistence.Repositories.Servicing.ScheduleVersionRepository>();
+        services.AddScoped<Application.Servicing.IScheduleVersionRecorder, Application.Servicing.ScheduleVersionRecorder>();
+        services.AddScoped<Application.Servicing.IScheduleAmendmentApproval, Application.Servicing.ScheduleAmendmentApproval>();
+        services.AddScoped<Application.Servicing.ScheduleAmendmentExecutor>();
+        services.AddScoped<Application.Servicing.GetScheduleVersionsHandler>();
+        services.AddScoped<Application.Servicing.GetScheduleVersionHandler>();
+        services.AddScoped<Application.Servicing.GetActiveScheduleVersionHandler>();
+        services.AddScoped<Application.Servicing.CaptureScheduleVersionHandler>();
+        services.AddScoped<Application.Servicing.PreviewFacilityScheduleHandler>();
+        services.AddScoped<Application.Servicing.ReplayScheduleVersionHandler>();
+        services.AddScoped<Application.Servicing.GetScheduleAmendmentsHandler>();
+        services.AddScoped<Application.Servicing.RequestScheduleAmendmentHandler>();
+        services.AddScoped<Application.Servicing.ApproveScheduleAmendmentHandler>();
+        services.AddScoped<Application.Servicing.RejectScheduleAmendmentHandler>();
+        services.AddScoped<Application.Servicing.WithdrawScheduleAmendmentHandler>();
+        services.AddScoped<Application.Servicing.RetryScheduleAmendmentHandler>();
+        services.AddScoped<IDomainEventHandler<Domain.Aggregates.Servicing.CreditFacilityBookedEvent>, Events.Handlers.ScheduleVersionAtBookingHandler>();
+
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx
         services.AddScoped<IRhshfCollateralRepository, RhshfCollateralRepository>();
 

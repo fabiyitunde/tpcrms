@@ -149,6 +149,14 @@ public enum ServicingExceptionType
     /// <summary>Core banking's nightly debit took money from the borrower's account for the loan, but
     /// core banking holds no loan repayment for it (CRMS-LR-010 CS-RECON3).</summary>
     DebitWithoutLoanPosting,
+    /// <summary>Core banking's schedule changed without an amendment approved in the CRMS (CRMS-LR-004 GOV).
+    /// The new schedule is recorded but held, not made active, until two people adopt it.</summary>
+    ScheduleChangedOutsideCrms,
+    /// <summary>Core banking's schedule fails a CRMS-LR-004 invariant (principal does not add up, a line's
+    /// opening less principal is not its closing, a total is not its parts, or principal grows).</summary>
+    ScheduleInvariantFailed,
+    /// <summary>The schedule was built on a core banking product other than the facility's, or names none.</summary>
+    ScheduleProductMismatch,
 }
 
 public enum ServicingExceptionSeverity
@@ -185,4 +193,83 @@ public enum ServicingPortalEventFamily
     Repayment,
     Balance,
     Facility,
+    /// <summary>SCHEDULE_ACTIVATED and SCHEDULE_SUPERSEDED (CRMS-LR-004 EVT-SCH).</summary>
+    Schedule,
+}
+
+// ── Schedule versions (CRMS-LR-004) ──────────────────────────────────────────────────────────────
+
+/// <summary>
+/// Where a recorded core banking schedule stands. The issue's lifecycle maps onto it: Preview is never
+/// stored (a preview is computed and returned, marked indicative); Generated, Pending Review/Approval,
+/// Approved and Rejected belong to the amendment request (<see cref="ScheduleAmendmentStatus"/>); a schedule
+/// core banking holds is Active (the one authoritative schedule), Superseded (history) or Held (recorded
+/// but not trusted: a check failed and a person must decide).
+/// </summary>
+public enum ScheduleVersionStatus
+{
+    Active,
+    Superseded,
+    Held,
+}
+
+/// <summary>How the CRMS came to record the schedule.</summary>
+public enum ScheduleVersionSource
+{
+    /// <summary>Read from core banking straight after the loan was booked.</summary>
+    Booking,
+    /// <summary>Found by the nightly or staff read-back (also the first record of a loan booked earlier).</summary>
+    ReadBack,
+    /// <summary>Read back after core banking applied an approved amendment.</summary>
+    Reschedule,
+    /// <summary>A held schedule two people adopted as the active one.</summary>
+    Adoption,
+}
+
+public enum ScheduleAmendmentKind
+{
+    /// <summary>Moves instalments on (grace on principal or interest).</summary>
+    Reschedule,
+    /// <summary>Adds instalments (extraTerms).</summary>
+    TenorChange,
+    /// <summary>A new rate from an instalment on.</summary>
+    RateChange,
+    /// <summary>Moves one due date, the rest following it (a harvest date).</summary>
+    DueDateChange,
+    /// <summary>Makes a held schedule (changed in core banking outside the CRMS) the active one. Nothing is sent
+    /// to core banking.</summary>
+    AdoptCoreBankingSchedule,
+}
+
+/// <summary>
+/// An amendment's progress. PendingApproval until a second person decides; Rejected and Withdrawn change
+/// nothing. Approved is sent to core banking: CreatedInCoreBanking once core banking holds the request,
+/// Applied once core banking approved it and the CRMS read the new schedule back. Failed means core banking
+/// refused and nothing changed; OutcomeUnknown means an answer was lost and the request must be looked up,
+/// never resent blind.
+/// </summary>
+public enum ScheduleAmendmentStatus
+{
+    PendingApproval,
+    Rejected,
+    Withdrawn,
+    Approved,
+    CreatedInCoreBanking,
+    Applied,
+    Failed,
+    OutcomeUnknown,
+}
+
+public enum ScheduleAmendmentAction
+{
+    Requested,
+    Approved,
+    Rejected,
+    Withdrawn,
+    SentToCoreBanking,
+    CreatedInCoreBanking,
+    ApprovedInCoreBanking,
+    Applied,
+    Failed,
+    OutcomeUnknown,
 }
