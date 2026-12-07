@@ -10,11 +10,13 @@ public class UpdateLoanProductHandler : IRequestHandler<UpdateLoanProductCommand
 {
     private readonly ILoanProductRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly CRMS.Application.Servicing.IFinancialSwitches? _switches;
 
-    public UpdateLoanProductHandler(ILoanProductRepository repository, IUnitOfWork unitOfWork)
+    public UpdateLoanProductHandler(ILoanProductRepository repository, IUnitOfWork unitOfWork, CRMS.Application.Servicing.IFinancialSwitches? switches = null)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
+        _switches = switches;
     }
 
     public async Task<ApplicationResult<LoanProductDto>> Handle(UpdateLoanProductCommand request, CancellationToken ct = default)
@@ -22,6 +24,10 @@ public class UpdateLoanProductHandler : IRequestHandler<UpdateLoanProductCommand
         var product = await _repository.GetByIdAsync(request.Id, ct);
         if (product == null)
             return ApplicationResult<LoanProductDto>.Failure("Product not found");
+
+        // CRMS-LR-002: under product versioning the terms change only through a version a second person approves.
+        if (await Versions.ProductDirectEdits.ClosedAsync(_switches, product.Code, ct))
+            return ApplicationResult<LoanProductDto>.Failure(Versions.ProductDirectEdits.Refusal);
 
         var minAmount = Money.Create(request.MinAmount, request.Currency);
         var maxAmount = Money.Create(request.MaxAmount, request.Currency);

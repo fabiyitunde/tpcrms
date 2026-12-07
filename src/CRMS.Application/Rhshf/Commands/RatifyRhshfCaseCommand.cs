@@ -37,6 +37,7 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
     private readonly IUnitOfWork _uow;
     private readonly IRhshfReasonCodeRepository? _reasonCodes;
     private readonly IRhshfCollateralRepository? _collateral;
+    private readonly ProductCatalog.Versions.IProductVersionGate? _productGate;
 
     public RatifyRhshfCaseHandler(
         IRhshfCreditProfileRepository repo,
@@ -48,9 +49,11 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
         IFileStorageService fileStorage,
         IUnitOfWork uow,
         IRhshfReasonCodeRepository? reasonCodes = null,
-        IRhshfCollateralRepository? collateral = null)
+        IRhshfCollateralRepository? collateral = null,
+        ProductCatalog.Versions.IProductVersionGate? productGate = null)
     {
         _collateral = collateral;
+        _productGate = productGate;
         _reasonCodes = reasonCodes;
         _repo = repo;
         _committeeRepo = committeeRepo;
@@ -104,6 +107,19 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
             reasonCode = reason.Value;
         }
 
+        // Product versions (CRMS-LR-002), only while ProductVersioningEnabled is on: the offer is made on the
+        // version in force today, or not at all. Asked before anything on the case changes, since a refusal
+        // may record a product terms exception and that save must not carry a half-made ratification.
+        ProductCatalog.Versions.ProductGateResult? productGate = null;
+        if (_productGate is not null && request.Outcome == RhshfRatificationOutcome.Ratified && request.ApprovedAmount is { } offerAmount)
+        {
+            productGate = await _productGate.CheckAsync(new ProductCatalog.Versions.ProductGateRequest(
+                null, profile.ProgrammeCode, FacilityBorrowerType.Fac, offerAmount, null,
+                Domain.Aggregates.Servicing.CreditFacility.BankDate(DateTime.UtcNow), "Offer", Segment: LoanProductType.Rhshf), ct);
+            if (!productGate.Allowed)
+                return ApplicationResult.Failure(productGate.Refusal!);
+        }
+
         var result = profile.Ratify(request.FinalApproverId, request.Outcome, request.ApprovedAmount, request.Notes, request.ReturnToStage, excludedActorIds, reasonCode);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
@@ -131,6 +147,8 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
             // shows it to whoever can get the product fixed.
             offerResult.Value.RecordSuppressedProductFees(build.SuppressedProductFees);
             RhshfOfferDocumentDataBuilder.RecordTerms(offerResult.Value, build.Data);
+            if (productGate?.Version is { } productVersion)
+                offerResult.Value.RecordProductVersion(productVersion.Id, productVersion.VersionNumber);
 
             await _offerRepo.AddAsync(offerResult.Value, ct);
         }

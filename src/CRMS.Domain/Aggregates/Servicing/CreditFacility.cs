@@ -30,7 +30,9 @@ public record CreditFacilityOrigin(
     string Currency,
     decimal ApprovedAmount,
     decimal FacilityLimit,
-    string? RepaymentAccountNumber);
+    string? RepaymentAccountNumber,
+    Guid? ProductVersionId = null,
+    int? ProductVersionNumber = null);
 
 /// <summary>
 /// The CRMS's record of one loan facility (CRMS-LR-003 FR-003, FR-004, FR-011), the same shape on all
@@ -66,6 +68,10 @@ public class CreditFacility : AggregateRoot
     public Guid? ProductId { get; private set; }
     public int? CbsProductId { get; private set; }
     public string? ProductCode { get; private set; }
+    /// <summary>The product version in force on the booking date (CRMS-LR-002), set only while
+    /// ProductVersioningEnabled is on. Never changed afterwards: a later version leaves it alone (CP-07).</summary>
+    public Guid? ProductVersionId { get; private set; }
+    public int? ProductVersionNumber { get; private set; }
     public string Currency { get; private set; } = "NGN";
 
     // Separate measures (FR-004). Nothing may assume they are equal, even where today they are.
@@ -120,6 +126,9 @@ public class CreditFacility : AggregateRoot
             return Result.Failure<CreditFacility>("A facility's cycle starts at 1.");
         if (origin.ApprovedAmount <= 0)
             return Result.Failure<CreditFacility>("A facility needs an approved amount.");
+        // CRMS-LR-002 AP-02: every booked facility names its one legal borrower.
+        if (string.IsNullOrWhiteSpace(origin.BorrowerPartyName))
+            return Result.Failure<CreditFacility>("A facility needs its legal borrower's name.");
         if (string.IsNullOrWhiteSpace(origin.Currency))
             return Result.Failure<CreditFacility>("A facility needs a currency.");
 
@@ -141,6 +150,8 @@ public class CreditFacility : AggregateRoot
             ProductId = origin.ProductId,
             CbsProductId = origin.CbsProductId,
             ProductCode = origin.ProductCode,
+            ProductVersionId = origin.ProductVersionId,
+            ProductVersionNumber = origin.ProductVersionNumber,
             Currency = NormaliseCurrency(origin.Currency).Code,
             ApprovedAmount = origin.ApprovedAmount,
             FacilityLimit = origin.FacilityLimit > 0 ? origin.FacilityLimit : origin.ApprovedAmount,
