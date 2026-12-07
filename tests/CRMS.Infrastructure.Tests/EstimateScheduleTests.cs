@@ -1,3 +1,5 @@
+using CRMS.Infrastructure.Tests.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using System.Net;
 using System.Text;
 using CRMS.Application.Common;
@@ -98,10 +100,10 @@ public class EstimateScheduleTests
     [Fact]
     public async Task CoreBankingFallback_UsesTheSwitch()
     {
-        // The real client's own estimate (no product id), with the switch from configuration.
+        // The real client's own estimate (no product id), with the switch read from the registry.
         var client = new HttpClient(new NoCalls()) { BaseAddress = new Uri("https://core-banking.test/core_banking/api/") };
         var service = new FineractDirectService(client, NullLogger<FineractDirectService>.Instance,
-            new ServicingEstimateSettings { PerPeriodEstimateRate = true });
+            new TestSwitches(FinancialSwitchNames.PerPeriodEstimateRate));
 
         var schedule = (await service.CalculateRepaymentScheduleAsync(
             Request(repayments: 4, every: 3, interestType: 1, amortization: 0))).Value;
@@ -111,15 +113,16 @@ public class EstimateScheduleTests
     }
 
     [Fact]
-    public void Settings_DefaultOff()
+    public void Switches_AreRegistered_UnderEstimateCorrections()
     {
-        var settings = new ServicingEstimateSettings();
-        Assert.False(settings.PerPeriodEstimateRate);
-        Assert.False(settings.CoreBankingScheduleDownload);
-        Assert.False(settings.StoredKfsDownload);
-        Assert.False(settings.NampPortalInstalmentAsLetter);
-        Assert.False(settings.NampRequireInterestRate);
-        Assert.False(settings.ProductMethodWording);
+        // Each is a financial switch now, registered off and turned on by two people (CRMSQA#8).
+        foreach (var name in new[]
+                 {
+                     FinancialSwitchNames.PerPeriodEstimateRate, FinancialSwitchNames.CoreBankingScheduleDownload,
+                     FinancialSwitchNames.StoredKfsDownload, FinancialSwitchNames.NampPortalInstalmentAsLetter,
+                     FinancialSwitchNames.NampRequireInterestRate, FinancialSwitchNames.ProductMethodWording,
+                 })
+            Assert.Equal(FinancialSwitchNames.Groups.EstimateCorrections, FinancialSwitchNames.Find(name)!.Group);
     }
 
     private sealed class NoCalls : HttpMessageHandler

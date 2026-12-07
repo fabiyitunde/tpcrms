@@ -6,7 +6,7 @@ namespace CRMS.Application.Common;
 /// How letters describe a loan's repayment: its frequency, its method and where its schedule came
 /// from, all taken from the core banking product the loan is booked on (CRMSQA#8). The letters used to
 /// print "Monthly" and "Equal Instalments (EMI)" whatever the product said. Used only when
-/// <see cref="ServicingEstimateSettings.ProductMethodWording"/> is on.
+/// the ProductMethodWording financial switch is on.
 /// </summary>
 public static class RepaymentMethodWording
 {

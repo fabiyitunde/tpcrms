@@ -13,6 +13,21 @@ namespace CRMS.Web.Intranet.Services;
 /// </summary>
 public partial class ApplicationService
 {
+    /// <summary>Whether an environment-wide financial switch is on here. Off when it cannot be read, the
+    /// behaviour before the switch.</summary>
+    public async Task<bool> IsFinancialSwitchOnAsync(string name)
+    {
+        try
+        {
+            return await _sp.GetRequiredService<IFinancialSwitches>().IsOnAsync(name);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading financial switch {Name}", name);
+            return false;
+        }
+    }
+
     public async Task<FinancialSwitchesView?> GetFinancialSwitchesAsync()
     {
         try

@@ -1,10 +1,13 @@
 namespace CRMS.Domain.Aggregates.Servicing;
 
 /// <summary>
-/// The financial switches of the loan repayment module. The first nine are the names CRMS-LR-020
-/// proposes; the last three gate the servicing foundations (core banking read-back, portal events,
-/// reconciliation) that the others build on. Every one is registered off and stays off until two
-/// people turn it on (see <see cref="FinancialSwitch"/>).
+/// The financial switches of the loan repayment module, the one switch mechanism the module uses. The
+/// first nine are the names CRMS-LR-020 proposes; the servicing three gate the foundations (core banking
+/// read-back, portal events, reconciliation) that the others build on; the booking, estimate and core
+/// banking fact corrections (CRMSQA#6-#9) were configuration flags before and are switches now, so every
+/// change to what officers, borrowers or the portal see is asked for by one person and approved by
+/// another. Every one is registered off and stays off until two people turn it on (see
+/// <see cref="FinancialSwitch"/>).
 /// </summary>
 public static class FinancialSwitchNames
 {
@@ -21,7 +24,35 @@ public static class FinancialSwitchNames
     public const string ServicingPortalEventsEnabled = nameof(ServicingPortalEventsEnabled);
     public const string ServicingReconciliationEnabled = nameof(ServicingReconciliationEnabled);
 
-    public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure);
+    // Booking corrections (CRMSQA#6, #7).
+    public const string RhshfBookOnAcceptedOfferTerms = nameof(RhshfBookOnAcceptedOfferTerms);
+    public const string CorporateConditionsPrecedentGate = nameof(CorporateConditionsPrecedentGate);
+    public const string ClaimStageBeforeBooking = nameof(ClaimStageBeforeBooking);
+
+    // Estimate corrections (CRMSQA#8).
+    public const string PerPeriodEstimateRate = nameof(PerPeriodEstimateRate);
+    public const string CoreBankingScheduleDownload = nameof(CoreBankingScheduleDownload);
+    public const string StoredKfsDownload = nameof(StoredKfsDownload);
+    public const string NampPortalInstalmentAsLetter = nameof(NampPortalInstalmentAsLetter);
+    public const string NampRequireInterestRate = nameof(NampRequireInterestRate);
+    public const string ProductMethodWording = nameof(ProductMethodWording);
+
+    // Core banking facts (CRMSQA#9).
+    public const string ExposureOverdueFromCoreBanking = nameof(ExposureOverdueFromCoreBanking);
+    public const string RhshfCoreBankingDisbursementDate = nameof(RhshfCoreBankingDisbursementDate);
+
+    /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
+    public static class Groups
+    {
+        public const string RepaymentModule = "Repayment module";
+        public const string Servicing = "Servicing";
+        public const string BookingCorrections = "Booking corrections";
+        public const string EstimateCorrections = "Estimate corrections";
+        public const string CoreBankingFacts = "Core banking facts";
+    }
+
+    public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
+        string Group = Groups.RepaymentModule);
 
     private const string StandardDeactivation =
         "1. Request the switch off here and have a second person approve it. " +
@@ -60,13 +91,60 @@ public static class FinancialSwitchNames
             StandardDeactivation + " Reports fall back to what they showed before."),
         new(ServicingReadBackEnabled, "Core banking read-back",
             "The CRMS reads loans, transactions and schedules back from core banking to keep its mirror current.",
-            StandardDeactivation + " The mirror then keeps the figures from the last read, marked with their age."),
+            StandardDeactivation + " The mirror then keeps the figures from the last read, marked with their age.",
+            Groups.Servicing),
         new(ServicingPortalEventsEnabled, "Servicing events to the portal",
-            "Repayment and balance events are sent to the Farmers Portal.",
-            StandardDeactivation + " Events raised while off stay in the outbox and are sent in order once it is on again."),
+            "The RH-SHF portal is told when a loan is booked (FACILITY_BOOKED, and the loan number and disbursement date on the final-outcome update), " +
+            "and about its repayments, reversals, failed debits, balances and settlement.",
+            StandardDeactivation + " Events raised while off stay in the outbox and are sent in order once it is on again.",
+            Groups.Servicing),
         new(ServicingReconciliationEnabled, "Servicing reconciliation",
-            "The CRMS compares its records with core banking and its general ledger and raises exceptions for differences.",
-            StandardDeactivation),
+            "The CRMS compares its records with core banking and its general ledger and raises exceptions for differences. " +
+            "The nightly run also needs Core banking read-back on, since it reads core banking.",
+            StandardDeactivation,
+            Groups.Servicing),
+
+        new(RhshfBookOnAcceptedOfferTerms, "RH-SHF: book on the accepted offer's terms",
+            "An RH-SHF loan is booked on the rate and tenor of the offer the FAC accepted, and the booking is refused when the core banking product no longer carries them. " +
+            "Off, it books on the product's terms of the day.",
+            StandardDeactivation, Groups.BookingCorrections),
+        new(CorporateConditionsPrecedentGate, "Corporate: conditions precedent before booking",
+            "The Loan Officer's offer-acceptance step, and the booking after it, are refused while a mandatory condition precedent is neither satisfied nor waived.",
+            StandardDeactivation, Groups.BookingCorrections),
+        new(ClaimStageBeforeBooking, "Corporate and NAMP: hold the case before booking",
+            "The case is confirmed and held at its booking stage before anything goes to core banking, on the first booking and on a retry, " +
+            "so a loan core banking creates always has a case at the right stage to land on.",
+            StandardDeactivation + " A case already held stays held until its booking finishes or is retried.",
+            Groups.BookingCorrections),
+
+        new(PerPeriodEstimateRate, "Estimate: interest for the whole repayment period",
+            "Where core banking's schedule is not available, the CRMS's own estimate charges interest for the whole repayment period. " +
+            "Off, it charges one month's interest per instalment whatever the interval.",
+            StandardDeactivation, Groups.EstimateCorrections),
+        new(CoreBankingScheduleDownload, "Corporate: schedule download from the offer or core banking",
+            "The corporate schedule download serves the schedule saved with the offer letter, or asks core banking for it, and labels it by where it came from. " +
+            "Off, it recalculates the CRMS estimate.",
+            StandardDeactivation, Groups.EstimateCorrections),
+        new(StoredKfsDownload, "Corporate: Key Facts Statement as issued",
+            "The corporate Key Facts Statement download serves the KFS saved when the offer was made. Off, it rebuilds one, which can differ from the one issued.",
+            StandardDeactivation, Groups.EstimateCorrections),
+        new(NampPortalInstalmentAsLetter, "NAMP: portal instalment as on the letter",
+            "The NAMP portal is sent the instalment the offer letter prints (the average of the schedule), not the first instalment.",
+            StandardDeactivation, Groups.EstimateCorrections),
+        new(NampRequireInterestRate, "NAMP: no assumed interest rate",
+            "NAMP no longer assumes 9% a year when no rate has been read from core banking: the portal is told no figures are available, and the appraisal says the rate is missing.",
+            StandardDeactivation, Groups.EstimateCorrections),
+        new(ProductMethodWording, "Letters: the product's repayment method",
+            "Letters describe the repayment frequency and method of the product core banking books, say interest is charged per repayment period, " +
+            "and say plainly when a schedule is the CRMS's estimate.",
+            StandardDeactivation, Groups.EstimateCorrections),
+
+        new(ExposureOverdueFromCoreBanking, "Farmer 360: overdue figures from core banking",
+            "Farmer 360 takes a loan's overdue amount and days past due from core banking's arrears figures instead of adding up the schedule itself, and says which each figure came from.",
+            StandardDeactivation, Groups.CoreBankingFacts),
+        new(RhshfCoreBankingDisbursementDate, "RH-SHF: core banking's disbursement date",
+            "An RH-SHF loan's disbursement date shown is core banking's, not the moment the officer pressed the button. The date is captured either way.",
+            StandardDeactivation, Groups.CoreBankingFacts),
     ];
 
     public static Definition? Find(string name) =>

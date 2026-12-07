@@ -28,20 +28,20 @@ public class RhshfOfferDocumentDataBuilder
     private readonly ILoanProductRepository _loanProductRepo;
     private readonly IFineractDirectService _fineract;
     private readonly ILogger<RhshfOfferDocumentDataBuilder> _logger;
-    private readonly ServicingEstimateSettings _servicing;
+    private readonly CRMS.Application.Servicing.IFinancialSwitches? _switches;
 
     public RhshfOfferDocumentDataBuilder(
         IRhshfCollateralRepository collateralRepo,
         ILoanProductRepository loanProductRepo,
         IFineractDirectService fineract,
         ILogger<RhshfOfferDocumentDataBuilder> logger,
-        ServicingEstimateSettings? servicing = null)
+        CRMS.Application.Servicing.IFinancialSwitches? switches = null)
     {
         _collateralRepo = collateralRepo;
         _loanProductRepo = loanProductRepo;
         _fineract = fineract;
         _logger = logger;
-        _servicing = servicing ?? new ServicingEstimateSettings();
+        _switches = switches;
     }
 
     /// <param name="offerVersion">The version this document will carry. Defaults to the case's
@@ -101,7 +101,8 @@ public class RhshfOfferDocumentDataBuilder
                 && financed != registered ? registered : null,
             Schedules: profile.HasItemisedFinancing ? BuildSchedules(profile) : [],
             Summary: profile.HasItemisedFinancing ? BuildSummary(profile, approvedAmount) : [],
-            PerPeriodInterestWording: _servicing.ProductMethodWording);
+            PerPeriodInterestWording: await CRMS.Application.Servicing.FinancialSwitchesExtensions.SwitchedOnAsync(
+                _switches, CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.ProductMethodWording, ct));
 
         return new RhshfOfferDocumentBuild(data, suppressed);
     }

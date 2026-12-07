@@ -11,7 +11,9 @@ using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using CRMS.Domain.ValueObjects;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
+using CRMS.Application.Servicing;
+using CRMS.Application.Tests.Common;
+using CRMS.Domain.Aggregates.Servicing;
 using App = CRMS.Domain.Aggregates.LoanApplication.LoanApplication;
 
 namespace CRMS.Application.Tests.Booking;
@@ -20,18 +22,19 @@ namespace CRMS.Application.Tests.Booking;
 /// The booking corrections promised on CRMSQA#7 for the corporate and NAMP tracks: conditions
 /// precedent on the Loan Officer's acceptance path and again at booking, and the stage confirmed (and,
 /// for corporate, held) before core banking is asked to book rather than after. Each is behind a
-/// Servicing switch, so every test states which way the switch is set.
+/// financial switch, so every test states which way the switch is set.
 /// </summary>
 public class CorporateAndNampBookingOrderTests
 {
     private static readonly Guid Officer = Guid.NewGuid();
 
-    private static IOptions<ServicingOptions> Switches(bool conditionsGate = false, bool claimStage = false)
-        => Options.Create(new ServicingOptions
-        {
-            CorporateConditionsPrecedentGate = conditionsGate,
-            ClaimStageBeforeBooking = claimStage,
-        });
+    private static IFinancialSwitches Switches(bool conditionsGate = false, bool claimStage = false)
+    {
+        var on = new List<string>();
+        if (conditionsGate) on.Add(FinancialSwitchNames.CorporateConditionsPrecedentGate);
+        if (claimStage) on.Add(FinancialSwitchNames.ClaimStageBeforeBooking);
+        return new TestFinancialSwitches([.. on]);
+    }
 
     // ── Corporate: conditions precedent on the Loan Officer's acceptance path ─────────────────────
 
@@ -228,6 +231,64 @@ public class CorporateAndNampBookingOrderTests
         Assert.Equal(9001, app.FineractLoanId);
     }
 
+    // ── NAMP: the retry makes the same stage check (FIX-04) ─────────────────────────────────────
+
+    [Fact]
+    public async Task NampRetry_ClaimOn_NotAtDeployment_NothingGoesToCoreBanking()
+    {
+        var app = NampAtRatification();
+        var fineract = new FakeFineract();
+
+        var result = await RetryHandler(app, fineract, Switches(claimStage: true))
+            .Handle(new RetryNampFineractBookingCommand(app.Id, Officer));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("nothing has been sent", result.Error);
+        Assert.Null(fineract.LastBookingRequest);
+    }
+
+    [Fact]
+    public async Task NampRetry_ClaimOff_NotAtDeployment_StillBooks_TheOldBehaviour()
+    {
+        var app = NampAtRatification();
+        var fineract = new FakeFineract();
+
+        var result = await RetryHandler(app, fineract, Switches())
+            .Handle(new RetryNampFineractBookingCommand(app.Id, Officer));
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.NotNull(fineract.LastBookingRequest);
+    }
+
+    [Fact]
+    public async Task NampRetry_ClaimOn_AtDeployment_Books()
+    {
+        var app = NampAtDeployment();
+        var fineract = new FakeFineract();
+
+        var result = await RetryHandler(app, fineract, Switches(claimStage: true))
+            .Handle(new RetryNampFineractBookingCommand(app.Id, Officer));
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.NotNull(fineract.LastBookingRequest);
+        Assert.Equal(9001, app.FineractLoanId);
+    }
+
+    [Fact]
+    public async Task NampRetry_ClaimOn_AlreadyActive_WithoutALoan_StillBooks()
+    {
+        // Deployed before booking was required: the Loan Account tab's retry is how its loan gets booked.
+        var app = NampAtDeployment();
+        Assert.True(app.ConfirmDeployment(Officer, gpsActivated: true, note: null).IsSuccess);
+        var fineract = new FakeFineract();
+
+        var result = await RetryHandler(app, fineract, Switches(claimStage: true))
+            .Handle(new RetryNampFineractBookingCommand(app.Id, Officer));
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.NotNull(fineract.LastBookingRequest);
+    }
+
     // ── Builders ────────────────────────────────────────────────────────────────────────────────
 
     private static RecordCorporateOfferAcceptanceCommand Accept(App app)
@@ -285,7 +346,7 @@ public class CorporateAndNampBookingOrderTests
     }
 
     private static CompleteCorporateDisbursementHandler DisbursementHandler(
-        App app, FakeFineract fineract, IOptions<ServicingOptions> switches, CountingUnitOfWork? uow = null) => new(
+        App app, FakeFineract fineract, IFinancialSwitches switches, CountingUnitOfWork? uow = null) => new(
             new FakeLoanApps(app), new FakeProducts(CorporateProduct), fineract, uow ?? new CountingUnitOfWork(),
             NullLogger<CompleteCorporateDisbursementHandler>.Instance, switches);
 
@@ -326,9 +387,14 @@ public class CorporateAndNampBookingOrderTests
     }
 
     private static ConfirmNampDeploymentHandler DeploymentHandler(
-        NampApplication app, FakeFineract fineract, IOptions<ServicingOptions> switches) => new(
+        NampApplication app, FakeFineract fineract, IFinancialSwitches switches) => new(
             new FakeNampApps(app), new AllowAll(), new FakeProducts(null), fineract, new CountingUnitOfWork(),
             NullLogger<ConfirmNampDeploymentHandler>.Instance, switches);
+
+    private static RetryNampFineractBookingHandler RetryHandler(
+        NampApplication app, FakeFineract fineract, IFinancialSwitches switches) => new(
+            new FakeNampApps(app), new AllowAll(), new FakeProducts(null), fineract, new CountingUnitOfWork(),
+            NullLogger<RetryNampFineractBookingHandler>.Instance, facilities: null, switches: switches);
 
     // ── Fakes ───────────────────────────────────────────────────────────────────────────────────
 

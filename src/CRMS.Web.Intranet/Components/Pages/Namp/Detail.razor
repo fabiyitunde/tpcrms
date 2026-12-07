@@ -9,7 +9,6 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject IConfiguration Config
-@inject CRMS.Application.Common.ServicingEstimateSettings Servicing
 
 <PageTitle>@(app?.ApplicationNumber ?? "NAMP Application") - CRMS</PageTitle>
 
@@ -4834,9 +4833,10 @@ else
     // Financial Appraisal — computed from application data
     private decimal FinLoanPrincipal       => app?.LoanAmount ?? 0;
     private decimal FinEquipmentValue      => app?.EquipmentValue ?? 0;
-    // With Servicing:NampRequireInterestRate on, a missing rate is said to be missing (CRMSQA#8);
-    // off, 9% is assumed as before.
-    private bool    FinRateMissing         => Servicing.NampRequireInterestRate && app is not null
+    // With the NampRequireInterestRate financial switch on, a missing rate is said to be missing
+    // (CRMSQA#8); off, 9% is assumed as before. Read once when the page loads.
+    private bool    requireInterestRate;
+    private bool    FinRateMissing         => requireInterestRate && app is not null
                                               && app.FineractNominalInterestRate is null && app.ApprovedInterestRate is null;
     private decimal FinInterestRate        => app?.FineractNominalInterestRate ?? app?.ApprovedInterestRate ?? (FinRateMissing ? 0m : 9m);
     private int     FinTenorMonths         => app?.RequestedTenorMonths ?? (app?.ApplicantCategory == "AgroServiceCompany" ? 36 : 60);
@@ -5204,6 +5204,7 @@ else
             await FetchCbsRecord();
         if (app is not null)
             showRepaymentsTab = await AppService.IsRepaymentsTabEnabledAsync(CRMS.Domain.Enums.FacilityTrack.Namp, Id);
+        requireInterestRate = await AppService.IsFinancialSwitchOnAsync(CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.NampRequireInterestRate);
     }
 
     private bool showRepaymentsTab;

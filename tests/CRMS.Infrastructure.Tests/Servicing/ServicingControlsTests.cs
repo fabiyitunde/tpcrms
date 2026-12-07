@@ -77,7 +77,7 @@ public class ServicingControlsTests
         var switches = await h.Db.FinancialSwitches.ToListAsync();
         Assert.Equal(FinancialSwitchNames.All.Select(d => d.Name).OrderBy(n => n), switches.Select(s => s.Name).OrderBy(n => n));
         Assert.All(switches, s => Assert.False(s.IsOn));
-        Assert.Equal(12, await h.Db.FinancialSwitchChanges.CountAsync());
+        Assert.Equal(FinancialSwitchNames.All.Count, await h.Db.FinancialSwitchChanges.CountAsync());
 
         var versions = await h.Db.ServicingPolicyVersions.ToListAsync();
         Assert.Equal(ServicingPolicyKeys.All.Count, versions.Count);
@@ -101,7 +101,7 @@ public class ServicingControlsTests
         await fresh.SeedAsync();
 
         Assert.True(await fresh.SwitchService().IsOnAsync(FinancialSwitchNames.LoanRepaymentEngineEnabled));
-        Assert.Equal(12, await fresh.Db.FinancialSwitches.CountAsync());
+        Assert.Equal(FinancialSwitchNames.All.Count, await fresh.Db.FinancialSwitches.CountAsync());
     }
 
     [Fact]

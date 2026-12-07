@@ -336,13 +336,116 @@ public class LoanServicingSyncTests
         var callback = new CapturingCallback();
         var dispatcher = new RhshfCallbackDispatcher(h.Db, new RhshfCreditProfileRepository(h.Db), new RhshfCallbackAttemptRepository(h.Db),
             new RhshfOfferRepository(h.Db), callback, h.Db, new FakeRhshfPublicUrlProvider(), NullLogger<RhshfCallbackDispatcher>.Instance,
-            new CreditFacilityRepository(h.Db));
+            new CreditFacilityRepository(h.Db), h.Switches);
+
+        var booked = h.Db.RhshfCallbackAttempts.Single(a => a.EventType == RhshfCallbackEventType.FacilityBooked);
+        await dispatcher.ProcessAttemptAsync(booked.Id);
+        callback.Sent.Clear();
 
         await dispatcher.ProcessAttemptAsync(attempt.Id);
 
         var sent = Assert.IsType<JsonElement>(Assert.Single(callback.Sent));
         Assert.Equal(stored.PayloadJson, JsonSerializer.Serialize(sent));
         Assert.True(h.Db.RhshfCallbackAttempts.Single(a => a.Id == attempt.Id).Succeeded);
+    }
+
+    // ── L6-ORDER and the send-time switch ────────────────────────────────────────────────────────
+
+    private static RhshfCallbackDispatcher Dispatcher(ServicingReadBackHarness h, CapturingCallback callback) =>
+        new(h.Db, new RhshfCreditProfileRepository(h.Db), new RhshfCallbackAttemptRepository(h.Db),
+            new RhshfOfferRepository(h.Db), callback, h.Db, new FakeRhshfPublicUrlProvider(), NullLogger<RhshfCallbackDispatcher>.Instance,
+            new CreditFacilityRepository(h.Db), h.Switches);
+
+    [Fact]
+    public async Task A_facility_with_no_FACILITY_BOOKED_gets_one_raised_once_before_its_first_update()
+    {
+        // The harness facility never raised FACILITY_BOOKED, as a back-filled one would not have.
+        var h = new ServicingReadBackHarness(nameof(A_facility_with_no_FACILITY_BOOKED_gets_one_raised_once_before_its_first_update));
+        h.Switches.On.Add(FinancialSwitchNames.ServicingPortalEventsEnabled);
+        h.Repay(1_000_000m, new DateOnly(2026, 10, 1));
+
+        await h.ReadAsync();
+        h.Repay(500_000m, new DateOnly(2026, 11, 1));
+        await h.ReadAsync();
+
+        var booked = Assert.Single(h.Db.RhshfCallbackAttempts.ToList(), a => a.EventType == RhshfCallbackEventType.FacilityBooked);
+        Assert.Equal(CRMS.Domain.Aggregates.Rhshf.RhshfCallbackAttempt.FacilityBookedEventId(h.Facility.Id), booked.EventId);
+        var callback = new CapturingCallback();
+        await Dispatcher(h, callback).ProcessDueAttemptsAsync();
+        var first = Assert.IsType<CRMS.Application.Rhshf.Webhooks.RhshfWebhookPayload>(callback.Sent[0]);
+        Assert.Equal("FACILITY_BOOKED", first.EventType);
+        Assert.True(callback.Sent.Count > 1);
+    }
+
+    [Fact]
+    public async Task With_portal_events_off_nothing_raises_FACILITY_BOOKED_either()
+    {
+        var h = new ServicingReadBackHarness(nameof(With_portal_events_off_nothing_raises_FACILITY_BOOKED_either));
+        h.Repay(1_000_000m, new DateOnly(2026, 10, 1));
+
+        await h.ReadAsync();
+
+        Assert.Empty(h.Db.RhshfCallbackAttempts.ToList());
+    }
+
+    [Fact]
+    public async Task A_servicing_update_switched_off_after_it_was_raised_waits_and_goes_when_back_on()
+    {
+        var h = new ServicingReadBackHarness(nameof(A_servicing_update_switched_off_after_it_was_raised_waits_and_goes_when_back_on));
+        h.Switches.On.Add(FinancialSwitchNames.ServicingPortalEventsEnabled);
+        h.Repay(1_000_000m, new DateOnly(2026, 10, 1));
+        await h.ReadAsync();
+        var pending = h.Db.RhshfCallbackAttempts.Count();
+        var callback = new CapturingCallback();
+
+        h.Switches.On.Remove(FinancialSwitchNames.ServicingPortalEventsEnabled);
+        var processed = await Dispatcher(h, callback).ProcessDueAttemptsAsync();
+
+        Assert.Equal(0, processed);
+        Assert.Empty(callback.Sent);
+        Assert.All(h.Db.RhshfCallbackAttempts.ToList(), a =>
+        {
+            Assert.False(a.Succeeded);
+            Assert.NotNull(a.NextRetryAt);
+            Assert.Equal(1, a.AttemptNumber);
+            Assert.Null(a.SentAt);
+        });
+
+        h.Switches.On.Add(FinancialSwitchNames.ServicingPortalEventsEnabled);
+        processed = await Dispatcher(h, callback).ProcessDueAttemptsAsync();
+
+        Assert.Equal(pending, processed);
+        Assert.Equal(pending, callback.Sent.Count);
+        Assert.All(h.Db.RhshfCallbackAttempts.ToList(), a => Assert.True(a.Succeeded));
+    }
+
+    [Fact]
+    public async Task A_servicing_update_waits_while_the_cases_FACILITY_BOOKED_has_not_gone()
+    {
+        var h = new ServicingReadBackHarness(nameof(A_servicing_update_waits_while_the_cases_FACILITY_BOOKED_has_not_gone));
+        h.Switches.On.Add(FinancialSwitchNames.ServicingPortalEventsEnabled);
+        h.Repay(1_000_000m, new DateOnly(2026, 10, 1));
+        await h.ReadAsync();
+        var update = h.Db.RhshfCallbackAttempts.First(a => a.ServicingPortalEventId != null);
+        var callback = new CapturingCallback();
+
+        var sent = await Dispatcher(h, callback).ProcessAttemptAsync(update.Id);
+
+        Assert.False(sent);
+        Assert.Empty(callback.Sent);
+    }
+
+    [Fact]
+    public async Task The_nightly_run_needs_read_back_on_as_well_as_reconciliation()
+    {
+        var h = new ServicingReadBackHarness(nameof(The_nightly_run_needs_read_back_on_as_well_as_reconciliation));
+        h.Switches.On.Remove(FinancialSwitchNames.ServicingReadBackEnabled);
+
+        var run = await h.Job().RunAsync(ServicingReconciliationTrigger.Scheduled, new DateOnly(2026, 12, 5), "test");
+
+        Assert.Null(run);
+        Assert.Empty(h.Db.ServicingReconciliationRuns.ToList());
+        Assert.Empty(h.Events());
     }
 
     private sealed class CapturingCallback : IRhshfCallbackService

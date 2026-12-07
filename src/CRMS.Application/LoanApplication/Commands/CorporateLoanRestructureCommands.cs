@@ -5,7 +5,7 @@ using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using CRMS.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using CRMS.Domain.Aggregates.Servicing;
 
 namespace CRMS.Application.LoanApplication.Commands;
 
@@ -294,14 +294,14 @@ public class RecordCorporateOfferAcceptanceHandler : IRequestHandler<RecordCorpo
 {
     private readonly ILoanApplicationRepository _repository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly ServicingOptions _servicing;
+    private readonly IFinancialSwitches _switches;
 
     public RecordCorporateOfferAcceptanceHandler(
-        ILoanApplicationRepository repository, IUnitOfWork unitOfWork, IOptions<ServicingOptions> servicing)
+        ILoanApplicationRepository repository, IUnitOfWork unitOfWork, IFinancialSwitches switches)
     {
         _repository = repository;
         _unitOfWork = unitOfWork;
-        _servicing = servicing.Value;
+        _switches = switches;
     }
 
     public async Task<ApplicationResult> Handle(RecordCorporateOfferAcceptanceCommand request, CancellationToken ct = default)
@@ -317,7 +317,7 @@ public class RecordCorporateOfferAcceptanceHandler : IRequestHandler<RecordCorpo
             request.CustomerSignedAt,
             request.AcceptanceMethod,
             request.KfsAcknowledged,
-            requireConditionsPrecedent: _servicing.CorporateConditionsPrecedentGate);
+            requireConditionsPrecedent: await _switches.IsOnAsync(FinancialSwitchNames.CorporateConditionsPrecedentGate, ct: ct));
 
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
@@ -375,7 +375,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
     private readonly IFineractDirectService _fineractService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<CompleteCorporateDisbursementHandler> _logger;
-    private readonly ServicingOptions _servicing;
+    private readonly IFinancialSwitches _switches;
     private readonly IFacilityBookingRecorder? _facilities;
 
     public CompleteCorporateDisbursementHandler(
@@ -384,7 +384,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         IFineractDirectService fineractService,
         IUnitOfWork unitOfWork,
         ILogger<CompleteCorporateDisbursementHandler> logger,
-        IOptions<ServicingOptions> servicing,
+        IFinancialSwitches switches,
         IFacilityBookingRecorder? facilities = null)
     {
         _repository = repository;
@@ -392,7 +392,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         _fineractService = fineractService;
         _unitOfWork = unitOfWork;
         _logger = logger;
-        _servicing = servicing.Value;
+        _switches = switches;
         _facilities = facilities;
     }
 
@@ -402,7 +402,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         if (application == null)
             return ApplicationResult.Failure("Loan application not found");
 
-        if (_servicing.CorporateConditionsPrecedentGate)
+        if (await _switches.IsOnAsync(FinancialSwitchNames.CorporateConditionsPrecedentGate, ct: ct))
         {
             // The conditions are re-read at booking, not trusted from whenever the offer was accepted.
             // Within one context this is the same tracked application, now with its checklist loaded.
@@ -446,7 +446,7 @@ public class CompleteCorporateDisbursementHandler : IRequestHandler<CompleteCorp
         // Confirm and hold the stage first, and save that, so a loan core banking creates can always be
         // recorded against an application still at Disbursement (CRMSQA#7). The old order checked the
         // stage only after core banking had booked.
-        var claimed = _servicing.ClaimStageBeforeBooking;
+        var claimed = await _switches.IsOnAsync(FinancialSwitchNames.ClaimStageBeforeBooking, ct: ct);
         if (claimed)
         {
             var claim = application.ClaimCoreBankingBooking(request.UserId);

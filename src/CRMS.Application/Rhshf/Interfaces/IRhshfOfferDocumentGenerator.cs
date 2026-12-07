@@ -88,7 +88,7 @@ public record RhshfOfferDocumentData(
     IReadOnlyList<RhshfOfferSummaryRow>? Summary = null,
 
     /// <summary>Describe interest as core banking charges it on every loan the CRMS books: per repayment
-    /// period, not daily (Servicing:ProductMethodWording, CRMSQA#8). False keeps the old daily wording.</summary>
+    /// period, not daily (the ProductMethodWording financial switch, CRMSQA#8). False keeps the old daily wording.</summary>
     bool PerPeriodInterestWording = false);
 
 /// <summary>One approved EOP's part of the facility.</summary>

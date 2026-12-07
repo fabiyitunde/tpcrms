@@ -13,8 +13,9 @@ namespace CRMS.Infrastructure.BackgroundServices;
 /// day means only the first to start does the night's work. A host that was down at the hour catches
 /// up when it starts, for that day only.
 /// <para>
-/// Nothing happens unless ServicingReconciliationEnabled is on: the job checks the switch for each
-/// facility, and with it off everywhere it records no run.
+/// Nothing happens unless both ServicingReadBackEnabled and ServicingReconciliationEnabled are on, since
+/// the run reads core banking: the job checks both switches for each facility, and with either off
+/// everywhere it records no run.
 /// </para>
 /// </summary>
 public class ServicingReconciliationBackgroundService : BackgroundService

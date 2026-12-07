@@ -13,4 +13,9 @@ public interface IRhshfCallbackAttemptRepository
     Task<IReadOnlyList<RhshfCallbackAttempt>> GetByProfileAsync(Guid rhshfCreditProfileId, CancellationToken ct = default);
 
     Task AddAsync(RhshfCallbackAttempt attempt, CancellationToken ct = default);
+
+    /// <summary>Whether FACILITY_BOOKED has been raised for this facility: under its own event id, or,
+    /// before the event id named the facility, for its case on or after <paramref name="since"/>.
+    /// Attempts added in this unit of work and not yet saved count too.</summary>
+    Task<bool> FacilityBookedRaisedAsync(Guid rhshfCreditProfileId, Guid creditFacilityId, DateTime since, CancellationToken ct = default);
 }

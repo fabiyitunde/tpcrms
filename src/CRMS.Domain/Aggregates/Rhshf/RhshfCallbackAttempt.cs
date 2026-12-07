@@ -53,6 +53,34 @@ public class RhshfCallbackAttempt : AggregateRoot
             NextRetryAt = DateTime.UtcNow,
         };
 
+    /// <summary>The event id of a facility's FACILITY_BOOKED: one per facility, the same whoever raises it
+    /// (the booking, or the first servicing update of a facility the back-fill brought in), so it is
+    /// raised once and the portal de-dupes any repeat on it.</summary>
+    public static string FacilityBookedEventId(Guid creditFacilityId) => $"evt_{creditFacilityId:N}";
+
+    /// <summary>The facility a FACILITY_BOOKED attempt is about, read back from its event id. Null for an
+    /// attempt raised before the event id named the facility.</summary>
+    public Guid? FacilityBookedFacilityId =>
+        EventType == RhshfCallbackEventType.FacilityBooked && EventId.StartsWith("evt_", StringComparison.Ordinal)
+        && Guid.TryParseExact(EventId[4..], "N", out var id) ? id : null;
+
+    /// <summary>The first attempt to send FACILITY_BOOKED for one facility (CRMS-LR-003, L6-ORDER).</summary>
+    public static RhshfCallbackAttempt CreateFacilityBooked(Guid rhshfCreditProfileId, Guid creditFacilityId, DateTime eventOccurredAt)
+        => new()
+        {
+            RhshfCreditProfileId = rhshfCreditProfileId,
+            EventId = FacilityBookedEventId(creditFacilityId),
+            EventType = RhshfCallbackEventType.FacilityBooked,
+            EventOccurredAt = eventOccurredAt,
+            AttemptNumber = 1,
+            NextRetryAt = DateTime.UtcNow,
+        };
+
+    /// <summary>Whether this attempt carries a servicing update: one of the stored repayment, balance or
+    /// settlement events, or FACILITY_BOOKED. Only these wait on the ServicingPortalEventsEnabled switch
+    /// when they are sent.</summary>
+    public bool IsServicingUpdate => ServicingPortalEventId is not null || EventType == RhshfCallbackEventType.FacilityBooked;
+
     /// <summary>The first attempt to send a servicing update. The event id is the one already written into
     /// the stored payload, so every retry and re-send carries the same id.</summary>
     public static RhshfCallbackAttempt CreateForServicingEvent(

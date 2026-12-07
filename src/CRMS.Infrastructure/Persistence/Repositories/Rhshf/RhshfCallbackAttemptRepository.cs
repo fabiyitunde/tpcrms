@@ -17,6 +17,9 @@ public class RhshfCallbackAttemptRepository : IRhshfCallbackAttemptRepository
         => await _context.RhshfCallbackAttempts
             .Where(x => !x.Succeeded && x.NextRetryAt != null && x.NextRetryAt <= asOf)
             .OrderBy(x => x.NextRetryAt)
+            // FACILITY_BOOKED first among attempts due at the same moment: it is raised just before the
+            // first servicing update of a back-filled facility, and the portal must hear it first.
+            .ThenBy(x => x.EventType == Domain.Enums.RhshfCallbackEventType.FacilityBooked ? 0 : 1)
             .ToListAsync(ct);
 
     /// <summary>Read fresh, never from this context's memory: the sender updates these rows from another
@@ -30,4 +33,15 @@ public class RhshfCallbackAttemptRepository : IRhshfCallbackAttemptRepository
 
     public async Task AddAsync(RhshfCallbackAttempt attempt, CancellationToken ct = default)
         => await _context.RhshfCallbackAttempts.AddAsync(attempt, ct);
+
+    public async Task<bool> FacilityBookedRaisedAsync(Guid rhshfCreditProfileId, Guid creditFacilityId, DateTime since, CancellationToken ct = default)
+    {
+        var eventId = RhshfCallbackAttempt.FacilityBookedEventId(creditFacilityId);
+        if (_context.RhshfCallbackAttempts.Local.Any(x => x.EventType == Domain.Enums.RhshfCallbackEventType.FacilityBooked
+                && (x.EventId == eventId || (x.RhshfCreditProfileId == rhshfCreditProfileId && x.EventOccurredAt >= since))))
+            return true;
+        return await _context.RhshfCallbackAttempts.AsNoTracking()
+            .AnyAsync(x => x.EventType == Domain.Enums.RhshfCallbackEventType.FacilityBooked
+                           && (x.EventId == eventId || (x.RhshfCreditProfileId == rhshfCreditProfileId && x.EventOccurredAt >= since)), ct);
+    }
 }

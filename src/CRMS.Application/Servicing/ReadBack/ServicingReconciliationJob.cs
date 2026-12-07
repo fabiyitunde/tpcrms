@@ -9,8 +9,9 @@ namespace CRMS.Application.Servicing;
 /// <summary>
 /// The reconciliation run (CRMS-LR-005 SL-R09, LR-010 CS-RECON3): every facility core banking holds a
 /// loan for is read back and compared, one at a time (one unit of work), and the run records what it
-/// found. Only facilities whose programme has ServicingReconciliationEnabled on are read; with it off
-/// everywhere, nothing runs and no run is recorded.
+/// found. Only facilities with both ServicingReadBackEnabled and ServicingReconciliationEnabled on are
+/// read, since reconciling reads core banking; with either off everywhere, nothing runs and no run is
+/// recorded.
 /// </summary>
 public class ServicingReconciliationJob
 {
@@ -44,7 +45,8 @@ public class ServicingReconciliationJob
         {
             var facility = await _facilities.GetByIdAsync(id, ct);
             if (facility is null) continue;
-            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
+            if (await _switches.IsOnAsync(FinancialSwitchNames.ServicingReadBackEnabled, facility.Programme, facility.ProductCode, ct)
+                && await _switches.IsOnAsync(FinancialSwitchNames.ServicingReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
                 eligible.Add(id);
             else
                 skipped++;

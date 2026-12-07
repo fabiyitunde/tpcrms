@@ -181,6 +181,9 @@ public class ServicingPortalEventWriter
     public static string DebitFailedKey(string historyKey) => $"DF:{historyKey}";
     public static string BalanceUpdatedKey(Guid facilityId, int projectionVersion) => $"BU:{facilityId:N}:{projectionVersion}";
     public static string FacilitySettledKey(Guid facilityId) => $"FS:{facilityId:N}";
+    /// <summary>Held in the caller's known keys once FACILITY_BOOKED is known to be raised for the facility,
+    /// so one read asks the outbox once.</summary>
+    public static string FacilityBookedKey(Guid facilityId) => $"FB:{facilityId:N}";
 
     /// <summary>Raises the update unless one with the same key exists. Returns the event, or null when it
     /// was already raised.</summary>
@@ -190,6 +193,9 @@ public class ServicingPortalEventWriter
     {
         if (facility.Track != FacilityTrack.Rhshf || knownKeys.Contains(dedupKey) || await _repo.PortalEventExistsAsync(dedupKey, ct))
             return null;
+
+        // L6-ORDER: the portal hears that a facility exists before anything about its repayments.
+        await EnsureFacilityBookedAsync(facility, occurredAt, knownKeys, ct);
 
         var family = ServicingPortalEvent.FamilyOf(type);
         var version = await _repo.GetLatestPortalFamilyVersionAsync(facility.Id, family, ct) + 1;
@@ -220,5 +226,26 @@ public class ServicingPortalEventWriter
             facility.SourceId, type, occurredAt, stored.Id, eventId), ct);
         knownKeys.Add(dedupKey);
         return stored;
+    }
+
+    /// <summary>
+    /// Raises FACILITY_BOOKED for the facility unless it already was (CRMS-LR-006 L6-ORDER). A loan booked
+    /// while the switch was on had it raised at booking; one the back-fill brought in, or one booked while
+    /// the switch was off, gets it here, once, just before its first servicing update. Called only while
+    /// ServicingPortalEventsEnabled is on, as every servicing update is.
+    /// </summary>
+    public async Task EnsureFacilityBookedAsync(CreditFacility facility, DateTime occurredAt, ISet<string> knownKeys, CancellationToken ct)
+    {
+        var key = FacilityBookedKey(facility.Id);
+        if (facility.Track != FacilityTrack.Rhshf || knownKeys.Contains(key))
+            return;
+
+        // Before the event id named the facility, a FACILITY_BOOKED is recognised as this facility's by
+        // its case and date: raised no earlier than the day before the loan was booked.
+        var bookedOn = facility.BookingDate ?? facility.DisbursementDate;
+        var since = bookedOn is { } d ? d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-1) : DateTime.MinValue;
+        if (!await _outbox.FacilityBookedRaisedAsync(facility.SourceId, facility.Id, since, ct))
+            await _outbox.AddAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt.CreateFacilityBooked(facility.SourceId, facility.Id, occurredAt), ct);
+        knownKeys.Add(key);
     }
 }

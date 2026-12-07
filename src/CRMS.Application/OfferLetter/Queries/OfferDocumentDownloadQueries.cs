@@ -1,6 +1,8 @@
 using CRMS.Application.Common;
 using CRMS.Application.OfferLetter.Interfaces;
 using CRMS.Application.OfferLetter.Services;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Interfaces;
 using Microsoft.Extensions.Logging;
 using OL = CRMS.Domain.Aggregates.OfferLetter;
@@ -11,7 +13,7 @@ namespace CRMS.Application.OfferLetter.Queries;
 public record OfferDocumentFile(byte[] Bytes, string FileName);
 
 /// <summary>
-/// The amortisation schedule of a corporate offer letter (Servicing:CoreBankingScheduleDownload,
+/// The amortisation schedule of a corporate offer letter (the CoreBankingScheduleDownload switch,
 /// CRMSQA#8). The download used to recalculate the CRMS's estimate every time, with no product, and
 /// print the letter's source beside it, so a letter built on core banking's schedule came with a
 /// download that was neither core banking's nor said to be an estimate.
@@ -35,7 +37,7 @@ public class DownloadOfferScheduleHandler
     private readonly IFineractDirectService _fineract;
     private readonly IAmortisationSchedulePdfGenerator _generator;
     private readonly IFileStorageService _storage;
-    private readonly ServicingEstimateSettings _servicing;
+    private readonly IFinancialSwitches? _switches;
     private readonly ILogger<DownloadOfferScheduleHandler>? _logger;
 
     public DownloadOfferScheduleHandler(
@@ -45,7 +47,7 @@ public class DownloadOfferScheduleHandler
         IFineractDirectService fineract,
         IAmortisationSchedulePdfGenerator generator,
         IFileStorageService storage,
-        ServicingEstimateSettings? servicing = null,
+        IFinancialSwitches? switches = null,
         ILogger<DownloadOfferScheduleHandler>? logger = null)
     {
         _offerLetters = offerLetters;
@@ -54,7 +56,7 @@ public class DownloadOfferScheduleHandler
         _fineract = fineract;
         _generator = generator;
         _storage = storage;
-        _servicing = servicing ?? new ServicingEstimateSettings();
+        _switches = switches;
         _logger = logger;
     }
 
@@ -95,14 +97,15 @@ public class DownloadOfferScheduleHandler
 
         var schedule = scheduleResult.Value;
         FineractLoanProduct? coreProduct = null;
-        if (_servicing.ProductMethodWording && productId > 0)
+        var methodWording = await _switches.SwitchedOnAsync(FinancialSwitchNames.ProductMethodWording, ct);
+        if (methodWording && productId > 0)
         {
             var read = await _fineract.GetLoanProductAsync(productId, ct);
             coreProduct = read.IsSuccess ? read.Value : null;
         }
-        var wording = OfferScheduleWording.For(_servicing, coreProduct, schedule);
+        var wording = OfferScheduleWording.For(methodWording, coreProduct, schedule);
         // Labelled by where this schedule came from, never by the letter's source: the two can differ.
-        var source = _servicing.ProductMethodWording ? wording.ScheduleSource : schedule.SourceLabel;
+        var source = methodWording ? wording.ScheduleSource : schedule.SourceLabel;
         var average = schedule.Installments.Count > 0 ? schedule.Installments.Average(i => i.TotalDue) : 0m;
 
         var data = new OfferLetterData(
@@ -136,7 +139,7 @@ public class DownloadOfferScheduleHandler
 }
 
 /// <summary>
-/// The Key Facts Statement issued with a corporate offer letter (Servicing:StoredKfsDownload,
+/// The Key Facts Statement issued with a corporate offer letter (the StoredKfsDownload financial switch,
 /// CRMSQA#8). The download used to rebuild a KFS from the letter with no fees and an effective rate
 /// worked out differently from the one issued, so the two could disagree. Now it serves the KFS
 /// saved when the offer was made, and says so when there is none rather than inventing figures.

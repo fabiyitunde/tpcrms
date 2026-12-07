@@ -1,3 +1,5 @@
+using CRMS.Infrastructure.Tests.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Application.Common;
 using CRMS.Application.OfferLetter.Interfaces;
 using CRMS.Application.OfferLetter.Queries;
@@ -60,9 +62,9 @@ public class OfferDocumentDownloadTests
         return letter;
     }
 
-    private DownloadOfferScheduleHandler ScheduleHandler(ServicingEstimateSettings? settings = null) =>
+    private DownloadOfferScheduleHandler ScheduleHandler(CRMS.Application.Servicing.IFinancialSwitches? settings = null) =>
         new(_letters.Object, _loanApps.Object, _products.Object, _fineract.Object, _generator.Object, _storage.Object,
-            settings ?? new ServicingEstimateSettings { CoreBankingScheduleDownload = true });
+            settings ?? new TestSwitches(FinancialSwitchNames.CoreBankingScheduleDownload));
 
     private static ProposedRepaymentSchedule Schedule(bool fromCoreBanking) => new(
         1_200_000m, 66_000m, 0m, 1_266_000m,
@@ -153,7 +155,7 @@ public class OfferDocumentDownloadTests
         _fineract.Setup(f => f.GetLoanProductAsync(CoreProductId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result.Success(OfferWordingTests.Product(every: 3, amortization: "Equal principal payments", interest: "Flat")));
 
-        await ScheduleHandler(new ServicingEstimateSettings { CoreBankingScheduleDownload = true, ProductMethodWording = true })
+        await ScheduleHandler(new TestSwitches(FinancialSwitchNames.CoreBankingScheduleDownload, FinancialSwitchNames.ProductMethodWording))
             .Handle(new DownloadOfferScheduleQuery(letter.Id));
 
         Assert.Equal("Quarterly", _printed!.RepaymentFrequency);

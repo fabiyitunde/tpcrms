@@ -54,7 +54,7 @@ public record RhshfWebhookDecisionPayload(
     DateTime DecidedAt,
     string DecidedBy,
     /// <summary>The core banking loan account the approval was booked as. Additive and behind
-    /// Servicing:PortalEventsEnabled; omitted while that is off and before booking.</summary>
+    /// the ServicingPortalEventsEnabled financial switch; omitted while that is off and before booking.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LoanNumber = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DisbursementDate = null);
 
@@ -98,7 +98,7 @@ public static class RhshfWebhookPayloadBuilder
     /// <param name="profilingUrl">The FAC-facing profiling form, for a correction; null omits it.</param>
     /// <param name="facility">The case's facility for the current cycle, if one is recorded. Sent as the
     /// facility block on FACILITY_BOOKED.</param>
-    /// <param name="includeLoanDetails">Servicing:PortalEventsEnabled: adds the loan number and
+    /// <param name="includeLoanDetails">the ServicingPortalEventsEnabled financial switch: adds the loan number and
     /// disbursement date to an approved decision.</param>
     public static RhshfWebhookPayload Build(
         RhshfCreditProfile profile, RhshfCallbackEventType eventType, string eventId, DateTime eventOccurredAt,

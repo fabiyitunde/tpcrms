@@ -190,10 +190,37 @@ public class FinancialSwitchTests
     }
 
     [Fact]
-    public void All_twelve_switches_are_catalogued_with_a_deactivation_procedure()
+    public void All_twenty_three_switches_are_catalogued_with_a_label_description_and_deactivation_procedure()
     {
-        Assert.Equal(12, FinancialSwitchNames.All.Count);
-        Assert.Equal(12, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
-        Assert.All(FinancialSwitchNames.All, d => Assert.False(string.IsNullOrWhiteSpace(d.DeactivationProcedure)));
+        // The twelve repayment-module and servicing switches, and the eleven booking, estimate and core
+        // banking fact corrections that were configuration flags before (CRMSQA#6-#9).
+        Assert.Equal(23, FinancialSwitchNames.All.Count);
+        Assert.Equal(23, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
+        Assert.All(FinancialSwitchNames.All, d =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(d.Label));
+            Assert.False(string.IsNullOrWhiteSpace(d.Description));
+            Assert.False(string.IsNullOrWhiteSpace(d.DeactivationProcedure));
+        });
+    }
+
+    [Theory]
+    [InlineData(FinancialSwitchNames.RhshfBookOnAcceptedOfferTerms, FinancialSwitchNames.Groups.BookingCorrections)]
+    [InlineData(FinancialSwitchNames.CorporateConditionsPrecedentGate, FinancialSwitchNames.Groups.BookingCorrections)]
+    [InlineData(FinancialSwitchNames.ClaimStageBeforeBooking, FinancialSwitchNames.Groups.BookingCorrections)]
+    [InlineData(FinancialSwitchNames.PerPeriodEstimateRate, FinancialSwitchNames.Groups.EstimateCorrections)]
+    [InlineData(FinancialSwitchNames.CoreBankingScheduleDownload, FinancialSwitchNames.Groups.EstimateCorrections)]
+    [InlineData(FinancialSwitchNames.StoredKfsDownload, FinancialSwitchNames.Groups.EstimateCorrections)]
+    [InlineData(FinancialSwitchNames.NampPortalInstalmentAsLetter, FinancialSwitchNames.Groups.EstimateCorrections)]
+    [InlineData(FinancialSwitchNames.NampRequireInterestRate, FinancialSwitchNames.Groups.EstimateCorrections)]
+    [InlineData(FinancialSwitchNames.ProductMethodWording, FinancialSwitchNames.Groups.EstimateCorrections)]
+    [InlineData(FinancialSwitchNames.ExposureOverdueFromCoreBanking, FinancialSwitchNames.Groups.CoreBankingFacts)]
+    [InlineData(FinancialSwitchNames.RhshfCoreBankingDisbursementDate, FinancialSwitchNames.Groups.CoreBankingFacts)]
+    [InlineData(FinancialSwitchNames.ServicingPortalEventsEnabled, FinancialSwitchNames.Groups.Servicing)]
+    [InlineData(FinancialSwitchNames.ServicingReadBackEnabled, FinancialSwitchNames.Groups.Servicing)]
+    [InlineData(FinancialSwitchNames.ServicingReconciliationEnabled, FinancialSwitchNames.Groups.Servicing)]
+    public void Each_former_flag_is_a_switch_under_its_heading(string name, string group)
+    {
+        Assert.Equal(group, FinancialSwitchNames.Find(name)?.Group);
     }
 }

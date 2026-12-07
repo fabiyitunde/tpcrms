@@ -28,12 +28,12 @@ public partial class FineractDirectService : IFineractDirectService
     public FineractDirectService(
         HttpClient httpClient,
         ILogger<FineractDirectService> logger,
-        ServicingEstimateSettings? servicing = null)
+        CRMS.Application.Servicing.IFinancialSwitches? switches = null)
     {
         _httpClient = httpClient;
         _logger = logger;
         _jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        _fallbackCalculator = new MockFineractDirectService(logger, servicing?.PerPeriodEstimateRate ?? false);
+        _fallbackCalculator = new MockFineractDirectService(logger, switches);
     }
 
     public async Task<Result<ProposedRepaymentSchedule>> CalculateRepaymentScheduleAsync(
