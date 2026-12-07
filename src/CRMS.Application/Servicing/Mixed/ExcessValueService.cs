@@ -159,8 +159,7 @@ public class ExcessValueService
             return moved;
         }
 
-        var first = sources.LastOrDefault()?.CbsTransactionId.ToString() ?? $"{loan.ReadAtUtc:yyyyMMddHHmm}";
-        var key = $"OVERPAID:{facility.Id:N}:{first}";
+        var key = OverpaymentDedupKey(facility.Id, sources.FirstOrDefault()?.CbsTransactionId, overpaid);
         if (await _repo.FindExcessCaseAsync(key, ct) is not null) return moved;
         var detected = ExcessValueCase.Detect(facility.Id, facility.FacilityReference, ExcessValueType.Overpayment, key, overpaid, facility.Currency, now,
             sourceKey: sources.FirstOrDefault() is { } s ? $"{s.Channel}:{s.CbsTransactionId}" : null, sourceTransactionReference: sourceText,
@@ -175,6 +174,15 @@ public class ExcessValueService
         await _events.ExcessAsync(facility, c, false, now, ct);
         return moved + 1;
     }
+
+    /// <summary>
+    /// One case per overpayment episode: the repayment that most recently took the loan over and what core banking holds over
+    /// now. A later overpayment (another repayment), or what is left over after an earlier case's refund, is a new episode and
+    /// gets its own case; the same episode read again finds the case it already has, whatever state that case is in.
+    /// </summary>
+    public static string OverpaymentDedupKey(Guid facilityId, long? latestOverpayingTransactionId, decimal overpaid) =>
+        $"OVERPAID:{facilityId:N}:{latestOverpayingTransactionId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}:" +
+        overpaid.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task<bool> FollowRefundAsync(CreditFacility facility, ExcessValueCase c, FinancialPostingInstruction i, DateTime now, CancellationToken ct)
     {

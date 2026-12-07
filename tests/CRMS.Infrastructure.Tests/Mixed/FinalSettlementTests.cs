@@ -163,6 +163,47 @@ public class FinalSettlementTests
     }
 
     [Fact]
+    public async Task MX_OVERPAID_an_overpayment_that_grows_after_its_refund_was_proposed_gets_a_case_for_the_rest()
+    {
+        var h = await MixedHarness.StartAsync();
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, h.Owed + 10_000m, null, paymentType: SimPaymentType.Cash);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var first = Assert.Single(await h.CasesAsync());
+        Assert.Equal(10_000m, first.Amount);
+        var proposed = await h.ProposeAsync(first.Id, ExcessTreatment.Refund);
+        Assert.True(proposed.IsSuccess, proposed.Error);
+
+        // A nightly debit overpays the loan by another 5,000 while the refund of the first 10,000 waits for approval.
+        Assert.True(h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, 5_000m, null, paymentType: SimPaymentType.Cash).IsSuccess);
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Single(await h.CasesAsync()); // the proposed case keeps its amount; nothing doubles up while it is open
+
+        await h.ApproveAsync(proposed.Value.ApprovalRequestId!.Value);
+        var done = await h.ExecuteAsync(first.Id);
+        Assert.True(done.IsSuccess, done.Error);
+        Assert.Equal(ExcessCaseStatus.Resolved, (await h.CasesAsync()).Single(c => c.Id == first.Id).Status);
+        Assert.Equal(SimLoanStatus.Overpaid, h.Sim.FindLoan(h.P.Loan.Id)!.Status);
+
+        // The 5,000 core banking still holds over is a new episode and gets its own case.
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        var cases = await h.CasesAsync();
+        Assert.Equal(2, cases.Count);
+        var second = cases.Single(c => c.Id != first.Id);
+        Assert.Equal(ExcessValueType.Overpayment, second.ExcessType);
+        Assert.Equal(5_000m, second.Amount);
+        Assert.Equal(ExcessCaseStatus.Open, second.Status);
+        Assert.Equal(CreditFacilityStatus.Overpaid, (await h.FacilityAsync()).Status);
+
+        // Read again, the same episode finds its case: still two.
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        Assert.Equal(2, (await h.CasesAsync()).Count);
+    }
+
+    [Fact]
     public async Task MX_OVERPAID_with_mixed_repayment_off_an_overpaid_loan_is_left_as_before()
     {
         var h = await MixedHarness.StartAsync();
