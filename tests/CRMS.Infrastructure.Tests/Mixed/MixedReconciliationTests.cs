@@ -81,6 +81,55 @@ public class MixedReconciliationTests
     }
 
     [Fact]
+    public async Task MX_H_a_mismatch_survives_the_nightly_reconciling_read_and_keeps_holding_the_loan()
+    {
+        var h = await MixedHarness.StartAsync();
+        var o = await h.ReserveAsync(ReservationChannel.Cash, "BANK-DIFF-NIGHT", 200_000m);
+        var real = h.Sim.CreateFineractDirectService();
+        var cbs = new ScriptedCoreBanking(real) { OnPost = r => real.PostLoanTransactionAsync(r with { Amount = r.Amount - 1_000m }) };
+        Assert.True((await h.PostAsync(o.Reservation!, cbs)).IsSuccess);
+        await h.CoordinateAsync(cbs);
+        var x = Assert.Single(await h.ExceptionsAsync(), e => e.ExceptionType == ServicingExceptionType.MixedReservationMismatch);
+
+        // The read-back never looks at reservations: its pass must not clear what the coordination raised.
+        await h.ReconcileLoanAsync();
+        await h.ReconcileLoanAsync();
+        Assert.Equal(ServicingExceptionStatus.Open, (await h.ExceptionsAsync()).Single(e => e.Id == x.Id).Status);
+        var approval = await h.P.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, 1_000m, "BANK-AFTER");
+        Assert.Equal(ApprovalGateOutcome.ReconciliationHold,
+            (await h.Approvals.VerifyAsync(approval.Id, approval.Version, 1_000m, h.FacilityId, ApprovalActionType.ManualCollectionMatch)).Outcome);
+    }
+
+    [Fact]
+    public async Task MX_H_stale_and_over_cap_are_not_cleared_by_the_nightly_read_while_the_condition_lasts()
+    {
+        var h = await MixedHarness.StartAsync();
+        var l = h.Owed;
+        await h.ReserveAsync(ReservationChannel.Grain, "ALLOC-NIGHT", decimal.Round(l * 0.6m, 2));
+        h.Sim.Repay(h.P.Loan.Id, h.Sim.Today, decimal.Round(l * 0.7m, 2), null, paymentType: SimPaymentType.Cash);
+        h.Clock.Now = h.Clock.Now.AddHours(73);
+        await h.CoordinateAsync();
+        var raised = (await h.ExceptionsAsync()).Where(e => e.ExceptionType is ServicingExceptionType.MixedReservationStale
+            or ServicingExceptionType.MixedReservationOverCap).ToList();
+        Assert.Equal(2, raised.Count);
+
+        await h.ReconcileLoanAsync();
+        await h.CoordinateAsync();
+        // Same rows, still open: no flapping into new ids.
+        foreach (var x in raised)
+            Assert.Equal(ServicingExceptionStatus.Open, (await h.ExceptionsAsync()).Single(e => e.Id == x.Id).Status);
+        Assert.Equal(2, (await h.ExceptionsAsync()).Count(e => e.ExceptionType is ServicingExceptionType.MixedReservationStale
+            or ServicingExceptionType.MixedReservationOverCap));
+    }
+
+    [Theory]
+    [InlineData(ServicingExceptionType.MixedReservationStale)]
+    [InlineData(ServicingExceptionType.MixedReservationMismatch)]
+    [InlineData(ServicingExceptionType.MixedReservationOverCap)]
+    public void MX_H_mixed_checks_never_clear_themselves_on_a_read(ServicingExceptionType type) =>
+        Assert.False(CRMS.Application.Servicing.ServicingReconciliationRules.ClearsItself(type));
+
+    [Fact]
     public async Task MIX_027_a_restart_mid_posting_recovers_from_stored_state_and_consumes_once()
     {
         var h = await MixedHarness.StartAsync();

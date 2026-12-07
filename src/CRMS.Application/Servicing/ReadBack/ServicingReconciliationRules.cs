@@ -50,10 +50,18 @@ public static class ServicingReconciliationRules
             or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch)
         // The posting checks (CRMS-LR-013) are the posting orchestrator's and its GL check's, not the read-back's: they clear
         // only when that check finds the posting right, or a person resolves them.
-        && !IsPostingCheck(type);
+        && !IsPostingCheck(type)
+        // The mixed-repayment checks (CRMS-LR-011 MX-H) are the coordination's: the read-back never looks at reservations,
+        // so its not finding one again proves nothing. They clear when the coordination finds the condition cured, or a
+        // person resolves them.
+        && !IsMixedRepaymentCheck(type);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);
+
+    public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
+        type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch
+            or ServicingExceptionType.MixedReservationOverCap;
 
     /// <param name="successfulDebits">The nightly debits core banking's standing-instruction history
     /// shows as taken for this loan in the days just read (CRMS-LR-010 CS-RECON3); none when the history
