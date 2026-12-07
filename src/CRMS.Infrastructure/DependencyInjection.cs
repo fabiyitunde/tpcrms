@@ -461,6 +461,30 @@ public static class DependencyInjection
         // Whether the one-booking-per-cycle index on RH-SHF bookings is in place (CRMSQA#7).
         services.AddScoped<Application.Servicing.IRhshfBookingGuardProbe, Persistence.Repositories.Servicing.RhshfBookingGuardProbe>();
         services.AddScoped<Application.Servicing.GetRhshfBookingGuardStatusHandler>();
+
+        // Money approvals (CRMS-LR-012): the approval matrix, IC/FC maker-checker requests, acting
+        // assignments, and the gate posting checks for itself. Behind ApprovalEngineEnabled (off).
+        services.AddScoped<IApprovalRepository, ApprovalRepository>();
+        services.AddScoped<Application.Approvals.IApprovalRouting, Application.Approvals.ApprovalRouting>();
+        services.AddScoped<Application.Approvals.IApprovalAuthorityReader, Application.Approvals.ApprovalAuthorityReader>();
+        services.AddScoped<Application.Approvals.IApprovalGate, Application.Approvals.ApprovalGate>();
+        services.AddScoped<Application.Approvals.CreateApprovalRequestHandler>();
+        services.AddScoped<Application.Approvals.SubmitApprovalRequestHandler>();
+        services.AddScoped<Application.Approvals.AmendApprovalRequestHandler>();
+        services.AddScoped<Application.Approvals.AddApprovalEvidenceHandler>();
+        services.AddScoped<Application.Approvals.CancelApprovalRequestHandler>();
+        services.AddScoped<Application.Approvals.DecideApprovalHandler>();
+        services.AddScoped<Application.Approvals.GetMyApprovalsHandler>();
+        services.AddScoped<Application.Approvals.GetApprovalRequestHandler>();
+        services.AddScoped<Application.Approvals.GetApprovalEvidenceFileHandler>();
+        services.AddScoped<Application.Approvals.GetPortalApprovalStagesHandler>();
+        services.AddScoped<Application.Approvals.GetApprovalMatrixHandler>();
+        services.AddScoped<Application.Approvals.ProposeApprovalMatrixHandler>();
+        services.AddScoped<Application.Approvals.ApproveApprovalMatrixHandler>();
+        services.AddScoped<Application.Approvals.RejectApprovalMatrixHandler>();
+        services.AddScoped<Application.Approvals.GetApprovalDelegationsHandler>();
+        services.AddScoped<Application.Approvals.RequestApprovalDelegationHandler>();
+        services.AddScoped<Application.Approvals.DecideApprovalDelegationHandler>();
         services.AddScoped<Application.CreditCheck.QueueStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckHandler>();
         services.AddScoped<Application.CreditCheck.GetStaffCreditCheckStatusHandler>();

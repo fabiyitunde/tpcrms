@@ -89,6 +89,8 @@ public static class ServicingPolicyValues
             if (def.AllowedValues is { } allowed && !allowed.Contains(text, StringComparer.Ordinal))
                 return Result.Failure<string>($"{def.Label} must be one of: {string.Join(", ", allowed)}.");
         }
+        if (value is decimal money && money < 0)
+            return Result.Failure<string>($"{def.Label} cannot be negative.");
         if (value is int number && number < 0)
             return Result.Failure<string>($"{def.Label} cannot be negative.");
         if (value is int[] numbers && (numbers.Length == 0 || numbers.Any(n => n < 0)))
@@ -152,6 +154,7 @@ public class GetServicingPoliciesHandler : IRequestHandler<GetServicingPoliciesQ
         : t == typeof(int[]) ? "List of numbers"
         : t == typeof(string[]) ? "List of text"
         : t == typeof(DateOnly?) ? "Date (optional)"
+        : t == typeof(decimal?) ? "Amount (optional)"
         : "Text";
 }
 

@@ -24,6 +24,13 @@ public static class ServicingPolicyKeys
     public const string NapeifpBorrower = nameof(NapeifpBorrower);
     public const string HistoricalCutoverDate = nameof(HistoricalCutoverDate);
 
+    // Money approvals (CRMS-LR-012). None has a default: BOA sets each one, and until then it is unset.
+    public const string ApprovalEscalationThreshold = nameof(ApprovalEscalationThreshold);
+    public const string ApprovalLimitInternalControlMaker = nameof(ApprovalLimitInternalControlMaker);
+    public const string ApprovalLimitInternalControlChecker = nameof(ApprovalLimitInternalControlChecker);
+    public const string ApprovalLimitFinancialControlMaker = nameof(ApprovalLimitFinancialControlMaker);
+    public const string ApprovalLimitFinancialControlChecker = nameof(ApprovalLimitFinancialControlChecker);
+
     /// <param name="ValueType">The .NET type the JSON value reads as.</param>
     /// <param name="DefaultJson">The agreed default, as JSON.</param>
     /// <param name="AllowedValues">For a text setting, the values it may take; null when any non-blank text is allowed.</param>
@@ -85,7 +92,33 @@ public static class ServicingPolicyKeys
         new(HistoricalCutoverDate, "Historical cut-over date",
             "Loans booked before this date are onboarded as historical facilities. Not set until the bank decides it.",
             typeof(DateOnly?), "null"),
+        new(ApprovalEscalationThreshold, "Approval escalation threshold (NGN)",
+            "Any money action the approval matrix gives fewer than four stages needs all four (IC maker, IC checker, FC maker, FC checker) when its amount is above this. " +
+            "Not set until BOA decides it; while unset, nothing is escalated by amount.",
+            typeof(decimal?), "null"),
+        new(ApprovalLimitInternalControlMaker, "IC maker approval limit (NGN)",
+            "The largest amount an IC maker may recommend. Not set until BOA decides it; while unset there is no limit.",
+            typeof(decimal?), "null"),
+        new(ApprovalLimitInternalControlChecker, "IC checker approval limit (NGN)",
+            "The largest amount an IC checker may approve. Not set until BOA decides it; while unset there is no limit.",
+            typeof(decimal?), "null"),
+        new(ApprovalLimitFinancialControlMaker, "FC maker approval limit (NGN)",
+            "The largest amount an FC maker may recommend. Not set until BOA decides it; while unset there is no limit.",
+            typeof(decimal?), "null"),
+        new(ApprovalLimitFinancialControlChecker, "FC checker approval limit (NGN)",
+            "The largest amount an FC checker may approve. Not set until BOA decides it; while unset there is no limit.",
+            typeof(decimal?), "null"),
     ];
+
+    /// <summary>The limit setting for each approval stage.</summary>
+    public static string ApprovalLimitKey(Approvals.ApprovalStage stage) => stage switch
+    {
+        Approvals.ApprovalStage.InternalControlMaker => ApprovalLimitInternalControlMaker,
+        Approvals.ApprovalStage.InternalControlChecker => ApprovalLimitInternalControlChecker,
+        Approvals.ApprovalStage.FinancialControlMaker => ApprovalLimitFinancialControlMaker,
+        Approvals.ApprovalStage.FinancialControlChecker => ApprovalLimitFinancialControlChecker,
+        _ => throw new ArgumentOutOfRangeException(nameof(stage)),
+    };
 
     public static Definition? Find(string key) =>
         All.FirstOrDefault(d => string.Equals(d.Key, key, StringComparison.Ordinal));
