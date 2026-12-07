@@ -270,6 +270,18 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Posting.PostingAccountMapping> PostingAccountMappings => Set<Domain.Aggregates.Posting.PostingAccountMapping>();
     public DbSet<Domain.Aggregates.Posting.PostingFacilityLock> PostingFacilityLocks => Set<Domain.Aggregates.Posting.PostingFacilityLock>();
 
+    // Cash repayment and bank reconciliation (CRMS-LR-010): approved collection and virtual accounts, statement imports
+    // and their lines, suspense items with their steps (appended to a loaded item, so in the flip below), payment
+    // notices from the portal, the cash audit trail and the collection-account reconciliation runs.
+    public DbSet<Domain.Aggregates.Cash.CashCollectionAccount> CashCollectionAccounts => Set<Domain.Aggregates.Cash.CashCollectionAccount>();
+    public DbSet<Domain.Aggregates.Cash.CashStatementImport> CashStatementImports => Set<Domain.Aggregates.Cash.CashStatementImport>();
+    public DbSet<Domain.Aggregates.Cash.CashStatementLine> CashStatementLines => Set<Domain.Aggregates.Cash.CashStatementLine>();
+    public DbSet<Domain.Aggregates.Cash.CashSuspenseItem> CashSuspenseItems => Set<Domain.Aggregates.Cash.CashSuspenseItem>();
+    public DbSet<Domain.Aggregates.Cash.CashSuspenseAction> CashSuspenseActions => Set<Domain.Aggregates.Cash.CashSuspenseAction>();
+    public DbSet<Domain.Aggregates.Cash.CashPaymentNotice> CashPaymentNotices => Set<Domain.Aggregates.Cash.CashPaymentNotice>();
+    public DbSet<Domain.Aggregates.Cash.CashAuditEntry> CashAuditEntries => Set<Domain.Aggregates.Cash.CashAuditEntry>();
+    public DbSet<Domain.Aggregates.Cash.CashReconciliationRun> CashReconciliationRuns => Set<Domain.Aggregates.Cash.CashReconciliationRun>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -607,6 +619,12 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Posting.FinancialPostingAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // A suspense item's steps (CRMS-LR-010) are appended to a loaded item.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Cash.CashSuspenseAction>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

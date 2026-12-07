@@ -268,6 +268,24 @@ public enum ServicingExceptionType
     PostingStaleMirror,
     /// <summary>The GL journal's debits and credits do not balance.</summary>
     PostingUnbalancedJournal,
+
+    // A collection-account receipt compared three ways: the bank credit, the core banking loan posting and the CRMS
+    // record (CRMS-LR-010 §11, CS-RECON3). Each is held against the receipt (subject key CASH:{line}:{type}) on the
+    // facility it was matched to, waits for a person, and holds further postings on the loan like any other.
+    /// <summary>The bank confirmed the money but it has not reached the loan within the grace period.</summary>
+    CashBankCreditNotPosted,
+    /// <summary>The bank credit, the posting and the CRMS record disagree on the amount or currency.</summary>
+    CashAmountMismatch,
+    /// <summary>The posting, or core banking's record of it, is on a different facility from the one the receipt was matched to.</summary>
+    CashFacilityMismatch,
+    /// <summary>The same bank credit looks to have reached a loan more than once.</summary>
+    CashDuplicateSuspected,
+    /// <summary>The bank took the money back but the posting stands, or core banking reversed a posting the bank did not return.</summary>
+    CashReversalMismatch,
+    /// <summary>Core banking holds the posting but the CRMS record of the loan does not, past the grace period.</summary>
+    CashRecordMissing,
+    /// <summary>Core banking holds a CRMS cash repayment that no bank statement line or suspense item accounts for.</summary>
+    CashPostingWithoutBankCredit,
 }
 
 public enum ServicingExceptionSeverity

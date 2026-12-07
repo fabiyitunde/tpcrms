@@ -50,7 +50,12 @@ public static class ServicingReconciliationRules
             or ServicingExceptionType.FacilityAmountMismatch or ServicingExceptionType.FacilityOfferVersionMismatch)
         // The posting checks (CRMS-LR-013) are the posting orchestrator's and its GL check's, not the read-back's: they clear
         // only when that check finds the posting right, or a person resolves them.
-        && !IsPostingCheck(type);
+        && !IsPostingCheck(type)
+        // The cash checks (CRMS-LR-010) are the collection-account reconciliation's: they clear only when it finds the receipt right.
+        && !IsCashCheck(type);
+
+    public static bool IsCashCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Cash", StringComparison.Ordinal);
 
     public static bool IsPostingCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Posting", StringComparison.Ordinal);

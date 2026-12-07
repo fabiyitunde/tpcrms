@@ -86,7 +86,7 @@ public class ServicingPolicyVersionTests
             "ArrearsBuckets", "ParThresholds", "UnknownOutcomeResolution", "ReversedGrainReallocation", "ExceptionRegister",
             "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate",
             "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",
-            "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker",
+            "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker", "CollectionExcessTreatment",
         ];
         Assert.Equal(expected, ServicingPolicyKeys.All.Select(d => d.Key));
     }
