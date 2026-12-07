@@ -79,7 +79,7 @@ internal sealed class MixedHarness
         new(new RepaymentReservationRepository(db), new CreditFacilityRepository(db), new FinancialPostingRepository(db), Approvals.Repo(db),
             Approvals.Gate(db), Approvals.RoleRepo(),
             new CreateApprovalRequestHandler(Approvals.Repo(db), new CreditFacilityRepository(db), Approvals.Routing(db), Switches, Clock),
-            Reservations(db, cbs), Coordinator(db, cbs), Clock);
+            Reservations(db, cbs), Coordinator(db, cbs), Clock, new GrainAllocationRepository(db));
 
     public CancelPortalGrainReservationHandler PortalCancel(CRMSDbContext db, IFineractDirectService? cbs = null) =>
         new(new PortalFacilityResolver(new CreditFacilityRepository(db), Switches), Release(db, cbs));

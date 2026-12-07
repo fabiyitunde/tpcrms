@@ -846,4 +846,25 @@ public class GrainOffsetTests
         Assert.Equal(15m, await lookup.ClaimedTonnesAsync("afex", "ewr-1"));
         Assert.Equal(0m, await lookup.ClaimedTonnesAsync("AFEX", "EWR-OTHER"));
     }
+
+    [Fact]
+    public async Task EX_007_and_MIX_026_a_GMP_reservation_is_released_only_by_cancelling_its_allocation()
+    {
+        // One reservation ledger, two ways in: the mixed-repayment release (staff two-person, or the portal cancel) must not
+        // free the room a GMP allocation holds, or the allocation would go on counting room the loan no longer gives it.
+        var h = await GrainHarness.StartAsync(mixedOn: true);
+        await h.AnswerAsync(h.Message("GSA-OWNED", quantityMt: 10m));
+        var r = Assert.Single(await h.ReservationsAsync());
+        await using (var db = h.Ctx())
+        {
+            var cancel = await h.M.PortalCancel(db).Handle(new CRMS.Application.Servicing.Mixed.CancelPortalGrainReservationCommand(
+                h.CaseReference, "GSA-OWNED", new CRMS.Application.Servicing.Mixed.PortalGrainCancellationRequest(GrainHarness.Fac, "cancelled")));
+            Assert.Equal(CRMS.Application.Servicing.Mixed.ReservationCancelDto.NotReleased, cancel.Data!.Decision);
+            Assert.Contains("GMP allocation GSA-OWNED", cancel.Data.Message);
+            var staff = await h.M.Release(db).RequestAsync(r.Id, "returned", CRMS.Infrastructure.Tests.Approvals.ApprovalHarness.Requester, "Requester");
+            Assert.True(staff.IsFailure);
+            Assert.Contains("GMP allocation GSA-OWNED", staff.Error);
+        }
+        Assert.Equal(RepaymentReservationStatus.Active, Assert.Single(await h.ReservationsAsync()).Status);
+    }
 }

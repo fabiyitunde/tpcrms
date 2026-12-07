@@ -30,11 +30,14 @@ public class ReservationReleaseService
     private readonly RepaymentReservationService _reservations;
     private readonly MixedRepaymentCoordinator _coordinator;
     private readonly TimeProvider _clock;
+    private readonly IGrainAllocationRepository? _grain;
 
     public ReservationReleaseService(IRepaymentReservationRepository repo, ICreditFacilityRepository facilities, IFinancialPostingRepository postings,
         IApprovalRepository approvals, IApprovalGate gate, IRoleRepository roles, CreateApprovalRequestHandler raise,
-        RepaymentReservationService reservations, MixedRepaymentCoordinator coordinator, TimeProvider? clock = null)
+        RepaymentReservationService reservations, MixedRepaymentCoordinator coordinator, TimeProvider? clock = null,
+        IGrainAllocationRepository? grain = null)
     {
+        _grain = grain;
         _repo = repo;
         _facilities = facilities;
         _postings = postings;
@@ -55,6 +58,12 @@ public class ReservationReleaseService
     public async Task<string?> WhyNotAsync(RepaymentReservation r, CancellationToken ct = default)
     {
         if (!r.IsActive) return $"The reservation is {r.Status}; only an active reservation is released.";
+        // A reservation a GMP allocation made (CRMS-LR-007) belongs to that allocation: it is released by cancelling the
+        // allocation (v1/grain-allocations), which also gives back its tonnes. Releasing it here would leave the allocation
+        // counting room on the loan it no longer has.
+        if (r.Channel == ReservationChannel.Grain && _grain is not null
+            && await _grain.GetByPortalIdAsync(r.SourceKey, ct) is { } gmp && gmp.ReservationId == r.Id)
+            return $"The reservation belongs to GMP allocation {gmp.PortalAllocationId} ({gmp.Reference}); it is released by cancelling that allocation, which also gives back its tonnes.";
         if (r.PostingInstructionId is { } pid && await _postings.GetAsync(pid, ct) is { } i
             && i.Status is not (PostingStatus.Failed or PostingStatus.Rejected or PostingStatus.Draft))
             return $"Its posting {i.Reference} is {i.Status}; the reservation is released only once core banking's answer is settled.";
