@@ -214,6 +214,11 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     // Loan servicing (CRMS-LR-003): the CRMS's record of each booked loan, one per case and cycle, and every booking attempt.
     public DbSet<SV.CreditFacility> CreditFacilities => Set<SV.CreditFacility>();
     public DbSet<SV.FacilityBookingAttempt> FacilityBookingAttempts => Set<SV.FacilityBookingAttempt>();
+    // Booking requests and drawdowns (CRMS-LR-003): the maker-checker booking request with its append-only
+    // history, and each drawdown on a facility's limit.
+    public DbSet<SV.FacilityBookingRequest> FacilityBookingRequests => Set<SV.FacilityBookingRequest>();
+    public DbSet<SV.FacilityBookingRequestEvent> FacilityBookingRequestEvents => Set<SV.FacilityBookingRequestEvent>();
+    public DbSet<SV.FacilityDrawdown> FacilityDrawdowns => Set<SV.FacilityDrawdown>();
 
     // Servicing read-back (CRMS-LR-005, LR-006, LR-010): core banking's transactions and balances as the CRMS
     // last read them, the nightly debit failures, reconciliation runs and their exceptions, and the servicing
@@ -533,6 +538,23 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             .Where(e => e.State == EntityState.Modified))
         {
             var existsInDb = await FacilityBookingAttempts.AnyAsync(a => a.Id == entry.Entity.Id, cancellationToken);
+            if (!existsInDb)
+                entry.State = EntityState.Added;
+        }
+
+        // A booking request's history is appended to a loaded request and never edited (CRMS-LR-003 FR-018).
+        foreach (var entry in ChangeTracker.Entries<SV.FacilityBookingRequestEvent>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+
+        // A drawdown is appended to a loaded facility, and then moves on (approved, sent, confirmed): ask the
+        // database which case this is, as for the booking attempts above.
+        foreach (var entry in ChangeTracker.Entries<SV.FacilityDrawdown>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            var existsInDb = await FacilityDrawdowns.AnyAsync(d => d.Id == entry.Entity.Id, cancellationToken);
             if (!existsInDb)
                 entry.State = EntityState.Added;
         }

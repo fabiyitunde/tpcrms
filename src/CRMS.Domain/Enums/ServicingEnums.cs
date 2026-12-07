@@ -63,6 +63,60 @@ public enum FacilityBookingOutcome
     /// <summary>Not an attempt: the facility was created at startup from a loan the CRMS had already
     /// recorded as disbursed before facilities existed.</summary>
     BackFilled,
+    /// <summary>Not an attempt: a loan core banking already held was linked to the facility after two
+    /// people approved it (CRMS-LR-003 FR-016). Nothing was posted.</summary>
+    Linked,
+}
+
+// ── Booking requests and drawdowns (CRMS-LR-003) ──────────────────────────────────────────────────
+
+/// <summary>
+/// Where a booking request stands (FR-002, FR-006, FR-007). Kept apart from the credit decision, the offer
+/// and the facility's own status. Persisted by name: only add members.
+/// </summary>
+public enum FacilityBookingRequestStatus
+{
+    /// <summary>Raised by the booking maker; waiting for the independent checker.</summary>
+    AwaitingApproval,
+    /// <summary>The checker approved it; nothing has gone to core banking yet.</summary>
+    Approved,
+    Rejected,
+    /// <summary>Withdrawn by its maker before anything went to core banking.</summary>
+    Cancelled,
+    /// <summary>The booking instruction has gone to core banking (booking pending).</summary>
+    Submitted,
+    /// <summary>Core banking confirmed the loan.</summary>
+    Booked,
+    /// <summary>Core banking refused it before any loan existed. A retry continues the same instruction.</summary>
+    Failed,
+    /// <summary>Core banking did not confirm the outcome. Resolved by reading the loan back, never by booking again.</summary>
+    PendingReconciliation,
+    /// <summary>Still unclear after reading back; a named officer owns it (BD-09).</summary>
+    UnderInvestigation,
+}
+
+/// <summary>How the facility is to be drawn: in full at booking, or in parts afterwards (BD-04).</summary>
+public enum FacilityDrawdownBasis
+{
+    FullAtBooking,
+    Progressive,
+}
+
+/// <summary>Where one drawdown stands. Persisted by name: only add members.</summary>
+public enum FacilityDrawdownStatus
+{
+    AwaitingApproval,
+    Approved,
+    Rejected,
+    Cancelled,
+    /// <summary>Sent to core banking as a disbursement.</summary>
+    Submitted,
+    /// <summary>Core banking disbursed it; read back and counted.</summary>
+    Confirmed,
+    /// <summary>Core banking did not confirm; resolved by reading the loan back for this drawdown's reference.</summary>
+    PendingReconciliation,
+    /// <summary>Core banking refused it; nothing moved.</summary>
+    Failed,
 }
 
 // ── Core banking read-back, balance projection and reconciliation (CRMS-LR-005, LR-006, LR-010) ──
@@ -217,6 +271,8 @@ public enum ServicingPortalEventFamily
     Facility,
     /// <summary>SCHEDULE_ACTIVATED and SCHEDULE_SUPERSEDED (CRMS-LR-004 EVT-SCH).</summary>
     Schedule,
+    /// <summary>The booking lifecycle and drawdowns (CRMS-LR-003 EVT-BK).</summary>
+    Booking,
 }
 
 // ── Schedule versions (CRMS-LR-004) ──────────────────────────────────────────────────────────────
