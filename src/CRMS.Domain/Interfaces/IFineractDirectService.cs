@@ -158,6 +158,22 @@ public interface IFineractDirectService
     /// <summary>GET /rescheduleloans?command=all: every request, for finding one whose create answer was lost.</summary>
     Task<Result<IReadOnlyList<FineractRescheduleRequestState>>> GetRescheduleRequestsAsync(CancellationToken ct = default) =>
         Task.FromResult(Result.Failure<IReadOnlyList<FineractRescheduleRequestState>>("Rescheduling is not available from this core banking connection."));
+
+    // ── Booking reconciliation and drawdowns (CRMS-LR-003) ──────────────────────────────────────
+
+    /// <summary>
+    /// The loan holding this externalId (GET /loans?externalId=). Success(null) when core banking holds no such
+    /// loan; a failure when core banking could not be asked, which must never be read as "no loan".
+    /// </summary>
+    Task<Result<long?>> FindLoanIdByExternalIdAsync(string externalId, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<long?>("Loan lookup by reference is not available from this core banking connection."));
+
+    /// <summary>
+    /// One drawdown on an approved loan (POST /loans/{id}?command=disburse with transactionAmount and the
+    /// drawdown's own externalId). Never trust the answer alone: read the loan back for the externalId.
+    /// </summary>
+    Task<Result<FineractTrancheResult>> DisburseTrancheAsync(FineractTrancheRequest request, CancellationToken ct = default) =>
+        Task.FromResult(Result.Failure<FineractTrancheResult>("Drawdowns are not available from this core banking connection."));
 }
 
 /// <summary>Criteria for <see cref="IFineractDirectService.FindClientsAsync"/>; null ones are not sent.</summary>
@@ -216,7 +232,11 @@ public record FineractLoanBookingRequest(
     // every charge on the product, because core banking applies only the charges the create
     // request lists — it never copies the product's own. RH-SHF uses this to drop a product charge
     // that duplicates something the EOP already finances.
-    IReadOnlyCollection<int>? ExcludedChargeIds = null
+    IReadOnlyCollection<int>? ExcludedChargeIds = null,
+    // CRMS-LR-003 BD-04 (progressive facility): create and approve the loan for the limit, and stop there.
+    // Each drawdown is then its own disbursement (DisburseTrancheAsync). Off by default: the loan is disbursed
+    // in full at booking, as before.
+    bool ApproveOnly = false
 );
 
 public record FineractBookingResult(

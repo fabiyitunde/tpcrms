@@ -216,7 +216,7 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                 {
                     var r = _sim.Disburse(loanId, ParseDate(Str(body, "actualDisbursementDate"), format) ?? _sim.Today,
                         body?.ContainsKey("transactionAmount") == true ? Num(body, "transactionAmount") : null,
-                        toSavings: command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase));
+                        toSavings: command.Equals("disburseToSavings", StringComparison.OrdinalIgnoreCase), externalId: Str(body, "externalId"));
                     return r.IsSuccess ? Ok(CommandJson(_sim.FindLoan(loanId)!.ClientId, loanId, loanId)) : Fail(r);
                 }
                 default:
