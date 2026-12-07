@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Servicing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -13,42 +15,43 @@ public class RhshfCallbackService : IRhshfCallbackService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    public const string TimestampHeader = "X-CRMS-Timestamp";
+    public const string V1Header = "X-CRMS-Signature";
+    public const string V2Header = "X-CRMS-Signature-V2";
+    public const string KeyIdHeader = "X-CRMS-Key-Id";
+    public const string SignatureSetHeader = "X-CRMS-Signature-Set";
+
     private readonly HttpClient _httpClient;
     private readonly RhshfSettings _settings;
     private readonly ILogger<RhshfCallbackService> _logger;
+    private readonly IFinancialSwitches? _switches;
+    private readonly TimeProvider _clock;
 
-    public RhshfCallbackService(HttpClient httpClient, IOptions<RhshfSettings> settings, ILogger<RhshfCallbackService> logger)
+    public RhshfCallbackService(HttpClient httpClient, IOptions<RhshfSettings> settings, ILogger<RhshfCallbackService> logger,
+        IFinancialSwitches? switches = null, TimeProvider? clock = null)
     {
         _httpClient = httpClient;
         _settings = settings.Value;
         _logger = logger;
+        _switches = switches;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public async Task<RhshfCallbackSendResult> SendAsync(string callbackUrl, object payload, CancellationToken ct = default)
     {
         var rawBody = JsonSerializer.Serialize(payload, JsonOptions);
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        var now = _clock.GetUtcNow();
+        var timestamp = now.ToUnixTimeSeconds().ToString();
 
         using var request = new HttpRequestMessage(HttpMethod.Post, callbackUrl)
         {
             Content = new StringContent(rawBody, Encoding.UTF8, "application/json"),
         };
 
-        // Two signatures, deliberately.
-        //
-        // A timestamp only prevents replay if it is inside the signed material — otherwise an
-        // attacker replaying a captured callback simply rewrites the header. But the portal's
-        // receiver verifies sha256(body) today, so changing what we sign would break it on the
-        // next deploy.
-        //
-        // So: X-CRMS-Signature keeps its existing meaning, and X-CRMS-Signature-V2 covers
-        // "{timestamp}.{body}". Once the portal verifies V2 and rejects stale timestamps, V1 can be
-        // retired — at which point the replay window actually closes.
-        request.Headers.Add("X-CRMS-Timestamp", timestamp);
-        request.Headers.Add("X-CRMS-Signature", $"sha256={ComputeSignature(rawBody, _settings.CallbackSigningSecret)}");
-        request.Headers.Add(
-            "X-CRMS-Signature-V2",
-            $"sha256={ComputeTimestampedSignature(timestamp, rawBody, _settings.CallbackSigningSecret)}");
+        var rotation = await _switches.SwitchedOnAsync(FinancialSwitchNames.WebhookSigningKeyRotation, ct);
+        var v1Retired = await _switches.SwitchedOnAsync(FinancialSwitchNames.WebhookV1SignatureRetired, ct);
+        foreach (var (name, value) in SignatureHeaders(rawBody, timestamp, _settings, rotation, v1Retired, now.UtcDateTime))
+            request.Headers.Add(name, value);
 
         try
         {
@@ -64,6 +67,47 @@ public class RhshfCallbackService : IRhshfCallbackService
             _logger.LogError(ex, "RH-SHF callback POST to {Url} failed", callbackUrl);
             return new RhshfCallbackSendResult(false, null, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// The signature headers on one update (CRMS-LR-006 L6-WEBHOOK; the plan is docs/loan-repayment/lr-006-contract.md).
+    /// <para>
+    /// With both switches off, exactly as before: X-CRMS-Signature (V1) keeps its meaning, a signature of the
+    /// body alone, because the portal's receiver verified it first; X-CRMS-Signature-V2 covers
+    /// "{timestamp}.{body}", so a receiver that checks the timestamp window can refuse a replay.
+    /// </para>
+    /// <para>
+    /// WebhookSigningKeyRotation: V2 is made with the primary key and X-CRMS-Key-Id names it, and
+    /// X-CRMS-Signature-Set carries a V2 signature from every active key ("kid=sha256=hex", comma separated),
+    /// so the portal can check with whichever of the two keys it holds while a key is being replaced. V1 stays
+    /// on the shared secret the portal has always had.
+    /// </para>
+    /// <para>
+    /// WebhookV1SignatureRetired: V1 is no longer sent once <see cref="RhshfSettings.V1DualSignUntilUtc"/> has
+    /// passed (at once when no date is set). Until both teams agree, the switch stays off and V1 goes on.
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Value)> SignatureHeaders(
+        string rawBody, string timestamp, RhshfSettings settings, bool rotation, bool v1Retired, DateTime nowUtc)
+    {
+        var headers = new List<(string, string)> { (TimestampHeader, timestamp) };
+        var sendV1 = !v1Retired || (settings.V1DualSignUntilUtc is { } until && nowUtc < until);
+        if (sendV1)
+            headers.Add((V1Header, $"sha256={ComputeSignature(rawBody, settings.CallbackSigningSecret)}"));
+
+        var keys = rotation
+            ? RhshfSettings.ActiveKeys(settings.CallbackSigningKeys, settings.CallbackPrimaryKeyId, settings.CallbackSigningSecret, nowUtc)
+            : Array.Empty<SigningKey>();
+        if (keys.Count == 0)
+        {
+            headers.Add((V2Header, $"sha256={ComputeTimestampedSignature(timestamp, rawBody, settings.CallbackSigningSecret)}"));
+            return headers;
+        }
+        headers.Add((KeyIdHeader, keys[0].KeyId));
+        headers.Add((V2Header, $"sha256={ComputeTimestampedSignature(timestamp, rawBody, keys[0].Secret)}"));
+        headers.Add((SignatureSetHeader, string.Join(",",
+            keys.Select(k => $"{k.KeyId}=sha256={ComputeTimestampedSignature(timestamp, rawBody, k.Secret)}"))));
+        return headers;
     }
 
     /// <summary>

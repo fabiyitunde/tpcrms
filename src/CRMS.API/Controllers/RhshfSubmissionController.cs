@@ -6,6 +6,7 @@ using CRMS.Infrastructure.ExternalServices.Rhshf;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using CRMS.API.OpenApi;
+using CRMS.API.PortalInbound;
 
 namespace CRMS.API.Controllers;
 
@@ -18,6 +19,7 @@ namespace CRMS.API.Controllers;
 [ApiController]
 [ApiKeyAuth("The Farmers Portal's key for the RH-SHF integration.")]
 [Route("v1/credit-profiles")]
+[PortalInboundGuard(PortalInboundGuardAttribute.Submissions)]
 public class RhshfSubmissionController : ControllerBase
 {
     private readonly SubmitConsolidatedEopHandler _submitHandler;
