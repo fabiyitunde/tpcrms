@@ -21,10 +21,13 @@ public class ServicingReconciliationJob
     private readonly IFinancialSwitches _switches;
     private readonly IUnitOfWork _uow;
     private readonly ILogger<ServicingReconciliationJob> _logger;
+    private readonly Posting.GlReconciliationService? _gl;
+    private readonly Posting.FinancialPostingOrchestrator? _posting;
 
     public ServicingReconciliationJob(
         ILoanServicingRepository repo, ICreditFacilityRepository facilities, ILoanServicingSync sync, IFinancialSwitches switches,
-        IUnitOfWork uow, ILogger<ServicingReconciliationJob> logger)
+        IUnitOfWork uow, ILogger<ServicingReconciliationJob> logger, Posting.GlReconciliationService? gl = null,
+        Posting.FinancialPostingOrchestrator? posting = null)
     {
         _repo = repo;
         _facilities = facilities;
@@ -32,6 +35,8 @@ public class ServicingReconciliationJob
         _switches = switches;
         _uow = uow;
         _logger = logger;
+        _gl = gl;
+        _posting = posting;
     }
 
     /// <returns>The run, or null when there was nothing to run (switch off everywhere) or a scheduled run
@@ -79,6 +84,8 @@ public class ServicingReconciliationJob
                     counts = facility is null
                         ? new ServicingFacilitySyncCounts(Skipped: true)
                         : await _sync.SyncAsync(facility, new ServicingSyncContext(runId, run.CorrelationId, Reconcile: true), ct);
+                    if (facility is not null && !counts.Skipped && !counts.Unavailable)
+                        await CheckPostingsAndGlAsync(facility, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -105,6 +112,27 @@ public class ServicingReconciliationJob
             await _uow.SaveChangesAsync(CancellationToken.None);
         }
         return run;
+    }
+
+    /// <summary>
+    /// CRMS-LR-013: core banking's own disbursements and interest postings recorded as consumed postings (with
+    /// PostingOrchestratorEnabled), and, with GlReconciliationEnabled, the GL journal of every transaction the CRMS
+    /// mirrors for the loan compared with the transaction (missing, unbalanced, duplicated or a different amount is
+    /// raised as an exception). This is the GL half of the nightly reconciliation the Wave A run left out. The CRMS
+    /// never posts GL; it reads core banking's journal.
+    /// </summary>
+    private async Task CheckPostingsAndGlAsync(CreditFacility facility, CancellationToken ct)
+    {
+        if (_posting is not null)
+            await _posting.ConsumeCoreBankingPostingsAsync(facility, ct);
+        if (_gl is not null
+            && await _switches.IsOnAsync(FinancialSwitchNames.GlReconciliationEnabled, facility.Programme, facility.ProductCode, ct))
+        {
+            var differences = await _gl.CheckMirroredAsync(facility, DateTime.UtcNow, ct);
+            await _uow.SaveChangesAsync(ct);
+            if (differences > 0)
+                _logger.LogWarning("Servicing reconciliation: facility {Facility} has {Count} GL journal differences", facility.FacilityReference, differences);
+        }
     }
 
     /// <summary>

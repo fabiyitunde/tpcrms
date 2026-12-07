@@ -136,7 +136,7 @@ public sealed record ApprovalGateResult(
 public interface IApprovalGate
 {
     Task<ApprovalGateResult> VerifyAsync(Guid requestId, int version, decimal amount, Guid facilityId,
-        ApprovalActionType? action = null, CancellationToken ct = default);
+        ApprovalActionType? action = null, CancellationToken ct = default, string? executionKey = null);
 
     /// <summary>
     /// After <see cref="VerifyAsync"/> passes, marks the approval as used by this posting, once. A second
@@ -161,7 +161,7 @@ public class ApprovalGate : IApprovalGate
     }
 
     public async Task<ApprovalGateResult> VerifyAsync(Guid requestId, int version, decimal amount, Guid facilityId,
-        ApprovalActionType? action = null, CancellationToken ct = default)
+        ApprovalActionType? action = null, CancellationToken ct = default, string? executionKey = null)
     {
         var r = await _repo.ReadRequestAsync(requestId, ct);
         if (r is null)
@@ -222,7 +222,8 @@ public class ApprovalGate : IApprovalGate
             return new(mismatch ? ApprovalGateOutcome.Mismatch : ApprovalGateOutcome.NotApproved, problems, r.Id, r.Version, r.MatrixVersion);
         }
 
-        if (r.ExecutionClaimKey is not null)
+        // The posting that claimed the approval re-checks it before each send (CRMS-LR-013): its own claim is not a second use.
+        if (r.ExecutionClaimKey is not null && r.ExecutionClaimKey != executionKey)
             return new(ApprovalGateOutcome.AlreadyExecuted, [$"This approval was already used by posting {r.ExecutionClaimKey}."],
                 r.Id, r.Version, r.MatrixVersion, r.FinalDecisionId);
 
