@@ -320,7 +320,7 @@ public class FineractBookingResumeTests
     // ── Maker-checker: core banking answers 200 with only a commandId and applies nothing ─────────
 
     [Fact]
-    public async Task CreateHeldForAChecker_FailsWithoutRecordingALoan()
+    public async Task CreateHeldForAChecker_IsHeldWithoutRecordingALoan()
     {
         var (service, handler) = Build((req, path) => CommonReads(path) ?? (req.Method.Method, path) switch
         {
@@ -331,9 +331,38 @@ public class FineractBookingResumeTests
 
         var result = await service.BookApprovedLoanAsync(Request());
 
-        Assert.True(result.IsFailure);
-        Assert.Contains("second user", result.Error);
+        // CRMS-LR-003 BI-06: held for core banking's own checker is not a refusal, and no loan id is recorded.
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Value.Booked);
+        Assert.True(result.Value.AwaitingCoreBankingApproval);
+        Assert.Equal(0, result.Value.LoanId);
         Assert.False(handler.Called("POST", "command=approve"));
+        // Corporate and NAMP keep a loan id from every success, so they still get the failure they always got.
+        var asFailure = FineractBookingResult.NotBookedAsFailure(result);
+        Assert.True(asFailure.IsFailure);
+        Assert.Contains("second user", asFailure.Error);
+    }
+
+    [Fact]
+    public async Task CreateStillHeldForAChecker_IsNotSentASecondTime()
+    {
+        const string held = """
+            [{"id":55,"actionName":"CREATE","entityName":"LOAN","resourceId":null,"processingResult":"awaiting.approval",
+              "commandAsJson":"{\"externalId\":\"EXTERNAL\"}"}]
+            """;
+        var (service, handler) = Build((req, path) => CommonReads(path) ?? (req.Method.Method, path) switch
+        {
+            ("GET", var p) when p.Contains("loans?externalId") => Json(EmptyLookupJson),
+            ("GET", var p) when p.Contains("audits?") => Json(held.Replace("EXTERNAL", ExternalId)),
+            ("POST", var p) when p.EndsWith("loans") => Json("""{"commandId":56}"""),
+            _ => null
+        });
+
+        var result = await service.BookApprovedLoanAsync(Request());
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.AwaitingCoreBankingApproval);
+        Assert.False(handler.Called("POST", "/loans"));
     }
 
     [Fact]

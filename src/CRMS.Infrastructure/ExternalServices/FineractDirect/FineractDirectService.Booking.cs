@@ -147,10 +147,10 @@ public partial class FineractDirectService
         if (items.ValueKind != JsonValueKind.Array) return list;
         foreach (var e in items.EnumerateArray())
         {
-            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("id", out var idEl) || !idEl.TryGetInt64(out var id)) continue;
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.Number || !idEl.TryGetInt64(out var id)) continue;
             var result = Text(e, "processingResult");
             list.Add(new FineractLoggedCommand(id, Text(e, "actionName") ?? "", Text(e, "entityName") ?? "",
-                e.TryGetProperty("resourceId", out var r) && r.TryGetInt64(out var rid) ? rid : null,
+                e.TryGetProperty("resourceId", out var r) && r.ValueKind == JsonValueKind.Number && r.TryGetInt64(out var rid) ? rid : null,
                 StateOf(result), result, When(e, "madeOnDate"), Text(e, "maker"), When(e, "checkedOnDate"), Text(e, "checker"),
                 ExternalIdIn(Text(e, "commandAsJson"))));
         }

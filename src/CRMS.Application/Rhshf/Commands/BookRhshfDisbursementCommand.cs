@@ -185,7 +185,11 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
 
         var booking = bookingResult.Value;
         if (!booking.Booked)
-            return await RecordAndSaveAsync(profile, request, null, null, $"Booking did not complete (status: {booking.Status}).", ct, booking);
+            return await RecordAndSaveAsync(profile, request, null, null,
+                booking.AwaitingCoreBankingApproval
+                    ? "Core Banking is holding the new loan for approval by a second user there, so nothing has been created yet. " +
+                      "Once it is approved or rejected there, read it back from Booking Reconciliation; booking again sends nothing twice."
+                    : $"Booking did not complete (status: {booking.Status}).", ct, booking);
 
         // A progressive facility (BD-04): core banking holds the loan approved for the limit, and each drawdown
         // is disbursed on its own later. Nothing has moved, so nothing is recorded on the case as disbursed.

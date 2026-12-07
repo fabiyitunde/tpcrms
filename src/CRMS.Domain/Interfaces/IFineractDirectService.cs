@@ -358,6 +358,18 @@ public record FineractBookingResult(
             ? "Core Banking did not confirm the outcome in time. Check the loan in Core Banking before retrying — " +
               "a retry picks up the same loan and only disburses it if Core Banking still shows it undisbursed."
         : "No funds have moved. Check Core Banking, then retry — the existing loan will be resumed, not duplicated.";
+
+    /// <summary>
+    /// For a caller that records a loan id from every success: a booking answered as not booked (the loan's creation held
+    /// for core banking's own checker, so no loan exists yet) is turned into the failure such callers always got for it.
+    /// </summary>
+    public static Result<FineractBookingResult> NotBookedAsFailure(Result<FineractBookingResult> result) =>
+        result.IsSuccess && !result.Value.Booked
+            ? Result.Failure<FineractBookingResult>(result.Value.AwaitingCoreBankingApproval
+                ? "Core Banking is holding the new loan for approval by a second user there, so nothing has been created yet. " +
+                  "Once it is approved in Core Banking, retry here: the loan will be picked up by its reference, not created twice."
+                : $"Booking did not complete (status: {result.Value.Status}).")
+            : result;
 }
 
 // Schedule Calculation

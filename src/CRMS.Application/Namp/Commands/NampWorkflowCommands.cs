@@ -1312,7 +1312,7 @@ public class ConfirmNampDeploymentHandler
             : await _facilities!.CheckExposureAsync(
                 origin, new FacilityBorrowerIdentifiers(app.Bvn, app.Nin, [app.BoaAccountNumber]), request.UserId, ct);
 
-        var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
+        var bookingResult = FineractBookingResult.NotBookedAsFailure(await _fineractService.BookApprovedLoanAsync(bookingRequest, ct));
         if (bookingResult.IsFailure)
         {
             _logger.LogError("NAMP deployment: Fineract loan booking failed for application {Id}: {Error}",
@@ -1528,7 +1528,7 @@ public class RetryNampFineractBookingHandler
             : await _facilities!.CheckExposureAsync(
                 origin, new FacilityBorrowerIdentifiers(app.Bvn, app.Nin, [app.BoaAccountNumber]), request.UserId, ct);
 
-        var bookingResult = await _fineractService.BookApprovedLoanAsync(bookingRequest, ct);
+        var bookingResult = FineractBookingResult.NotBookedAsFailure(await _fineractService.BookApprovedLoanAsync(bookingRequest, ct));
         if (bookingResult.IsFailure)
         {
             // The recorder's save also keeps a client id resolved above; that lookup was correct either way.
