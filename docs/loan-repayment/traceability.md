@@ -1857,86 +1857,86 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| RC-001 | Unposted cancellation keeps the instruction and reason | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| RC-002 | Submitted but unconfirmed: resolve the outcome first, never cancel | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| RC-003 | Confirmed: reversal or compensating transaction | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| RC-004 | Partial reversal only if core banking and policy allow | BOA | D | `Corrections` | ReversalTests | — | Not started |
-| RC-005 | Duplicate: investigation workflow, never auto-reverse | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| RC-006 | Reconciliation exception resolved on authoritative evidence | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| RC-007 | Metadata correction is not a financial reversal | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| REV-R001 | Original transaction immutable | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-R002 | Core banking/GL confirms the reversal | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-R003 | LR-012 maker-checker before execution | CRMS | D | `Corrections`, `ApprovalEngine` | ReversalTests | — | Not started |
-| REV-R004 | References the original and its core banking reference | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-R005 | No duplicate reversal (CRMS unique constraint) | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| REV-R006 | Cumulative reversal ≤ remaining reversible amount | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-R007 | Timeout never triggers a second reversal under a new identity | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-R008 | Mirror compensated exactly once | CRMS | D | `Corrections`, `TxnReadback` | ReversalRealDbTests | — | Not started |
-| REV-R009 | GL reconciliation of the reversal | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
-| REV-R010 | Programme records reflect the outcome and keep history | Both | D | `Events` | RepaymentEventTests | — | Not started |
-| REV-R011 | Reversed grain offset does not auto-release quantity | Both | D | `Corrections` | ReversalTests | — | Not started |
-| REV-R012 | No negative residual | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| CANC-WF | Cancellation A–E: request, eligibility, approval, cancel, audit (incl. released reservations) | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| REV-WF | Reversal A–I: request, eligibility, MC, durable instruction, execute via LR-013, resolve, compensate, reconcile, notify | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| PARTIAL | A = O − R − P; A ≥ 0; proposed ≤ A; pending not confirmed; release only on rejection | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| BELONGS | Transaction must belong to the loan named before undo | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| TYPE-CASH | Cash reversal or chargeback: verify, compensate, restore obligation, keep bank refs | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| TYPE-GRAIN | Grain offset reversal keeps exclusivity; quantity reuse only by separate decision | Both | D | `Corrections` | ReversalTests | — | Not started |
-| TYPE-MIXED | Mixed: reverse only the affected component; reassess excess | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| TYPE-INT | Interest and charge corrections under LR-004 policy without rewriting history | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| XREG | Exception register categories (PostingUnknown to HistoricalDataConflict) | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| XFIELDS | Exception fields: reference, source, severity, exposure, owner, evidence, resolution, approval, closure | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| XLIFE | Lifecycle Open to Closed plus Reopened; closure needs evidence | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| XEVID | Evidence with content hash, uploader, time; never deleted | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| API-COR | Cancellation, reversal, eligibility, approve/reject, status, resolve, exceptions, assign, evidence, close, audit | CRMS | D | `Corrections` | OpenApiDocumentTests | — | Not started |
-| PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| PT-REVVER | Correction events versioned so the portal can order them | CRMS | D | `Events` | RepaymentEventTests | — | Not started |
-| PT-REVREF | Portal stores its own reversal bank reference (portal fix) | Portal | — | `Portal` | Portal suite | — | Not started |
-| PM-NET | ₦1,000,000 with ₦400,000 reversed shown as original + linked reversal, net ₦600,000 | CRMS | D | `Corrections`, `RepaymentsTab` | ReversalTests | — | Not started |
-| REV-001 | Unposted cancel controlled | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| REV-002 | Unknown outcome: cancel blocked | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| REV-003 | Confirmed: compensating posting | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-004 | Partial: correct residual | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-005 | Over original rejected | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-006 | Duplicate: once | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| REV-007 | Concurrent: no over-reversal | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| REV-008 | Timeout: Unknown with read-back | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-009 | Rejected: original kept | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-010 | Confirmed: mirror compensated | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-011 | GL missing: hold | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
-| REV-012 | Cash: balance restored | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-013 | Grain: exclusivity kept | Both | D | `Corrections` | ReversalTests | — | Not started |
-| REV-014 | Mixed partial: only the affected source | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-015 | Interest correction | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-016 | Charge correction | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| REV-017 | Self-approval denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| REV-018 | Unauthorised officer denied | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| REV-019 | Wrong borrower rejected | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-020 | Wrong facility rejected | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-021 | Duplicate exception deduplicated or linked | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| REV-022 | Close without evidence denied | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| REV-023 | Restart safe | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| REV-024 | Out-of-order: no stale overwrite | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-025 | Cross-programme denied | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-026 | Replay: full reconstruction | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-027 | CBS reconciliation: no differences | CRMS | D | `NightlyRecon` | NightlyReconTests | — | Not started |
-| REV-028 | GL balanced | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
-| REV-029 | Reversal after settlement: controlled reopening | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| REV-030 | Audit: full trace | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-01 | Existing reversal capabilities assessed | CRMS | D | `Assessment` | Review | — | Not started |
-| DOD-02 | Unposted cancellations controlled | CRMS | D | `Corrections` | CancellationTests | — | Not started |
-| DOD-03 | Confirmed postings need authorised reversal | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-04 | Partial reversals within reversible amount | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| DOD-05 | Duplicate reversals prevented | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| DOD-06 | Unknown outcomes resolved safely | CRMS | D | `Corrections` | ReversalSimTests | — | Not started |
-| DOD-07 | Maker-checker enforced | CRMS | D | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-08 | CBS and GL reversal outcomes reconcile | CRMS | D | `Corrections` | GlReadbackTests | — | Not started |
-| DOD-09 | Mirror compensation applied once | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
-| DOD-10 | Grain exclusivity intact | Both | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-11 | Exceptions need evidence to close | CRMS | D | `Corrections` | ExceptionRegisterTests | — | Not started |
-| DOD-12 | Cross-programme boundaries intact | CRMS | D | `Corrections` | ReversalTests | — | Not started |
-| DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | — | Not started |
+| RC-001 | Unposted cancellation keeps the instruction and reason | CRMS | D | `FinancialCorrectionService` (cancellation), `CancellationEligibilityService` | CancellationTests.REV_001_and_RC_001_and_CANC_WF_and_DOD_02_*, REV_001_an_approval_no_posting_has_used_yet_* | af45a8a2, 4ec97494 | Pass (test) |
+| RC-002 | Submitted but unconfirmed: resolve the outcome first, never cancel | CRMS | D | `CancellationEligibilityService`, `CorrectionPostingHolds` | CancellationTests.REV_002_and_RC_002_*, REV_002_a_cancellation_whose_posting_went_out_first_* | af45a8a2, 4ec97494 | Pass (test) |
+| RC-003 | Confirmed: reversal or compensating transaction | CRMS | D | `FinancialCorrectionService`, FT-007 | ReversalTests.REV_003_and_RC_003_*, CancellationTests.RC_003_* | af45a8a2, a1e2e6b6 | Built, needs TEST check: passes against the simulator; core banking's undo on BOA's sandbox is check REV step 2 |
+| RC-004 | Partial reversal only if core banking and policy allow | BOA | D | FT-007 with `ReplacementAmount` (core banking's adjust), `ReversalEligibilityService` | ReversalTests.REV_004_and_RC_004_*, REV_004_a_second_partial_*, REV_014_* | 10d572cd, a1e2e6b6 | Built, needs TEST check: core banking supports it (adjust, read in the core banking source); the simulator passes; grain is refused by default (tonnes cannot be split) until BOA decides |
+| RC-005 | Duplicate: investigation workflow, never auto-reverse | CRMS | D | `FinancialExceptionService.RaiseAsync` (CorrectionDuplicateSuspected) | ExceptionRegisterTests.XFIELDS_and_RC_005_* | af45a8a2, 4ec97494 | Pass (test) |
+| RC-006 | Reconciliation exception resolved on authoritative evidence | CRMS | D | `ServicingReconciliationException.ConfirmResolve` (evidence when money is at stake), `Close` | ExceptionRegisterTests.XLIFE_and_XEVID_and_RC_006_* | 10d572cd, 4ec97494 | Pass (test) |
+| RC-007 | Metadata correction is not a financial reversal | CRMS | D | `FinancialCorrectionService.RecordAdministrativeAsync` | CancellationTests.RC_007_*, CorrectionRequestTests.RC_001_and_RC_007_* | af45a8a2, 4ec97494 | Pass (test) |
+| REV-R001 | Original transaction immutable | CRMS | D | `FinancialCorrectionRequest` (never edits the original), mirror | ReversalTests.REV_R004_and_REV_R001_*, CorrectionRequestTests.REV_R001_* | 10d572cd, a1e2e6b6 | Pass (test) |
+| REV-R002 | Core banking/GL confirms the reversal | CRMS | D | FT-007 read-back, `GlReconciliationService` | ReversalTests.REV_003_and_RC_003_and_REV_R002_* | a1e2e6b6 | Built, needs TEST check: simulator; check REV |
+| REV-R003 | LR-012 maker-checker before execution | CRMS | D | `Corrections`, `ApprovalEngine` (Reversal all four, CorrectionCancellation FC pair, Adjustment all four) | ReversalTests.REV_003_and_RC_003_and_REV_R002_and_REV_R003_*, INV_05_and_AC_06_* | af45a8a2, a1e2e6b6 | Pass (test) |
+| REV-R004 | References the original and its core banking reference | CRMS | D | `FinancialCorrectionRequest` (OriginalReference, Root and Target CBS ids, ConfirmedCbsReference) | ReversalTests.REV_R004_and_REV_R001_* | 10d572cd, a1e2e6b6 | Pass (test) |
+| REV-R005 | No duplicate reversal (CRMS unique constraint) | CRMS | D | unique `ActiveSlotKey` (correction), unique `ReversalSlot` (instruction) | ReversalTests.REV_006_and_REV_R005_*, ReversalRealDbTests.REV_006_and_REV_R005_*, CorrectionRequestTests.REV_R005_* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests need the LR-014 migration and a run (check REV) |
+| REV-R006 | Cumulative reversal ≤ remaining reversible amount | CRMS | D | `FinancialCorrectionRequest.Create`, `ReversalEligibilityService` | ReversalTests.REV_005_and_REV_R006_and_REV_R012_*, CorrectionRequestTests.PARTIAL_and_REV_R006_* | 10d572cd, a1e2e6b6 | Pass (test) |
+| REV-R007 | Timeout never triggers a second reversal under a new identity | CRMS | D | one FT-007 per correction (source = correction reference), read-back | ReversalTests.REV_008_and_REV_R007_and_DOD_06_* | a1e2e6b6 | Built, needs TEST check: simulator (timeout after commit) |
+| REV-R008 | Mirror compensated exactly once | CRMS | D | `Corrections`, `TxnReadback` | ReversalTests.REV_010_and_REV_R008_and_DOD_09_*, ReversalRealDbTests.REV_023_and_DOD_09_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL test written |
+| REV-R009 | GL reconciliation of the reversal | CRMS | D | `FinancialPostingOrchestrator.ReconcileAsync` (reversal and replacement journals) | ReversalTests.REV_028_and_REV_R009_* | 10d572cd, a1e2e6b6 | Built, needs TEST check: simulator's journals; core banking's accounting rules on TEST |
+| REV-R010 | Programme records reflect the outcome and keep history | Both | D | `CorrectionEventEnricher` (correction block on REPAYMENT_REVERSED and the replacement's REPAYMENT_CONFIRMED) | ReversalTests.REV_024_and_PT_REVVER_* | a1e2e6b6 | Partial: CRMS half passes (test); portal half not evidenced |
+| REV-R011 | Reversed grain offset does not auto-release quantity | Both | D | `GrainOffsetService.FollowCorrectionReversalAsync`, `ReversedGrainRelease` | CorrectionChannelTests.REV_013_and_TYPE_GRAIN_and_REV_R011_* | af45a8a2, 4a155b23 | Partial: CRMS half passes (test, simulator); portal half not evidenced |
+| REV-R012 | No negative residual | CRMS | D | `FinancialCorrectionRequest.Create` | ReversalTests.REV_005_*, CorrectionRequestTests.REV_R012_* | 10d572cd, a1e2e6b6 | Pass (test) |
+| CANC-WF | Cancellation A–E: request, eligibility, approval, cancel, audit (incl. released reservations) | CRMS | D | `FinancialCorrectionService` (CancelAsync), `CorrectionPostingHolds` | CancellationTests.REV_001_*, CANC_WF_* | af45a8a2, 4ec97494 | Pass (test) |
+| REV-WF | Reversal A–I: request, eligibility, MC, durable instruction, execute via LR-013, resolve, compensate, reconcile, notify | CRMS | D | `FinancialCorrectionService` (StepAsync), `CorrectionWorkerBackgroundService` | ReversalTests.REV_003_and_RC_003_and_REV_R002_and_REV_R003_and_REV_WF_* | af45a8a2, a1e2e6b6 | Built, needs TEST check: every stage passes against the simulator; check REV on TEST |
+| PARTIAL | A = O − R − P; A ≥ 0; proposed ≤ A; pending not confirmed; release only on rejection | CRMS | D | `FinancialCorrectionRequest.Reversible`, `ReversalEligibilityService`, `ActiveSlotKey` | CorrectionRequestTests.PARTIAL_and_REV_R006_*, ReversalTests.REV_004_*, REV_009_*, ReversalRealDbTests.REV_007_* | 10d572cd, a1e2e6b6, 55ec66ac | Built, needs TEST check: rules pass (test); the concurrent case needs the real-MySQL run |
+| BELONGS | Transaction must belong to the loan named before undo | CRMS | D | `ReversalEligibilityService` (read-back now, mirror), orchestrator (mirror guard), `AdjustLoanTransactionAsync` (read first) | ReversalTests.REV_020_and_BELONGS_* | 10d572cd, a1e2e6b6 | Pass (test) |
+| TYPE-CASH | Cash reversal or chargeback: verify, compensate, restore obligation, keep bank refs | CRMS | D | `Corrections`, `CollectionRouteService.RequestReturnedCreditReversalAsync` | ReversalTests.REV_012_and_TYPE_CASH_*, CorrectionChannelTests.CS_REV_and_DOD_09_* | af45a8a2, 4a155b23 | Built, needs TEST check: simulator |
+| TYPE-GRAIN | Grain offset reversal keeps exclusivity; quantity reuse only by separate decision | Both | D | `Corrections`, `GrainOffsetService` | CorrectionChannelTests.REV_013_and_TYPE_GRAIN_* | 4a155b23 | Partial: CRMS half passes (simulator); portal half not evidenced |
+| TYPE-MIXED | Mixed: reverse only the affected component; reassess excess | CRMS | D | `Corrections` (one component's instruction), `ExcessValueService.CoordinateAsync` after confirmation | ReversalTests.REV_014_and_TYPE_MIXED_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| TYPE-INT | Interest and charge corrections under LR-004 policy without rewriting history | CRMS | D | `FinancialCorrectionService.RequestAdjustmentAsync` (FT-008 goodwill credit) | ReversalTests.REV_015_and_TYPE_INT_*, REV_016_and_TYPE_INT_* | af45a8a2, a1e2e6b6 | Built, needs TEST check: simulator; BOA's goodwill-credit accounting on TEST. Waivers are not used (no externalId to read back) |
+| XREG | Exception register categories (PostingUnknown to HistoricalDataConflict) | CRMS | D | `FinancialExceptionCategories`, `CorrectionRaisedByStaff` | ExceptionRegisterTests.XREG_* | 10d572cd, 4ec97494 | Pass (test) |
+| XFIELDS | Exception fields: reference, source, severity, exposure, owner, evidence, resolution, approval, closure | CRMS | D | `ServicingReconciliationException` (register columns) | ExceptionRegisterTests.XFIELDS_and_RC_005_* | 10d572cd, 4ec97494 | Pass (test) |
+| XLIFE | Lifecycle Open to Closed plus Reopened; closure needs evidence | CRMS | D | `ServicingReconciliationException` (Assign … Reopen), `FinancialExceptionService` | ExceptionRegisterTests.XLIFE_*, CorrectionRequestTests.XLIFE_and_XEVID_* | 10d572cd, 4ec97494 | Pass (test) |
+| XEVID | Evidence with content hash, uploader, time; never deleted | CRMS | D | `FinancialExceptionEvidence` | ExceptionRegisterTests.XEVID_*, ReversalRealDbTests.XEVID_* | 10d572cd, 4ec97494 | Pass (test) |
+| API-COR | Cancellation, reversal, eligibility, approve/reject, status, resolve, exceptions, assign, evidence, close, audit | CRMS | D | `CorrectionsController`, `FinancialExceptionsController` | OpenApiDocumentTests | cd64d471 | Pass (test). Approve and reject are the LR-012 approval of the correction's request |
+| PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `CorrectionPermissions`, `FinancialExceptionRoles`, `ApprovalEngine` | ReversalTests.REV_017_*, REV_018_*, REV_025_*, ExceptionRegisterTests.PERM_COR_* | af45a8a2, a1e2e6b6, 4ec97494 | Pass (test); stage limits are the LR-012 limits (unset until BOA decides) |
+| CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `ActiveSlotKey`, `ReversalSlot`, `IdempotencyKey`, concurrency tokens | ReversalTests.REV_023_*, REV_024_*, ReversalRealDbTests.* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests need the LR-014 migration and a run |
+| PT-REVVER | Correction events versioned so the portal can order them | CRMS | D | Repayment family versions, correction `revision` | ReversalTests.REV_024_and_PT_REVVER_* | a1e2e6b6 | Pass (test) |
+| PT-REVREF | Portal stores its own reversal bank reference (portal fix) | Portal | — | `Portal` | Portal suite | — | Not started (portal) |
+| PM-NET | ₦1,000,000 with ₦400,000 reversed shown as original + linked reversal, net ₦600,000 | CRMS | D | `CorrectionQueries.CorrectedRepaymentsAsync`, `RepaymentsTab` | ReversalTests.REV_004_and_RC_004_and_PARTIAL_and_PM_NET_* | a1e2e6b6, c3d4de33 | Built, needs TEST check: the figures pass against the simulator; the Repayments tab in a browser on TEST |
+| REV-001 | Unposted cancel controlled | CRMS | D | `Corrections` | CancellationTests.REV_001_* | 4ec97494 | Pass (test) |
+| REV-002 | Unknown outcome: cancel blocked | CRMS | D | `Corrections` | CancellationTests.REV_002_* | 4ec97494 | Pass (test) |
+| REV-003 | Confirmed: compensating posting | CRMS | D | `Corrections` | ReversalTests.REV_003_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-004 | Partial: correct residual | CRMS | D | `Corrections` | ReversalTests.REV_004_* | a1e2e6b6 | Built, needs TEST check: simulator (adjust) |
+| REV-005 | Over original rejected | CRMS | D | `Corrections` | ReversalTests.REV_005_* | a1e2e6b6 | Pass (test) |
+| REV-006 | Duplicate: once | CRMS | D | `Corrections` | ReversalTests.REV_006_*, ReversalRealDbTests.REV_006_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL run outstanding |
+| REV-007 | Concurrent: no over-reversal | CRMS | D | `Corrections` | ReversalRealDbTests.REV_007_* | 55ec66ac | Built, needs TEST check: real-MySQL test written, not run (no Docker here); needs the migration |
+| REV-008 | Timeout: Unknown with read-back | CRMS | D | `Corrections` | ReversalTests.REV_008_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-009 | Rejected: original kept | CRMS | D | `Corrections` | ReversalTests.REV_009_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-010 | Confirmed: mirror compensated | CRMS | D | `Corrections` | ReversalTests.REV_010_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-011 | GL missing: hold | CRMS | D | `Corrections` | ReversalTests.REV_011_* | a1e2e6b6 | Built, needs TEST check: simulator (late journal) |
+| REV-012 | Cash: balance restored | CRMS | D | `Corrections` | ReversalTests.REV_012_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-013 | Grain: exclusivity kept | Both | D | `Corrections` | CorrectionChannelTests.REV_013_* | 4a155b23 | Partial: CRMS half passes (simulator); portal half not evidenced |
+| REV-014 | Mixed partial: only the affected source | CRMS | D | `Corrections` | ReversalTests.REV_014_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-015 | Interest correction | CRMS | D | `Corrections` | ReversalTests.REV_015_* | a1e2e6b6 | Built, needs TEST check: simulator; goodwill-credit accounting on TEST |
+| REV-016 | Charge correction | CRMS | D | `Corrections` | ReversalTests.REV_016_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-017 | Self-approval denied | CRMS | D | `ApprovalEngine` | ReversalTests.REV_017_and_PERM_COR_* | a1e2e6b6 | Pass (test) |
+| REV-018 | Unauthorised officer denied | CRMS | D | `ApprovalEngine`, `CorrectionPermissions` | ReversalTests.REV_018_and_PERM_COR_* | a1e2e6b6 | Pass (test) |
+| REV-019 | Wrong borrower rejected | CRMS | D | `Corrections` | ReversalTests.REV_019_* | a1e2e6b6 | Pass (test) |
+| REV-020 | Wrong facility rejected | CRMS | D | `Corrections` | ReversalTests.REV_020_and_BELONGS_* | a1e2e6b6 | Pass (test) |
+| REV-021 | Duplicate exception deduplicated or linked | CRMS | D | `Corrections` | ExceptionRegisterTests.REV_021_* | 4ec97494 | Pass (test) |
+| REV-022 | Close without evidence denied | CRMS | D | `Corrections` | ExceptionRegisterTests.REV_022_and_DOD_11_* | 4ec97494 | Pass (test) |
+| REV-023 | Restart safe | CRMS | D | `Corrections` | ReversalTests.REV_023_*, ReversalRealDbTests.REV_023_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL run outstanding |
+| REV-024 | Out-of-order: no stale overwrite | CRMS | D | `Corrections` (forward-only status), orchestrator `TakeReadBack`, family versions | ReversalTests.REV_024_and_PT_REVVER_* | a1e2e6b6 | Partial: the CRMS half passes (test); the portal's ordering is not evidenced |
+| REV-025 | Cross-programme denied | CRMS | D | `Corrections` | ReversalTests.REV_025_and_DOD_12_* | a1e2e6b6 | Pass (test) |
+| REV-026 | Replay: full reconstruction | CRMS | D | `CorrectionQueries.CorrectedRepaymentsAsync` (from stored records only) | ReversalTests.REV_026_and_REV_030_* | a1e2e6b6 | Pass (test) |
+| REV-027 | CBS reconciliation: no differences | CRMS | D | `NightlyRecon` | ReversalTests.REV_027_and_DOD_08_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| REV-028 | GL balanced | CRMS | D | `Corrections` | ReversalTests.REV_028_and_REV_R009_* | a1e2e6b6 | Built, needs TEST check: simulator's journals |
+| REV-029 | Reversal after settlement: controlled reopening | CRMS | D | `CreditFacility.ReopenAfterReversal` | ReversalTests.REV_029_* | 10d572cd, a1e2e6b6 | Built, needs TEST check: simulator (core banking reopening a closed loan on undo) |
+| REV-030 | Audit: full trace | CRMS | D | `FinancialCorrectionAudit`, approval events, posting audit | ReversalTests.REV_026_and_REV_030_* | a1e2e6b6 | Pass (test) |
+| DOD-01 | Existing reversal capabilities assessed | CRMS | D | `Assessment` | Review: docs/loan-repayment/assessment/lr-014-corrections-assessment.md | (this branch) | Done (assessment written; BOA review outstanding) |
+| DOD-02 | Unposted cancellations controlled | CRMS | D | `Corrections` | CancellationTests | 4ec97494 | Pass (test) |
+| DOD-03 | Confirmed postings need authorised reversal | CRMS | D | `Corrections` | ReversalTests.REV_003_*, CancellationTests.RC_003_* | a1e2e6b6 | Pass (test) |
+| DOD-04 | Partial reversals within reversible amount | CRMS | D | `Corrections` | ReversalTests.REV_005_*, ReversalRealDbTests.REV_007_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: rules pass (test); concurrent case needs the real-MySQL run |
+| DOD-05 | Duplicate reversals prevented | CRMS | D | `Corrections` | ReversalTests.REV_006_*, ReversalRealDbTests.REV_006_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: as REV-006 |
+| DOD-06 | Unknown outcomes resolved safely | CRMS | D | `Corrections` | ReversalTests.REV_008_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| DOD-07 | Maker-checker enforced | CRMS | D | `ApprovalEngine` | ReversalTests.REV_017_*, REV_018_*, ExceptionRegisterTests.PERM_COR_* | a1e2e6b6, 4ec97494 | Pass (test) |
+| DOD-08 | CBS and GL reversal outcomes reconcile | CRMS | D | `Corrections` | ReversalTests.REV_027_*, REV_028_* | a1e2e6b6 | Built, needs TEST check: simulator |
+| DOD-09 | Mirror compensation applied once | CRMS | D | `Corrections` | ReversalTests.REV_010_*, ReversalRealDbTests.REV_023_and_DOD_09_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL run outstanding |
+| DOD-10 | Grain exclusivity intact | Both | D | `Corrections` | CorrectionChannelTests.REV_013_and_TYPE_GRAIN_and_REV_R011_and_DOD_10_* | 4a155b23 | Partial: CRMS half passes (simulator); portal half not evidenced |
+| DOD-11 | Exceptions need evidence to close | CRMS | D | `Corrections` | ExceptionRegisterTests.REV_022_and_DOD_11_* | 4ec97494 | Pass (test) |
+| DOD-12 | Cross-programme boundaries intact | CRMS | D | `Corrections` | ReversalTests.REV_025_and_DOD_12_* | a1e2e6b6 | Pass (test) |
+| DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | 55ec66ac | Built, needs TEST check: written; not run here (no Docker); needs the LR-014 migration |
 | DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
