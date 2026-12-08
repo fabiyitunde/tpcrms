@@ -42,6 +42,11 @@ public static class ServicingPolicyKeys
     // Cash repayment (CRMS-LR-010).
     public const string CollectionExcessTreatment = nameof(CollectionExcessTreatment);
 
+    // FAC statements (CRMS-LR-016 D16-1). Defaults until BOA approves its wording.
+    public const string StatementHeaderText = nameof(StatementHeaderText);
+    public const string StatementFooterText = nameof(StatementFooterText);
+    public const string StatementMaxLines = nameof(StatementMaxLines);
+
     /// <param name="ValueType">The .NET type the JSON value reads as.</param>
     /// <param name="DefaultJson">The agreed default, as JSON.</param>
     /// <param name="AllowedValues">For a text setting, the values it may take; null when any non-blank text is allowed.</param>
@@ -143,6 +148,19 @@ public static class ServicingPolicyKeys
         new(CollectionExcessTreatment, "Excess on the collection-account route",
             "What happens to the part of a collection-account receipt above what the loan owes (BOA decision Dec 4): held in suspense until BOA decides its treatment; it is never applied as a negative balance, a fee or interest.",
             typeof(string), "\"HoldInSuspense\"", ["HoldInSuspense"]),
+        new(StatementHeaderText, "Loan statement header",
+            "The heading printed under the Bank of Agriculture name on every FAC loan statement and schedule document (CRMS-LR-016 D16-1). " +
+            "Until BOA approves its own wording, the default is used.",
+            typeof(string), "\"Loan Statement\""),
+        new(StatementFooterText, "Loan statement footer note",
+            "The explanatory note printed at the foot of every FAC loan statement and schedule document (CRMS-LR-016 D16-1).",
+            typeof(string),
+            "\"Figures are those held by the Bank of Agriculture's core banking system as at the data-as-of time shown. Pending items are not " +
+            "included in any balance. Interest and charges are shown when they fall due on the schedule. Queries: contact your BOA branch.\""),
+        new(StatementMaxLines, "Loan statement line limit",
+            "The most lines one statement may carry. A longer period is refused with a request to choose a shorter one, so a statement " +
+            "is always produced in bounded time and memory (CRMS-LR-016 FAC-023).",
+            typeof(int), "2000"),
     ];
 
     /// <summary>The limit setting for each approval stage.</summary>

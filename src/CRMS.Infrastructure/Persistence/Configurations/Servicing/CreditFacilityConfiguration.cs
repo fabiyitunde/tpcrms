@@ -47,6 +47,8 @@ public class CreditFacilityConfiguration : IEntityTypeConfiguration<CreditFacili
         builder.HasIndex(x => x.Status);
         // The portal's servicing reads find a facility by its case reference (CRMS-LR-006).
         builder.HasIndex(x => new { x.Track, x.SourceReference });
+        // The FAC dashboard lists a FAC's facilities by its party id (CRMS-LR-016 MOD-1, MOD-2).
+        builder.HasIndex(x => new { x.Track, x.BorrowerPartyId });
 
         builder.HasMany(x => x.Attempts)
             .WithOne()

@@ -306,6 +306,10 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Commodity.CommodityValuationItem> CommodityValuationItems => Set<Domain.Aggregates.Commodity.CommodityValuationItem>();
     public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptPledge> WarehouseReceiptPledges => Set<Domain.Aggregates.Commodity.WarehouseReceiptPledge>();
     public DbSet<Domain.Aggregates.Commodity.ReceiptStatusNotice> ReceiptStatusNotices => Set<Domain.Aggregates.Commodity.ReceiptStatusNotice>();
+    // FAC statements and schedule documents (CRMS-LR-016), and the log of every access to them. Each is its own aggregate
+    // added through its own set, never through a collection, so neither needs the Modified-to-Added flip below.
+    public DbSet<SV.FacStatement> FacStatements => Set<SV.FacStatement>();
+    public DbSet<SV.FacDocumentAccess> FacDocumentAccessLog => Set<SV.FacDocumentAccess>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

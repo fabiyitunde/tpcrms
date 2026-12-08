@@ -77,6 +77,8 @@ public static class FinancialSwitchNames
     public const string CashCollectionAccountRoute = nameof(CashCollectionAccountRoute);
     public const string CashPaymentNotices = nameof(CashPaymentNotices);
     public const string CashHowToPayOnPortal = nameof(CashHowToPayOnPortal);
+    // FAC loan dashboard, schedules and statements (CRMS-LR-016, CRMSQA#20).
+    public const string FacLoanStatementsEnabled = nameof(FacLoanStatementsEnabled);
 
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
@@ -94,6 +96,7 @@ public static class FinancialSwitchNames
         public const string Posting = "Core banking posting";
         public const string Commodity = "Warehouse receipts and commodity valuation";
         public const string CashRepayments = "Cash repayments";
+        public const string FacStatements = "FAC dashboard and statements";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -382,6 +385,17 @@ public static class FinancialSwitchNames
             "is sent as before.",
             StandardDeactivation,
             Groups.CashRepayments),
+
+        new(FacLoanStatementsEnabled, "FAC loan dashboard and statements",
+            "The RH-SHF portal may read a FAC's loan portfolio (totals per currency, never added across currencies), each facility's summary " +
+            "with its balance (shown only while fresher than the bank's freshness limit, otherwise \"not available\", never zero), its schedule " +
+            "and its pending and held items, and may produce loan statements and schedule documents (PDF and Excel) for a period. A statement is " +
+            "issued only when its opening position plus its movements equals its closing position and its closing principal agrees with core " +
+            "banking; otherwise it is withheld with the reason. An opening balance still under certification is never shown as a figure. Staff " +
+            "see the same on the Repayments tab. Every document produced and every download, allowed or refused, is logged. Nothing here " +
+            "changes a figure. Needs Core banking read-back on. Off, the portal's dashboard reads answer not_enabled and the staff panel is hidden.",
+            StandardDeactivation + " Statements already issued keep their record; nothing is deleted.",
+            Groups.FacStatements),
     ];
 
     public static Definition? Find(string name) =>
