@@ -91,8 +91,10 @@ public static class ServicingReconciliationRules
         type is not (ServicingExceptionType.MixedReservationStale or ServicingExceptionType.CashBankCreditNotPosted
             // A late arrival or a later reversal of an item in a certified opening balance (CRMS-LR-015) is about history: the
             // transaction itself is core banking's and is processed once as a new event (DOD-12). Holding new repayments on
-            // it would hold what keeps the loan current.
-            or ServicingExceptionType.HistoricalLateArrival or ServicingExceptionType.HistoricalReversalMismatch);
+            // it would hold what keeps the loan current. A changed snapshot is cured by reconstructing and certifying again,
+            // which the onboarding checks itself; it never holds the loan's other money.
+            or ServicingExceptionType.HistoricalLateArrival or ServicingExceptionType.HistoricalReversalMismatch
+            or ServicingExceptionType.HistoricalSnapshotChanged);
 
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch

@@ -36,6 +36,8 @@ public interface IHistoricalOnboardingRepository
     Task<HistoricalEvidencePack?> GetPackAsync(Guid id, CancellationToken ct = default);
     Task<HistoricalEvidencePack?> GetPackBySourceIdAsync(string source, string packId, CancellationToken ct = default);
     Task AddPackAsync(HistoricalEvidencePack pack, CancellationToken ct = default);
+    /// <summary>The latest pack received for a FAC, season and programme (matched on those ids only).</summary>
+    Task<HistoricalEvidencePack?> GetLatestPackAsync(string facId, string season, string programme, CancellationToken ct = default);
 
     /// <summary>The register's exceptions about one onboarding (subject key HIST:{onboarding id}:...), whatever facility they sit on.</summary>
     Task<IReadOnlyList<ServicingReconciliationException>> GetExceptionsAsync(Guid onboardingId, CancellationToken ct = default);

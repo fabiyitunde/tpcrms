@@ -101,6 +101,11 @@ public class HistoricalOnboardingRepository : IHistoricalOnboardingRepository
     public async Task AddPackAsync(HistoricalEvidencePack pack, CancellationToken ct = default) =>
         await _context.HistoricalEvidencePacks.AddAsync(pack, ct);
 
+    public Task<HistoricalEvidencePack?> GetLatestPackAsync(string facId, string season, string programme, CancellationToken ct = default) =>
+        _context.HistoricalEvidencePacks.Include(p => p.Records).AsSplitQuery()
+            .Where(p => p.FacId == facId.Trim() && p.Season == season.Trim() && p.Programme == programme.Trim())
+            .OrderByDescending(p => p.ReceivedAt).FirstOrDefaultAsync(ct);
+
     public async Task<IReadOnlyList<ServicingReconciliationException>> GetExceptionsAsync(Guid onboardingId, CancellationToken ct = default)
     {
         var prefix = $"HIST:{onboardingId:N}:";
