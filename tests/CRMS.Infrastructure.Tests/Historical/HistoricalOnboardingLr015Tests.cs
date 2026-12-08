@@ -887,6 +887,53 @@ public class HistoricalOnboardingLr015Tests
     }
 
     [Fact]
+    public async Task H_EXC_and_HIST_011_and_HIST_012_interest_and_charges_core_banking_does_not_agree_with_are_held()
+    {
+        var h = await HistoricalHarness.StartAsync(nameof(H_EXC_and_HIST_011_and_HIST_012_interest_and_charges_core_banking_does_not_agree_with_are_held));
+        var loan = h.WetSeasonLoan();
+        h.Sim.AddCharge(loan.Id, new DateOnly(2026, 7, 1), 10_000m);
+        h.Repay(loan.Id, new DateOnly(2026, 7, 2), 400_000m);
+        var schedule = h.Sim.FindLoan(loan.Id)!.Schedule;
+        // Core banking's summary drifts from its own transactions: more interest and fees recorded as paid than they carry.
+        schedule[3].InterestPaid += 50m;
+        schedule[3].FeePaid += 25m;
+        var o = await h.DiscoveredAsync();
+
+        var d = await h.ReconstructedAsync(o.Id);
+
+        Assert.Contains(d.Exceptions, x => x.Type == nameof(ServicingExceptionType.HistoricalInterestMismatch) && x.BlocksCertification);
+        Assert.Contains(d.Exceptions, x => x.Type == nameof(ServicingExceptionType.HistoricalChargeMismatch) && x.BlocksCertification);
+        Assert.False((await h.SubmitAsync(o.Id)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task H_EXC_and_DOD_12_a_counted_repayment_reversed_after_activation_is_found_by_the_nightly_run_held_for_a_person_and_never_holds_the_loan()
+    {
+        var h = await HistoricalHarness.StartAsync(nameof(H_EXC_and_DOD_12_a_counted_repayment_reversed_after_activation_is_found_by_the_nightly_run_held_for_a_person_and_never_holds_the_loan));
+        h.B.On(FinancialSwitchNames.ServicingReadBackEnabled, FinancialSwitchNames.ServicingReconciliationEnabled);
+        var loan = h.WetSeasonLoan();
+        var counted = h.Repay(loan.Id, new DateOnly(2026, 7, 1), 4_000_000m);
+        var (o, activation) = await h.OnboardAsync();
+        h.Sim.Undo(loan.Id, counted.Id);
+
+        await using (var db = h.Ctx())
+        {
+            var job = new ServicingReconciliationJob(new Persistence.Repositories.Servicing.LoanServicingRepository(db),
+                new Persistence.Repositories.Servicing.CreditFacilityRepository(db), h.Sync(db), h.Switches, db,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ServicingReconciliationJob>.Instance,
+                historical: new CheckHistoricalFacilityAfterActivationHandler(h.Repo(db), h.Svc(db), h.B.Cbs(), h.Switches), historicalRepo: h.Repo(db));
+            Assert.NotNull(await job.RunAsync(ServicingReconciliationTrigger.Manual, null, "test"));
+        }
+
+        var held = Assert.Single(await h.ExceptionsAsync(o.Id), x => x.ExceptionType == ServicingExceptionType.HistoricalReversalMismatch);
+        Assert.Equal(ServicingExceptionStatus.Open, held.Status);
+        Assert.Equal(activation.FacilityId, held.FacilityId);
+        Assert.False(ServicingReconciliationRules.HoldsMoney(held.ExceptionType));
+        // The certified history is kept as certified; core banking's balance stands.
+        Assert.Equal(nameof(OpeningBalanceCertificationStatus.Activated), (await h.DetailAsync(o.Id)).Certifications.Single().Status);
+    }
+
+    [Fact]
     public async Task HIST_028_two_activations_racing_on_two_contexts_land_once()
     {
         var h = await HistoricalHarness.StartAsync(nameof(HIST_028_two_activations_racing_on_two_contexts_land_once));

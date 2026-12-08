@@ -25,13 +25,18 @@ public class ServicingReconciliationJob
     private readonly Posting.FinancialPostingOrchestrator? _posting;
     private readonly Booking.FacilityDrawdownExecution? _drawdowns;
     private readonly Booking.ResolveFacilityBookingHandler? _bookings;
+    private readonly Historical.CheckHistoricalFacilityAfterActivationHandler? _historical;
+    private readonly IHistoricalOnboardingRepository? _historicalRepo;
 
     public ServicingReconciliationJob(
         ILoanServicingRepository repo, ICreditFacilityRepository facilities, ILoanServicingSync sync, IFinancialSwitches switches,
         IUnitOfWork uow, ILogger<ServicingReconciliationJob> logger, Posting.GlReconciliationService? gl = null,
         Posting.FinancialPostingOrchestrator? posting = null, Booking.FacilityDrawdownExecution? drawdowns = null,
-        Booking.ResolveFacilityBookingHandler? bookings = null)
+        Booking.ResolveFacilityBookingHandler? bookings = null, Historical.CheckHistoricalFacilityAfterActivationHandler? historical = null,
+        IHistoricalOnboardingRepository? historicalRepo = null)
     {
+        _historical = historical;
+        _historicalRepo = historicalRepo;
         _repo = repo;
         _facilities = facilities;
         _sync = sync;
@@ -107,6 +112,8 @@ public class ServicingReconciliationJob
                 }
                 run.Count(counts);
                 await _uow.SaveChangesAsync(ct);
+                if (await CheckHistoricalOpeningAsync(id, ct))
+                    run = await _repo.GetRunAsync(runId, ct) ?? run;
             }
             await CheckBookedCasesHaveFacilitiesAsync(runId, ct);
             run.Finish(DateTime.UtcNow);
@@ -121,6 +128,36 @@ public class ServicingReconciliationJob
             await _uow.SaveChangesAsync(CancellationToken.None);
         }
         return run;
+    }
+
+    /// <summary>
+    /// CRMS-LR-015 step 9: a historical facility activated with a certified opening balance is checked each night for a late
+    /// arrival (a transaction dated on or before the cutover that reached core banking after the certified watermark) and a
+    /// later reversal of a repayment in the certified opening. Each is held for a person; neither holds the loan. Runs only
+    /// while HistoricalFacilityOnboardingEnabled is on (the check's own switch). True when it touched the database.
+    /// </summary>
+    private async Task<bool> CheckHistoricalOpeningAsync(Guid facilityId, CancellationToken ct)
+    {
+        if (_historical is null || _historicalRepo is null)
+            return false;
+        try
+        {
+            var facility = await _facilities.GetByIdAsync(facilityId, ct);
+            if (facility is not { OpeningBalanceStatus: FacilityOpeningBalanceStatus.Certified, CbsLoanId: { } loanId })
+                return false;
+            if (await _historicalRepo.GetByCbsLoanIdAsync(loanId, ct) is not { Status: HistoricalOnboardingStatus.Activated } o)
+                return false;
+            var checkedAfter = await _historical.Handle(new Historical.CheckHistoricalFacilityAfterActivationCommand(o.Id, Guid.Empty, "Nightly reconciliation"), ct);
+            if (!checkedAfter.IsSuccess)
+                _logger.LogInformation("Servicing reconciliation: historical facility {Reference} not checked: {Error}", facility.FacilityReference, checkedAfter.Error);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Servicing reconciliation: historical check of facility {FacilityId} failed", facilityId);
+            _uow.DiscardChanges();
+            return true;
+        }
     }
 
     /// <summary>
