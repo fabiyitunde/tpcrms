@@ -97,7 +97,8 @@ internal sealed class CorrectionHarness
 
     public FinancialExceptionService Register(CRMSDbContext db) =>
         new(new FinancialCorrectionRepository(db), new LoanServicingRepository(db), new CreditFacilityRepository(db), new FinancialPostingRepository(db),
-            Approvals.RoleRepo(), Switches, Approvals.Storage, Approvals.Policy(db), Clock);
+            Approvals.RoleRepo(), Switches, Approvals.Storage, Approvals.Policy(db), Clock,
+            new Domain.Services.AuditService(new Persistence.Repositories.AuditLogRepository(db), new Persistence.Repositories.DataAccessLogRepository(db), db));
 
     public CorrectionQueries Queries(CRMSDbContext db, IFineractDirectService? cbs = null)
     {

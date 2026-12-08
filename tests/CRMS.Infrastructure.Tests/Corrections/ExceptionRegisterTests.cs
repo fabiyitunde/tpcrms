@@ -278,4 +278,49 @@ public class ExceptionRegisterTests
         Assert.False(r.IsSuccess);
         Assert.Contains("switched off", r.Error);
     }
+
+    [Fact]
+    public async Task XEVID_only_listed_file_kinds_are_kept_each_under_its_own_type_and_every_download_is_logged()
+    {
+        var h = await CorrectionHarness.StartAsync();
+        var x = (await RaiseDuplicateAsync(h)).Exception;
+
+        await using (var db = h.Ctx())
+        {
+            // A page or script is never kept, whatever type the uploader claims for it.
+            var html = await h.Register(db).AddEvidenceAsync(x.Id, new ExceptionEvidenceFile("advice.html", "application/pdf",
+                System.Text.Encoding.UTF8.GetBytes("<script>alert(1)</script>")), Fc, "Funmi");
+            Assert.False(html.IsSuccess);
+            Assert.Equal(ExceptionEvidenceTypes.Refused, html.Error);
+        }
+        FinancialExceptionEvidenceDto pdf;
+        await using (var db = h.Ctx())
+        {
+            // A PDF said to be HTML is stored as the PDF it is named.
+            var r = await h.Register(db).AddEvidenceAsync(x.Id, new ExceptionEvidenceFile("advice.pdf", "text/html",
+                System.Text.Encoding.UTF8.GetBytes("%PDF-1.4 bank advice")), Fc, "Funmi");
+            Assert.True(r.IsSuccess, r.Error);
+            pdf = r.Data!;
+        }
+        Assert.Equal("application/pdf", pdf.ContentType);
+
+        await using (var db = h.Ctx())
+        {
+            var download = await h.Register(db).EvidenceFileAsync(pdf.Id, Fc);
+            Assert.True(download.IsSuccess, download.Error);
+            Assert.Equal("application/pdf", download.Data!.ContentType);
+        }
+        await using (var db = h.Ctx())
+        {
+            var log = Assert.Single(await db.DataAccessLogs.AsNoTracking().Where(l => l.EntityId == pdf.Id).ToListAsync());
+            Assert.Equal(Fc, log.UserId);
+            Assert.Equal(DataAccessType.Download, log.AccessType);
+            Assert.Equal("advice.pdf", log.EntityReference);
+        }
+
+        // A type not on the list (a row stored before the list existed) is served as plain bytes.
+        Assert.Equal(ExceptionEvidenceTypes.OctetStream, ExceptionEvidenceTypes.Safe("text/html"));
+        Assert.Equal(ExceptionEvidenceTypes.OctetStream, ExceptionEvidenceTypes.Safe(null));
+        Assert.Equal("image/png", ExceptionEvidenceTypes.Safe("IMAGE/PNG; charset=binary"));
+    }
 }

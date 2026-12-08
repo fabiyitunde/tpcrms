@@ -115,7 +115,7 @@ else
             @if (x.Stage != nameof(FinancialExceptionStage.Closed))
             {
                 <label class="xd-upload">Keep a file with it (fingerprinted, never removed)
-                    <InputFile OnChange="UploadAsync" disabled="@busy" />
+                    <InputFile OnChange="UploadAsync" disabled="@busy" accept=".pdf,.png,.jpg,.jpeg,.csv,.xlsx,.docx,.txt" />
                 </label>
             }
         </div>

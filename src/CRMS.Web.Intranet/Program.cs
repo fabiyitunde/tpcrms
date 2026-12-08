@@ -291,7 +291,8 @@ app.MapGet("/api/approval-evidence/{id:guid}/u/{userId:guid}", async (Guid id, G
 }).DisableAntiforgery();
 
 // Exception register evidence (CRMS-LR-014 XEVID). The link is signed for one file and one user by the exception's page; the
-// service checks again that the user may see the register, and that the stored bytes still match the fingerprint taken on upload.
+// service checks again that the user may see the register, and that the stored bytes still match the fingerprint taken on upload,
+// and logs the download. Always an attachment, under a type on the evidence list only, never sniffed into something else.
 app.MapGet("/api/exception-evidence/{id:guid}/u/{userId:guid}", async (Guid id, Guid userId, HttpContext httpContext,
     CRMS.Web.Intranet.Services.DocumentLinks links, CRMS.Application.Corrections.FinancialExceptionService register) =>
 {
@@ -301,8 +302,9 @@ app.MapGet("/api/exception-evidence/{id:guid}/u/{userId:guid}", async (Guid id, 
     var result = await register.EvidenceFileAsync(id, userId);
     if (!result.IsSuccess || result.Data is null)
         return Results.Text(result.Error ?? "Not found.", statusCode: StatusCodes.Status404NotFound);
-    httpContext.Response.Headers.ContentDisposition = $"inline; filename=\"{result.Data.FileName.Replace("\"", "")}\"";
-    return Results.File(result.Data.Content, result.Data.ContentType);
+    httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+    return Results.File(result.Data.Content, CRMS.Application.Corrections.ExceptionEvidenceTypes.Safe(result.Data.ContentType),
+        result.Data.FileName.Replace("\"", ""));
 }).DisableAntiforgery();
 
 // FAC loan statements and schedule documents (CRMS-LR-016), PDF or Excel. The Repayments tab signs the link for one

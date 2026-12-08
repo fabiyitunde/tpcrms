@@ -94,11 +94,15 @@ public class FinancialExceptionService
     private readonly IFileStorageService _storage;
     private readonly IServicingPolicy _policy;
     private readonly TimeProvider _clock;
+    private readonly Domain.Services.AuditService? _audit;
+    private readonly IUserNameResolver? _names;
 
     public FinancialExceptionService(IFinancialCorrectionRepository repo, ILoanServicingRepository servicing, ICreditFacilityRepository facilities,
         IFinancialPostingRepository postings, IRoleRepository roles, IFinancialSwitches switches, IFileStorageService storage, IServicingPolicy policy,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null, Domain.Services.AuditService? audit = null, IUserNameResolver? names = null)
     {
+        _audit = audit;
+        _names = names;
         _repo = repo;
         _servicing = servicing;
         _facilities = facilities;
@@ -219,12 +223,14 @@ public class FinancialExceptionService
         var roles = await RolesOf(userId, ct);
         var hash = FinancialExceptionEvidence.HashOf(file.Content);
         var safe = Path.GetFileName(string.IsNullOrWhiteSpace(file.FileName) ? "evidence" : file.FileName);
+        // Only the kinds of file evidence comes as are kept, and each is stored under its own type, never the uploader's word for it.
+        if (ExceptionEvidenceTypes.ForFile(safe) is not { } contentType)
+            return ApplicationResult<FinancialExceptionEvidenceDto>.Failure(ExceptionEvidenceTypes.Refused);
         // Checked before storing, so a refused file is never written.
         if (!FinancialExceptionRoles.CanAddEvidence(roles) && userId != x.AssignedToUserId)
             return ApplicationResult<FinancialExceptionEvidenceDto>.Failure(FinancialExceptionRoles.EvidenceRefused);
-        var path = await _storage.UploadAsync(EvidenceContainer, $"{x.Id:N}/{Guid.NewGuid():N}-{safe}", file.Content,
-            string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, ct);
-        var added = x.AddEvidence(file.EvidenceType ?? "Supporting document", safe, file.ContentType, file.Content.LongLength, path, hash, file.Note,
+        var path = await _storage.UploadAsync(EvidenceContainer, $"{x.Id:N}/{Guid.NewGuid():N}-{safe}", file.Content, contentType, ct);
+        var added = x.AddEvidence(file.EvidenceType ?? "Supporting document", safe, contentType, file.Content.LongLength, path, hash, file.Note,
             userId, userName, roles, Now);
         if (added.IsFailure) return ApplicationResult<FinancialExceptionEvidenceDto>.Failure(added.Error);
         if (!await _repo.TrySaveAsync(ct))
@@ -242,7 +248,26 @@ public class FinancialExceptionService
         if (FinancialExceptionEvidence.HashOf(bytes) != e.ContentHash)
             return ApplicationResult<ExceptionEvidenceDownload>.Failure(
                 "The stored file no longer matches the one uploaded (its fingerprint has changed). It is not shown; report this to Internal Control.");
-        return ApplicationResult<ExceptionEvidenceDownload>.Success(new(bytes, e.FileName, e.ContentType));
+        await LogAccessAsync(e, userId, ct);
+        // Served only under a type on the list; anything else (a row stored before the list) goes out as plain bytes.
+        return ApplicationResult<ExceptionEvidenceDownload>.Success(new(bytes, e.FileName, ExceptionEvidenceTypes.Safe(e.ContentType)));
+    }
+
+    /// <summary>Who downloaded which evidence file, when (as the FAC document and portfolio export downloads are logged). A failed
+    /// log line never blocks the download: the person was already allowed it.</summary>
+    private async Task LogAccessAsync(FinancialExceptionEvidence e, Guid userId, CancellationToken ct)
+    {
+        if (_audit is null) return;
+        try
+        {
+            var userName = _names is null ? userId.ToString() : await _names.ResolveAsync(userId, ct);
+            await _audit.LogDataAccessAsync(userId, userName, string.Empty, SensitiveDataType.FinancialStatement, nameof(FinancialExceptionEvidence), e.Id,
+                DataAccessType.Download, entityReference: e.FileName, accessReason: $"Exception register evidence {e.ContentHash[..12]} downloaded", ct: ct);
+        }
+        catch
+        {
+            // Swallowed by design: see the summary.
+        }
     }
 
     private async Task<ApplicationResult<FinancialExceptionDto>> ApplyAsync(Guid id, Guid userId,
@@ -329,4 +354,41 @@ public class FinancialExceptionService
 
     private static FinancialExceptionEvidenceDto EvidenceDto(FinancialExceptionEvidence e) =>
         new(e.Id, e.EvidenceType, e.FileName, e.ContentType, e.SizeBytes, e.ContentHash, e.Note, e.UploadedBy, e.UploadedAt);
+}
+
+/// <summary>
+/// The kinds of file kept as exception evidence (XEVID), by extension, each with the one content type it is stored and served
+/// under. The uploader's own content type is never trusted: a file is accepted only by its extension, and served only under a
+/// type on this list (anything else goes out as application/octet-stream, always as an attachment).
+/// </summary>
+public static class ExceptionEvidenceTypes
+{
+    public const string OctetStream = "application/octet-stream";
+
+    private static readonly Dictionary<string, string> ByExtension = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".pdf"] = "application/pdf",
+        [".png"] = "image/png",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".csv"] = "text/csv",
+        [".xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        [".docx"] = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        [".txt"] = "text/plain",
+    };
+
+    private static readonly HashSet<string> Allowed = new(ByExtension.Values, StringComparer.OrdinalIgnoreCase);
+
+    public const string Refused = "Evidence is kept only as a PDF, PNG, JPEG, CSV, XLSX, DOCX or TXT file.";
+
+    /// <summary>The type a file is stored under, from its extension; null when its kind is not kept.</summary>
+    public static string? ForFile(string? fileName) =>
+        ByExtension.GetValueOrDefault(Path.GetExtension(fileName ?? string.Empty));
+
+    /// <summary>The type a stored file is served under: its own when on the list, otherwise plain bytes.</summary>
+    public static string Safe(string? contentType)
+    {
+        var type = contentType?.Split(';')[0].Trim();
+        return type is not null && Allowed.TryGetValue(type, out var known) ? known : OctetStream;
+    }
 }
