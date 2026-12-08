@@ -1098,6 +1098,26 @@ public class GrainOffsetService
         (await _repo.GetLedgerAsync(a.EconomicQuantityKey, ct))?.MoveToHeld(GmpSettlementRoute.DebtOffset, a.AppliedQuantityMt, Now);
     }
 
+    /// <summary>
+    /// A reversal raised through the correction workflow (CRMS-LR-014 TYPE-GRAIN, REV-013) undid the posting of an offset that may
+    /// already be reconciled, which the worker no longer follows: the allocation is marked reversed and its tonnes held, exactly as
+    /// for a portal-asked reversal. Nothing is released for reallocation or cash settlement (REV-011). True when it moved.
+    /// </summary>
+    public async Task<bool> FollowCorrectionReversalAsync(Guid postingInstructionId, CancellationToken ct = default)
+    {
+        var original = await _postings.GetAsync(postingInstructionId, ct);
+        if (original is not { Status: PostingStatus.Reversed }) return false;
+        var listed = (await _repo.GetForFacilityAsync(original.FacilityId, ct)).FirstOrDefault(x => x.PostingInstructionId == postingInstructionId);
+        if (listed is null || listed.Status == GrainAllocationStatus.Reversed) return false;
+        var a = await _repo.GetAsync(listed.Id, ct);
+        if (a is null) return false;
+        if (a.Status is GrainAllocationStatus.Posting or GrainAllocationStatus.PostingUnknown or GrainAllocationStatus.Posted)
+            await FollowPostingAsync(a, ct);
+        else
+            await MarkReversedAsync(a, ct);
+        return await _repo.TrySaveAsync(ct) && a.Status == GrainAllocationStatus.Reversed;
+    }
+
     private async Task MarkReversedAsync(GrainAllocation a, CancellationToken ct)
     {
         if (a.Status == GrainAllocationStatus.Reversed) return;

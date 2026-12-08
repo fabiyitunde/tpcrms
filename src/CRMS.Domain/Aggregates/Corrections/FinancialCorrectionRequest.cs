@@ -197,6 +197,11 @@ public class FinancialCorrectionRequest : AggregateRoot
                     return Result.Failure<FinancialCorrectionRequest>("An interest or charge correction's amount is more than zero.");
                 if (d.ReplacementAmount is not null)
                     return Result.Failure<FinancialCorrectionRequest>("Only a partial reversal leaves an amount in place.");
+                if (d.RequestedAmount > d.OriginalAmount)
+                    return Result.Failure<FinancialCorrectionRequest>($"A correction of {d.RequestedAmount:N2} is more than the {d.OriginalAmount:N2} it corrects.");
+                // One correction per interest posting or charge: its compensation is never applied twice.
+                slot = $"ADJ:{d.Kind}:{d.FacilityId:N}:{d.OriginalReference.Trim()}";
+                if (slot.Length > 80) slot = slot[..80];
                 break;
             case CorrectionKind.AdministrativeCorrection:
                 if (d.RequestedAmount != 0)

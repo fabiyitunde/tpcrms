@@ -449,6 +449,63 @@ public class CollectionRouteService
         return ApplicationResult<CashLineDto>.Success(CashLineDto.From(line, posting.Status));
     }
 
+    /// <summary>
+    /// The CRMS-LR-014 reversal of what a returned credit still stands for on a loan (the Wave C gap in CS-REV): a suspense
+    /// allocation or a mixed repayment's cash component that core banking confirmed before the bank took the money back, reported
+    /// as CashReversalMismatch. Each standing posting is reversed through the general correction workflow (a Reversal approval
+    /// through all four stages by default, then FT-007 through the orchestrator), naming the receipt's reversal difference as what
+    /// it settles, so that difference never holds its own cure. Never automatic; nothing is reversed by the return itself.
+    /// </summary>
+    public async Task<ApplicationResult<IReadOnlyList<Corrections.CorrectionDto>>> RequestReturnedCreditReversalAsync(Guid lineId, Guid? instructionId,
+        string note, IReadOnlyList<Corrections.CorrectionEvidenceFile> evidence, Guid userId, string userName,
+        Corrections.FinancialCorrectionService corrections, CancellationToken ct = default)
+    {
+        static ApplicationResult<IReadOnlyList<Corrections.CorrectionDto>> No(string why) => ApplicationResult<IReadOnlyList<Corrections.CorrectionDto>>.Failure(why);
+        if (!await MayAsync(userId, CashPermissions.Request, ct))
+            return No("Only Financial Control, GM Finance or a disbursement officer can ask for a reversal.");
+        if (!await RouteOnAsync(ct)) return No(RouteOff);
+        if (string.IsNullOrWhiteSpace(note)) return No("Say why; the note goes with the request.");
+        var line = await _cash.GetLineAsync(lineId, ct);
+        if (line is null) return No("There is no receipt with that id.");
+        if (line.Status != CashLineStatus.Returned)
+            return No($"Receipt {line.LineReference} is {line.Status}; this is for a credit the bank took back after it reached a loan.");
+        if (line.ReversalApprovalRequestId is not null)
+            return No($"Receipt {line.LineReference}'s own posting already has a reversal under way; it is followed there.");
+
+        // What the credit still stands for in core banking: its own posting, the posting carrying its reservation, its suspense allocations.
+        var ids = new List<Guid>();
+        if (line.PostingInstructionId is { } own) ids.Add(own);
+        if (line.ReservationId is { } rid && (await _reservationRepo.GetReservationAsync(rid, ct))?.PostingInstructionId is { } carried) ids.Add(carried);
+        foreach (var item in await _cash.GetSuspenseOfLineAsync(line.Id, ct))
+            for (var n = 1; n <= item.AllocationCount; n++)
+                if (await _postings.FindBySourceAsync(PostingSourceSystem.Crms, CashSuspenseItem.SourceIdOf(item.Id, n), FinancialTransactionType.CashRepayment, ct) is { } i)
+                    ids.Add(i.Id);
+        var standing = new List<FinancialPostingInstruction>();
+        foreach (var id in ids.Distinct())
+            if (await _postings.GetAsync(id, ct) is { Status: PostingStatus.Confirmed } i && (instructionId is null || i.Id == instructionId))
+                standing.Add(i);
+        if (standing.Count == 0)
+            return No($"Nothing raised from receipt {line.LineReference} stands confirmed in core banking; there is nothing to reverse.");
+
+        var raised = new List<Corrections.CorrectionDto>();
+        foreach (var i in standing)
+        {
+            var mismatch = (await _servicing.GetExceptionsAsync(i.FacilityId, ct)).FirstOrDefault(x => x.Status == ServicingExceptionStatus.Open
+                && x.SubjectKey == CashReconciliationService.KeyOf(line.Id) + ServicingExceptionType.CashReversalMismatch);
+            var r = await corrections.RequestReversalAsync(new Corrections.RequestReversalCommand(i.FacilityId, i.Id, null, i.Amount,
+                Domain.Aggregates.Corrections.CorrectionReasonCode.BankReturn,
+                $"The bank took back receipt {line.LineReference} of {line.ValueDate:dd MMM yyyy} after posting {i.Reference} was confirmed. {note.Trim()}",
+                evidence, userId, userName, $"CASH-RET:{line.Id:N}:{i.Id:N}", SubjectExceptionId: mismatch?.Id, SourceKind: "CashReturn",
+                SourceReference: line.LineReference, CorrelationId: line.CorrelationId), ct);
+            if (!r.IsSuccess) return No($"Posting {i.Reference}: {r.Error}");
+            raised.Add(r.Data!);
+            await Audit("StatementLine", line.Id, "CorrectionRequested", null, $"Reversal {r.Data!.Reference} of posting {i.Reference}: {note.Trim()}", userId,
+                userName, line.CorrelationId, ct);
+        }
+        await _cash.TrySaveAsync(ct);
+        return ApplicationResult<IReadOnlyList<Corrections.CorrectionDto>>.Success(raised);
+    }
+
     // ── Two people before a loan (CT-09) ─────────────────────────────────────────────────────
 
     /// <summary>

@@ -61,7 +61,13 @@ public static class ServicingReconciliationRules
         // The warehouse receipt and valuation checks (CRMS-LR-008) are about grain, not the loan read back.
         && !IsCommodityCheck(type)
         // The cash checks (CRMS-LR-010) are the collection-account reconciliation's: they clear only when it finds the receipt right.
-        && !IsCashCheck(type);
+        && !IsCashCheck(type)
+        // The correction register's own exceptions (CRMS-LR-014: a suspected duplicate, one a person raised) are never re-detected by the
+        // read-back: they close only through the register's two-person resolution with evidence.
+        && !IsCorrectionCheck(type);
+
+    public static bool IsCorrectionCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Correction", StringComparison.Ordinal);
 
     public static bool IsCashCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Cash", StringComparison.Ordinal);
