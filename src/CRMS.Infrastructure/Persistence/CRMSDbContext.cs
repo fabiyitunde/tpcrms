@@ -26,11 +26,16 @@ using WF = CRMS.Domain.Aggregates.Workflow;
 
 namespace CRMS.Infrastructure.Persistence;
 
-public class CRMSDbContext : DbContext, IUnitOfWork
+public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
     public CRMSDbContext(DbContextOptions<CRMSDbContext> options) : base(options)
     {
     }
+
+    // The ASP.NET data-protection key ring both hosts share, so links they sign (documents, portal downloads) and their
+    // antiforgery tokens survive a restart or deploy. See DependencyInjection.AddCrmsDataProtection.
+    public DbSet<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey> DataProtectionKeys =>
+        Set<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>();
 
     // ProductCatalog
     public DbSet<LoanProduct> LoanProducts => Set<LoanProduct>();

@@ -21,6 +21,8 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 
 // Add Infrastructure (Database, Repositories, Services)
 builder.Services.AddInfrastructure(connectionString, builder.Configuration);
+// One key ring in the database, shared with the API host: signed document links survive restarts and deploys.
+builder.Services.AddCrmsDataProtection();
 
 // Add HTTP Context accessor for audit context
 builder.Services.AddHttpContextAccessor();

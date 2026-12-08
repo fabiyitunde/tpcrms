@@ -110,7 +110,7 @@ builder.Services.AddSingleton<CRMS.API.CustomerCheck.CustomerCheckRateLimiter>()
 // replay window. In memory, single instances; both are used only while their switches are on.
 builder.Services.AddSingleton<CRMS.API.PortalInbound.PortalInboundRateLimiter>();
 // Signed download addresses for the FAC statements and schedules the portal fetches (CRMS-LR-016 §10).
-builder.Services.AddDataProtection();
+builder.Services.AddCrmsDataProtection();
 builder.Services.AddSingleton<CRMS.API.PortalInbound.PortalDocumentLinks>();
 builder.Services.AddSingleton<CRMS.Infrastructure.ExternalServices.Rhshf.IPortalNonceStore, CRMS.Infrastructure.ExternalServices.Rhshf.InMemoryPortalNonceStore>();
 builder.Services.AddHostedService<CRMS.Infrastructure.BackgroundServices.CustomerCheckJobWorker>();

@@ -42,6 +42,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Polly;
 using Polly.Extensions.Http;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -49,6 +50,22 @@ namespace CRMS.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>The application name both hosts share for data protection, so one key ring serves them both.</summary>
+    public const string DataProtectionApplicationName = "CRMS";
+
+    /// <summary>
+    /// ASP.NET data protection with its key ring kept in the database (the DataProtectionKeys table), not in the container's file
+    /// system. Without it every restart or deploy made a new key and every signed link already sent (a FAC document link, a
+    /// portal download address, an evidence link) stopped working. Both hosts call this, under the same application name.
+    /// </summary>
+    public static IServiceCollection AddCrmsDataProtection(this IServiceCollection services)
+    {
+        services.AddDataProtection()
+            .PersistKeysToDbContext<CRMSDbContext>()
+            .SetApplicationName(DataProtectionApplicationName);
+        return services;
+    }
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString, IConfiguration configuration)
     {
         var serverVersion = ServerVersion.AutoDetect(connectionString);
