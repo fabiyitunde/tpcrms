@@ -1707,7 +1707,7 @@ SELECT PortalRequestId, COUNT(*) FROM FacStatements WHERE PortalRequestId IS NOT
 SELECT Action, Outcome, Format, ActorId, StatementReference, Reason, At FROM FacDocumentAccessLog ORDER BY At DESC LIMIT 20;
 ```
 
-## AB. Wave D on TEST: the migration, the switches and settings, the approval rules and the roles (CRMS-LR-020 SW-5, SW-6, SW-9; LR-014 XLIFE; LR-015 H-TBL, H1; LR-016 D16-1; LR-017 P-TBL, P-ROLES)
+## AB. Wave D on TEST: the migration, the switches and settings, the approval rules and the roles, the back-fills and the key ring (CRMS-LR-020 SW-5, SW-6, SW-9; LR-014 XLIFE, XEVID; LR-015 H-TBL, H1, HIST-001; LR-016 D16-1, EXPORT; LR-017 P-TBL, P-ROLES)
 
 Run this first after the deploy that carries `LoanRepaymentWaveD1`. Every Wave D behaviour is behind a switch registered
 off, so with nothing turned on the pages should behave exactly as before.
@@ -1730,12 +1730,51 @@ off, so with nothing turned on the pages should behave exactly as before.
 6. The menu shows **Reversals and cancellations** and **Exception register** to posting
    roles, and the **Portfolio** section to its roles; with `FacLoanStatementsEnabled` off, the Repayments tab of an RH-SHF
    loan shows no FAC dashboard card.
+7. With `FinancialReversalEnabled` on for RH-SHF (step 2), open an exception in the **Exception register**, add a PDF as
+   evidence, then try an `.html` file (expected: refused, "Evidence is kept only as a PDF, PNG, JPEG, CSV, XLSX, DOCX or
+   TXT file."). Click the PDF's link: the browser downloads it rather than showing it in the tab, and the response
+   headers (browser developer tools, Network) carry `Content-Disposition: attachment` and `X-Content-Type-Options:
+   nosniff`. The SQL below finds the access log row (LR-014 XEVID).
+8. Signed links survive a restart (the key ring is in the database now). Open a loan's Repayments tab and copy a document
+   link (or note a FAC document address the portal fetched); restart both containers (`docker compose restart`) and open
+   the same link again within its 4 hours: it opens, not "link expired or invalid". `DataProtectionKeys` holds at least
+   one row afterwards (SQL below).
+
+**Before the deploy** (to prove the two back-fills in `LoanRepaymentWaveD1`), note these two counts:
+
+```sql
+-- Facilities linked to an existing core banking loan through the Wave B link. The column does not exist yet, so this
+-- counts every linked facility; after the deploy the same facilities must read UnderCertification.
+SELECT COUNT(DISTINCT f.Id) FROM CreditFacilities f
+JOIN FacilityBookingAttempts a ON a.CreditFacilityId = f.Id AND a.Outcome = 'Linked';
+
+-- Exceptions already resolved by two people or cleared by a read.
+SELECT COUNT(*) FROM ServicingReconciliationExceptions WHERE Status IN ('Resolved','Cleared');
+```
 
 ```sql
 -- The migration ran (look for "Applying migration '20261208151228_LoanRepaymentWaveD1'" in the API log too).
 SELECT MigrationId FROM __EFMigrationsHistory WHERE MigrationId LIKE '%LoanRepaymentWaveD1';
 
--- The 24 new tables exist.
+-- Back-fill 1 (LR-015, CRMSQA#19): every Linked facility is under certification; nothing else got a status.
+SELECT f.OpeningBalanceStatus, COUNT(DISTINCT f.Id) FROM CreditFacilities f
+JOIN FacilityBookingAttempts a ON a.CreditFacilityId = f.Id AND a.Outcome = 'Linked'
+GROUP BY f.OpeningBalanceStatus;                                       -- one row: 'UnderCertification', the count noted before
+SELECT COUNT(*) FROM CreditFacilities f WHERE f.OpeningBalanceStatus IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM FacilityBookingAttempts a WHERE a.CreditFacilityId = f.Id AND a.Outcome = 'Linked');   -- 0 at first
+
+-- Back-fill 2 (LR-014 XLIFE): no resolved or cleared exception is left at the Open stage.
+SELECT COUNT(*) FROM ServicingReconciliationExceptions WHERE Stage = 'Open' AND Status IN ('Resolved','Cleared');   -- 0
+SELECT COUNT(*) FROM ServicingReconciliationExceptions WHERE Stage = 'Resolved';   -- the count noted before (at first)
+
+-- The data-protection key ring (both hosts share it; one row or more once either host has signed anything).
+SELECT Id, FriendlyName FROM DataProtectionKeys;
+
+-- Exception evidence downloads are logged (after step 7).
+SELECT UserName, EntityReference, AccessType, AccessedAt FROM DataAccessLogs
+WHERE EntityType = 'FinancialExceptionEvidence' ORDER BY AccessedAt DESC LIMIT 5;
+
+-- The 25 new tables exist (24 for Wave D, and DataProtectionKeys).
 SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (
   'FinancialCorrectionRequests','FinancialCorrectionAudits','FinancialExceptionEvidence',
   'HistoricalFacilityOnboardings','HistoricalOnboardingAudits','HistoricalFinancialSnapshots','HistoricalSourceAttributions',
@@ -1743,12 +1782,13 @@ SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
   'FacStatements','FacDocumentAccessLog',
   'PortfolioReportingSnapshots','PortfolioSnapshotTotals','PortfolioSnapshotChecks','FacilityRiskSnapshots',
   'PortfolioRecoverySnapshots','RecoveryCases','RecoveryCaseActions','PortfolioReportingAudits','PortfolioFacilityAttributes',
-  'PortfolioExports','PortfolioAccessGrants') ORDER BY TABLE_NAME;            -- 24 rows
+  'PortfolioExports','PortfolioAccessGrants','DataProtectionKeys') ORDER BY TABLE_NAME;            -- 25 rows
 
--- Existing register rows read as open; no new column holds a value on an old row.
-SELECT Stage, COUNT(*) FROM ServicingReconciliationExceptions GROUP BY Stage;                    -- 'Open' only, at first
-SELECT COUNT(*) FROM CreditFacilities WHERE OpeningBalanceStatus IS NOT NULL;                   -- 0 at first
+-- Existing register rows read as open unless already resolved or cleared (back-fill 2 above); no other new column holds a
+-- value on an old row.
+SELECT Stage, COUNT(*) FROM ServicingReconciliationExceptions GROUP BY Stage;     -- 'Open' and 'Resolved' only, at first
 SELECT COUNT(*) FROM FinancialPostingInstructions WHERE ReversalSlot IS NOT NULL;               -- 0 at first
+SELECT COUNT(*) FROM FinancialPostingInstructions WHERE StandingAmount IS NOT NULL;             -- 0 at first
 
 -- Switches registered and off.
 SELECT Name, IsOn, ProgrammeScope, ProductScope, PendingIsOn FROM FinancialSwitches
@@ -1765,7 +1805,7 @@ ORDER BY p.`Key`, p.Version;
 SELECT Name FROM Roles WHERE Name IN ('ProgrammeManager','RecoveryOfficer');
 ```
 
-Expected: one migration row; 24 tables; the switches `IsOn = 0`; one version per key with the defaults above (no
+Expected: one migration row; both back-fills as noted; 25 tables; the switches `IsOn = 0`; one version per key with the defaults above (no
 `HistoricalCutoverDate` row until it is set); both roles. If a table or column name differs, read it with `SHOW COLUMNS`.
 Two to three minutes after start-up the API log has no "Correction worker pass failed" or "Portfolio reporting pass failed"
 line (the two new background services; each logs only when it does something or fails).
