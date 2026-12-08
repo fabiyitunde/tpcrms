@@ -1,0 +1,85 @@
+@page "/portfolio/concentration"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Concentration - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Borrower concentration</h1>
+        <p class="page-subtitle">The largest exposures by outstanding principal and their share of the portfolio in their own currency. Borrowers are grouped
+            by their legal borrower id only: two borrowers with the same name are never merged.</p>
+    </div>
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="card mb-4"><div class="card-body">
+        <table class="table">
+            <thead><tr><th>Currency</th><th class="text-right">Portfolio outstanding</th><th class="text-right">Top 10 borrowers</th><th class="text-right">Top 20 borrowers</th></tr></thead>
+            <tbody>
+                @foreach (var s in data.TopShares)
+                {
+                    <tr><td>@s.Currency</td><td class="text-right">@PortfolioPages.Money(s.PortfolioOutstanding)</td><td class="text-right">@PortfolioPages.Pct(s.Top10Share)</td>
+                        <td class="text-right">@PortfolioPages.Pct(s.Top20Share)</td></tr>
+                }
+            </tbody>
+        </table>
+    </div></div>
+    @foreach (var (title, rows) in new[] { ("Largest borrowers", data.Borrowers), ("Largest facilities", data.Facilities) })
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title">@title</h3></div>
+            <div class="card-body">
+                <table class="table">
+                    <thead><tr><th>#</th><th>Name</th><th>Borrower id</th><th>Programme</th><th>Currency</th><th class="text-right">Facilities</th>
+                        <th class="text-right">Outstanding</th><th class="text-right">Obligation</th><th class="text-right">Share</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in rows)
+                        {
+                            <tr><td>@r.Rank</td><td>@r.Name</td><td>@r.BorrowerId</td><td>@r.Programme</td><td>@r.Currency</td><td class="text-right">@r.Facilities</td>
+                                <td class="text-right">@PortfolioPages.Money(r.OutstandingPrincipal)</td><td class="text-right">@PortfolioPages.Money(r.TotalObligation)</td>
+                                <td class="text-right">@PortfolioPages.Pct(r.SharePercent)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private PortfolioConcentrationDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioConcentrationAsync(filter, 20);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

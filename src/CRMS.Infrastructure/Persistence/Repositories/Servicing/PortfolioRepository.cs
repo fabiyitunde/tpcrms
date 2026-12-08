@@ -258,6 +258,7 @@ public class PortfolioRepository : IPortfolioRepository
         if (!string.IsNullOrWhiteSpace(f.Lga)) q = q.Where(r => r.Lga == f.Lga);
         if (!string.IsNullOrWhiteSpace(f.Region)) q = q.Where(r => r.Region == f.Region);
         if (f.BranchId is { } b) q = q.Where(r => r.BranchId == b);
+        if (!string.IsNullOrWhiteSpace(f.BranchName)) q = q.Where(r => r.BranchName == f.BranchName);
         if (!string.IsNullOrWhiteSpace(f.Season)) q = q.Where(r => r.Season == f.Season);
         if (!string.IsNullOrWhiteSpace(f.Currency)) q = q.Where(r => r.Currency == f.Currency);
         if (!string.IsNullOrWhiteSpace(f.ArrearsBucket)) q = q.Where(r => r.ArrearsBucket == f.ArrearsBucket);
@@ -306,6 +307,7 @@ public class PortfolioRepository : IPortfolioRepository
     {
         var q = _db.PortfolioRecoverySnapshots.AsNoTracking().Where(r => r.PortfolioSnapshotId == snapshotId);
         if (f.AllowedProgrammes is { } allowed) q = q.Where(r => allowed.Contains(r.Programme));
+        if (!string.IsNullOrWhiteSpace(f.BranchName)) q = q.Where(r => r.BranchName == f.BranchName);
         if (!string.IsNullOrWhiteSpace(f.Programme)) q = q.Where(r => r.Programme == f.Programme);
         if (!string.IsNullOrWhiteSpace(f.ProductCode)) q = q.Where(r => r.ProductCode == f.ProductCode);
         if (!string.IsNullOrWhiteSpace(f.State)) q = q.Where(r => r.State == f.State);

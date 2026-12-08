@@ -1,0 +1,114 @@
+@page "/portfolio/ageing"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Arrears ageing - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Arrears ageing</h1>
+        <p class="page-subtitle">Days past due from core banking's schedule, after the bank's grace and due-date settings: an instalment inside its grace
+            is due, not overdue. PARn is the whole outstanding principal of loans more than n days late, over the eligible portfolio's.</p>
+    </div>
+    <PortfolioExportButtons Kind="PortfolioExportKind.Arrears" Filter="filter" />
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Portfolio at risk</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Currency</th>@foreach (var t in data.Par.SelectMany(p => p.Par).Select(p => p.Label).Distinct()) { <th class="text-right">@t</th> }
+                    <th class="text-right">Eligible principal</th></tr></thead>
+                <tbody>
+                    @foreach (var c in data.Par)
+                    {
+                        <tr><td>@c.Currency</td>
+                            @foreach (var p in c.Par) { <td class="text-right" title="@PortfolioPages.Money(p.Numerator) of @PortfolioPages.Money(p.Denominator)">@PortfolioPages.Pct(p.Ratio)</td> }
+                            <td class="text-right">@PortfolioPages.Money(c.Par.FirstOrDefault()?.Denominator)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Days-past-due bands</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Band</th><th>Currency</th><th class="text-right">Facilities</th><th class="text-right">Outstanding principal</th>
+                    <th class="text-right">Overdue</th><th class="text-right">Total obligation</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var b in data.Bands)
+                    {
+                        <tr><td>@b.Label</td><td>@b.Currency</td><td class="text-right">@b.Facilities</td><td class="text-right">@PortfolioPages.Money(b.OutstandingPrincipal)</td>
+                            <td class="text-right">@PortfolioPages.Money(b.AmountOverdue)</td><td class="text-right">@PortfolioPages.Money(b.TotalObligation)</td>
+                            <td><a href="/portfolio/facilities?bucket=@b.Code">Facilities</a></td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header">
+            <h3 class="card-title">Approaching repayment</h3>
+            <span>within <input type="number" class="form-input" style="width:70px" @bind="days" /> days <button class="btn btn-secondary btn-sm" @onclick="LoadAsync">Show</button></span>
+        </div>
+        <div class="card-body">
+            @if (data.ApproachingDue.Count == 0) { <div>No instalment falls due in the next @data.ApproachingWithinDays days.</div> }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Facility</th><th>Borrower</th><th>Programme</th><th>Next due</th><th class="text-right">Amount</th><th class="text-right">Days past due now</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in data.ApproachingDue)
+                        {
+                            <tr><td><a href="/portfolio/facilities/@r.FacilityId">@r.FacilityReference</a></td><td>@r.BorrowerName</td><td>@r.Programme</td>
+                                <td>@PortfolioPages.Day(r.NextDueDate)</td><td class="text-right">@PortfolioPages.Money(r.NextDueAmount)</td><td class="text-right">@r.DaysPastDue</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private int days = 30;
+    private PortfolioAgeingDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioAgeingAsync(filter, days);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

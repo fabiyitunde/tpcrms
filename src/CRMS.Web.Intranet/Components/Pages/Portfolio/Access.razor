@@ -1,0 +1,117 @@
+@page "/portfolio/access"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SystemAdmin,RiskManager")]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Portfolio access - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Portfolio access</h1>
+        <p class="page-subtitle">Programme managers and recovery officers see only the programmes granted here. Executive management, credit risk, internal and
+            financial control and audit see every programme. Nobody grants themselves; taking a grant away keeps its record. Below it, the reporting audit.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message)) { <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div> }
+
+<div class="card mb-4"><div class="card-body" style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+    <div><label class="form-label">Person</label>
+        <select class="form-select" @bind="granteeId">
+            <option value="">Choose</option>
+            @foreach (var u in people) { <option value="@u.Id">@u.FirstName @u.LastName (@string.Join(", ", u.Roles.Where(r => r is "ProgrammeManager" or "RecoveryOfficer")))</option> }
+        </select></div>
+    <div><label class="form-label">Programme</label><input class="form-input" style="width:140px" @bind="programme" placeholder="RH-SHF, NAMP, CPF..." /></div>
+    <div><label class="form-label">Reason</label><input class="form-input" style="width:280px" @bind="reason" /></div>
+    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="GrantAsync">Grant</button>
+</div></div>
+
+@if (grants is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <div class="card mb-4"><div class="card-body">
+        <table class="table">
+            <thead><tr><th>Person</th><th>Programme</th><th>Reason</th><th>Granted by</th><th>When</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var g in grants)
+                {
+                    <tr><td>@g.UserName</td><td>@g.Programme</td><td>@g.Reason</td><td>@g.GrantedBy</td><td>@PortfolioPages.When(g.GrantedAt)</td>
+                        <td>@(g.Active ? "Active" : $"Taken away by {g.RevokedBy}")</td>
+                        <td>@if (g.Active) { <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => RevokeAsync(g.Id)">Take away</button> }</td></tr>
+                }
+            </tbody>
+        </table>
+    </div></div>
+}
+
+<div class="card mb-4">
+    <div class="card-header"><h3 class="card-title">Reporting audit</h3></div>
+    <div class="card-body">
+        @if (audit is null) { <div>@auditError</div> }
+        else
+        {
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>When</th><th>Action</th><th>Report</th><th>By</th><th>Outcome</th><th>Snapshot</th><th class="text-right">Rows</th><th>Filters</th><th>Detail</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in audit)
+                        {
+                            <tr><td>@PortfolioPages.When(a.Timestamp)</td><td>@a.Action</td><td>@a.ReportReference</td><td>@a.Actor</td><td>@a.Outcome</td><td>@a.SnapshotReference</td>
+                                <td class="text-right">@a.Rows</td><td style="font-size:11px;">@a.Filters</td><td style="font-size:11px;">@a.Detail</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private bool busy;
+    private string? error, auditError, message;
+    private bool messageOk;
+    private List<UserSummary> people = [];
+    private List<PortfolioAccessGrantDto>? grants;
+    private List<PortfolioAuditDto>? audit;
+    private string granteeId = "", programme = "", reason = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = (await AppService.GetUsersAsync()).Where(u => u.IsActive && u.Roles.Any(r => r is "ProgrammeManager" or "RecoveryOfficer")).ToList();
+        await LoadAsync();
+    }
+
+    // Sequential on purpose: one DbContext per circuit.
+    private async Task LoadAsync()
+    {
+        var g = await AppService.GetPortfolioGrantsAsync();
+        grants = g.Success ? g.Data : null;
+        error = g.Error;
+        var a = await AppService.GetPortfolioAuditAsync(null);
+        audit = a.Success ? a.Data : null;
+        auditError = a.Error;
+    }
+
+    private async Task GrantAsync()
+    {
+        var person = people.FirstOrDefault(p => p.Id.ToString() == granteeId);
+        if (person is null) { (message, messageOk) = ("Choose the person.", false); return; }
+        busy = true;
+        var r = await AppService.GrantPortfolioProgrammeAsync(person.Id, $"{person.FirstName} {person.LastName}", programme, reason);
+        (message, messageOk) = r.Success ? ("Granted.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task RevokeAsync(Guid id)
+    {
+        busy = true;
+        var r = await AppService.RevokePortfolioGrantAsync(id);
+        (message, messageOk) = r.Success ? ("Taken away.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+}

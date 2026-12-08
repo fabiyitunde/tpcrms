@@ -290,6 +290,20 @@ app.MapGet("/api/approval-evidence/{id:guid}/u/{userId:guid}", async (Guid id, G
     return Results.File(result.Data.Content, result.Data.ContentType);
 }).DisableAntiforgery();
 
+// Portfolio report exports (CRMS-LR-017): the link is signed for one export and the person who asked for it; the service checks again that
+// the export is theirs and that they may still export, and audits the download with the file's SHA-256.
+app.MapGet("/api/portfolio-exports/{id:guid}/u/{userId:guid}", async (Guid id, Guid userId, HttpContext httpContext,
+    CRMS.Web.Intranet.Services.DocumentLinks links, CRMS.Application.Portfolio.PortfolioExportService exports) =>
+{
+    if (!links.IsValid(httpContext))
+        return CRMS.Web.Intranet.Services.DocumentLinks.Refusal();
+
+    var result = await exports.DownloadAsync(id, userId, "Signed download link");
+    if (!result.IsSuccess || result.Data is null)
+        return Results.Text(result.Error ?? "Not found.", statusCode: StatusCodes.Status404NotFound);
+    return Results.File(result.Data.Content, result.Data.ContentType, result.Data.FileName.Replace("\"", ""));
+}).DisableAntiforgery();
+
 // RH-SHF generated offer letter (staff) — the offer PDF created at ratification lives on the offer's
 // OfferDocumentPath (not a document row), so it needs its own serving route, resolved by case reference.
 app.MapGet("/api/rhshf-offer-letters/{reference}/{mode}", async (string reference, string mode,

@@ -1,0 +1,87 @@
+@page "/portfolio/trends"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Portfolio trends - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Monthly and seasonal trends</h1>
+        <p class="page-subtitle">Each month's last snapshot, as it was reported (a restated month shows its restatement), and the current snapshot by farming
+            season with what each season has recovered since it began.</p>
+    </div>
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Monthly</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>As of</th><th>Snapshot</th><th>Currency</th><th class="text-right">Facilities</th><th class="text-right">Drawn</th><th class="text-right">Outstanding</th>
+                    <th class="text-right">Overdue</th><th class="text-right">PAR30</th><th class="text-right">PAR90</th><th class="text-right">Net recovered</th><th>Reconciliation</th></tr></thead>
+                <tbody>
+                    @foreach (var p in data.Monthly)
+                    {
+                        <tr><td>@PortfolioPages.Day(p.AsOf)</td><td>@p.SnapshotReference</td><td>@p.Currency</td><td class="text-right">@p.Facilities</td>
+                            <td class="text-right">@PortfolioPages.Money(p.DrawnPrincipal)</td><td class="text-right">@PortfolioPages.Money(p.OutstandingPrincipal)</td>
+                            <td class="text-right">@PortfolioPages.Money(p.AmountOverdue)</td><td class="text-right">@PortfolioPages.Pct(p.Par30)</td>
+                            <td class="text-right">@PortfolioPages.Pct(p.Par90)</td><td class="text-right">@PortfolioPages.Money(p.NetRecoveredInPeriod)</td><td>@p.ReconciliationStatus</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">By season</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Season</th><th>Currency</th><th class="text-right">Facilities</th><th class="text-right">Approved</th><th class="text-right">Drawn</th>
+                    <th class="text-right">Outstanding</th><th class="text-right">Overdue</th><th class="text-right">Recovered to date</th></tr></thead>
+                <tbody>
+                    @foreach (var s in data.Seasonal)
+                    {
+                        <tr><td>@s.Season</td><td>@s.Currency</td><td class="text-right">@s.Facilities</td><td class="text-right">@PortfolioPages.Money(s.ApprovedLimit)</td>
+                            <td class="text-right">@PortfolioPages.Money(s.DrawnPrincipal)</td><td class="text-right">@PortfolioPages.Money(s.OutstandingPrincipal)</td>
+                            <td class="text-right">@PortfolioPages.Money(s.AmountOverdue)</td><td class="text-right">@PortfolioPages.Money(s.LifetimeNetRecovered)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private PortfolioTrendsDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioTrendsAsync(filter, 12);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

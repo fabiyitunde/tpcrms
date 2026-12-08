@@ -1,0 +1,105 @@
+@page "/portfolio/facilities"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+@inject NavigationManager Navigation
+
+<PageTitle>Portfolio facilities - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Facilities</h1>
+        <p class="page-subtitle">Every facility in the snapshot with its exposure and arrears, one page at a time. A figure core banking could not give shows as
+            not available, never as zero.</p>
+    </div>
+    <PortfolioExportButtons Kind="PortfolioExportKind.Portfolio" Filter="filter" />
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+<div class="mb-4" style="display:flex; gap:8px; align-items:center;">
+    <label>Sort</label>
+    <select class="form-select" style="width:auto" @bind="sort">
+        <option value="">Largest outstanding</option><option value="dpd">Most days past due</option><option value="overdue">Largest overdue</option>
+        <option value="reference">Reference</option>
+    </select>
+    <label>At least</label><input type="number" class="form-input" style="width:80px" @bind="minDpd" /><span>days past due</span>
+    @if (bucket is not null) { <span class="badge badge-secondary">Band @bucket</span> }
+    <button class="btn btn-secondary btn-sm" @onclick="() => GoAsync(1)">Show</button>
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="card"><div class="card-body">
+        <div class="table-wrapper">
+            <table class="table">
+                <thead><tr><th>Facility</th><th>Programme</th><th>Borrower</th><th>Borrower id</th><th>State</th><th>Season</th><th>Counted as</th><th>Currency</th>
+                    <th class="text-right">Limit</th><th class="text-right">Drawn</th><th class="text-right">Outstanding</th><th class="text-right">Overdue</th>
+                    <th class="text-right">DPD</th><th>Band</th><th>Reconciled</th></tr></thead>
+                <tbody>
+                    @foreach (var r in data.Rows)
+                    {
+                        <tr>
+                            <td><a href="/portfolio/facilities/@r.FacilityId">@r.FacilityReference</a></td><td>@r.Programme</td><td>@r.BorrowerName</td><td>@r.BorrowerId</td>
+                            <td>@r.State</td><td>@r.Season</td><td>@r.ExposureStatus@(r.InGrace ? " (in grace)" : "")</td><td>@r.Currency</td>
+                            <td class="text-right">@PortfolioPages.Money(r.ApprovedLimit)</td><td class="text-right">@PortfolioPages.Money(r.DrawnPrincipal)</td>
+                            <td class="text-right">@PortfolioPages.Money(r.OutstandingPrincipal)</td><td class="text-right">@PortfolioPages.Money(r.AmountOverdue)</td>
+                            <td class="text-right">@r.DaysPastDue</td><td>@r.RiskClassification</td>
+                            <td>@(r.OpenExceptions > 0 ? $"{r.OpenExceptions} open" : r.SourceReconciliation)@(r.IsStale ? " · stale" : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+            <button class="btn btn-secondary btn-sm" disabled="@(data.Page <= 1)" @onclick="() => GoAsync(data.Page - 1)">Previous</button>
+            <span>Page @data.Page of @Math.Max(1, (data.Total + data.PageSize - 1) / data.PageSize) · @data.Total facilities</span>
+            <button class="btn btn-secondary btn-sm" disabled="@(data.Page * data.PageSize >= data.Total)" @onclick="() => GoAsync(data.Page + 1)">Next</button>
+        </div>
+    </div></div>
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private string sort = "";
+    private int? minDpd;
+    private string? bucket;
+    private PortfolioFacilityPageDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Query parameters are read from the address (Blazor 8 interactive pages).
+        var query = new Uri(Navigation.Uri).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Split('=', 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+        bucket = query.GetValueOrDefault("bucket");
+        filter = filter with { ArrearsBucket = bucket };
+        await GoAsync(1);
+    }
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f with { ArrearsBucket = bucket };
+        await GoAsync(1);
+    }
+
+    private async Task GoAsync(int page)
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioFacilitiesAsync(filter, page, 50, string.IsNullOrEmpty(sort) ? null : sort, minDpd);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

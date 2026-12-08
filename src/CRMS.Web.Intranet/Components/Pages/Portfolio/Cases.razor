@@ -1,0 +1,175 @@
+@page "/portfolio/cases"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+@inject NavigationManager Navigation
+
+<PageTitle>Recovery cases - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Recovery cases</h1>
+        <p class="page-subtitle">Who is working each overdue borrower, what was done and what comes next. A case moves no money and changes no balance. A recovery
+            officer sees only the cases assigned to them. Open a case from a facility's page.</p>
+    </div>
+    <div style="display:flex; gap:6px;">
+        <button class="btn btn-sm @(openOnly ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(true)">Open</button>
+        <button class="btn btn-sm @(!openOnly ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(false)">All</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message)) { <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div> }
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (cases is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <div class="card mb-4"><div class="card-body">
+        @if (cases.Count == 0) { <div>No recovery cases.</div> }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Case</th><th>Facility</th><th>Borrower</th><th>Programme</th><th>Status</th><th>Priority</th><th>Officer</th><th>Next action</th>
+                    <th class="text-right">Age (days)</th><th class="text-right">DPD at opening / now</th></tr></thead>
+                <tbody>
+                    @foreach (var c in cases)
+                    {
+                        <tr style="cursor:pointer;" @onclick="() => ChooseAsync(c.Id)">
+                            <td>@c.CaseReference</td><td><a href="/portfolio/facilities/@c.FacilityId">@c.FacilityReference</a></td><td>@c.BorrowerName</td><td>@c.Programme</td>
+                            <td>@c.Status</td><td>@c.Priority</td><td>@(c.AssignedOfficer ?? "not assigned")</td>
+                            <td>@PortfolioPages.Day(c.NextActionDate) @c.NextAction</td><td class="text-right">@c.AgeDays</td>
+                            <td class="text-right">@c.DaysPastDueAtOpening / @c.DaysPastDueNow</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div></div>
+
+    @if (chosen is not null)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title">@chosen.CaseReference · @chosen.Status</h3></div>
+            <div class="card-body">
+                <table class="table">
+                    <thead><tr><th>#</th><th>Step</th><th>Note</th><th>Next action date</th><th>By</th><th>When</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in chosen.Actions)
+                        {
+                            <tr><td>@a.Sequence</td><td>@a.Type</td><td>@a.Note</td><td>@PortfolioPages.Day(a.NextActionDate)</td><td>@a.Actor</td><td>@PortfolioPages.When(a.At)</td></tr>
+                        }
+                    </tbody>
+                </table>
+                @if (chosen.Status != "Closed")
+                {
+                    <div style="display:grid; gap:10px; max-width: 720px;">
+                        @if (scope?.CanWorkCases == true)
+                        {
+                            <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+                                <div><label class="form-label">What was done</label><input class="form-input" style="width:320px" @bind="note" /></div>
+                                <div><label class="form-label">Next action date</label><input type="date" class="form-input" @bind="nextDate" /></div>
+                                <div><label class="form-label">Next action</label><input class="form-input" @bind="nextAction" /></div>
+                                <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="LogAsync">Record</button>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:flex-end;">
+                                <div><label class="form-label">Reason to escalate</label><input class="form-input" style="width:320px" @bind="reason" /></div>
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="EscalateAsync">Escalate</button>
+                            </div>
+                        }
+                        @if (scope?.CanManageCases == true)
+                        {
+                            <div style="display:flex; gap:8px; align-items:flex-end;">
+                                <div><label class="form-label">Assign to</label>
+                                    <select class="form-select" @bind="officerId">
+                                        <option value="">Choose</option>
+                                        @foreach (var u in officers) { <option value="@u.Id">@u.FirstName @u.LastName</option> }
+                                    </select></div>
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="AssignAsync">Assign</button>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:flex-end;">
+                                <div><label class="form-label">Closing reference</label><input class="form-input" @bind="closure" /></div>
+                                <div><label class="form-label">Note</label><input class="form-input" style="width:260px" @bind="closeNote" /></div>
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="CloseAsync">Close case</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private bool openOnly = true;
+    private string? error;
+    private string? message;
+    private bool messageOk;
+    private List<RecoveryCaseDto>? cases;
+    private RecoveryCaseDto? chosen;
+    private PortfolioScopeDto? scope;
+    private List<UserSummary> officers = [];
+    private string note = "", reason = "", closure = "", closeNote = "", officerId = "";
+    private string? nextAction;
+    private DateOnly? nextDate;
+
+    // Sequential on purpose: one DbContext per circuit.
+    protected override async Task OnInitializedAsync()
+    {
+        var s = await AppService.GetPortfolioScopeAsync();
+        scope = s.Success ? s.Data : null;
+        if (scope?.CanManageCases == true)
+            officers = (await AppService.GetUsersAsync()).Where(u => u.IsActive && u.Roles.Any(r => r is "RecoveryOfficer" or "ProgrammeManager" or "RiskManager")).ToList();
+        await LoadAsync();
+        var query = new Uri(Navigation.Uri).Query;
+        var marker = "case=";
+        var at = query.IndexOf(marker, StringComparison.Ordinal);
+        if (at >= 0 && Guid.TryParse(query[(at + marker.Length)..].Split('&')[0], out var id))
+            await ChooseAsync(id);
+    }
+
+    private async Task FilterAsync(bool open)
+    {
+        openOnly = open;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetRecoveryCasesAsync(openOnly);
+        cases = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task ChooseAsync(Guid id)
+    {
+        var r = await AppService.GetRecoveryCaseAsync(id);
+        chosen = r.Success ? r.Data : null;
+        if (!r.Success) (message, messageOk) = (r.Error, false);
+    }
+
+    private async Task Done(Task<ApiResponse<bool>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        var id = chosen?.Id;
+        await LoadAsync();
+        if (id is { } i) await ChooseAsync(i);
+    }
+
+    private Task LogAsync() => Done(AppService.LogRecoveryActionAsync(chosen!.Id, note, nextDate, nextAction), "Recorded.");
+    private Task EscalateAsync() => Done(AppService.EscalateRecoveryCaseAsync(chosen!.Id, reason), "Escalated.");
+    private Task AssignAsync() => Guid.TryParse(officerId, out var o) ? Done(AppService.AssignRecoveryCaseAsync(chosen!.Id, o), "Assigned.") : Task.CompletedTask;
+    private Task CloseAsync() => Done(AppService.CloseRecoveryCaseAsync(chosen!.Id, closure, closeNote), "Closed.");
+}

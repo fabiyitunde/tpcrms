@@ -27,13 +27,15 @@ public sealed record PortfolioFilterInput(
     FacilityTrack? Track = null,
     string? Commodity = null,
     PortfolioRecoveryChannel? Channel = null,
-    DateOnly? AsOf = null)
+    DateOnly? AsOf = null,
+    string? Branch = null)
 {
     public static readonly PortfolioFilterInput None = new();
 
     public PortfolioRowFilter ToRowFilter(IReadOnlyCollection<string>? allowed) => new(
         allowed, T(Programme) is { } p ? PortfolioAccess.ProgrammeKey(p) : null, T(ProductCode), T(State), T(Lga), T(Region), BranchId, T(Season),
-        T(Currency)?.ToUpperInvariant(), T(ArrearsBucket), BorrowerType, T(Borrower), FacilityStatus, ExposureStatus, T(Reconciliation), Track, T(Commodity));
+        T(Currency)?.ToUpperInvariant(), T(ArrearsBucket), BorrowerType, T(Borrower), FacilityStatus, ExposureStatus, T(Reconciliation), Track, T(Commodity),
+        BranchName: T(Branch));
 
     private static string? T(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 }

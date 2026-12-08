@@ -40,7 +40,8 @@ public sealed record PortfolioRowFilter(
     FacilityTrack? Track = null,
     string? Commodity = null,
     int? MinDaysPastDue = null,
-    Guid? FacilityId = null)
+    Guid? FacilityId = null,
+    string? BranchName = null)
 {
     public static readonly PortfolioRowFilter All = new();
 }

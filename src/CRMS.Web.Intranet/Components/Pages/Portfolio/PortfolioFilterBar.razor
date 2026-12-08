@@ -1,0 +1,35 @@
+@using CRMS.Application.Portfolio
+
+@* The filters every portfolio page takes (CRMS-LR-017 §10). The server limits every read to the reader's programmes whatever is chosen here. *@
+<div class="card mb-4">
+    <div class="card-body" style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end;">
+        <div><label class="form-label">Programme</label><input class="form-input" style="width:140px" @bind="programme" placeholder="All" /></div>
+        <div><label class="form-label">Product</label><input class="form-input" style="width:120px" @bind="product" placeholder="All" /></div>
+        <div><label class="form-label">State</label><input class="form-input" style="width:120px" @bind="state" placeholder="All" /></div>
+        <div><label class="form-label">LGA</label><input class="form-input" style="width:120px" @bind="lga" placeholder="All" /></div>
+        <div><label class="form-label">Branch</label><input class="form-input" style="width:140px" @bind="branch" placeholder="All" /></div>
+        <div><label class="form-label">Season</label><input class="form-input" style="width:110px" @bind="season" placeholder="All" /></div>
+        <div><label class="form-label">Currency</label><input class="form-input" style="width:70px" @bind="currency" placeholder="All" /></div>
+        <div><label class="form-label">Borrower</label><input class="form-input" style="width:160px" @bind="borrower" placeholder="Name, id or facility" /></div>
+        <div><label class="form-label">As of</label><input type="date" class="form-input" @bind="asOf" /></div>
+        <button class="btn btn-primary btn-sm" @onclick="ApplyAsync">Apply</button>
+        <button class="btn btn-secondary btn-sm" @onclick="ClearAsync">Clear</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback<PortfolioFilterInput> OnApply { get; set; }
+
+    private string? programme, product, state, lga, branch, season, currency, borrower;
+    private DateOnly? asOf;
+
+    private Task ApplyAsync() => OnApply.InvokeAsync(new PortfolioFilterInput(Programme: programme, ProductCode: product, State: state, Lga: lga,
+        Season: season, Currency: currency, Borrower: borrower, AsOf: asOf, Branch: branch));
+
+    private Task ClearAsync()
+    {
+        programme = product = state = lga = branch = season = currency = borrower = null;
+        asOf = null;
+        return OnApply.InvokeAsync(PortfolioFilterInput.None);
+    }
+}
