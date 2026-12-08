@@ -74,7 +74,7 @@ internal sealed class CorrectionHarness
         return new FinancialPostingOrchestrator(postings, new CreditFacilityRepository(db), Approvals.Repo(db), Approvals.Gate(db), Switches, core,
             servicing, new GlReconciliationService(core, postings, servicing, P.Settings, Clock), P.Settings,
             NullLogger<FinancialPostingOrchestrator>.Instance, Clock, sync, writer, null,
-            new CorrectionPostingHolds(corrections, new CreditFacilityRepository(db), Switches));
+            new CorrectionPostingHolds(corrections));
     }
 
     public FinancialCorrectionService Service(CRMSDbContext db, IFineractDirectService? cbs = null)

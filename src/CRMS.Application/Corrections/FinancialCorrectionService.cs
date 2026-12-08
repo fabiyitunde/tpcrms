@@ -731,27 +731,18 @@ public class FinancialCorrectionService
 
 /// <summary>
 /// The correction workflow's hold on the posting orchestrator (CRMS-LR-014 §5): a posting whose cancellation two people are
-/// deciding is not sent from under them. Neutral while FinancialReversalEnabled is off.
+/// deciding is not sent from under them. It holds whatever FinancialReversalEnabled says: the switch stops new corrections being
+/// asked for or carried out, and turning it off never releases a posting two people are in the middle of cancelling.
 /// </summary>
 public class CorrectionPostingHolds : IPostingHolds
 {
     private readonly IFinancialCorrectionRepository _corrections;
-    private readonly ICreditFacilityRepository _facilities;
-    private readonly IFinancialSwitches _switches;
 
-    public CorrectionPostingHolds(IFinancialCorrectionRepository corrections, ICreditFacilityRepository facilities, IFinancialSwitches switches)
-    {
-        _corrections = corrections;
-        _facilities = facilities;
-        _switches = switches;
-    }
+    public CorrectionPostingHolds(IFinancialCorrectionRepository corrections) => _corrections = corrections;
 
     public async Task<string?> HoldReasonAsync(FinancialPostingInstruction instruction, CancellationToken ct = default)
     {
         if (await NotTakenUpAsync(instruction, ct) is { } waiting) return waiting;
-        var facility = await _facilities.GetByIdAsync(instruction.FacilityId, ct);
-        if (facility is null || !await _switches.IsOnAsync(FinancialSwitchNames.FinancialReversalEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
-            return null;
         var pending = (await _corrections.GetForInstructionAsync(instruction.Id, ct))
             .Concat(instruction.ApprovalRequestId is { } aid ? await _corrections.GetForApprovalTargetAsync(aid, ct) : [])
             .FirstOrDefault(c => c.Kind == CorrectionKind.Cancellation && c.Status is CorrectionStatus.Requested or CorrectionStatus.AwaitingApproval

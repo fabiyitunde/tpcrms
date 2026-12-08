@@ -36,7 +36,7 @@ public interface IRepaymentCoordination
 /// <summary>
 /// What the posting orchestrator asks the correction workflow (CRMS-LR-014 §5) before it sends anything: a pending cancellation
 /// of the instruction holds it (Stage B to D of the cancellation), so a posting is never sent while two people are deciding
-/// whether to stop it. Neutral while FinancialReversalEnabled is off.
+/// whether to stop it, whatever FinancialReversalEnabled says.
 /// </summary>
 public interface IPostingHolds
 {

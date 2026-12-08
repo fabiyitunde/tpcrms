@@ -2,6 +2,7 @@ using CRMS.Application.Corrections;
 using CRMS.Domain.Aggregates.Corrections;
 using CRMS.Domain.Aggregates.Posting;
 using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Enums;
 using CRMS.Infrastructure.Tests.Posting;
 
 namespace CRMS.Infrastructure.Tests.Corrections;
@@ -91,5 +92,29 @@ public class CorrectionHoldTests
         await h.StepAsync(c.Id);
         Assert.Equal(CorrectionStatus.Completed, (await h.ReadAsync(c.Id)).Status);
         Assert.Equal(1, h.Sim.FindTransaction(long.Parse(original.ExternalTransactionReference!))!.UndoCount);
+    }
+
+    [Fact]
+    public async Task CANC_WF_turning_FinancialReversalEnabled_off_never_releases_a_posting_two_people_are_cancelling()
+    {
+        var h = await CorrectionHarness.StartAsync();
+        var reserved = await h.M.ReserveAsync(ReservationChannel.Cash, "CASH-OFF", 70_000m);
+        var queued = await h.M.PostAsync(reserved.Reservation!, sendNow: false);
+        Assert.True(queued.IsSuccess, queued.Error);
+        var asked = await h.CancelAsync(queued.Value.Id);
+        Assert.True(asked.IsSuccess, asked.Error);
+
+        h.Switches.On.Remove(FinancialSwitchNames.FinancialReversalEnabled);
+
+        await using (var db = h.Ctx())
+        {
+            var held = await h.Orchestrator(db).SendAsync(queued.Value.Id);
+            Assert.False(held.IsSuccess);
+            Assert.Contains("cancellation", held.Error);
+        }
+        await using (var db = h.Ctx())
+            await h.Orchestrator(db).ProcessAsync();
+        Assert.Equal(PostingStatus.Queued, (await h.PostingAsync(queued.Value.Id)).Status);
+        Assert.Empty(h.P.CbsRepayments());
     }
 }
