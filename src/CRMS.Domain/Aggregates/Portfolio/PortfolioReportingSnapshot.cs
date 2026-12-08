@@ -82,30 +82,26 @@ public class PortfolioReportingSnapshot : AggregateRoot
         PolicyJson = PortfolioPolicyJson.Write(policy),
     };
 
-    public void SetWatermarks(long? sourceWatermark, DateTime? projectionWatermark, string projectionSetHash)
-    {
-        SourceWatermark = sourceWatermark;
-        ProjectionWatermark = projectionWatermark;
-        ProjectionSetHash = projectionSetHash;
-    }
+    /// <summary>The highest core banking transaction the mirror held when the figures were read.</summary>
+    public void SetSourceWatermark(long? sourceWatermark) => SourceWatermark = sourceWatermark;
 
-    /// <summary>Records the totals and checks and closes the snapshot. Called once.</summary>
-    public void Complete(IEnumerable<FacilityRiskSnapshot> rows, IEnumerable<PortfolioSnapshotTotal> totals, IEnumerable<PortfolioSnapshotCheck> checks,
-        DateTime completedAt)
+    /// <summary>Records the counts, totals and checks from the tally of every row, and closes the snapshot. Called once.</summary>
+    public void Complete(PortfolioTally tally, IEnumerable<PortfolioSnapshotCheck> checks, DateTime completedAt)
     {
         if (Status != PortfolioSnapshotStatus.Building)
             throw new InvalidOperationException("Only a snapshot being built can be completed.");
-        var list = rows.ToList();
-        FacilityCount = list.Count;
-        IncludedCount = list.Count(r => r.ExposureStatus == PortfolioExposureStatus.Included);
-        NotDrawnCount = list.Count(r => r.ExposureStatus == PortfolioExposureStatus.NotDrawn);
-        ClosedCount = list.Count(r => r.ExposureStatus == PortfolioExposureStatus.Closed);
-        HeldCount = list.Count(r => r.ExposureStatus == PortfolioExposureStatus.HeldUncertified);
-        UnavailableCount = list.Count(r => r.ExposureStatus == PortfolioExposureStatus.Unavailable);
-        StaleCount = list.Count(r => r.IsStale);
-        MismatchCount = list.Count(r => r.SourceReconciliationStatus == Enums.ServicingReconciliationStatus.Mismatch || r.OpenExceptionCount > 0);
-        ContentHash = HashOf(list);
-        foreach (var t in totals) { t.Attach(Id); _totals.Add(t); }
+        FacilityCount = tally.FacilityCount;
+        IncludedCount = tally.Count(PortfolioExposureStatus.Included);
+        NotDrawnCount = tally.Count(PortfolioExposureStatus.NotDrawn);
+        ClosedCount = tally.Count(PortfolioExposureStatus.Closed);
+        HeldCount = tally.Count(PortfolioExposureStatus.HeldUncertified);
+        UnavailableCount = tally.Count(PortfolioExposureStatus.Unavailable);
+        StaleCount = tally.StaleCount;
+        MismatchCount = tally.MismatchCount;
+        ContentHash = tally.ContentHash;
+        ProjectionSetHash = tally.ProjectionSetHash;
+        ProjectionWatermark = tally.ProjectionWatermark;
+        foreach (var t in tally.Totals()) { t.Attach(Id); _totals.Add(t); }
         foreach (var c in checks) { c.Attach(Id); _checks.Add(c); }
 
         ReconciliationStatus =
@@ -133,14 +129,6 @@ public class PortfolioReportingSnapshot : AggregateRoot
         Status = PortfolioSnapshotStatus.Superseded;
         SupersededBySnapshotId = restatementId;
     }
-
-    public static string HashOf(IEnumerable<FacilityRiskSnapshot> rows) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",
-            rows.OrderBy(r => r.FacilityId).Select(r => $"{r.FacilityId}:{r.RowHash}"))))).ToLowerInvariant();
-
-    public static string ProjectionHashOf(IEnumerable<FacilityRiskSnapshot> rows) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n",
-            rows.OrderBy(r => r.FacilityId).Select(r => $"{r.FacilityId}:{r.ProjectionId}:{r.ProjectionVersion}"))))).ToLowerInvariant();
 
     private static string? Cap(string? v, int max) => v is null || v.Length <= max ? v : v[..max];
 }
@@ -182,40 +170,50 @@ public class PortfolioSnapshotTotal
 
     internal void Attach(Guid snapshotId) => PortfolioSnapshotId = snapshotId;
 
-    public static PortfolioSnapshotTotal Create(string currency, IReadOnlyList<FacilityRiskSnapshot> rows,
-        IReadOnlyList<PortfolioRecoverySnapshot> recovery, IReadOnlyList<int> parThresholds, decimal unattributedUnapplied)
+    /// <summary>One currency's totals over these rows: what a filtered page adds up, by the same rules as the snapshot.</summary>
+    public static PortfolioSnapshotTotal Create(string currency, IEnumerable<FacilityRiskSnapshot> rows,
+        IEnumerable<PortfolioRecoverySnapshot> recovery, IReadOnlyList<int> parThresholds, decimal unattributedUnapplied)
     {
-        var inTotals = rows.Where(r => r.InTotals).ToList();
-        var eligible = rows.Where(r => r.ParEligible).Select(r => (r.OutstandingPrincipal!.Value, r.DaysPastDue ?? 0)).ToList();
-        var par = parThresholds.Distinct().OrderBy(t => t).Select(t => PortfolioPar.Compute(eligible, t)).ToList();
-        return new PortfolioSnapshotTotal
-        {
-            Currency = currency,
-            FacilityCount = inTotals.Count,
-            BorrowerCount = inTotals.Select(r => BorrowerKey(r)).Distinct().Count(),
-            ApprovedLimit = inTotals.Sum(r => r.ApprovedLimit),
-            DrawnPrincipal = inTotals.Sum(r => r.DrawnPrincipal ?? 0m),
-            UndrawnCommitment = inTotals.Sum(r => r.UndrawnCommitment ?? 0m),
-            OutstandingPrincipal = inTotals.Sum(r => r.OutstandingPrincipal ?? 0m),
-            InterestOutstanding = inTotals.Sum(r => r.InterestOutstanding ?? 0m),
-            ChargesOutstanding = inTotals.Sum(r => r.ChargesOutstanding ?? 0m),
-            TotalObligation = inTotals.Sum(r => r.TotalObligation ?? 0m),
-            AmountDue = inTotals.Sum(r => r.AmountDue ?? 0m),
-            AmountOverdue = inTotals.Sum(r => r.AmountOverdue ?? 0m),
-            ArrearsFacilityCount = inTotals.Count(r => r.DaysPastDue > 0),
-            ContingentUnassigned = rows.Sum(r => r.ContingentUnassigned ?? 0m),
-            StaleOutstandingPrincipal = inTotals.Where(r => r.IsStale).Sum(r => r.OutstandingPrincipal ?? 0m),
-            ParJson = JsonSerializer.Serialize(par.Select(p => new PortfolioParJson(p.Threshold, p.Numerator, p.Denominator, p.Ratio))),
-            NetRecoveredInPeriod = recovery.Sum(r => r.NetRecovered),
-            CashRecoveredInPeriod = recovery.Sum(r => r.CashRecovered),
-            DebitRecoveredInPeriod = recovery.Sum(r => r.DebitRecovered),
-            GrainRecoveredInPeriod = recovery.Sum(r => r.GrainRecovered),
-            ReversedInPeriod = recovery.Sum(r => r.ReversedRecoveries),
-            WrittenOffInPeriod = recovery.Sum(r => r.WrittenOff),
-            PendingRecovery = recovery.Sum(r => r.PendingAmount),
-            UnappliedCash = recovery.Sum(r => r.UnappliedAmount) + unattributedUnapplied,
-        };
+        var tally = new PortfolioTally(parThresholds);
+        foreach (var r in rows.Where(r => r.Currency == currency)) tally.Add(r);
+        foreach (var r in recovery.Where(r => r.Currency == currency)) tally.Add(r);
+        tally.AddUnapplied(currency, unattributedUnapplied);
+        return tally.Totals().FirstOrDefault(t => t.Currency == currency) ?? Empty(currency, parThresholds);
     }
+
+    internal static PortfolioSnapshotTotal Empty(string currency, IReadOnlyList<int> thresholds) => new()
+    {
+        Currency = currency,
+        ParJson = JsonSerializer.Serialize(thresholds.Distinct().OrderBy(t => t).Select(t => new PortfolioParJson(t, 0, 0, null))),
+    };
+
+    internal static PortfolioSnapshotTotal From(PortfolioTally.Sums s, IReadOnlyList<PortfolioParFigure> par) => new()
+    {
+        Currency = s.Currency,
+        FacilityCount = s.Facilities,
+        BorrowerCount = s.Borrowers.Count,
+        ApprovedLimit = s.ApprovedLimit,
+        DrawnPrincipal = s.Drawn,
+        UndrawnCommitment = s.Undrawn,
+        OutstandingPrincipal = s.Outstanding,
+        InterestOutstanding = s.Interest,
+        ChargesOutstanding = s.Charges,
+        TotalObligation = s.Obligation,
+        AmountDue = s.Due,
+        AmountOverdue = s.Overdue,
+        ArrearsFacilityCount = s.InArrears,
+        ContingentUnassigned = s.Contingent,
+        StaleOutstandingPrincipal = s.StaleOutstanding,
+        ParJson = JsonSerializer.Serialize(par.Select(p => new PortfolioParJson(p.Threshold, p.Numerator, p.Denominator, p.Ratio))),
+        NetRecoveredInPeriod = s.Net,
+        CashRecoveredInPeriod = s.Cash,
+        DebitRecoveredInPeriod = s.Debit,
+        GrainRecoveredInPeriod = s.Grain,
+        ReversedInPeriod = s.Reversed,
+        WrittenOffInPeriod = s.WrittenOff,
+        PendingRecovery = s.Pending,
+        UnappliedCash = s.Unapplied,
+    };
 
     public IReadOnlyList<PortfolioParFigure> Par =>
         (JsonSerializer.Deserialize<List<PortfolioParJson>>(ParJson) ?? [])
@@ -271,4 +269,112 @@ public static class PortfolioPolicyJson
         var s = JsonSerializer.Deserialize<Stored>(json)!;
         return new PortfolioPolicy(s.Bands, s.ParThresholds, s.GraceDays, s.DueDateRule, s.FreshnessHours, s.GeographyBasis, s.ParEligibility, s.Versions);
     }
+}
+
+/// <summary>
+/// Adds a snapshot up one row at a time (CRMS-LR-017 §17): the counts, the per-currency totals with PAR at each threshold, and the
+/// hashes, without holding every row in memory. The same rules as <see cref="PortfolioSnapshotTotal.Create"/>, which uses it.
+/// </summary>
+public sealed class PortfolioTally
+{
+    public sealed class Sums
+    {
+        public string Currency = "NGN";
+        public int Facilities, InArrears;
+        public decimal ApprovedLimit, Drawn, Undrawn, Outstanding, Interest, Charges, Obligation, Due, Overdue, Contingent, StaleOutstanding;
+        public decimal ParDenominator;
+        public readonly Dictionary<int, decimal> ParNumerator = [];
+        public decimal Net, Cash, Debit, Grain, Reversed, WrittenOff, Pending, Unapplied;
+        public readonly HashSet<string> Borrowers = new(StringComparer.Ordinal);
+    }
+
+    private readonly IReadOnlyList<int> _thresholds;
+    private readonly Dictionary<string, Sums> _byCurrency = new(StringComparer.Ordinal);
+    private readonly Dictionary<PortfolioExposureStatus, int> _counts = [];
+    private readonly List<string> _rowHashes = [];
+    private readonly List<string> _projectionKeys = [];
+
+    public PortfolioTally(IReadOnlyList<int> parThresholds) => _thresholds = parThresholds.Distinct().OrderBy(t => t).ToList();
+
+    public int FacilityCount { get; private set; }
+    public int StaleCount { get; private set; }
+    public int MismatchCount { get; private set; }
+    public DateTime? ProjectionWatermark { get; private set; }
+
+    public int Count(PortfolioExposureStatus status) => _counts.GetValueOrDefault(status);
+
+    private Sums For(string currency)
+    {
+        if (!_byCurrency.TryGetValue(currency, out var s))
+            _byCurrency[currency] = s = new Sums { Currency = currency };
+        return s;
+    }
+
+    public void Add(FacilityRiskSnapshot r)
+    {
+        FacilityCount++;
+        _counts[r.ExposureStatus] = _counts.GetValueOrDefault(r.ExposureStatus) + 1;
+        if (r.IsStale) StaleCount++;
+        if (r.SourceReconciliationStatus == Enums.ServicingReconciliationStatus.Mismatch || r.OpenExceptionCount > 0) MismatchCount++;
+        if (r.ProjectionAsOf is { } at && (ProjectionWatermark is null || at > ProjectionWatermark)) ProjectionWatermark = at;
+        _rowHashes.Add($"{r.FacilityId}:{r.RowHash}");
+        _projectionKeys.Add($"{r.FacilityId}:{r.ProjectionId}:{r.ProjectionVersion}");
+
+        var s = For(r.Currency);
+        s.Contingent += r.ContingentUnassigned ?? 0m;
+        if (!r.InTotals) return;
+        s.Facilities++;
+        s.Borrowers.Add(PortfolioSnapshotTotal.BorrowerKey(r));
+        s.ApprovedLimit += r.ApprovedLimit;
+        s.Drawn += r.DrawnPrincipal ?? 0m;
+        s.Undrawn += r.UndrawnCommitment ?? 0m;
+        s.Outstanding += r.OutstandingPrincipal ?? 0m;
+        s.Interest += r.InterestOutstanding ?? 0m;
+        s.Charges += r.ChargesOutstanding ?? 0m;
+        s.Obligation += r.TotalObligation ?? 0m;
+        s.Due += r.AmountDue ?? 0m;
+        s.Overdue += r.AmountOverdue ?? 0m;
+        if (r.DaysPastDue > 0) s.InArrears++;
+        if (r.IsStale) s.StaleOutstanding += r.OutstandingPrincipal ?? 0m;
+        if (r.ParEligible)
+        {
+            var principal = r.OutstandingPrincipal!.Value;
+            s.ParDenominator += principal;
+            foreach (var t in _thresholds.Where(t => (r.DaysPastDue ?? 0) > t))
+                s.ParNumerator[t] = s.ParNumerator.GetValueOrDefault(t) + principal;
+        }
+    }
+
+    public void Add(PortfolioRecoverySnapshot r)
+    {
+        var s = For(r.Currency);
+        s.Net += r.NetRecovered;
+        s.Cash += r.CashRecovered;
+        s.Debit += r.DebitRecovered;
+        s.Grain += r.GrainRecovered;
+        s.Reversed += r.ReversedRecoveries;
+        s.WrittenOff += r.WrittenOff;
+        s.Pending += r.PendingAmount;
+        s.Unapplied += r.UnappliedAmount;
+    }
+
+    /// <summary>Cash in suspense that names no facility yet.</summary>
+    public void AddUnapplied(string currency, decimal amount)
+    {
+        if (amount != 0) For(currency).Unapplied += amount;
+    }
+
+    public IReadOnlyList<PortfolioSnapshotTotal> Totals() => _byCurrency.Values.OrderBy(s => s.Currency, StringComparer.Ordinal)
+        .Select(s => PortfolioSnapshotTotal.From(s, _thresholds.Select(t =>
+        {
+            var n = s.ParNumerator.GetValueOrDefault(t);
+            return new PortfolioParFigure(t, n, s.ParDenominator,
+                s.ParDenominator > 0 ? Math.Round(n / s.ParDenominator * 100m, 4, MidpointRounding.ToEven) : null);
+        }).ToList())).ToList();
+
+    public string ContentHash => Hash(_rowHashes);
+    public string ProjectionSetHash => Hash(_projectionKeys);
+
+    private static string Hash(IEnumerable<string> lines) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines.Order(StringComparer.Ordinal))))).ToLowerInvariant();
 }

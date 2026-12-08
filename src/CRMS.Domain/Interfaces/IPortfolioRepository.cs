@@ -53,8 +53,9 @@ public sealed record PortfolioRowFilter(
 public interface IPortfolioRepository
 {
     // ── Sources ───────────────────────────────────────────────────────────────────────────────
-    /// <summary>Facilities a snapshot covers (every one but those cancelled or never booked), in id order, one page at a time.</summary>
-    Task<IReadOnlyList<CreditFacility>> GetFacilitiesPageAsync(Guid? after, int take, CancellationToken ct = default);
+    /// <summary>The ids of the facilities a snapshot covers: every one but those cancelled or never booked, in id order.</summary>
+    Task<IReadOnlyList<Guid>> GetFacilityIdsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<CreditFacility>> GetFacilitiesAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);
     Task<CreditFacility?> FindFacilityAsync(Guid? facilityId, string? facilityReference, CancellationToken ct = default);
     /// <summary>Facilities linked to a loan core banking already held (historical onboarding).</summary>
     Task<HashSet<Guid>> GetLinkedFacilityIdsAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);

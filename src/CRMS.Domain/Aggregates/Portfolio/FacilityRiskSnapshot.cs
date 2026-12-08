@@ -48,7 +48,7 @@ public static class PortfolioPolicyValues
 /// <summary>Everything one facility's row is built from: the facility record, core banking's latest balance as the CRMS holds it
 /// (LR-005), where the facility sits, and whether a historical opening position is certified.</summary>
 public sealed record PortfolioRiskInput(
-    CreditFacility Facility,
+    PortfolioFacilityFacts Facility,
     LoanBalanceProjection? Projection,
     IReadOnlyList<PortfolioInstalment> Schedule,
     PortfolioAttribution Attribution,
@@ -84,6 +84,8 @@ public class FacilityRiskSnapshot
     public string LegalBorrowerBasis { get; private set; } = string.Empty;
     public string Currency { get; private set; } = "NGN";
     public CreditFacilityStatus FacilityStatus { get; private set; }
+    /// <summary>What the CRMS's facility record held as drawn when the row was taken: with the status, what decides whether it counts as drawn.</summary>
+    public decimal? RecordedDrawnPrincipal { get; private set; }
     public PortfolioExposureStatus ExposureStatus { get; private set; }
     public PortfolioOpeningStatus OpeningStatus { get; private set; }
 
@@ -164,6 +166,7 @@ public class FacilityRiskSnapshot
             Commodity = a.Commodity,
             BorrowerPartyId = f.BorrowerPartyId,
             BorrowerName = f.BorrowerPartyName,
+            RecordedDrawnPrincipal = f.DrawnPrincipal,
             BorrowerType = f.BorrowerType,
             LegalBorrowerBasis = a.LegalBorrowerBasis,
             Currency = p?.IsAvailable == true && !string.IsNullOrWhiteSpace(p.Currency) ? p.Currency : f.Currency,
@@ -257,10 +260,33 @@ public class FacilityRiskSnapshot
         static string M(decimal? v) => v?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-";
         var text = string.Join("|",
             FacilityId, Programme, ProductCode, Season, State, Lga, Region, BranchId, Commodity, BorrowerPartyId, BorrowerName, LegalBorrowerBasis,
-            Currency, FacilityStatus, ExposureStatus, OpeningStatus, M(ApprovedLimit), M(DrawnPrincipal), M(UndrawnCommitment),
+            Currency, FacilityStatus, M(RecordedDrawnPrincipal), ExposureStatus, OpeningStatus, M(ApprovedLimit), M(DrawnPrincipal), M(UndrawnCommitment),
             M(OutstandingPrincipal), M(InterestOutstanding), M(ChargesOutstanding), M(TotalObligation), M(AmountDue), M(AmountOverdue),
             M(ContingentUnassigned), DaysPastDue, ArrearsBucket, InGrace, OldestUnpaidDueDate, EffectiveDueDate, NextDueDate, M(NextDueAmount),
             ProjectionId, ProjectionVersion, SourceReconciliationStatus, OpenExceptionCount);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     }
+}
+
+/// <summary>What a snapshot reads from the facility record: kept on the row, so a replay rebuilds from the same facts even after the
+/// facility has moved on.</summary>
+public sealed record PortfolioFacilityFacts(
+    Guid Id,
+    string FacilityReference,
+    FacilityTrack Track,
+    string? ProductCode,
+    string? BorrowerPartyId,
+    string BorrowerPartyName,
+    FacilityBorrowerType BorrowerType,
+    string Currency,
+    CreditFacilityStatus Status,
+    decimal FacilityLimit,
+    decimal? DrawnPrincipal,
+    long? CbsLoanId)
+{
+    public static PortfolioFacilityFacts Of(CreditFacility f) => new(f.Id, f.FacilityReference, f.Track, f.ProductCode, f.BorrowerPartyId,
+        f.BorrowerPartyName, f.BorrowerType, f.Currency, f.Status, f.FacilityLimit, f.DrawnPrincipal, f.CbsLoanId);
+
+    public static PortfolioFacilityFacts Of(FacilityRiskSnapshot r) => new(r.FacilityId, r.FacilityReference, r.Track, r.ProductCode, r.BorrowerPartyId,
+        r.BorrowerName, r.BorrowerType, r.Currency, r.FacilityStatus, r.ApprovedLimit, r.RecordedDrawnPrincipal, r.CbsLoanId);
 }
