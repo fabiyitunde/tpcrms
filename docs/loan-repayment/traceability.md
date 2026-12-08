@@ -90,11 +90,11 @@ Rows outside Waves A, B and C:
 
 | Wave | Not started | Pass (test) | Partial | Not done | Total |
 |---|---|---|---|---|---|
-| D | 254 | 7 | 4 | 0 | 265 |
+| D | 1 | 134 | 84 | 0 | 312 |
 | E | 283 | 0 | 0 | 3 | 286 |
 | — | 43 | 0 | 33 | 1 | 78 |
 
-The no-wave row also has one Done row, counted in its total.
+The no-wave row also has one Done row, counted in its total. The Wave D row is as merged on 2026-12-08; it also has 91 Built, needs TEST check and 2 Done rows, counted in its total (see "Wave D integration" under the build notes).
 
 The Wave D rows that pass, or are Partial, are the reversal postings of LR-013 (FT-007, FT-008, CBS-019, CBS-020,
 REV-POST, DOD-09) and the LR-011 reversal of one mixed component (MX-REV, MIX-020, MIX-021); the LR-014 reversal case
@@ -427,15 +427,15 @@ sandbox, MySQL, a browser or a real BOA statement) can prove them. The check nam
 | LR-011 MIX-028 | CRMS half passes; portal half not evidenced |
 | LR-011 MIX-030 | CRMS half passes; portal half not evidenced |
 | LR-013 PT-INPUT | CRMS half passes; a grain reservation is keyed on allocationId, made only by the LR-007 grain allocation intake and answered by it on the LR-011 portal route (MixedRepaymentRequestTests.M1_the_portals_mixed_route_reserves_no_grain_itself_and_answers_a_reservation_already_held_once_per_allocation_id), and the LR-009 posting carries the allocation id as source and an externalId derived from the allocation (GrainRepaymentTests.GR_IDEM_the_allocation_externalId_is_fixed_valid_and_maps_back_to_its_allocation, 005e52f4); portal half not evidenced |
-| LR-016 OB-5 | the grain events name the allocation (PortalGrainAllocationPayload, test passes); no test asserts the batch, commodity, quantity and valuation reference on a statement line, which is LR-016 (Wave D) |
-| LR-016 FAC-011 | an offset is one repayment per allocation in core banking and in the mirror (simulator); the portal's display is not evidenced |
-| LR-016 DOD-05 | cash and grain are told apart in the mirror and grain now posts (#11 merged); the portal's display is not evidenced |
+| LR-016 OB-5 | the grain events name the allocation; since the Wave D merge (lr/statements) the statement line carries the batch, commodity, quantity and valuation reference and the row is Pass (test) |
+| LR-016 FAC-011 | an offset is one repayment per allocation in core banking, in the mirror and (Wave D) as one statement line, never also pending; the portal's display is not evidenced |
+| LR-016 DOD-05 | cash and grain are told apart in the mirror and (Wave D) on the statement; the portal's display is not evidenced |
 
 **Not done** (1).
 
 | Row | Why |
 |---|---|
-| LR-016 FAC-012 | the CRMS serves a combined mixed summary to the portal, but no test covers that read; portal half not evidenced |
+| LR-016 FAC-012 | at the Wave D merge this moved to Partial: the statement shows both parts of a mixed repayment under one group with their total (test); the older mixed-repayment summary read still has no test of its own; portal half not evidenced |
 
 ### Wave D build notes
 
@@ -465,6 +465,35 @@ policy matrix: docs/loan-repayment/assessment/lr-014-corrections-assessment.md. 
 - **Not built.** An "assign to someone else" picker on the screen (the API takes any user; the screen offers "Assign to me");
   SLA-breach notifications (the register shows the breach only); a combined "move to the right facility" action (a wrong-facility
   posting is reversed and posted again, each with its own approval).
+
+#### Wave D integration (2026-12-08)
+
+Merged into `loan-repayment` with `--no-ff`, in this order: lr/reversals (#18), lr/history (#19), lr/statements (#20),
+lr/portfolio (#21). Schema: one additive migration, `LoanRepaymentWaveD1` (24 new tables; nullable columns on
+`CreditFacilities`, `FinancialPostingInstructions` and `ServicingReconciliationExceptions`; the register's `Stage` column
+added with default `Open` so existing rows read as open; the unique indexes on existing tables are on columns the migration
+adds, so no existing row can clash). `scripts/check-destructive-migrations.sh` passes and EF reports no pending model change.
+
+- **Conflicts resolved by keeping both sides:** `ApprovalActionType` (`CorrectionCancellation`, `HistoricalOpeningCertification`)
+  with their matrix labels and starting rules; the end of `ServicingExceptionType` (Correction* then Historical*);
+  `ServicingReconciliationRules.ClearsItself` (both `IsCorrectionCheck` and `IsHistoricalCheck` excluded); `ServicingPortalEnvelope`
+  (`Correction` then `OpeningBalance`, both optional, schemaVersion 1); `CRMSDbContext` sets and the Modified-to-Added block
+  (correction audits, exception evidence, historical audits and attributions, recovery-case actions, snapshot totals and checks);
+  `DependencyInjection.cs`; the intranet's signed download routes (exception evidence, FAC documents, portfolio exports);
+  the OpenAPI tags; `ServicingPolicyKeys` and its catalogue test; `test-environment-checks.md` (REV, HIST, FAC).
+- **One model per concept.** The statements branch (`NoOpeningBalanceCertifications`) and the portfolio branch
+  (`LinkedLoanOpeningCertification`) each carried a placeholder for "is this opening balance certified". Both are removed;
+  `HistoricalOpeningCertificationReader` reads LR-015's own record (the facility's `OpeningBalanceStatus` and its activated
+  `OpeningBalanceCertification`) and serves both `IOpeningBalanceCertifications` and `IPortfolioOpeningCertification`
+  (3867576c). A facility linked before LR-015 recorded a status is still held out of portfolio totals as uncertified.
+  `HistoricalOnboardingLr015Tests.H_PANEL_and_FAC_R009_*` now checks both views before and after certification.
+- **Rows updated at the merge:** LR-016 FAC-R009, OB-4, FAC-015, FAC-016, DOD-08; LR-017 PORT-017, DOD-07; LR-004 BR-009
+  (Wave D, owned by portfolio reporting, proven by PORT_008); and the Wave C notes on LR-016 OB-5, FAC-011, DOD-05, FAC-012.
+- **Tests after the merge:** Domain 552/552, Application 487/487, API 35/35, Infrastructure 1,591 passed, 2 failed (the
+  known `ComprehensiveDataSeederTests`), 1 skipped, of 1,594. No RealDb test ran and no test called the sandbox.
+- **Wave D rows now:** 134 Pass (test), 91 Built, needs TEST check, 84 Partial (almost all the portal half), 2 Done
+  (documents), 1 Not started (LR-017 DOD-13, staging performance and UAT). The summary tables at the top still count Waves
+  A to C only.
 
 ### Wave C build notes
 
@@ -1057,7 +1086,7 @@ The issue's methods are numbered AM-001 to AM-007 and its tests AM-001 to AM-030
 | BR-006 | Decimal money with explicit precision and rounding | CRMS | A | `LoanServicingConfiguration`, `CreditFacilityConfiguration` (decimal with HasPrecision) | ScheduleDatabaseModelTests.BR_006_Every_servicing_money_column_has_explicit_precision; ScheduleInvariantTests.BR_006_* | 2480aa4 | Pass (test) |
 | BR-007 | Activated schedule never overwritten; new version per change | CRMS | B | `ScheduleVersions` | ScheduleVersionDomainTests.BR_007_*; ScheduleVersionTests.AM_023_* | d9bbfeb | Pass (test) |
 | BR-008 | No silent interest capitalisation | BOA | — | `BOA` | AmortisationGoldenMasterTests.AM_008_*, AM_009_* | 0da824a, 5c4fb82 | Partial: core banking's generator has no capitalising grace and the tests pin it; BOA rule 1 (grace interest) is open |
-| BR-009 | Grace is not delinquency | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
+| BR-009 | Grace is not delinquency | CRMS | D | `PortfolioSnapshotService` (grace from `PortfolioGraceDays`: due, never overdue, no DPD, bucket 0) | PortfolioArrearsTests.PORT_008_and_DOD_03_a_facility_inside_its_grace_is_due_but_not_overdue | 26d54f23 | Pass (test): portfolio reporting; core banking's own arrears figure follows its product grace setting |
 | BR-010 | Generating a schedule approves, books, posts nothing | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.BR_010_Recording_a_schedule_writes_nothing_to_core_banking | d9bbfeb | Pass (test) |
 | AM-M01 | Method: equal principal | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_003_* | 0da824a, 5c4fb82 | Built, needs TEST check: passes only against the in-memory CoreBankingSimulator; the sandbox golden-master (AmortisationGoldenMasterLiveIntegrationTests) must be run, with the user's permission |
 | AM-M02 | Method: equal instalment (annuity) | CRMS | B | `ScheduleVersions` | AmortisationGoldenMasterTests.AM_002_*, AM_002K_* | 0da824a, 5c4fb82 | Built, needs TEST check: passes only against the in-memory CoreBankingSimulator; the sandbox golden-master (AmortisationGoldenMasterLiveIntegrationTests) must be run, with the user's permission |
