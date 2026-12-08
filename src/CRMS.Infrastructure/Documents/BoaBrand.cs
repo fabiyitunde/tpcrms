@@ -50,9 +50,11 @@ internal static class BoaBrand
     /// size, falling back to a green "BOA" monogram if the remote logo cannot
     /// be loaded (e.g. no network at generation time).
     /// </summary>
-    public static void RenderLogo(IContainer container, float size)
+    public static void RenderLogo(IContainer container, float size) => RenderLogo(container, size, Logo);
+
+    /// <summary>The same, with the logo bytes given (null draws the monogram without fetching anything).</summary>
+    public static void RenderLogo(IContainer container, float size, byte[]? logo)
     {
-        var logo = Logo;
         if (logo is { Length: > 0 })
         {
             container.Width(size).Height(size).AlignMiddle().Image(logo).FitArea();

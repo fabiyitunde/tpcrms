@@ -305,6 +305,23 @@ app.MapGet("/api/exception-evidence/{id:guid}/u/{userId:guid}", async (Guid id, 
     return Results.File(result.Data.Content, result.Data.ContentType);
 }).DisableAntiforgery();
 
+// FAC loan statements and schedule documents (CRMS-LR-016), PDF or Excel. The Repayments tab signs the link for one
+// document, one format and the signed-in officer; the file is rebuilt from the document's snapshot and the download is
+// logged under that officer. A withheld statement has no file.
+app.MapGet("/api/fac-documents/{reference}/u/{userId:guid}/{format}", async (string reference, Guid userId, string format, HttpContext httpContext,
+    CRMS.Web.Intranet.Services.DocumentLinks links, CRMS.Application.Servicing.Statements.FacStatementStaffService statements) =>
+{
+    if (!links.IsValid(httpContext))
+        return CRMS.Web.Intranet.Services.DocumentLinks.Refusal();
+    var kind = CRMS.Application.Servicing.Statements.FacStatementService.FormatOf(format);
+    if (kind is null)
+        return Results.Text("Ask for pdf or xlsx.", statusCode: StatusCodes.Status400BadRequest);
+    var result = await statements.FileAsync(reference, kind.Value, userId);
+    if (result.Data is null)
+        return Results.Text(result.Message ?? "Not found.", statusCode: StatusCodes.Status404NotFound);
+    return Results.File(result.Data.Content, result.Data.ContentType, result.Data.FileName);
+}).DisableAntiforgery();
+
 // RH-SHF generated offer letter (staff) — the offer PDF created at ratification lives on the offer's
 // OfferDocumentPath (not a document row), so it needs its own serving route, resolved by case reference.
 app.MapGet("/api/rhshf-offer-letters/{reference}/{mode}", async (string reference, string mode,

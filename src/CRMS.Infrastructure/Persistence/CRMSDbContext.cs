@@ -324,6 +324,10 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<SV.OpeningBalanceCertification> OpeningBalanceCertifications => Set<SV.OpeningBalanceCertification>();
     public DbSet<SV.HistoricalEvidencePack> HistoricalEvidencePacks => Set<SV.HistoricalEvidencePack>();
     public DbSet<SV.HistoricalEvidenceRecord> HistoricalEvidenceRecords => Set<SV.HistoricalEvidenceRecord>();
+    // FAC statements and schedule documents (CRMS-LR-016), and the log of every access to them. Each is its own aggregate
+    // added through its own set, never through a collection, so neither needs the Modified-to-Added flip below.
+    public DbSet<SV.FacStatement> FacStatements => Set<SV.FacStatement>();
+    public DbSet<SV.FacDocumentAccess> FacDocumentAccessLog => Set<SV.FacDocumentAccess>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

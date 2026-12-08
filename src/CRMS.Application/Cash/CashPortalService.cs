@@ -80,20 +80,23 @@ public class CashPortalService
         foreach (var l in (await _cash.GetLinesOfFacilityAsync(f.Id, ct)).Where(l => l.IsCredit))
         {
             var posting = l.PostingInstructionId is { } pid ? (await _postings.GetAsync(pid, ct))?.Status : null;
-            var stage = CashPaymentStages.Of(l, posting);
-            var status = stage switch
-            {
-                CashPaymentStage.PostingConfirmed or CashPaymentStage.Reconciled or CashPaymentStage.ReconciliationHold => "CONFIRMED",
-                CashPaymentStage.Reversed or CashPaymentStage.ReversalPending => "REVERSED",
-                CashPaymentStage.Suspense => "IN_SUSPENSE",
-                _ => "PENDING",
-            };
+            var status = PortalStatus(CashPaymentStages.Of(l, posting));
             var applied = status == "CONFIRMED" ? l.AppliedAmount ?? 0m : 0m;
             receipts.Add(new PortalCashReceiptDto(l.LineReference, l.ValueDate, l.Currency, l.Amount, applied, l.Amount - applied, status, "CASH"));
         }
         var notices = (await _cash.GetNoticesOfFacilityAsync(f.Id, ct)).Select(ToDto).ToList();
         return PortalServicingResult<PortalCashDto>.Ok(new PortalCashDto(f.FacilityReference, f.Currency, howToPay, receipts, notices));
     }
+
+    /// <summary>How the portal names a collection-account receipt's stage: only CONFIRMED is a repayment. Also used by the
+    /// FAC dashboard's pending list (CRMS-LR-016 MOD-7).</summary>
+    public static string PortalStatus(CashPaymentStage stage) => stage switch
+    {
+        CashPaymentStage.PostingConfirmed or CashPaymentStage.Reconciled or CashPaymentStage.ReconciliationHold => "CONFIRMED",
+        CashPaymentStage.Reversed or CashPaymentStage.ReversalPending => "REVERSED",
+        CashPaymentStage.Suspense => "IN_SUSPENSE",
+        _ => "PENDING",
+    };
 
     /// <summary>Records a FAC's payment notice, unverified (C1, BOA Dec 5). It changes no balance, is never a repayment, and only
     /// points the person matching at the bank line it names. The same notice id again is the same notice; another content

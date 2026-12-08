@@ -1372,6 +1372,16 @@ public static class DependencyInjection
             services.AddScoped<IRhshfCallbackService, MockRhshfCallbackService>();
         }
 
+        // FAC loan dashboard, schedules and statements (CRMS-LR-016, CRMSQA#20): the feed the portal and the staff panel read,
+        // the statement and schedule documents with their access log, and the PDF and Excel renderer. Opening-balance
+        // certification is read from CRMS-LR-015; until that is in, no facility has one (replace this registration there).
+        services.AddScoped<IFacStatementRepository, Persistence.Repositories.Servicing.FacStatementRepository>();
+        services.AddScoped<Application.Servicing.Statements.IOpeningBalanceCertifications, Application.Servicing.Statements.NoOpeningBalanceCertifications>();
+        services.AddSingleton<Application.Servicing.Statements.IFacDocumentRenderer>(_ => new Documents.FacDocumentRenderer());
+        services.AddScoped<Application.Servicing.Statements.FacLoanFeedService>();
+        services.AddScoped<Application.Servicing.Statements.FacStatementService>();
+        services.AddScoped<Application.Servicing.Statements.FacStatementStaffService>();
+
         // Approval Gate
         services.Configure<WorkflowApprovalGateSettings>(configuration.GetSection(WorkflowApprovalGateSettings.SectionName));
         services.AddScoped<Application.Workflow.Interfaces.IApprovalGateConfig, Workflow.ApprovalGateConfig>();

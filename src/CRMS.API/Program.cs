@@ -109,6 +109,9 @@ builder.Services.AddSingleton<CRMS.API.CustomerCheck.CustomerCheckRateLimiter>()
 // The RH-SHF portal's calls (CRMS-LR-006 section 9): its own per-consumer limiter and the nonces seen inside the
 // replay window. In memory, single instances; both are used only while their switches are on.
 builder.Services.AddSingleton<CRMS.API.PortalInbound.PortalInboundRateLimiter>();
+// Signed download addresses for the FAC statements and schedules the portal fetches (CRMS-LR-016 §10).
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<CRMS.API.PortalInbound.PortalDocumentLinks>();
 builder.Services.AddSingleton<CRMS.Infrastructure.ExternalServices.Rhshf.IPortalNonceStore, CRMS.Infrastructure.ExternalServices.Rhshf.InMemoryPortalNonceStore>();
 builder.Services.AddHostedService<CRMS.Infrastructure.BackgroundServices.CustomerCheckJobWorker>();
 

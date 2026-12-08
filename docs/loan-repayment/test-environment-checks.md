@@ -1662,3 +1662,43 @@ SELECT LiveKey, COUNT(*) FROM OpeningBalanceCertifications WHERE LiveKey IS NOT 
 ```
 
 Expected: no rows from the duplicate queries; the audit (`GET .../{id}/audit`) lists every step in order.
+
+## FAC. FAC dashboard, statements and schedule documents: figures that add up, files that are masked and logged (LR-016 J-A to J-F, FAC-001 to FAC-030, MOD-1 to MOD-7, EXPORT, RECON16, SEC16, OB-4, OB-5, DOD-01 to DOD-12)
+
+The tests prove the feed on the core banking simulator through the in-memory database. FAC checks the parts only TEST
+can: the two new tables and the unique index on the portal's request id on real MySQL, a statement against the sandbox's
+own transactions, the PDF and Excel files opened by a person, and the signed download links on the deployed API host.
+
+**Before.** The Wave D migration applied (tables `FacStatements` and `FacDocumentAccessLog`, index
+`IX_CreditFacilities_Track_BorrowerPartyId`). `ServicingReadBackEnabled` and `FacLoanStatementsEnabled` on for RH-SHF.
+One booked TEST RH-SHF loan with at least one repayment, read back today (press **Refresh from core banking**).
+
+1. **Switch off first.** With `FacLoanStatementsEnabled` still off: `GET /v1/fac-loans?facId=<FAC>` and
+   `GET /v1/credit-profiles/{reference}/facility/summary?facId=<FAC>` answer 404 `not_enabled`; the Repayments tab shows
+   no "FAC dashboard" card. Turn it on (two people).
+2. **Portfolio and summary.** `GET /v1/fac-loans?facId=<FAC>`: one entry in `totals` per currency, the facility in
+   `facilities`. `GET .../facility/summary?facId=<FAC>`: every balance figure equals core banking's loan summary for the
+   loan; the loan account shows only its last four digits. Another FAC's id: 404.
+3. **A statement from the sandbox.** `POST .../facility/statements` with `{ "facId", "requestId": "fac-uat-1", "from":
+   "<disbursement date>", "to": "<today>", "requestedBy": "uat" }`. Expected: `outcome` ISSUED, every check passed,
+   `closing.principal` equal to core banking's principal outstanding, one line per core banking transaction and per
+   instalment due. Send the same body again: the same `reference` and `contentHash`. Send the same `requestId` with
+   another `from`: 409.
+4. **The files.** Open `downloads.pdf` and `downloads.xlsx` (with the X-Api-Key and `facId`). Expected: BOA heading and
+   logo, borrower, facility, period, opening and closing positions, every line, reconciliation status, generated and
+   data-as-of times; no full account number anywhere; in Excel, money as numbers and no cell evaluates as a formula.
+   Edit one character of the `t` parameter, or swap `pdf` for `xlsx` in the address: 403. After four hours: 403.
+5. **Logged.** On the Repayments tab, the Statements card lists the statement and its access log shows ISSUE, the two
+   DOWNLOADs and the refused attempts, each with who asked.
+6. **Withheld, never wrong.** On a loan with an open reconciliation exception (check C), produce a statement: WITHHELD,
+   MISMATCH, no figures; its PDF link answers 400.
+7. **The same request twice at once.** Send step 3's body with a new `requestId` twice in parallel (for example two
+   `curl` in the background). Expected: one `FacStatements` row; both answers carry the same `reference`.
+8. **Staff.** On the Repayments tab, produce a statement and a schedule document, open the PDF and Excel links (signed
+   for the officer), and **Read again**: the same figures.
+
+```sql
+-- One statement per portal request id; every download logged.
+SELECT PortalRequestId, COUNT(*) FROM FacStatements WHERE PortalRequestId IS NOT NULL GROUP BY PortalRequestId HAVING COUNT(*) > 1; -- none
+SELECT Action, Outcome, Format, ActorId, StatementReference, Reason, At FROM FacDocumentAccessLog ORDER BY At DESC LIMIT 20;
+```
