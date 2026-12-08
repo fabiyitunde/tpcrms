@@ -661,6 +661,13 @@ public class HistoricalOnboardingLr015Tests
         var fac = await h.FacIdAsync();
 
         var provisional = await h.PortalBalanceAsync(h.B.CaseReference, fac);
+        // Staff see it too: the Repayments tab's facility says the opening balance is under certification.
+        await using (var db = h.Ctx())
+        {
+            var staff = await new GetRepaymentsViewHandler(new Persistence.Repositories.Servicing.CreditFacilityRepository(db),
+                new Persistence.Repositories.Servicing.LoanServicingRepository(db), h.Switches).Handle(new GetRepaymentsViewQuery(FacilityTrack.Rhshf, h.ProfileId));
+            Assert.Equal(FacilityOpeningBalanceStatus.UnderCertification, staff.Data!.Facility!.OpeningBalanceStatus);
+        }
         var eventsBefore = await h.B.PortalEventsAsync();
         var o = await h.DiscoveredAsync();
         var underCert = Assert.Single(await h.PortalOpeningsAsync(fac));
