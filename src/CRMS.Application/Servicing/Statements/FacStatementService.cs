@@ -7,6 +7,9 @@ using Microsoft.Extensions.Logging;
 
 namespace CRMS.Application.Servicing.Statements;
 
+/// <summary>A recorded document found for the portal, with the facility it is on and who asked.</summary>
+public sealed record FacPortalDocument(FacStatement Statement, CreditFacility Facility, FacDocumentActor Actor);
+
 /// <summary>Who is asking for a document, for the access log.</summary>
 public sealed record FacDocumentActor(FacStatementAudience Audience, string ActorId, string? ActorName, string? FacId = null);
 
@@ -99,7 +102,7 @@ public class FacStatementService
     }
 
     /// <summary>A statement or schedule document read again by its reference, only on the asking FAC's own facility.</summary>
-    public async Task<PortalServicingResult<FacStatement>> PortalFindAsync(string reference, string facId, int? cycle, string documentReference,
+    public async Task<PortalServicingResult<FacPortalDocument>> PortalFindAsync(string reference, string facId, int? cycle, string documentReference,
         FacDocumentFormat format, string action, string? requestedBy, CancellationToken ct = default)
     {
         var actor = new FacDocumentActor(FacStatementAudience.Portal, requestedBy ?? "rhshf-portal", null, facId);
@@ -107,7 +110,7 @@ public class FacStatementService
         if (f is null)
         {
             await DenyAsync(actor, reference, null, null, null, format, action, message!, ct);
-            return PortalServicingResult<FacStatement>.No(refusal!.Value, message!);
+            return PortalServicingResult<FacPortalDocument>.No(refusal!.Value, message!);
         }
         var s = await _statements.GetByReferenceAsync((documentReference ?? "").Trim(), ct);
         // Another facility's statement, or another FAC's, is not found: the same answer as one that does not exist.
@@ -115,9 +118,9 @@ public class FacStatementService
             || !string.Equals(s.BorrowerPartyId?.Trim(), facId.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             await DenyAsync(actor, reference, f.Id, null, null, format, action, $"{StatementNotFound} ({documentReference})", ct);
-            return PortalServicingResult<FacStatement>.No(PortalServicingRefusal.NotFound, StatementNotFound);
+            return PortalServicingResult<FacPortalDocument>.No(PortalServicingRefusal.NotFound, StatementNotFound);
         }
-        return PortalServicingResult<FacStatement>.Ok(s);
+        return PortalServicingResult<FacPortalDocument>.Ok(new FacPortalDocument(s, f, actor));
     }
 
     // ── Statements ──────────────────────────────────────────────────────────────────────────────────
