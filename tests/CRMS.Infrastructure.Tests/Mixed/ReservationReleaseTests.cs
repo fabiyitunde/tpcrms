@@ -90,6 +90,24 @@ public class ReservationReleaseTests
     }
 
     [Fact]
+    public async Task MX_RELEASE_a_collection_route_reservation_is_released_by_two_people_while_mixed_repayment_is_off()
+    {
+        // The LR-010-first rollout: the cash route on, mixed repayment off.
+        var c = await Cash.CashHarness.StartAsync();
+        var h = c.M;
+        Assert.True((await c.ImportAsync(Cash.CashHarness.Csv(Cash.CashHarness.Row("REL-1", 70_000m, payRef: c.FacilityReference)))).IsSuccess);
+        var line = await c.LineAsync("REL-1");
+        Assert.True((await c.PutForwardAsync(line.Id)).IsSuccess);
+        var r = Assert.Single(await c.ReservationsAsync());
+        Assert.Equal(RepaymentReservationStatus.Active, r.Status);
+
+        var released = await h.ReleaseByTwoAsync(r.Id);
+        Assert.True(released.IsSuccess, released.Error);
+        Assert.Equal(RepaymentReservationStatus.Released, (await h.ReservationAsync(r.Id)).Status);
+        Assert.Equal(0m, (await h.LedgerAsync()).ActiveTotal);
+    }
+
+    [Fact]
     public async Task MX_RELEASE_a_reservation_whose_posting_is_unknown_is_never_released()
     {
         var h = await MixedHarness.StartAsync();

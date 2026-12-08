@@ -19,6 +19,8 @@ namespace CRMS.Application.Servicing.Mixed;
 public class ReservationReleaseService
 {
     public const string RequestedAction = "ReleaseRequested";
+    public const string NotEnabled =
+        "Neither mixed repayment nor the route this reservation was made under (the collection-account route) is switched on for this loan.";
 
     private readonly IRepaymentReservationRepository _repo;
     private readonly ICreditFacilityRepository _facilities;
@@ -81,8 +83,8 @@ public class ReservationReleaseService
         var r = await _repo.GetReservationAsync(reservationId, ct);
         if (r is null || (facilityId is { } fid && r.FacilityId != fid)) return Result.Failure<CreateApprovalRequestResult>("There is no reservation with that id on this loan.");
         var facility = await _facilities.GetByIdAsync(r.FacilityId, ct);
-        if (facility is null || !await _reservations.EnabledAsync(facility, ct))
-            return Result.Failure<CreateApprovalRequestResult>("Mixed cash and grain repayment is not switched on for this loan's programme.");
+        if (facility is null || !await _reservations.ReleaseEnabledAsync(r, facility, ct))
+            return Result.Failure<CreateApprovalRequestResult>(NotEnabled);
         if (await WhyNotAsync(r, ct) is { } no) return Result.Failure<CreateApprovalRequestResult>(no);
 
         // Each request for the same reservation is its own approval (a refused one can be asked for again).
@@ -113,8 +115,8 @@ public class ReservationReleaseService
         if (r is null || (facilityId is { } fid && r.FacilityId != fid)) return Result.Failure<RepaymentReservation>("There is no reservation with that id on this loan.");
         if (r.Status == RepaymentReservationStatus.Released) return Result.Success(r);
         var facility = await _facilities.GetByIdAsync(r.FacilityId, ct);
-        if (facility is null || !await _reservations.EnabledAsync(facility, ct))
-            return Result.Failure<RepaymentReservation>("Mixed cash and grain repayment is not switched on for this loan's programme.");
+        if (facility is null || !await _reservations.ReleaseEnabledAsync(r, facility, ct))
+            return Result.Failure<RepaymentReservation>(NotEnabled);
 
         var approval = await _approvals.ReadRequestAsync(approvalRequestId, ct);
         if (approval is null || approval.ActionType != ApprovalActionType.ReservationRelease || approval.SubjectReference != r.Id.ToString())

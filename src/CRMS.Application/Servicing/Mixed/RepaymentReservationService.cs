@@ -65,6 +65,20 @@ public class RepaymentReservationService
         await switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct)
         || await switches.IsOnAsync(FinancialSwitchNames.CashCollectionAccountRoute, null, null, ct);
 
+    /// <summary>
+    /// Whether the switch a reservation was made under is still on, so two staff may release it:
+    /// mixed repayment for the loan, or, for a bank credit matched on the collection route, that route
+    /// (CRMS-LR-010), so a receipt's reservation is never left with no way out because mixed repayment is off. A GMP grain
+    /// offset's reservation (CRMS-LR-007) is released by cancelling its allocation, under its own switch, never here.
+    /// </summary>
+    public async Task<bool> ReleaseEnabledAsync(RepaymentReservation r, CreditFacility f, CancellationToken ct = default)
+    {
+        if (await EnabledAsync(f, ct)) return true;
+        if (r.Channel == ReservationChannel.Cash && (r.StatementLineId is not null || CRMS.Application.Cash.CashSources.IsCash(r.SourceKey)))
+            return await _switches.IsOnAsync(FinancialSwitchNames.CashCollectionAccountRoute, null, null, ct);
+        return false;
+    }
+
     /// <summary>A cash source matched on the collection route reserves while that route is on; anything else needs mixed repayment on.</summary>
     private async Task<bool> MayReserveAsync(ReservationRequest req, CreditFacility f, CancellationToken ct) =>
         await EnabledAsync(f, ct)
