@@ -113,10 +113,22 @@ public class PortfolioSnapshotService
         var today = _access.BankToday;
         if (await _repo.GetCurrentSnapshotAsync(today, ct) is not null)
             return null;
+        // A build that keeps failing is not tried every pass, each try leaving another Failed row: after each failure today the
+        // next try waits twice as long (30 minutes, 1, 2, 4 hours, then every 6 hours). A person can still take one at once.
+        var failed = (await _repo.GetSnapshotsAsync(50, ct))
+            .Where(s => s.AsOfDate == today && s.Trigger == PortfolioSnapshotTrigger.Scheduled && s.Status == PortfolioSnapshotStatus.Failed)
+            .ToList();
+        if (failed.Count > 0 && failed.Max(s => s.CompletedAt ?? s.ExtractedAt) + RetryWait(failed.Count) > _access.UtcNow)
+            return null;
         var r = await BuildCoreAsync(today, await _repo.GetLastRestatementVersionAsync(today, ct) + 1, PortfolioSnapshotTrigger.Scheduled, null, null,
             null, "Portfolio snapshot worker", ct);
         return r.IsSuccess ? r.Data : null;
     }
+
+    /// <summary>How long the scheduled run waits after the <paramref name="failures"/>th failed build of the day: 15 minutes doubled per
+    /// failure, at most six hours.</summary>
+    public static TimeSpan RetryWait(int failures) =>
+        TimeSpan.FromMinutes(Math.Min(360, 15 * Math.Pow(2, Math.Min(Math.Max(failures, 1), 10))));
 
     private async Task<ApplicationResult<PortfolioSnapshotDto>> BuildCoreAsync(DateOnly asOf, int version, PortfolioSnapshotTrigger trigger, Guid? supersedes,
         string? reason, Guid? userId, string userName, CancellationToken ct)

@@ -201,6 +201,42 @@ public class PortfolioSnapshotTests
         Assert.Single(h.Db.PortfolioReportingSnapshots);
     }
 
+    private sealed class BrokenOpening : IPortfolioOpeningCertification
+    {
+        public bool Broken { get; set; } = true;
+        public Task<Dictionary<Guid, PortfolioOpeningStatus>> GetAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default) =>
+            Broken ? throw new InvalidOperationException("The certification reader is down.")
+                : Task.FromResult(facilityIds.ToDictionary(id => id, _ => PortfolioOpeningStatus.NotHistorical));
+    }
+
+    [Fact]
+    public async Task P_SNAP_a_scheduled_build_that_keeps_failing_backs_off_instead_of_leaving_a_failed_row_every_pass()
+    {
+        var opening = new BrokenOpening();
+        var h = new PortfolioHarness(nameof(P_SNAP_a_scheduled_build_that_keeps_failing_backs_off_instead_of_leaving_a_failed_row_every_pass), opening);
+        var f = h.Facility("S-11", 1_000_000m, 1_000_000m);
+        h.Balance(f, 1_000_000m);
+
+        // A day of the worker's 15-minute passes (10:00 to 23:45 UTC) with the build failing every time.
+        for (var pass = 0; pass < 56; pass++)
+        {
+            h.Clock.Now = Now.AddMinutes(15 * pass);
+            Assert.Null(await h.Snapshots.EnsureDailyAsync());
+        }
+        var failed = h.Db.PortfolioReportingSnapshots.AsNoTracking().Where(s => s.Status == PortfolioSnapshotStatus.Failed).ToList();
+        // 10:00, 10:30, 11:30, 13:30 and 17:30 UTC; the next would be 23:30, already the next bank day in Lagos, before its
+        // snapshot hour. Five, not fifty-six.
+        Assert.Equal(5, failed.Count);
+        Assert.Equal(TimeSpan.FromMinutes(30), PortfolioSnapshotService.RetryWait(1));
+        Assert.Equal(TimeSpan.FromHours(6), PortfolioSnapshotService.RetryWait(9));
+
+        // Once the cause is gone the next due try takes the day's snapshot; a person need not wait at all.
+        opening.Broken = false;
+        h.Clock.Now = Now.AddDays(1).Date.AddHours(5).AddMinutes(30);    // 06:30 in Lagos the next day: a new day, no failures yet
+        Assert.NotNull(await h.Snapshots.EnsureDailyAsync());
+        Assert.True((await h.Snapshots.BuildAsync(Today, PortfolioSnapshotTrigger.Manual, Risk, "Risk")).IsSuccess);
+    }
+
     [Fact]
     public async Task P_SNAP_a_snapshot_for_a_day_still_to_come_is_refused()
     {
