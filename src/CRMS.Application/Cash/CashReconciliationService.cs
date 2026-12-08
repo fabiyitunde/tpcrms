@@ -205,8 +205,12 @@ public class CashReconciliationService
                             string.Join(", ", standing.Select(i => $"posting {i.Reference} of {i.Currency} {i.Amount:N2} on {i.FacilityReference} ({i.Status})")) +
                             " was raised from it before the return. It must be reversed through its own reversal approval; the cash route does not reverse it by itself.",
                             standing.Where(i => i.Status == PostingStatus.Confirmed).Sum(i => i.Amount), 0, 0, standing[0].FacilityId);
+                    // A posting raised from it and since reversed (through its own approval, CRMS-LR-014) leaves the receipt reconciled; the
+                    // loan it was on is named so the reversal difference raised there is cleared.
+                    var reversedOn = (await PostingsCarryingAsync(line, suspense, ct, includeSettled: true)).FirstOrDefault(i => i.Status == PostingStatus.Reversed)?.FacilityId;
                     return new LineOutcome(CashReconciliationState.Reconciled, null, money, money,
-                        "Returned by the bank before it reached a loan.", 0, 0, line.Amount - suspense.Sum(s => s.Remaining + s.PendingAmount));
+                        reversedOn is null ? "Returned by the bank before it reached a loan." : "Returned by the bank; what was posted from it has been reversed.",
+                        0, 0, line.Amount - suspense.Sum(s => s.Remaining + s.PendingAmount), reversedOn);
                 }
                 var instruction = await _postings.GetAsync(pid, ct);
                 if (instruction is null)
@@ -223,7 +227,7 @@ public class CashReconciliationService
     /// <summary>The postings raised from a credit other than as its own receipt (a suspense allocation, a mixed repayment's
     /// posting) that still stand or are on their way: none was refused, failed or reversed.</summary>
     private async Task<List<FinancialPostingInstruction>> PostingsCarryingAsync(CashStatementLine line, IReadOnlyList<CashSuspenseItem> suspense,
-        CancellationToken ct)
+        CancellationToken ct, bool includeSettled = false)
     {
         var found = new Dictionary<Guid, FinancialPostingInstruction>();
         var ids = new List<Guid>();
@@ -237,7 +241,8 @@ public class CashReconciliationService
                 if (await _postings.FindBySourceAsync(PostingSourceSystem.Crms, CashSuspenseItem.SourceIdOf(item.Id, n), FinancialTransactionType.CashRepayment, ct)
                     is { } i)
                     found[i.Id] = i;
-        return found.Values.Where(i => i.Status is not (PostingStatus.Rejected or PostingStatus.Failed or PostingStatus.Reversed)).ToList();
+        return includeSettled ? found.Values.ToList()
+            : found.Values.Where(i => i.Status is not (PostingStatus.Rejected or PostingStatus.Failed or PostingStatus.Reversed)).ToList();
     }
 
     private static LineOutcome Pending(CashStatementLine line, string money, bool pastGrace, decimal inFlight, string why) =>
