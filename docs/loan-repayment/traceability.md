@@ -2,18 +2,87 @@
 
 This is Deliverable A of CRMS-LR-020 (adeoluwagbemiga/CRMSQA#24). It lists every requirement, rule,
 invariant, acceptance item and test ID raised on CRMSQA #5 to #24, and says who owns it, which wave
-delivers it, which component carries it, which test proves it, and which commit built it. Rows of later
-waves stay **Not started**; Wave A, B and C rows carry the evidence found on 2026-12-07 (see the summary).
+delivers it, which component carries it, which test proves it, and which commit built it. Rows of Wave E
+stay **Not started**; Wave A to D rows carry the evidence found on 2026-12-08 (see the summary).
 
 Sources: the issue bodies and comments on #5 to #24, the requirement inventories
 `docs/loan-repayment/inventory/lr-001-005.md`, `lr-006-012.md` and `lr-013-020.md`, and the CRMS team's replies on each issue (the designs we
 committed to). Where an issue left a list unnumbered (for example the 20 tests in LR-005 section 11 or the
 15 cash tests we proposed on LR-010), this register numbers it and says so.
 
-## Summary: Waves A, B and C
+## Summary: Waves A, B, C and D
 
-Checked again on 2026-12-08 against `loan-repayment` at db458f69 (Waves A, B and all of Wave C merged; migrations up to
-`20261207161355_LoanRepaymentWaveC3`, LR-009 needed none) plus this register commit, which changes documents only. Build:
+Checked on 2026-12-08 against `loan-repayment` at 836ab3e6 (Waves A to D merged; migrations up to
+`20261208151228_LoanRepaymentWaveD1`) plus the Wave D register commit, which changes documents only. Build:
+`dotnet build CRMS.slnx` succeeded with 0 errors. Tests: `dotnet test CRMS.slnx --filter
+"FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 552/552, Application 487/487, API 35/35,
+Infrastructure 1,591 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped (`EmailTemplatePreviewTests`,
+manual) of 1,594. No RealDb test ran (no Docker on the development laptop), and no test called the core banking
+sandbox. Every test runs on a fixed clock.
+
+How the statuses were checked this time: the run above was written as TRX results, and every `Class.Method` (or
+`Class.Prefix_*`) named on every Pass row of Waves A to E was looked up in them. On the Wave D rows (including the rows
+of earlier issues that Wave D owns), 175 names were checked and all ran and passed, after one name was corrected (LR-014
+RC-007 named `CorrectionRequestTests.RC_001_and_RC_007_*`; the test is `RC_001_a_cancellation_names_what_it_stops_and_RC_007_*`).
+The switch catalogue test named on LR-020 SW-1 to SW-9 was renamed again when the registry grew to 50
+(`All_fifty_switches_...`) and is corrected. The RealDb tests named on Built, needs TEST check rows
+(`ReversalRealDbTests`, `HistoricalOnboardingRealDbTests` and the Wave C ones) skip without Docker; the migration they
+need now exists, so they can run on any machine with Docker.
+
+**What this check changed in Wave D.** The register's rules were applied to every Wave D row:
+- Core banking's own behaviour seen only through the CRMS's simulator is not Pass. LR-013 FT-007 and CBS-019 (core
+  banking's undo) and FT-008 (the goodwill credit) moved from Pass to Built, needs TEST check (checks AC and REV). LR-013
+  CBS-020 stays Pass: the CRMS sends no second undo, which is the CRMS's own guard; the race is check AD.
+- A Both row is met only when both halves pass. LR-016 FAC-018 (the Excel statement) and LR-017 P-FEED (the portal's
+  attribute feed) moved from Pass to Partial: the CRMS half passes; the portal half is not evidenced.
+- A row waiting on a BOA decision is Partial. LR-017 P-METRICS ("Built; the bases are defaults awaiting BOA") is now
+  Partial, as LR-015 H-CUT already was.
+- LR-017 P-ROLES moved from Pass to Partial: while writing check AB it was found that **Admin > Users** does not offer the
+  two new roles, ProgrammeManager and RecoveryOfficer (the seeder creates them; the screen's list is fixed in
+  `Users.razor`). The role rules themselves pass.
+- LR-017 DOD-13 (staging performance and UAT) was Not started in a wave that is now built; it is Not done, with why.
+- LR-014 DOD-01 is Done (document) with its commit (75c9e995). Rows that said "no migration yet" or "needs the LR-014
+  migration" (LR-014 REV-R005, CONC-COR, REV-007, DOD-13; LR-015 H-TBL; LR-017 P-TBL) now name `LoanRepaymentWaveD1`
+  (8a4c2536) and stay Built, needs TEST check until it is applied (check AB).
+- LR-020 SW-5, SW-6 and SW-9 now say what reads them since Wave D, with the tests that prove each switch gates its feature
+  (`SW_5_*`, `FINANCIAL_REVERSAL_ENABLED_off_*`, the portfolio snapshot and feed tests).
+- Rows that needed a TEST step now name the new checks AB to AG.
+
+**Counting.** The Wave column is read as it stands. A row marked with two waves counts once, in the later one: "A, B"
+and "B (A part)" in Wave B (as before), and "A, D", "B, D" and "C, D" (30 LR-016 rows whose CRMS half began in an
+earlier wave and whose statement half is Wave D) in Wave D. Earlier summaries counted those 30 rows in both their first
+wave and Wave D, so the Wave A, B and C totals below are smaller than before (Wave A 229 to 206, B 357 to 354, C 286 to
+282) with no row added or removed. Statuses are counted by their first words; a Wave C row whose status reads "Pass"
+or "Pass (CRMS half)" counts as Pass, "Portal half not evidenced; CRMS half ..." as Partial, and the Wave B rows reading
+"Pass (test, simulator)" (LR-003 booking rows proven with the simulator standing in for core banking's answers; check R
+repeats them) as Pass.
+
+| Status | Wave A rows | Wave B rows | Wave C rows | Wave D rows |
+|---|---|---|---|---|
+| Pass (test) | 110 | 259 | 137 | 128 |
+| Done (CRMSQA reply) | 31 | 2 | 1 | 0 |
+| Done (document) | 11 | 6 | 0 | 2 |
+| Built, needs TEST check | 15 | 56 | 92 | 93 |
+| Partial | 37 | 31 | 52 | 88 |
+| Not done | 2 | 0 | 0 | 1 |
+| **Total** | **206** | **354** | **282** | **312** |
+
+Wave C's former Not done row, LR-016 FAC-012, is Partial and marked "C, D", so it now counts in Wave D, with LR-016
+OB-5, FAC-011 and DOD-05; the Wave C list below keeps them for history.
+
+**Wave D by issue.** LR-014 (#18): 79 rows: 36 Pass, 36 Built, needs TEST check, 6 Partial (portal halves), 1 Done
+(document). LR-015 (#19): 70 rows: 22 Pass, 36 Built, needs TEST check, 11 Partial (9 portal halves, H-CUT waiting for
+BOA's cutover date, H-PROG waiting for the Wave E adapters), 1 Done (document). LR-016 (#20):
+71 rows: 2 Pass, 3 Built, needs TEST check, 66 Partial (65 are pages and exports the portal shows, whose CRMS half
+passes; OB-4 waits for a real certification on TEST). LR-017 (#21): 74 rows: 61 Pass, 8 Built, needs TEST check, 4
+Partial (P-METRICS, P-ROLES, P-PERF, P-FEED), 1 Not done (DOD-13). Wave D rows of other issues, 18: LR-001 INV-15,
+LR-003 BI-15, LR-004 BR-009, LR-005 AC-06, LR-006 INV-05, LR-013 CBS-020 and DOD-09 Pass; LR-005 SL-REV, SL-T14, LR-010 CS-REV, DOD-09, LR-011 MX-REV, MIX-020, LR-013 FT-007, FT-008, REV-POST and
+CBS-019 Built, needs TEST check; LR-011 MIX-021 Partial (portal half). Of the 88 Partial Wave D rows, 82 are the portal's
+half not evidenced; the other six are LR-015 H-CUT and H-PROG, LR-016 OB-4, and LR-017 P-METRICS, P-ROLES and P-PERF.
+Every one is listed with what is left under "Wave D rows that are not Pass".
+
+**The Wave C check (earlier on 2026-12-08).** Checked against `loan-repayment` at db458f69 (Waves A, B and all of Wave C merged; migrations up to
+`20261207161355_LoanRepaymentWaveC3`, LR-009 needed none) plus that check's register commit, which changed documents only. Build:
 `dotnet build CRMS.slnx` succeeded with 0 errors. Tests: `dotnet test CRMS.slnx --filter
 "FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 545/545, Application 487/487, API 24/24,
 Infrastructure 1402 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped (`EmailTemplatePreviewTests`,
@@ -60,20 +129,7 @@ evidenced, to Partial, with LR-008 DOD-02 to DOD-04, which pointed at them; and 
 the CRMS half") and DOD-01 (a bare "Built") to Partial. LR-008 DOD-02 to DOD-06 said "see WR-001" and the like; they
 now name the components and tests themselves.
 
-The Wave column is read as it stands: rows the Wave B builders moved from A to B (for example LR-003 FR-019) count in
-Wave B, and the two rows marked "A, B" and "B (A part)" count in Wave B.
-
-| Status | Wave A rows | Wave B rows | Wave C rows |
-|---|---|---|---|
-| Pass (test) | 111 | 259 | 137 |
-| Done (CRMSQA reply) | 31 | 2 | 1 |
-| Done (document) | 11 | 6 | 0 |
-| Built, needs TEST check | 15 | 56 | 92 |
-| Partial | 59 | 34 | 55 |
-| Not done | 2 | 0 | 1 |
-| **Total** | **229** | **357** | **286** |
-
-Wave C has 286 rows, not 224: the #11, #12 and #14 builders moved rows the CRMS now builds a half of from no wave
+At that check Wave C had 286 rows, not 224: the #11, #12 and #14 builders moved rows the CRMS now builds a half of from no wave
 (—) to C. Changes at the integration: LR-001 INV-05 and LR-005 SL-T11 and SL-T12 moved to Pass, LR-005 SL-ROUTE-A to
 Built, needs TEST check, and LR-005 SL-X7 and LR-016 OB-5, FAC-011 and DOD-05 to Partial, because the grain and cash
 intakes they waited for are now merged. By issue: LR-007 has 23 Pass, 22 Built, needs TEST check and 3 Partial; LR-008
@@ -86,51 +142,62 @@ Of the Partial rows, 45 in Wave A and 22 in Wave B are rows the CRMS shares with
 passes its test and only the portal's half is unproven. In Wave C most Partial rows are the same (portal half not
 evidenced). All of them are listed with what is missing.
 
-Rows outside Waves A, B and C:
+Rows outside Waves A to D:
 
-| Wave | Not started | Pass (test) | Partial | Not done | Total |
-|---|---|---|---|---|---|
-| D | 1 | 134 | 84 | 0 | 312 |
-| E | 283 | 0 | 0 | 3 | 286 |
-| — | 43 | 0 | 33 | 1 | 78 |
+| Wave | Not started | Pass (test) | Partial | Done (CRMSQA reply) | Not done | Total |
+|---|---|---|---|---|---|---|
+| E | 281 | 2 | 0 | 0 | 3 | 286 |
+| — | 26 | 0 | 33 | 1 | 1 | 61 |
 
-The no-wave row also has one Done row, counted in its total. The Wave D row is as merged on 2026-12-08; it also has 91 Built, needs TEST check and 2 Done rows, counted in its total (see "Wave D integration" under the build notes).
-
-The Wave D rows that pass, or are Partial, are the reversal postings of LR-013 (FT-007, FT-008, CBS-019, CBS-020,
-REV-POST, DOD-09) and the LR-011 reversal of one mixed component (MX-REV, MIX-020, MIX-021); the LR-014 reversal case
-itself is Wave D. The Partial rows with no CRMS wave are portal rows whose CRMS side is tested: LR-004 BR-008, LR-006
-INT-019, INT-021 to INT-024, and LR-011 MIX-010 (the CRMS refuses a second reservation for an allocation ID; the tonnes
-are the portal's). LR-011 MIX-009 (reclassifying excess grain tonnes) is Not done: portal-side.
+The two Wave E rows that pass are LR-017 PORT-019 and PORT-020: the portfolio's attribution of CPF and NAPEIFP
+facilities, whose facilities come from LR-019. The Partial rows with no CRMS wave are portal rows whose CRMS side is
+tested: LR-004 BR-008, LR-006 INT-019, INT-021 to INT-024, LR-011 MIX-010 (the CRMS refuses a second reservation for an
+allocation ID; the tonnes are the portal's) and the LR-007 rows that read "Portal half not evidenced; CRMS half ...". LR-011 MIX-009
+(reclassifying excess grain tonnes) is Not done: portal-side. The "—" Not started rows are portal-only rows, such as
+LR-014 PT-REVREF (the portal stores its own reversal bank reference), and BOA decisions.
 
 Things a passing test here does not cover:
 - No page has been opened in a browser: Financial Controls, My approvals, Approval Matrix, Acting Assignments, Product
   Versions, Posting queue, Posting Account Mappings, Booking Reconciliation, Servicing Reconciliation, the Repayments tab
-  and its schedule panel, Grain intake and the allocation page, and the three cash screens. Mixed repayment, warehouse
-  receipts and valuation have no staff screen; staff use their APIs (`api/crms/facilities/{id}/mixed-repayment`,
-  `api/crms/commodity`).
-- The eight loan repayment migrations (WaveA1 to A4, B1, B2, C2, C3) have not been applied to any database. The first
-  real run is the TEST deploy (check A).
+  and its panels (schedule versions, corrected repayments, the FAC dashboard and statements card), Grain intake and the
+  allocation page, the three cash screens, and Wave D's **Reversals and cancellations**, **Exception register** and the
+  thirteen **Portfolio** pages. Mixed repayment, warehouse receipts, valuation and historical onboarding have no staff
+  screen; staff use their APIs (`api/crms/facilities/{id}/mixed-repayment`, `api/crms/commodity`,
+  `api/crms/historical-onboardings`).
+- The nine loan repayment migrations (WaveA1 to A4, B1, B2, C2, C3 and D1) have been applied to no database by this
+  branch. Waves A to C are on TEST; `LoanRepaymentWaveD1` is applied by the first deploy that carries it (check AB).
+- No test builds the real dependency-injection container, so the Wave D services and the two new background services
+  (corrections, portfolio reporting) are proven wired only by the app starting on TEST (check AB).
 - The portal endpoints are tested through their handlers and the inbound guard, and the HTTP controllers through the
   OpenAPI document test.
-- Every Wave B and Wave C behaviour officers or the portal see is behind a switch that is registered off, and with every
-  switch off the tests show the old behaviour runs unchanged. LR-011 added no switch: it runs under
-  `MixedRepaymentEnabled`, seeded off in Wave A. The exception is invisible bookkeeping that runs without a switch (the
-  facility record and its back-fill, and the booking actions routed by their seeded default rules while the approval
-  matrix in force does not name them; no matrix version is written by the system): an accepted deviation awaiting the
-  user's confirmation (LR-003 FR-019, AC-17).
-- The written assessments for LR-001 are in `docs/loan-repayment/assessment/` (code and database inventory with the
+- Every Wave B, C and D behaviour officers or the portal see is behind a switch that is registered off, and with every
+  switch off the tests show the old behaviour runs unchanged. Wave D added one switch, `FacLoanStatementsEnabled`, and
+  reads three registered in Wave A: `FinancialReversalEnabled` (LR-014), `HistoricalFacilityOnboardingEnabled` (LR-015)
+  and `PortfolioFinancialReportingEnabled` (LR-017, for the whole environment). The exception is invisible bookkeeping
+  that runs without a switch (the facility record and its back-fill, and the booking actions routed by their seeded
+  default rules while the approval matrix in force does not name them; no matrix version is written by the system): an
+  accepted deviation awaiting the user's confirmation (LR-003 FR-019, AC-17).
+- **Admin > Users** cannot give the two roles LR-017 added (ProgrammeManager, RecoveryOfficer); see LR-017 P-ROLES.
+- The written assessments are in `docs/loan-repayment/assessment/`: for LR-001 (code and database inventory with the
   sequence diagrams, RH-SHF integration matrix, multi-programme engine, security and controls review, risk register and
-  test strategy). They describe the code at b128ff04.
+  test strategy; they describe the code at b128ff04), LR-014 (corrections, Deliverables A to D) and LR-015 (source of
+  truth per financial component).
 
 TEST checks are in `docs/loan-repayment/test-environment-checks.md`: A to S for Waves A and B (M to S were added for
 Wave B: switches (M), every two-person approval (N), a posting read back from the sandbox (O), a reschedule (P), a
 drawdown (Q), a booking with an unclear outcome and a historical link (R), and the portal updates (S)); MX for the
-LR-011 races; and for Wave C: switches (T), grain offset from the portal (U), grain posting (GRAINPOST), the
+LR-011 races; for Wave C: switches (T), grain offset from the portal (U), grain posting (GRAINPOST), the
 nightly debit (V), the collection-account route (CASH), GMP allocation intake (GMP), warehouse receipts (EWR), the mixed
 reservation race through the real routes (W, now runnable: #11 and #14 reserve through the one ledger), a refund (X),
-and, added with this check, one grain offset from the e-WR to core banking with two people at every step (Y), cash
-suspense with the four-stage allocation, the release to BOA operations and the non-binding payment notice (Z), and
-every kind of release: reservation room, held tonnes, valuations and pledges (AA).
+one grain offset from the e-WR to core banking with two people at every step (Y), cash suspense with the four-stage
+allocation, the release to BOA operations and the non-binding payment notice (Z), and every kind of release:
+reservation room, held tonnes, valuations and pledges (AA); and for Wave D: the builders' REV (reversals on the sandbox),
+HIST (historical onboarding step by step) and FAC (statements against the sandbox), and, added with this check, the
+migration, switches, settings and roles (AB), a reversal approved by four different people and read back from core
+banking (AC), the double-reversal race and a transaction already reversed (AD), a historical loan certified with no one
+approving their own work and what the Repayments tab, portal and portfolio show before and after (AE), statement and
+export downloads through signed links and their masking (AF), and the portfolio pages against core banking, with
+timings (AG).
 
 ### Wave A rows that are not Pass
 
@@ -371,7 +438,7 @@ sandbox, MySQL, a browser or a real BOA statement) can prove them. The check nam
 | LR-011 MIX-013 | in-memory tests pass; check MX on real MySQL |
 | LR-011 MIX-027 | in-memory test passes; a container restart is check MX; portal half not evidenced |
 
-**Partial** (55).
+**Partial** (55 at the Wave C check; LR-016 OB-5, FAC-011 and DOD-05, marked "C, D", now count in Wave D, OB-5 as Pass).
 
 | Row | What is missing |
 |---|---|
@@ -431,11 +498,221 @@ sandbox, MySQL, a browser or a real BOA statement) can prove them. The check nam
 | LR-016 FAC-011 | an offset is one repayment per allocation in core banking, in the mirror and (Wave D) as one statement line, never also pending; the portal's display is not evidenced |
 | LR-016 DOD-05 | cash and grain are told apart in the mirror and (Wave D) on the statement; the portal's display is not evidenced |
 
-**Not done** (1).
+**Not done** (1 at the Wave C check; LR-016 FAC-012 is marked "C, D" and since the Wave D check counts as Partial in Wave D).
 
 | Row | Why |
 |---|---|
 | LR-016 FAC-012 | at the Wave D merge this moved to Partial: the statement shows both parts of a mixed repayment under one group with their total (test); the older mixed-repayment summary read still has no test of its own; portal half not evidenced |
+
+### Wave D rows that are not Pass
+
+Every Wave D row is listed here unless it passes (rows marked "A, D", "B, D" and "C, D" included). The text is the
+row's own status, so the row stays the one place that says what is left. The checks named are in
+`docs/loan-repayment/test-environment-checks.md`.
+
+**Built, needs TEST check** (93).
+
+| Row | What is left |
+|---|---|
+| LR-005 SL-REV | passes against the simulator (LR-014 check REV) |
+| LR-005 SL-T14 | in-memory passes; the real-MySQL run is LR-014 check REV step 1 |
+| LR-010 CS-REV | a bank return reverses nothing by itself; a receipt's own posting is reversed through the four-stage approval (Wave C); since LR-014 a suspense allocation or mixed posting confirmed before the return is reversed through the correction workflow naming its CashReversalMismatch, which then clears (CorrectionChannelTests.CS_REV_and_DOD_09_*, simulator; check REV) |
+| LR-010 DOD-09 | as CS-REV |
+| LR-011 MX-REV | the reservation and the picture pass (MixedHistoryTests); a component is reversed through the LR-014 correction workflow without touching the other (ReversalTests.REV_014_and_TYPE_MIXED_*, simulator) |
+| LR-011 MIX-020 | as MX-REV |
+| LR-013 FT-007 | the CRMS's guards pass (test: another loan's or an already reversed transaction is refused); core banking's undo and adjust are seen only through the simulator (checks REV and AC). Since LR-014 a reversal may be partial and the database holds one live reversal per transaction (ReversalSlot) |
+| LR-013 FT-008 | the goodwill credit posts and reconciles against the simulator; BOA's accounting rule for it is check REV step 4. LR-014 interest and charge corrections use it (ReversalTests.REV_015_*, REV_016_*) |
+| LR-013 REV-POST | the reversal posting passes (test); the LR-014 reversal case (reason codes, A = O - R - P, the compensation workflow) passes against the simulator (ReversalTests); check REV |
+| LR-013 CBS-019 | simulator; core banking's undo on the sandbox is check AC |
+| LR-014 RC-003 | passes against the simulator; core banking's undo on BOA's sandbox is check REV step 2 |
+| LR-014 RC-004 | core banking supports it (adjust, read in the core banking source); the simulator passes; grain is refused by default (tonnes cannot be split) until BOA decides |
+| LR-014 REV-R002 | simulator; core banking's own read-back is check AC |
+| LR-014 REV-R005 | in-memory passes; the real-MySQL tests are written and the migration exists (`LoanRepaymentWaveD1`, 8a4c2536), but they need Docker and have not run (check REV step 1, check AD) |
+| LR-014 REV-R007 | simulator (timeout after commit) |
+| LR-014 REV-R008 | in-memory passes; real-MySQL test written |
+| LR-014 REV-R009 | simulator's journals; core banking's accounting rules on TEST |
+| LR-014 REV-WF | every stage passes against the simulator; checks REV and AC on TEST |
+| LR-014 PARTIAL | rules pass (test); the concurrent case needs the real-MySQL run |
+| LR-014 TYPE-CASH | simulator |
+| LR-014 TYPE-MIXED | simulator |
+| LR-014 TYPE-INT | simulator; BOA's goodwill-credit accounting on TEST. Waivers are not used (no externalId to read back) |
+| LR-014 CONC-COR | in-memory passes; the real-MySQL tests are written and the migration exists (`LoanRepaymentWaveD1`, 8a4c2536), but they need Docker and have not run (check AD) |
+| LR-014 PM-NET | the figures pass against the simulator; the Repayments tab in a browser on TEST |
+| LR-014 REV-003 | simulator |
+| LR-014 REV-004 | simulator (adjust) |
+| LR-014 REV-006 | in-memory passes; real-MySQL run outstanding (check AD) |
+| LR-014 REV-007 | real-MySQL test written, not run (no Docker here); the migration exists (`LoanRepaymentWaveD1`, 8a4c2536) (check AD) |
+| LR-014 REV-008 | simulator |
+| LR-014 REV-009 | simulator |
+| LR-014 REV-010 | simulator |
+| LR-014 REV-011 | simulator (late journal) |
+| LR-014 REV-012 | simulator |
+| LR-014 REV-014 | simulator |
+| LR-014 REV-015 | simulator; goodwill-credit accounting on TEST |
+| LR-014 REV-016 | simulator |
+| LR-014 REV-023 | in-memory passes; real-MySQL run outstanding |
+| LR-014 REV-027 | simulator |
+| LR-014 REV-028 | simulator's journals |
+| LR-014 REV-029 | simulator (core banking reopening a closed loan on undo) |
+| LR-014 DOD-04 | rules pass (test); concurrent case needs the real-MySQL run |
+| LR-014 DOD-05 | as REV-006 (check AD) |
+| LR-014 DOD-06 | simulator |
+| LR-014 DOD-08 | simulator |
+| LR-014 DOD-09 | in-memory passes; real-MySQL run outstanding |
+| LR-014 DOD-13 | written; not run here (no Docker); the migration exists (`LoanRepaymentWaveD1`, 8a4c2536); check REV step 1 |
+| LR-015 HFC-001 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HFC-004 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-FLOW | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-BAL | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-F1 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-F2 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-F3 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-REPAY | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 H-DUP | the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
+| LR-015 H-ACT | activation links once and posts nothing against the simulator (test passes); the two-host race is MySQL's (check HIST steps 4 and 5) |
+| LR-015 H-TBL | the tables are in `LoanRepaymentWaveD1` (8a4c2536) and pass in the in-memory model; not yet applied to any database (check AB) |
+| LR-015 HIST-001 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-005 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-006 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-007 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-008 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-009 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-010 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-011 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-012 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-017 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-018 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-019 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-020 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-024 | the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
+| LR-015 HIST-025 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 HIST-027 | the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
+| LR-015 HIST-028 | the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
+| LR-015 DOD-03 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 DOD-04 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 DOD-06 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 DOD-07 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 DOD-09 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 DOD-11 | the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
+| LR-015 DOD-12 | proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
+| LR-015 DOD-13 | the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
+| LR-016 MOD-6 | the files are produced from the issued figures and logged (tests); their layout needs a person to open them (TEST checks FAC step 4 and AF) |
+| LR-016 FAC-017 | produced from the issued figures and logged (test); the layout needs a person to open it (TEST checks FAC step 4 and AF) |
+| LR-016 DOD-10 | the CRMS's files carry the issued figures (tests); a person opens them in TEST checks FAC step 4 and AF; the portal's own exports, if any, are not evidenced |
+| LR-017 P-TBL | the tables are in `LoanRepaymentWaveD1` (8a4c2536); not yet applied to any database (check AB) |
+| LR-017 PORT-005 | proven on balances written as the read-back holds them; a real core banking repayment is check AG step 4 |
+| LR-017 PORT-007 | a real core banking undo is check AG step 4 |
+| LR-017 PORT-011 | the allocation waterfall is core banking's; a partial payment on TEST is check AG step 4 |
+| LR-017 PORT-017 | reads LR-015 through `HistoricalOpeningCertificationReader` (PORT_018 and H_PANEL_and_FAC_R009_* use it); a facility linked before LR-015 recorded a status stays held out as uncertified; a certified loan counted in a snapshot is TEST check AE step 6 |
+| LR-017 PORT-027 | 1,500 facilities in process; timings on MySQL with staging data (check AG step 6) |
+| LR-017 DOD-06 | a real core banking undo is check AG step 4 |
+| LR-017 DOD-07 | as PORT-017 |
+
+**Partial** (88).
+
+| Row | What is missing |
+|---|---|
+| LR-011 MIX-021 | CRMS half passes (MixedHistoryTests.MIX_021_*, CorrectionChannelTests.REV_013_*, simulator); portal half (tonnes to Held) not evidenced |
+| LR-014 REV-R010 | CRMS half passes (test); portal half not evidenced |
+| LR-014 REV-R011 | CRMS half passes (test, simulator); portal half not evidenced |
+| LR-014 TYPE-GRAIN | CRMS half passes (simulator); portal half not evidenced |
+| LR-014 REV-013 | CRMS half passes (simulator); portal half not evidenced |
+| LR-014 REV-024 | the CRMS half passes (test); the portal's ordering is not evidenced |
+| LR-014 DOD-10 | CRMS half passes (simulator); portal half not evidenced |
+| LR-015 HFC-003 | CRMS half passes (test); portal half not evidenced (the portal's HFC-003 pre-classification) |
+| LR-015 HFC-006 | CRMS half passes (test); portal half not evidenced (the portal's HFC-006 pre-classification) |
+| LR-015 H-CUT | the cutover date is a two-person setting and the watermark is taken at the snapshot (tests pass against the simulator); BOA has not set the date (H1), and late arrivals and reversals use the defaults (counted once as a new event, held for a person) |
+| LR-015 H-SUPP | CRMS half passes (test); portal half not evidenced |
+| LR-015 H-PROG | RH-SHF boundaries pass (test); CPF and NAPEIFP have no adapter yet (LR-019, Wave E), so no member or ESP liability can arise |
+| LR-015 H-PACK | CRMS half passes (test); portal half not evidenced (the pack itself) |
+| LR-015 H-PANEL | CRMS half passes (test); portal half not evidenced (the FAC panel) |
+| LR-015 HIST-013 | CRMS half passes (test); portal half not evidenced |
+| LR-015 HIST-014 | CRMS half passes (test); portal half not evidenced |
+| LR-015 HIST-023 | CRMS half passes (test); portal half not evidenced (the portal's changed pack) |
+| LR-015 DOD-05 | CRMS half passes (test); portal half not evidenced |
+| LR-016 J-A | CRMS half passes (the FAC's booked loans, per-currency totals, register); the page is the portal's, not evidenced |
+| LR-016 J-B | CRMS half passes; portal half not evidenced |
+| LR-016 J-C | CRMS half passes (instalment, due date, opening and closing principal, principal, interest, charges, total, status); portal half not evidenced |
+| LR-016 J-D | CRMS half passes (each §6 figure under its own label, accrued-not-posted apart, as-of and last reconciliation time); portal half not evidenced |
+| LR-016 J-E | CRMS half passes; portal half not evidenced |
+| LR-016 J-F | CRMS half passes on the simulator; a statement against the sandbox's own transactions and the file opened by a person are TEST check FAC steps 3 and 4; portal half not evidenced |
+| LR-016 FAC-R001 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-R002 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-R003 | CRMS half passes (own facilities and own statements only); portal half not evidenced |
+| LR-016 FAC-R004 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-R005 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-R007 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-R008 | CRMS half passes (ScheduleVersionsEnabled); portal half not evidenced |
+| LR-016 FAC-R009 | CRMS half passes; LR-015 serves the portal facility and balance reads (`PortalOpeningStatusDto`) and, through `HistoricalOpeningCertificationReader`, the statements and portfolio; portal display not evidenced |
+| LR-016 FAC-R010 | CRMS half passes on the simulator (TEST check FAC step 3 against the sandbox); portal half not evidenced |
+| LR-016 MOD-1 | CRMS half passes; the page is the portal's |
+| LR-016 MOD-2 | CRMS half passes; the page is the portal's |
+| LR-016 MOD-3 | CRMS half passes; the page is the portal's |
+| LR-016 MOD-4 | CRMS half passes; the page is the portal's |
+| LR-016 MOD-5 | CRMS half passes; the page is the portal's |
+| LR-016 MOD-7 | CRMS half passes; portal half not evidenced |
+| LR-016 DISP | CRMS half passes (the message itself is sent); portal half not evidenced |
+| LR-016 EXPORT | CRMS half passes (money as numbers to two decimals, one date format, generated and data-as-of times, masking, guard on every text cell, every download logged, size bounded by the line limit and the file built in memory up to it); the signed links on the deployed host are TEST check FAC step 4; the portal's own exports, if it keeps them, are not evidenced |
+| LR-016 SEC16 | CRMS half passes (isolation, no notes, writes refused, per-consumer rate limit behind PortalInboundLimits); portal half not evidenced |
+| LR-016 RECON16 | CRMS half passes on the simulator (TEST check FAC steps 3 and 6); portal half not evidenced |
+| LR-016 OB-4 | sent on the summary read; LR-015 serves it through `HistoricalOpeningCertificationReader` (H_PANEL_and_FAC_R009_*); a certified statement on a real certification needs TEST check FAC with HIST. No webhook event carries it (the portal reads it) |
+| LR-016 FAC-001 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-002 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-003 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-004 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-005 | CRMS half passes (core banking's balance); portal half not evidenced |
+| LR-016 FAC-006 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-007 | CRMS half passes (never zero, totals flagged incomplete, no statement); portal half not evidenced |
+| LR-016 FAC-008 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-009 | CRMS half passes (history marks each version; the document is the active one; a held version is Indicative / Not booked for staff and never served to the portal); portal half not evidenced |
+| LR-016 FAC-010 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-011 | CRMS half passes (one line, never also pending); portal half not evidenced |
+| LR-016 FAC-012 | the statement shows both parts under one group and their total (test); the older mixed-repayment read still has no test of its own; portal half not evidenced |
+| LR-016 FAC-013 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-014 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-015 | CRMS half passes (statement tests on a stand-in; the LR-015 reader is tested in H_PANEL_and_FAC_R009_*); portal half not evidenced |
+| LR-016 FAC-016 | CRMS half passes (statement tests on a stand-in; the LR-015 reader is tested in H_PANEL_and_FAC_R009_*); portal half not evidenced |
+| LR-016 FAC-018 | CRMS half passes (figures read back from the file equal the statement's, identifiers masked); a person opens it in TEST check AF; the portal serving it is not evidenced |
+| LR-016 FAC-019 | CRMS half passes on the simulator (TEST check FAC step 3); portal half not evidenced |
+| LR-016 FAC-020 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-021 | CRMS half passes (a made-up or another facility's statement reference is the same 404); portal half not evidenced |
+| LR-016 FAC-022 | CRMS half passes (wrong facility, unknown or withheld document, and a token for another document or format are refused and logged); the deployed host is TEST check FAC step 4; portal half not evidenced |
+| LR-016 FAC-023 | CRMS half passes (over the limit is refused with "choose a shorter period"; 270 lines produced as PDF and Excel well inside the time bound); portal half not evidenced |
+| LR-016 FAC-024 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-025 | CRMS half passes (never added across currencies); portal half not evidenced |
+| LR-016 FAC-026 | CRMS half passes (sent once; check D on TEST); portal half not evidenced |
+| LR-016 FAC-027 | CRMS half passes; portal half not evidenced |
+| LR-016 FAC-028 | CRMS half passes (a write is refused); portal half not evidenced |
+| LR-016 FAC-029 | CRMS half passes (the same request id twice at once is TEST check FAC step 7, a unique index); portal half not evidenced |
+| LR-016 FAC-030 | CRMS half passes (the portal must send `requestedBy`, its FAC user id); the portal's own audit of page views is not evidenced |
+| LR-016 DOD-01 | CRMS half passes; portal half not evidenced |
+| LR-016 DOD-02 | CRMS half passes; portal half not evidenced |
+| LR-016 DOD-03 | CRMS half passes (core banking's figures only); portal half not evidenced |
+| LR-016 DOD-04 | CRMS half passes (versions recorded from core banking, checked against independent references on the simulator; the sandbox golden master waits for BOA's test products); portal half not evidenced |
+| LR-016 DOD-05 | cash and grain are told apart in the mirror and on the statement; the portal's display is not evidenced |
+| LR-016 DOD-06 | CRMS half passes (pending kept apart); portal half not evidenced |
+| LR-016 DOD-07 | CRMS half passes on the simulator (TEST check FAC step 3); portal half not evidenced |
+| LR-016 DOD-08 | CRMS half passes; LR-015 implementation wired (`HistoricalOpeningCertificationReader`); portal half not evidenced |
+| LR-016 DOD-09 | CRMS half passes (no cross-FAC read); portal half not evidenced |
+| LR-016 DOD-11 | CRMS half passes (as-of time sent, stale read tested); portal half not evidenced |
+| LR-016 DOD-12 | the automated tests pass; staging UAT (TEST check FAC and the portal's journeys on desktop and mobile) is not done yet |
+| LR-017 P-METRICS | built and tested on the defaults (P_METRICS_*); the bases await BOA (P3): efficiency = paid against what fell due in the month ÷ what fell due; recovery rate = net recovered ÷ (overdue at month start + due in month) |
+| LR-017 P-ROLES | the role and scope rules pass (test); Admin > Users does not offer ProgrammeManager or RecoveryOfficer, so the two new roles cannot be given from the screen (found 2026-12-08, check AB step 5) |
+| LR-017 P-PERF | built and tested in process; the p95 targets must be measured on TEST with staging-sized data |
+| LR-017 P-FEED | CRMS half passes (refused while the switch is off, one message per (Source, MessageId) in memory); the unique index on MySQL is check AG; the portal sending the feed is not evidenced |
+
+**Done (document)** (2).
+
+| Row | Document |
+|---|---|
+| LR-014 DOD-01 | docs/loan-repayment/assessment/lr-014-corrections-assessment.md (Deliverables A to D); BOA's review is outstanding |
+| LR-015 H-SOT | docs/loan-repayment/assessment/lr-015-source-of-truth.md (12ad052e) |
+
+**Not done** (1).
+
+| Row | Why |
+|---|---|
+| LR-017 DOD-13 | needs staging-sized data on TEST, the p95 measurements and BOA's UAT; only the in-process 1,500-facility test exists (PORT-027). Check AG step 6 is the first measurement |
 
 ### Wave D build notes
 
@@ -492,8 +769,9 @@ adds, so no existing row can clash). `scripts/check-destructive-migrations.sh` p
 - **Tests after the merge:** Domain 552/552, Application 487/487, API 35/35, Infrastructure 1,591 passed, 2 failed (the
   known `ComprehensiveDataSeederTests`), 1 skipped, of 1,594. No RealDb test ran and no test called the sandbox.
 - **Wave D rows now:** 134 Pass (test), 91 Built, needs TEST check, 84 Partial (almost all the portal half), 2 Done
-  (documents), 1 Not started (LR-017 DOD-13, staging performance and UAT). The summary tables at the top still count Waves
-  A to C only.
+  (documents), 1 Not started (LR-017 DOD-13, staging performance and UAT). The Wave D register update that followed
+  recounted them (128 Pass, 93 Built, needs TEST check, 88 Partial, 2 Done, 1 Not done) and folded Wave D into the
+  summary at the top; see "What this check changed in Wave D" there.
 
 ### Wave C build notes
 
@@ -747,7 +1025,7 @@ CRMS keep a second balance.
 | E | LR-018 integration; LR-019 CPF and NAPEIFP; LR-020 certification. |
 | — | No CRMS build (portal-only row, or a BOA decision). |
 
-**Components.** On a Wave A or Wave B row, and on a Wave C row that is not Not done, the Component column names the real classes, tables or switches that
+**Components.** On a Wave A, B or D row, and on a Wave C row that is not Not done, the Component column names the real classes, tables or switches that
 carry the row. On later rows, and on Wave C rows that are Not done, it still holds the planned working name from the table below; those are
 not existing classes. The LR-011 rows kept the planned names (`Reservation` stands for `RepaymentReservationService`, `FacilityReservationLedger` and `ExcessValueService`; `TxnReadback` for `MixedRepaymentCoordinator` and `LoanServicingSync`); their tests name the real classes.
 
@@ -785,7 +1063,7 @@ not existing classes. The LR-011 rows kept the planned names (`Reservation` stan
 | `Portal` | RH-SHF portal work. |
 | `BOA` | BOA decision, configuration or sign-off. |
 
-**Test column.** On a Wave A or Wave B row, and on a Wave C row that is not Not done, the real test class and method (`Class.Method`; `Class.Prefix_*` means
+**Test column.** On a Wave A, B or D row, and on a Wave C row that is not Not done, the real test class and method (`Class.Method`; `Class.Prefix_*` means
 every test starting with that prefix), or "none" when no test covers the row. On later rows and Not done Wave C rows, the planned
 test class (unit or integration in `tests/`), `RealDb` for a real-MySQL
 concurrency test, `Sim` for a test against the core banking simulator, `LiveIntegration` for a check
@@ -1820,8 +2098,8 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | FT-004 | Mixed repayment: components confirmed independently, no double posting | CRMS | C | `FinancialPostingOrchestrator` (component and group, one in flight per loan, obligation re-read before each send) | PTT.FT_004_and_CBS_027_mixed_components_are_confirmed_apart_and_cannot_over_settle | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-011 reservation that feeds it is built (MixedRepaymentTests.MX_E_*, fb1ab654) |
 | FT-005 | Interest posting (core banking accrual, read back) | CRMS | A | `LoanFinancialEvent` (interest share, accrual type); consumed FT-005 instructions with their GL check | CoreBankingReadBackMappingTests.Loan_transactions_map_with_their_split_dates_channel_details_and_reversal_flag; PTT.FT_005_core_bankings_interest_postings_are_consumed_with_their_gl | 44587c2, ce4f7ac4 | Pass (test) |
 | FT-006 | Approved charges | CRMS | B | `FinancialPostingOrchestrator` (`loans/{id}/charges` with externalId, read back from the loan's charges) | PTT.FT_006_an_approved_charge_is_added_once_under_the_crms_reference_and_found_again, FT_006_a_charge_whose_answer_was_lost_is_found_by_its_reference_not_added_twice | ce4f7ac4, 7979bee3 | Pass (test). A charge rests on an Adjustment approval: the matrix has no charge action |
-| FT-007 | Repayment reversal | CRMS | D | `FinancialPostingOrchestrator` (undo after the CRMS's own guards), `FineractDirectService.UndoLoanTransactionAsync` | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history, FT_007_the_crms_refuses_to_undo_a_transaction_on_another_loan_or_one_already_reversed | 7084cff2, ce4f7ac4, 7979bee3, 10d572cd | Pass (test) for the posting; since LR-014 a reversal may be partial (core banking's adjust) and the database holds one live reversal per transaction (ReversalSlot); the LR-014 workflow is built (see LR-014) |
-| FT-008 | Financial adjustment | CRMS | D | `FinancialPostingOrchestrator` (goodwill credit) | PTT.FT_008_an_approved_adjustment_posts_a_goodwill_credit_and_reconciles | ce4f7ac4, 7979bee3, af45a8a2 | Pass (test) for the posting; LR-014 interest and charge corrections use it (ReversalTests.REV_015_*, REV_016_*) |
+| FT-007 | Repayment reversal | CRMS | D | `FinancialPostingOrchestrator` (undo after the CRMS's own guards), `FineractDirectService.UndoLoanTransactionAsync` | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history, FT_007_the_crms_refuses_to_undo_a_transaction_on_another_loan_or_one_already_reversed | 7084cff2, ce4f7ac4, 7979bee3, 10d572cd | Built, needs TEST check: the CRMS's guards pass (test: another loan's or an already reversed transaction is refused); core banking's undo and adjust are seen only through the simulator (checks REV and AC). Since LR-014 a reversal may be partial and the database holds one live reversal per transaction (ReversalSlot) |
+| FT-008 | Financial adjustment | CRMS | D | `FinancialPostingOrchestrator` (goodwill credit) | PTT.FT_008_an_approved_adjustment_posts_a_goodwill_credit_and_reconciles | ce4f7ac4, 7979bee3, af45a8a2 | Built, needs TEST check: the goodwill credit posts and reconciles against the simulator; BOA's accounting rule for it is check REV step 4. LR-014 interest and charge corrections use it (ReversalTests.REV_015_*, REV_016_*) |
 | FT-009 | Refund / excess settlement | CRMS | C | `FinancialPostingOrchestrator` (credit balance refund, only up to core banking's overpayment) | PTT.FT_009_an_overpaid_loan_is_refunded_no_more_than_core_banking_holds_over | ce4f7ac4, 7979bee3 | Pass (test) for the posting; the LR-011 excess decision that raises it is built (FinalSettlementTests.MX_OVERPAID_*, fb1ab654) |
 | FT-010 | Final loan settlement | CRMS | C | `FinancialPostingOrchestrator` (exactly what is owed; reconciled with the loan closed) | PTT.FT_010_and_CBS_029_a_final_settlement_must_be_exactly_what_is_owed_and_leaves_everything_reconciled | ce4f7ac4, 7979bee3 | Pass (test) |
 | FT-CFG | Each type has an approved accounting configuration (payment type and GL account set by BOA) | BOA | B | `PostingAccountMapping` (versioned, two-person, no admin bypass), Admin > Posting Account Mappings | PS.FT_CFG_every_type_has_its_code_operation_approvals_and_switches; PS.PERM_POST_and_CBS_023_...; PO.CBS_015_... | d0203883, 7f2fa173 | Partial: built and tested; BOA must enter and approve the real payment types, charge and GL accounts on TEST |
@@ -1879,8 +2157,8 @@ PostingOrchestratorRealDbTests (RealDb: runs with CRMS_REALDB_TESTS=1, else TEST
 | CBS-016 | Wrong currency blocked | CRMS | B | `PostingReadiness` | PO.CBS_016_and_CBS_R005_a_posting_in_the_wrong_currency_is_blocked | ce4f7ac4 | Pass (test) |
 | CBS-017 | Amount mismatch: hold | CRMS | B | `ResolveAsync`, `ReconcileAsync` | PO.CBS_017_core_banking_posting_a_different_amount_holds_the_reconciliation | ce4f7ac4 | Pass (test) |
 | CBS-018 | GL delayed: pending, not reconciled | CRMS | B | `GlPostingReconciliation.Record` (grace) | GL.CBS_018_and_CBS_R009_a_late_gl_journal_is_pending_not_reconciled_until_it_appears | ce4f7ac4 | Pass (test) |
-| CBS-019 | Reversal: compensating posting | CRMS | D | FT-007 | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history | ce4f7ac4 | Pass (test) |
-| CBS-020 | Duplicate reversal: none | CRMS | D | one reversal per transaction; undo guards | PTT.CBS_020_a_duplicate_reversal_reverses_nothing_twice, CBS_020_an_undo_whose_answer_was_lost_is_never_sent_again | 7084cff2, ce4f7ac4 | Pass (test) |
+| CBS-019 | Reversal: compensating posting | CRMS | D | FT-007 | PTT.FT_007_and_CBS_019_an_approved_reversal_undoes_the_repayment_and_keeps_its_history | ce4f7ac4 | Built, needs TEST check: simulator; core banking's undo on the sandbox is check AC |
+| CBS-020 | Duplicate reversal: none | CRMS | D | one reversal per transaction; undo guards | PTT.CBS_020_a_duplicate_reversal_reverses_nothing_twice, CBS_020_an_undo_whose_answer_was_lost_is_never_sent_again | 7084cff2, ce4f7ac4 | Pass (test): the CRMS sends no second undo, in sequence and after a lost answer; two at once on MySQL is check AD |
 | CBS-021 | Worker restart: safe recovery | CRMS | B | `ProcessAsync` (a stale Sending is read back) | PO.CBS_021_... (both); RealDb.CBS_021_... | ce4f7ac4 | Pass (test); the real-MySQL restart is check L |
 | CBS-022 | Out-of-order callback: no stale overwrite | CRMS | B | `TakeReadBack` | PO.CBS_022_an_older_read_back_arriving_late_never_overwrites_a_newer_state | d0203883 | Pass (test) |
 | CBS-023 | Maker self-approval denied | CRMS | B | `ApprovalEngine`, `PostingAccountMapping` | PO.CBS_023_a_maker_cannot_approve_their_own_mapping_or_their_own_money_request; PS.PERM_POST_and_CBS_023_... | d0203883 | Pass (test) |
@@ -1921,12 +2199,12 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | RC-004 | Partial reversal only if core banking and policy allow | BOA | D | FT-007 with `ReplacementAmount` (core banking's adjust), `ReversalEligibilityService` | ReversalTests.REV_004_and_RC_004_*, REV_004_a_second_partial_*, REV_014_* | 10d572cd, a1e2e6b6 | Built, needs TEST check: core banking supports it (adjust, read in the core banking source); the simulator passes; grain is refused by default (tonnes cannot be split) until BOA decides |
 | RC-005 | Duplicate: investigation workflow, never auto-reverse | CRMS | D | `FinancialExceptionService.RaiseAsync` (CorrectionDuplicateSuspected) | ExceptionRegisterTests.XFIELDS_and_RC_005_* | af45a8a2, 4ec97494 | Pass (test) |
 | RC-006 | Reconciliation exception resolved on authoritative evidence | CRMS | D | `ServicingReconciliationException.ConfirmResolve` (evidence when money is at stake), `Close` | ExceptionRegisterTests.XLIFE_and_XEVID_and_RC_006_* | 10d572cd, 4ec97494 | Pass (test) |
-| RC-007 | Metadata correction is not a financial reversal | CRMS | D | `FinancialCorrectionService.RecordAdministrativeAsync` | CancellationTests.RC_007_*, CorrectionRequestTests.RC_001_and_RC_007_* | af45a8a2, 4ec97494 | Pass (test) |
+| RC-007 | Metadata correction is not a financial reversal | CRMS | D | `FinancialCorrectionService.RecordAdministrativeAsync` | CancellationTests.RC_007_*, CorrectionRequestTests.RC_001_a_cancellation_names_what_it_stops_and_RC_007_* | af45a8a2, 4ec97494 | Pass (test) |
 | REV-R001 | Original transaction immutable | CRMS | D | `FinancialCorrectionRequest` (never edits the original), mirror | ReversalTests.REV_R004_and_REV_R001_*, CorrectionRequestTests.REV_R001_* | 10d572cd, a1e2e6b6 | Pass (test) |
-| REV-R002 | Core banking/GL confirms the reversal | CRMS | D | FT-007 read-back, `GlReconciliationService` | ReversalTests.REV_003_and_RC_003_and_REV_R002_* | a1e2e6b6 | Built, needs TEST check: simulator; check REV |
-| REV-R003 | LR-012 maker-checker before execution | CRMS | D | `Corrections`, `ApprovalEngine` (Reversal all four, CorrectionCancellation FC pair, Adjustment all four) | ReversalTests.REV_003_and_RC_003_and_REV_R002_and_REV_R003_*, INV_05_and_AC_06_* | af45a8a2, a1e2e6b6 | Pass (test) |
+| REV-R002 | Core banking/GL confirms the reversal | CRMS | D | FT-007 read-back, `GlReconciliationService` | ReversalTests.REV_003_and_RC_003_and_REV_R002_* | a1e2e6b6 | Built, needs TEST check: simulator; core banking's own read-back is check AC |
+| REV-R003 | LR-012 maker-checker before execution | CRMS | D | `Corrections`, `ApprovalEngine` (Reversal all four, CorrectionCancellation FC pair, Adjustment all four) | ReversalTests.REV_003_and_RC_003_and_REV_R002_and_REV_R003_*, INV_05_and_AC_06_* | af45a8a2, a1e2e6b6 | Pass (test). Four different people on TEST is check AC |
 | REV-R004 | References the original and its core banking reference | CRMS | D | `FinancialCorrectionRequest` (OriginalReference, Root and Target CBS ids, ConfirmedCbsReference) | ReversalTests.REV_R004_and_REV_R001_* | 10d572cd, a1e2e6b6 | Pass (test) |
-| REV-R005 | No duplicate reversal (CRMS unique constraint) | CRMS | D | unique `ActiveSlotKey` (correction), unique `ReversalSlot` (instruction) | ReversalTests.REV_006_and_REV_R005_*, ReversalRealDbTests.REV_006_and_REV_R005_*, CorrectionRequestTests.REV_R005_* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests need the LR-014 migration and a run (check REV) |
+| REV-R005 | No duplicate reversal (CRMS unique constraint) | CRMS | D | unique `ActiveSlotKey` (correction), unique `ReversalSlot` (instruction) | ReversalTests.REV_006_and_REV_R005_*, ReversalRealDbTests.REV_006_and_REV_R005_*, CorrectionRequestTests.REV_R005_* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests are written and the migration exists (`LoanRepaymentWaveD1`, 8a4c2536), but they need Docker and have not run (check REV step 1, check AD) |
 | REV-R006 | Cumulative reversal ≤ remaining reversible amount | CRMS | D | `FinancialCorrectionRequest.Create`, `ReversalEligibilityService` | ReversalTests.REV_005_and_REV_R006_and_REV_R012_*, CorrectionRequestTests.PARTIAL_and_REV_R006_* | 10d572cd, a1e2e6b6 | Pass (test) |
 | REV-R007 | Timeout never triggers a second reversal under a new identity | CRMS | D | one FT-007 per correction (source = correction reference), read-back | ReversalTests.REV_008_and_REV_R007_and_DOD_06_* | a1e2e6b6 | Built, needs TEST check: simulator (timeout after commit) |
 | REV-R008 | Mirror compensated exactly once | CRMS | D | `Corrections`, `TxnReadback` | ReversalTests.REV_010_and_REV_R008_and_DOD_09_*, ReversalRealDbTests.REV_023_and_DOD_09_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL test written |
@@ -1935,7 +2213,7 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | REV-R011 | Reversed grain offset does not auto-release quantity | Both | D | `GrainOffsetService.FollowCorrectionReversalAsync`, `ReversedGrainRelease` | CorrectionChannelTests.REV_013_and_TYPE_GRAIN_and_REV_R011_* | af45a8a2, 4a155b23 | Partial: CRMS half passes (test, simulator); portal half not evidenced |
 | REV-R012 | No negative residual | CRMS | D | `FinancialCorrectionRequest.Create` | ReversalTests.REV_005_*, CorrectionRequestTests.REV_R012_* | 10d572cd, a1e2e6b6 | Pass (test) |
 | CANC-WF | Cancellation A–E: request, eligibility, approval, cancel, audit (incl. released reservations) | CRMS | D | `FinancialCorrectionService` (CancelAsync), `CorrectionPostingHolds` | CancellationTests.REV_001_*, CANC_WF_* | af45a8a2, 4ec97494 | Pass (test) |
-| REV-WF | Reversal A–I: request, eligibility, MC, durable instruction, execute via LR-013, resolve, compensate, reconcile, notify | CRMS | D | `FinancialCorrectionService` (StepAsync), `CorrectionWorkerBackgroundService` | ReversalTests.REV_003_and_RC_003_and_REV_R002_and_REV_R003_and_REV_WF_* | af45a8a2, a1e2e6b6 | Built, needs TEST check: every stage passes against the simulator; check REV on TEST |
+| REV-WF | Reversal A–I: request, eligibility, MC, durable instruction, execute via LR-013, resolve, compensate, reconcile, notify | CRMS | D | `FinancialCorrectionService` (StepAsync), `CorrectionWorkerBackgroundService` | ReversalTests.REV_003_and_RC_003_and_REV_R002_and_REV_R003_and_REV_WF_* | af45a8a2, a1e2e6b6 | Built, needs TEST check: every stage passes against the simulator; checks REV and AC on TEST |
 | PARTIAL | A = O − R − P; A ≥ 0; proposed ≤ A; pending not confirmed; release only on rejection | CRMS | D | `FinancialCorrectionRequest.Reversible`, `ReversalEligibilityService`, `ActiveSlotKey` | CorrectionRequestTests.PARTIAL_and_REV_R006_*, ReversalTests.REV_004_*, REV_009_*, ReversalRealDbTests.REV_007_* | 10d572cd, a1e2e6b6, 55ec66ac | Built, needs TEST check: rules pass (test); the concurrent case needs the real-MySQL run |
 | BELONGS | Transaction must belong to the loan named before undo | CRMS | D | `ReversalEligibilityService` (read-back now, mirror), orchestrator (mirror guard), `AdjustLoanTransactionAsync` (read first) | ReversalTests.REV_020_and_BELONGS_* | 10d572cd, a1e2e6b6 | Pass (test) |
 | TYPE-CASH | Cash reversal or chargeback: verify, compensate, restore obligation, keep bank refs | CRMS | D | `Corrections`, `CollectionRouteService.RequestReturnedCreditReversalAsync` | ReversalTests.REV_012_and_TYPE_CASH_*, CorrectionChannelTests.CS_REV_and_DOD_09_* | af45a8a2, 4a155b23 | Built, needs TEST check: simulator |
@@ -1948,7 +2226,7 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | XEVID | Evidence with content hash, uploader, time; never deleted | CRMS | D | `FinancialExceptionEvidence` | ExceptionRegisterTests.XEVID_*, ReversalRealDbTests.XEVID_* | 10d572cd, 4ec97494 | Pass (test) |
 | API-COR | Cancellation, reversal, eligibility, approve/reject, status, resolve, exceptions, assign, evidence, close, audit | CRMS | D | `CorrectionsController`, `FinancialExceptionsController` | OpenApiDocumentTests | cd64d471 | Pass (test). Approve and reject are the LR-012 approval of the correction's request |
 | PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `CorrectionPermissions`, `FinancialExceptionRoles`, `ApprovalEngine` | ReversalTests.REV_017_*, REV_018_*, REV_025_*, ExceptionRegisterTests.PERM_COR_* | af45a8a2, a1e2e6b6, 4ec97494 | Pass (test); stage limits are the LR-012 limits (unset until BOA decides) |
-| CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `ActiveSlotKey`, `ReversalSlot`, `IdempotencyKey`, concurrency tokens | ReversalTests.REV_023_*, REV_024_*, ReversalRealDbTests.* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests need the LR-014 migration and a run |
+| CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `ActiveSlotKey`, `ReversalSlot`, `IdempotencyKey`, concurrency tokens | ReversalTests.REV_023_*, REV_024_*, ReversalRealDbTests.* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests are written and the migration exists (`LoanRepaymentWaveD1`, 8a4c2536), but they need Docker and have not run (check AD) |
 | PT-REVVER | Correction events versioned so the portal can order them | CRMS | D | Repayment family versions, correction `revision` | ReversalTests.REV_024_and_PT_REVVER_* | a1e2e6b6 | Pass (test) |
 | PT-REVREF | Portal stores its own reversal bank reference (portal fix) | Portal | — | `Portal` | Portal suite | — | Not started (portal) |
 | PM-NET | ₦1,000,000 with ₦400,000 reversed shown as original + linked reversal, net ₦600,000 | CRMS | D | `CorrectionQueries.CorrectedRepaymentsAsync`, `RepaymentsTab` | ReversalTests.REV_004_and_RC_004_and_PARTIAL_and_PM_NET_* | a1e2e6b6, c3d4de33 | Built, needs TEST check: the figures pass against the simulator; the Repayments tab in a browser on TEST |
@@ -1957,8 +2235,8 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | REV-003 | Confirmed: compensating posting | CRMS | D | `Corrections` | ReversalTests.REV_003_* | a1e2e6b6 | Built, needs TEST check: simulator |
 | REV-004 | Partial: correct residual | CRMS | D | `Corrections` | ReversalTests.REV_004_* | a1e2e6b6 | Built, needs TEST check: simulator (adjust) |
 | REV-005 | Over original rejected | CRMS | D | `Corrections` | ReversalTests.REV_005_* | a1e2e6b6 | Pass (test) |
-| REV-006 | Duplicate: once | CRMS | D | `Corrections` | ReversalTests.REV_006_*, ReversalRealDbTests.REV_006_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL run outstanding |
-| REV-007 | Concurrent: no over-reversal | CRMS | D | `Corrections` | ReversalRealDbTests.REV_007_* | 55ec66ac | Built, needs TEST check: real-MySQL test written, not run (no Docker here); needs the migration |
+| REV-006 | Duplicate: once | CRMS | D | `Corrections` | ReversalTests.REV_006_*, ReversalRealDbTests.REV_006_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: in-memory passes; real-MySQL run outstanding (check AD) |
+| REV-007 | Concurrent: no over-reversal | CRMS | D | `Corrections` | ReversalRealDbTests.REV_007_* | 55ec66ac | Built, needs TEST check: real-MySQL test written, not run (no Docker here); the migration exists (`LoanRepaymentWaveD1`, 8a4c2536) (check AD) |
 | REV-008 | Timeout: Unknown with read-back | CRMS | D | `Corrections` | ReversalTests.REV_008_* | a1e2e6b6 | Built, needs TEST check: simulator |
 | REV-009 | Rejected: original kept | CRMS | D | `Corrections` | ReversalTests.REV_009_* | a1e2e6b6 | Built, needs TEST check: simulator |
 | REV-010 | Confirmed: mirror compensated | CRMS | D | `Corrections` | ReversalTests.REV_010_* | a1e2e6b6 | Built, needs TEST check: simulator |
@@ -1982,11 +2260,11 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | REV-028 | GL balanced | CRMS | D | `Corrections` | ReversalTests.REV_028_and_REV_R009_* | a1e2e6b6 | Built, needs TEST check: simulator's journals |
 | REV-029 | Reversal after settlement: controlled reopening | CRMS | D | `CreditFacility.ReopenAfterReversal` | ReversalTests.REV_029_* | 10d572cd, a1e2e6b6 | Built, needs TEST check: simulator (core banking reopening a closed loan on undo) |
 | REV-030 | Audit: full trace | CRMS | D | `FinancialCorrectionAudit`, approval events, posting audit | ReversalTests.REV_026_and_REV_030_* | a1e2e6b6 | Pass (test) |
-| DOD-01 | Existing reversal capabilities assessed | CRMS | D | `Assessment` | Review: docs/loan-repayment/assessment/lr-014-corrections-assessment.md | (this branch) | Done (assessment written; BOA review outstanding) |
+| DOD-01 | Existing reversal capabilities assessed | CRMS | D | `Assessment` | Review: docs/loan-repayment/assessment/lr-014-corrections-assessment.md | 75c9e995 | Done (document): docs/loan-repayment/assessment/lr-014-corrections-assessment.md (Deliverables A to D); BOA's review is outstanding |
 | DOD-02 | Unposted cancellations controlled | CRMS | D | `Corrections` | CancellationTests | 4ec97494 | Pass (test) |
 | DOD-03 | Confirmed postings need authorised reversal | CRMS | D | `Corrections` | ReversalTests.REV_003_*, CancellationTests.RC_003_* | a1e2e6b6 | Pass (test) |
 | DOD-04 | Partial reversals within reversible amount | CRMS | D | `Corrections` | ReversalTests.REV_005_*, ReversalRealDbTests.REV_007_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: rules pass (test); concurrent case needs the real-MySQL run |
-| DOD-05 | Duplicate reversals prevented | CRMS | D | `Corrections` | ReversalTests.REV_006_*, ReversalRealDbTests.REV_006_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: as REV-006 |
+| DOD-05 | Duplicate reversals prevented | CRMS | D | `Corrections` | ReversalTests.REV_006_*, ReversalRealDbTests.REV_006_* | a1e2e6b6, 55ec66ac | Built, needs TEST check: as REV-006 (check AD) |
 | DOD-06 | Unknown outcomes resolved safely | CRMS | D | `Corrections` | ReversalTests.REV_008_* | a1e2e6b6 | Built, needs TEST check: simulator |
 | DOD-07 | Maker-checker enforced | CRMS | D | `ApprovalEngine` | ReversalTests.REV_017_*, REV_018_*, ExceptionRegisterTests.PERM_COR_* | a1e2e6b6, 4ec97494 | Pass (test) |
 | DOD-08 | CBS and GL reversal outcomes reconcile | CRMS | D | `Corrections` | ReversalTests.REV_027_*, REV_028_* | a1e2e6b6 | Built, needs TEST check: simulator |
@@ -1994,7 +2272,7 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | DOD-10 | Grain exclusivity intact | Both | D | `Corrections` | CorrectionChannelTests.REV_013_and_TYPE_GRAIN_and_REV_R011_and_DOD_10_* | 4a155b23 | Partial: CRMS half passes (simulator); portal half not evidenced |
 | DOD-11 | Exceptions need evidence to close | CRMS | D | `Corrections` | ExceptionRegisterTests.REV_022_and_DOD_11_* | 4ec97494 | Pass (test) |
 | DOD-12 | Cross-programme boundaries intact | CRMS | D | `Corrections` | ReversalTests.REV_025_and_DOD_12_* | a1e2e6b6 | Pass (test) |
-| DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | 55ec66ac | Built, needs TEST check: written; not run here (no Docker); needs the LR-014 migration |
+| DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | 55ec66ac | Built, needs TEST check: written; not run here (no Docker); the migration exists (`LoanRepaymentWaveD1`, 8a4c2536); check REV step 1 |
 | DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
 
@@ -2022,12 +2300,12 @@ core banking and the CRMS; the portal supplies an EOP and credit-case evidence p
 | H-SUPP | Supplier financing figures kept separate; no tranche twice; payments not drawdowns | Both | D | `HistoricalReconstruction`, `ReconstructHistoricalOpeningBalanceHandler`, `HistoricalFinancialSnapshot` (SupplierFinancingTotal, never drawn principal) | HistoricalOnboardingLr015Tests.HIST_013_and_DOD_05_and_H_SUPP_and_H_DUP_* | c3b27e66, ff3f98a7, 7fa98e35 | Partial: CRMS half passes (test); portal half not evidenced |
 | H-REPAY | Cash, grain, mixed, partial, reversals reconciled; unverified repayments never reduce opening | CRMS | D | `HistoricalReconstruction`, `ReconstructHistoricalOpeningBalanceHandler`, `HistoricalFinancialSnapshot` | HistoricalOnboardingLr015Tests.HIST_007_HIST_008_HIST_009_HIST_010_DOD_04_H_REPAY_* | c3b27e66, ff3f98a7, 7fa98e35 | Built, needs TEST check: proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
 | H-DUP | Durable source references and unique (source system, source record ID) | CRMS | D | `HistoricalSourceClaim` unique (SourceSystem, SourceRecordId); one onboarding per loan and per case; one pack per (Source, PackId) | HistoricalOnboardingLr015Tests.H_TBL_and_H_DUP_and_DOD_13_*; HistoricalOnboardingLr015Tests.HIST_013_and_DOD_05_and_H_SUPP_and_H_DUP_*; HistoricalOnboardingRealDbTests.H_DUP_* | c3b27e66, ff3f98a7, 7fa98e35, 12ad052e | Built, needs TEST check: the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
-| H-CERT | Certification A–H: prepare, reconstruct, reconcile, IC maker, IC checker, FC maker, FC checker, activate | CRMS | D | `SubmitOpeningBalanceCertificationHandler`, `DecideOpeningBalanceCertificationHandler`, `OpeningBalanceCertification`, action `HistoricalOpeningCertification` | HistoricalOnboardingLr015Tests.H_CERT_and_H_REC_and_DOD_08_* | c3b27e66, ff3f98a7, 7fa98e35 | Pass (test) |
+| H-CERT | Certification A–H: prepare, reconstruct, reconcile, IC maker, IC checker, FC maker, FC checker, activate | CRMS | D | `SubmitOpeningBalanceCertificationHandler`, `DecideOpeningBalanceCertificationHandler`, `OpeningBalanceCertification`, action `HistoricalOpeningCertification` | HistoricalOnboardingLr015Tests.H_CERT_and_H_REC_and_DOD_08_* | c3b27e66, ff3f98a7, 7fa98e35 | Pass (test). Four different people on TEST is check AE |
 | H-MC | No self-approval; immutable snapshot; material change needs recertification; every decision audited | CRMS | D | `SubmitOpeningBalanceCertificationHandler`, `DecideOpeningBalanceCertificationHandler`, `OpeningBalanceCertification`, action `HistoricalOpeningCertification`, `HistoricalCertificationSteps.SupersedeAsync` | HistoricalOnboardingLr015Tests.HIST_021_*; HistoricalOnboardingLr015Tests.HIST_022_*; HistoricalOnboardingLr015Tests.H_MC_*; HistoricalOnboardingLr015Tests.HIST_023_and_H_MC_and_DOD_10_* | c3b27e66, ff3f98a7, 7fa98e35 | Pass (test) |
 | H-REC | Certification record with snapshot hash, IC and FC references, version | CRMS | D | `OpeningBalanceCertification` (snapshot hash, IC and FC references, version, figures, cutover, watermark) | HistoricalOnboardingLr015Tests.H_CERT_and_H_REC_and_DOD_08_* | c3b27e66, ff3f98a7, 7fa98e35 | Pass (test) |
 | H-ACT | Activation: verify, prevent duplicates, create projection, publish event; no new CBS disbursement or GL posting | CRMS | D | `ActivateHistoricalFacilityHandler`, `HistoricalLinkSteps.Link`, `CreditFacility.RecordCertifiedOpening`, `LoanServicingSync` (projection), `ServicingPortalEventWriter` (OpeningCertified) | HistoricalOnboardingLr015Tests.HIST_024_and_DOD_11_and_H_ACT_*; HistoricalOnboardingRealDbTests.HIST_028_DOD_11_DOD_13_H_ACT_* | c3b27e66, ff3f98a7, 7fa98e35, 12ad052e | Built, needs TEST check: activation links once and posts nothing against the simulator (test passes); the two-host race is MySQL's (check HIST steps 4 and 5) |
 | H-EXC | Exceptions (missing mapping, duplicates, mismatches, overlap, late arrival, GL difference) | CRMS | D | `ServicingExceptionType.Historical*` (20 types) in the one register, `HistoricalOnboardingService.SyncExceptionsAsync` | HistoricalOnboardingLr015Tests.H_EXC_*; HistoricalOnboardingLr015Tests.HIST_019_*; HistoricalOnboardingLr015Tests.HIST_020_* | c3b27e66, ff3f98a7, 7fa98e35, dae38789 | Pass (test) |
-| H-TBL | Tables: onboarding, snapshot, source attribution, certification, exception, audit | CRMS | D | `HistoricalFacilityOnboardings`, `HistoricalFinancialSnapshots`, `HistoricalSourceAttributions`, `OpeningBalanceCertifications`, the one exception register, `HistoricalOnboardingAudits`; also `HistoricalSourceClaims`, `HistoricalEvidencePacks`, `HistoricalEvidenceRecords` | HistoricalOnboardingLr015Tests.H_TBL_and_H_DUP_and_DOD_13_* | c3b27e66 | Built, needs TEST check: no migration yet (added at integration); proven in the in-memory model only |
+| H-TBL | Tables: onboarding, snapshot, source attribution, certification, exception, audit | CRMS | D | `HistoricalFacilityOnboardings`, `HistoricalFinancialSnapshots`, `HistoricalSourceAttributions`, `OpeningBalanceCertifications`, the one exception register, `HistoricalOnboardingAudits`; also `HistoricalSourceClaims`, `HistoricalEvidencePacks`, `HistoricalEvidenceRecords` | HistoricalOnboardingLr015Tests.H_TBL_and_H_DUP_and_DOD_13_* | c3b27e66, 8a4c2536 | Built, needs TEST check: the tables are in `LoanRepaymentWaveD1` (8a4c2536) and pass in the in-memory model; not yet applied to any database (check AB) |
 | H-API | Discover, sources, preview, reconcile, exceptions, submit, IC/FC review, approve, activate, history, audit | CRMS | D | `HistoricalOnboardingController` (api/crms/historical-onboardings), `RhshfHistoricalController` (v1/historical) | OpenApiDocumentTests.* | b3a4747c | Pass (test) |
 | H-PROG | Programme boundaries: portal records kept; no CPF member or NAPEIFP farmer liability inferred; borrowers never merged | CRMS | D | `ReceiveHistoricalEvidencePackHandler`, `HistoricalEvidencePack`, `AttachHistoricalEvidenceFileHandler`, `HistoricalReconstruction`, `ReconstructHistoricalOpeningBalanceHandler`, `HistoricalFinancialSnapshot` | HistoricalOnboardingLr015Tests.HFC_006_and_H_PROG_and_H_PACK_*; HistoricalOnboardingLr015Tests.HIST_015_HIST_016_HIST_026_* | c3b27e66, ff3f98a7, 7fa98e35 | Partial: RH-SHF boundaries pass (test); CPF and NAPEIFP have no adapter yet (LR-019, Wave E), so no member or ESP liability can arise |
 | H-PACK | Portal evidence pack per FAC and season with per-record and pack hash, cut at the watermark | Both | D | `ReceiveHistoricalEvidencePackHandler`, `HistoricalEvidencePack`, `AttachHistoricalEvidenceFileHandler` | HistoricalOnboardingLr015Tests.H_PACK_and_H_DUP_*; HistoricalOnboardingLr015Tests.HFC_006_and_H_PROG_and_H_PACK_* | c3b27e66, ff3f98a7, 7fa98e35, b3a4747c | Partial: CRMS half passes (test); portal half not evidenced (the pack itself) |
@@ -2123,7 +2401,7 @@ Components: `FacLoanFeedService` (portfolio, summary, balance, pending, schedule
 | MOD-3 | Facility details | Both | D | `FacLoanFeedService.SummaryAsync` | FAC_005_J_B_J_D_and_DOD_03_The_summary_is_core_bankings_figures_under_their_own_labels_with_terms | 87158675 | Partial: CRMS half passes; the page is the portal's |
 | MOD-4 | Schedule | Both | D | `FacLoanFeedService.ScheduleOfAsync`, `POST .../schedule-document` | FAC_008_J_C_and_DOD_04_The_schedule_document_is_the_active_version_with_opening_and_closing_principal | 87158675, 396f4915 | Partial: CRMS half passes; the page is the portal's |
 | MOD-5 | Transactions (cash, grain, mixed) | Both | D | `FacStatementBuilder` lines (source, channel, GMP facts, mixed group) | FAC_010_A_confirmed_cash_repayment_is_one_line_with_its_split_channel_and_posting_reference, FAC_011_OB_5_and_DOD_05_A_confirmed_grain_repayment_is_one_line_with_batch_commodity_tonnes_and_valuation, FAC_012_A_mixed_repayment_shows_its_cash_and_grain_parts_under_one_group | 87158675 | Partial: CRMS half passes; the page is the portal's |
-| MOD-6 | PDF and Excel statements | Both | D | `FacDocumentRenderer`, `GET .../documents/{ref}/{format}`, `/api/fac-documents/...` | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged, FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675, 396f4915, fe9ecc2e | Built, needs TEST check: the files are produced from the issued figures and logged (tests); their layout needs a person to open them (TEST check FAC step 4) |
+| MOD-6 | PDF and Excel statements | Both | D | `FacDocumentRenderer`, `GET .../documents/{ref}/{format}`, `/api/fac-documents/...` | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged, FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675, 396f4915, fe9ecc2e | Built, needs TEST check: the files are produced from the issued figures and logged (tests); their layout needs a person to open them (TEST checks FAC step 4 and AF) |
 | MOD-7 | Borrower-facing exceptions without internal notes | Both | D | `FacLoanFeedService.PendingOfAsync` (RECONCILIATION UNDER_REVIEW: type and date only) | FAC_027_and_MOD_7_A_mismatch_is_shown_withholds_the_statement_and_is_listed_without_internal_detail, FAC_013_FAC_R007_MOD_7_and_DOD_06_Pending_and_held_items_are_listed_apart_and_change_no_figure | 87158675 | Partial: CRMS half passes; portal half not evidenced |
 | DISP | Separate labels; missing data shows "Balance temporarily unavailable", never zero | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; `FacLoanFeedService.Balance` (stale or unavailable: no figures, the message) | PortalServicingReadTests.A_balance_core_banking_could_not_give_is_not_available_with_no_figures; FAC_007_and_DISP_Core_banking_down_gives_no_figures_never_zero_and_no_statement, FAC_006_and_DOD_11_A_balance_older_than_the_freshness_limit_is_not_available_with_a_warning_and_no_figures | 9ca871b, 87158675 | Partial: CRMS half passes (the message itself is sent); portal half not evidenced |
 | EXPORT | Exports: access, precision, timestamps, formula-injection guard, masking, logged, streamed | Both | D | `FacExportSafety`, `FacDocumentRenderer`, `FacDocumentAccess`, `PortalDocumentLinks`, `DocumentLinks` | EXPORT_Every_text_that_a_spreadsheet_could_read_as_a_formula_is_neutralised, EXPORT_A_borrower_name_written_as_a_formula_reaches_the_spreadsheet_as_text, FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers, FAC_023_A_statement_longer_than_the_limit_is_refused_and_a_long_one_is_produced_in_bounded_time; FacLoansApiTests.FAC_022_A_download_token_opens_only_the_document_and_format_it_was_signed_for | 87158675, 49d531f2, 396f4915 | Partial: CRMS half passes (money as numbers to two decimals, one date format, generated and data-as-of times, masking, guard on every text cell, every download logged, size bounded by the line limit and the file built in memory up to it); the signed links on the deployed host are TEST check FAC step 4; the portal's own exports, if it keeps them, are not evidenced |
@@ -2151,8 +2429,8 @@ Components: `FacLoanFeedService` (portfolio, summary, balance, pending, schedule
 | FAC-014 | Reversed: correct history | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; statement REVERSED and REVERSAL lines | PortalServicingReadTests.Repayment_history_lists_posted_repayments_and_keeps_reversed_ones_marked; FAC_014_and_J_E_A_reversed_repayment_keeps_its_line_marked_with_a_linked_reversal_line_and_the_statement_adds_up | 9ca871b, 87158675 | Partial: CRMS half passes; portal half not evidenced |
 | FAC-015 | Certified opening shown | Both | D | `FacLoanFeedService.Opening`, `FacStatementBuilder` (CERTIFIED_OPENING, checked against the mirror) | FAC_015_OB_4_and_DOD_08_A_certified_opening_balance_is_shown_and_must_agree_with_core_bankings_transactions | 87158675, 3867576c | Partial: CRMS half passes (statement tests on a stand-in; the LR-015 reader is tested in H_PANEL_and_FAC_R009_*); portal half not evidenced |
 | FAC-016 | Uncertified opening not authoritative | Both | D | `FacLoanFeedService.Opening`, `FacStatementBuilder` (UNDER_CERTIFICATION withholds) | FAC_016_and_FAC_R009_An_opening_balance_under_certification_is_never_a_figure_and_withholds_every_statement | 87158675, 3867576c | Partial: CRMS half passes (statement tests on a stand-in; the LR-015 reader is tested in H_PANEL_and_FAC_R009_*); portal half not evidenced |
-| FAC-017 | PDF statement | Both | D | `FacDocumentRenderer.StatementPdf` (QuestPDF, `BoaBrand`) | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged | 87158675, 396f4915 | Built, needs TEST check: produced from the issued figures and logged (test); the layout needs a person to open it (TEST check FAC step 4) |
-| FAC-018 | Excel statement | Both | D | `FacDocumentRenderer.StatementExcel` (ClosedXML) | FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675, 396f4915 | Pass (test): figures read back from the file equal the statement's; TEST check FAC step 4 opens it |
+| FAC-017 | PDF statement | Both | D | `FacDocumentRenderer.StatementPdf` (QuestPDF, `BoaBrand`) | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged | 87158675, 396f4915 | Built, needs TEST check: produced from the issued figures and logged (test); the layout needs a person to open it (TEST checks FAC step 4 and AF) |
+| FAC-018 | Excel statement | Both | D | `FacDocumentRenderer.StatementExcel` (ClosedXML) | FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675, 396f4915 | Partial: CRMS half passes (figures read back from the file equal the statement's, identifiers masked); a person opens it in TEST check AF; the portal serving it is not evidenced |
 | FAC-019 | Opening and closing reconciled | Both | D | `FacStatementBuilder` | FAC_019_RECON16_FAC_R010_and_DOD_07_Opening_plus_movements_equals_closing_and_the_closing_agrees_with_core_banking, FAC_019_A_statement_cannot_run_past_the_day_core_banking_was_last_read | 87158675 | Partial: CRMS half passes on the simulator (TEST check FAC step 3); portal half not evidenced |
 | FAC-020 | Cross-FAC denied | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; FAC feed and documents | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal; FAC_020_FAC_021_DOD_09_and_SEC16_Another_FACs_or_a_made_up_statement_is_not_found_and_the_refusal_is_logged | 9ca871b, 87158675 | Partial: CRMS half passes; portal half not evidenced |
 | FAC-021 | Manipulated ID denied | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; `FacStatementService.PortalFindAsync` | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found; FAC_020_FAC_021_DOD_09_and_SEC16_Another_FACs_or_a_made_up_statement_is_not_found_and_the_refusal_is_logged | 9ca871b, 87158675 | Partial: CRMS half passes (a made-up or another facility's statement reference is the same 404); portal half not evidenced |
@@ -2174,7 +2452,7 @@ Components: `FacLoanFeedService` (portfolio, summary, balance, pending, schedule
 | DOD-07 | Statements reconcile | Both | D | `FacStatementBuilder` | FAC_019_RECON16_FAC_R010_and_DOD_07_Opening_plus_movements_equals_closing_and_the_closing_agrees_with_core_banking | 87158675 | Partial: CRMS half passes on the simulator (TEST check FAC step 3); portal half not evidenced |
 | DOD-08 | Opening balances certified | Both | D | `IOpeningBalanceCertifications` (LR-015), `FacStatementBuilder` | FAC_015_OB_4_and_DOD_08_A_certified_opening_balance_is_shown_and_must_agree_with_core_bankings_transactions | 87158675, 3867576c | Partial: CRMS half passes; LR-015 implementation wired (`HistoricalOpeningCertificationReader`); portal half not evidenced |
 | DOD-09 | Cross-FAC isolation | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; FAC feed and documents | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal; FAC_020_FAC_021_DOD_09_and_SEC16_Another_FACs_or_a_made_up_statement_is_not_found_and_the_refusal_is_logged | 9ca871b, 87158675 | Partial: CRMS half passes (no cross-FAC read); portal half not evidenced |
-| DOD-10 | PDF and Excel correct | Both | D | `FacDocumentRenderer` | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged, FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675 | Built, needs TEST check: the CRMS's files carry the issued figures (tests); a person opens them in TEST check FAC step 4; the portal's own exports, if any, are not evidenced |
+| DOD-10 | PDF and Excel correct | Both | D | `FacDocumentRenderer` | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged, FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675 | Built, needs TEST check: the CRMS's files carry the issued figures (tests); a person opens them in TEST checks FAC step 4 and AF; the portal's own exports, if any, are not evidenced |
 | DOD-11 | Freshness visible | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; `FacBalanceDto` | Lr006ContractTests.INT_018_A_balance_older_than_the_freshness_limit_is_STALE_with_a_warning; PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status; FAC_006_and_DOD_11_A_balance_older_than_the_freshness_limit_is_not_available_with_a_warning_and_no_figures | 9ca871b, f2a96c97, 87158675 | Partial: CRMS half passes (as-of time sent, stale read tested); portal half not evidenced |
 | DOD-12 | Automated and staging tests pass | Both | D | `StatementFeed` | StatementFeedTests (34), FacLoansApiTests (8); UAT | 49d531f2, 396f4915 | Partial: the automated tests pass; staging UAT (TEST check FAC and the portal's journeys on desktop and mobile) is not done yet |
 | DOD-13 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
@@ -2199,7 +2477,7 @@ figures come from core banking's loan arrears data, not a second engine.
 | P-DPD | DPD = max(0, as-of − effective due), grace and business days respected; configurable buckets | CRMS | D | `Portfolio` (`PortfolioArrears`; settings ArrearsBuckets, PortfolioGraceDays, PortfolioDueDateRule) | PortfolioArrearsTests.P_DPD_* | 49bc75f6 | Pass (test). Business days are weekends only: the CRMS holds no public-holiday calendar. Grace 0 and calendar days until BOA approves its own |
 | P-PAR | PARn = principal of facilities with DPD > n ÷ eligible outstanding principal × 100 | CRMS | D | `Portfolio` (`PortfolioPar`, `PortfolioTally`) | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test). Taken literally (DPD greater than n), so PAR1 counts from day 2; BOA to confirm under P3 |
 | P-RECOV | Recovery: only confirmed counts; cash, grain, mixed, reversed, unapplied, pending distinct | CRMS | D | `Portfolio` (`PortfolioRecovery.Classify`) | PortfolioRecoveryTests.PORT_013_PORT_014_and_P_RECOV_*, PortfolioRecoveryTests.PORT_015_*, PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | 49bc75f6, fde9048a | Pass (test) |
-| P-METRICS | Collection efficiency, recovery rate, cure rate, roll rate; write-offs separate | BOA | D | `Portfolio` (`PortfolioQueryService.GetRecoveryAsync`) | PortfolioRecoveryTests.P_METRICS_* | 26d54f23 | Built; the bases are defaults awaiting BOA (P3): efficiency = paid against what fell due in the month ÷ what fell due; recovery rate = net recovered ÷ (overdue at month start + due in month) |
+| P-METRICS | Collection efficiency, recovery rate, cure rate, roll rate; write-offs separate | BOA | D | `Portfolio` (`PortfolioQueryService.GetRecoveryAsync`) | PortfolioRecoveryTests.P_METRICS_* | 26d54f23 | Partial: built and tested on the defaults (P_METRICS_*); the bases await BOA (P3): efficiency = paid against what fell due in the month ÷ what fell due; recovery rate = net recovered ÷ (overdue at month start + due in month) |
 | P-MOD-A | Executive summary | CRMS | D | `Portfolio`, page /portfolio | PortfolioExposureTests.PORT_002_P_MOD_A_and_P_PHASE_1_* | 26d54f23, c0b8273e | Pass (test) for the figures; the page needs a browser check on TEST |
 | P-MOD-B | Programme exposure | CRMS | D | `Portfolio`, page /portfolio/programmes | PortfolioExposureTests.PORT_002_P_MOD_A_and_P_PHASE_1_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
 | P-MOD-C | Geography | CRMS | D | `Portfolio`, page /portfolio/geography | PortfolioExposureTests.P_MOD_C_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
@@ -2210,13 +2488,13 @@ figures come from core banking's loan arrears data, not a second engine.
 | P-MOD-H | Reconciliation exceptions | CRMS | D | `Portfolio`, `NightlyRecon` (read live from the one register), page /portfolio/exceptions | PortfolioExposureTests.P_MOD_H_* | 26d54f23, c0b8273e | Pass (test); page needs a browser check on TEST |
 | P-MOD-I | Monthly and seasonal trends (later release) | CRMS | D | `Portfolio`, page /portfolio/trends | PortfolioRecoveryTests.P_MOD_I_* | 26d54f23, c0b8273e | Pass (test); page needs a browser check on TEST |
 | P-FILTER | Filters, all resource-scoped | CRMS | D | `Portfolio` (`PortfolioRowFilter`, applied in the database with the reader's programmes) | PortfolioAuthorisationTests.P_FILTER_P_ROLES_and_DOD_11_*, PortfolioExposureTests.PORT_021_* | fde9048a, 26d54f23 | Pass (test) |
-| P-SNAP | Reproducible snapshots with watermark, projection and policy version; changes only by restatement | CRMS | D | `Portfolio` (`PortfolioReportingSnapshot`, `PortfolioSnapshotService`) | PortfolioSnapshotTests.P_SNAP_* | fde9048a | Pass (test); the unique index on (AsOfDate, RestatementVersion) settling two builders needs a TEST check |
+| P-SNAP | Reproducible snapshots with watermark, projection and policy version; changes only by restatement | CRMS | D | `Portfolio` (`PortfolioReportingSnapshot`, `PortfolioSnapshotService`) | PortfolioSnapshotTests.P_SNAP_* | fde9048a | Pass (test); the unique index on (AsOfDate, RestatementVersion) settling two builders is check AG |
 | P-RECON | Reconciled against LR-005/LR-013; current and stale never mixed | CRMS | D | `Portfolio` (snapshot checks: register count, drawn, outstanding, repayments, reversals vs the mirror; confirmed postings mirrored; historical openings) | PortfolioSnapshotTests.PORT_023_and_P_RECON_*, PortfolioSnapshotTests.P_RECON_* | fde9048a | Pass (test) |
-| P-TBL | Tables: portfolio snapshot, facility risk snapshot, recovery snapshot, recovery case, audit | CRMS | D | `Portfolio` (+ totals, checks, case actions, exports, grants, portal attributes) | PortfolioSnapshotTests.P_SNAP_and_P_TBL_*, PortfolioSnapshotTests.P_TBL_* | 49bc75f6 | Built, needs TEST check: no migration in this branch (the integrator adds it) |
+| P-TBL | Tables: portfolio snapshot, facility risk snapshot, recovery snapshot, recovery case, audit | CRMS | D | `Portfolio` (+ totals, checks, case actions, exports, grants, portal attributes) | PortfolioSnapshotTests.P_SNAP_and_P_TBL_*, PortfolioSnapshotTests.P_TBL_* | 49bc75f6, 8a4c2536 | Built, needs TEST check: the tables are in `LoanRepaymentWaveD1` (8a4c2536); not yet applied to any database (check AB) |
 | P-API | Summary, exposure, ageing, PAR, recovery, concentration, facility risk, cases, exceptions, trends, exports | CRMS | D | `PortfolioController` (api/crms/portfolio/*) | OpenApiDocumentTests, PortfolioApiTests.P_API_* | 7ae8705b | Pass (test) |
-| P-ROLES | Programme-scoped roles, masking, controlled exports, no writes | CRMS | D | `PortfolioAccess` (roles ProgrammeManager and RecoveryOfficer, programme grants) | PortfolioAuthorisationTests.P_ROLES_*, PortfolioApiTests.P_ROLES_* | 49bc75f6, 26d54f23 | Pass (test) |
+| P-ROLES | Programme-scoped roles, masking, controlled exports, no writes | CRMS | D | `PortfolioAccess` (roles ProgrammeManager and RecoveryOfficer, programme grants) | PortfolioAuthorisationTests.P_ROLES_*, PortfolioApiTests.P_ROLES_* | 49bc75f6, 26d54f23 | Partial: the role and scope rules pass (test); Admin > Users does not offer ProgrammeManager or RecoveryOfficer, so the two new roles cannot be given from the screen (found 2026-12-08, check AB step 5) |
 | P-PERF | Indexed, paginated, incremental snapshots, background exports, p95 from staging data | CRMS | D | `Portfolio` (paged build, indexes led by the snapshot, page cap 500, export worker) | PortfolioPerformanceTests.PORT_027_and_P_PERF_* | fde9048a, 26d54f23 | Partial: built and tested in process; the p95 targets must be measured on TEST with staging-sized data |
-| P-FEED | Inbound portal attribute feed keyed by CRMS facility id (state, LGA, crops, EOPs) | Both | D | `RhshfPortfolioFeedController` POST v1/portfolio/facility-attributes, `PortfolioFeedService` | PortfolioFeedTests.P_FEED_*, PortfolioApiTests.P_FEED_* | 26d54f23, 7ae8705b | Pass (test) for the CRMS side; the unique index on (Source, MessageId) needs a TEST check; the portal must send it |
+| P-FEED | Inbound portal attribute feed keyed by CRMS facility id (state, LGA, crops, EOPs) | Both | D | `RhshfPortfolioFeedController` POST v1/portfolio/facility-attributes, `PortfolioFeedService` | PortfolioFeedTests.P_FEED_*, PortfolioApiTests.P_FEED_* | 26d54f23, 7ae8705b | Partial: CRMS half passes (refused while the switch is off, one message per (Source, MessageId) in memory); the unique index on MySQL is check AG; the portal sending the feed is not evidenced |
 | P-PHASE-1 | Release 1 step 1: exposure by programme | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_002_P_MOD_A_and_P_PHASE_1_* | 26d54f23 | Pass (test) |
 | P-PHASE-2 | Release 1 step 2: arrears, PAR30/PAR90, approaching due dates | CRMS | D | `Portfolio` | PortfolioArrearsTests.P_MOD_D_and_P_PHASE_2_* | 26d54f23 | Pass (test) |
 | P-PHASE-3 | Release 1 step 3: confirmed recovery and reconciliation exceptions | CRMS | D | `Portfolio` | PortfolioRecoveryTests.P_METRICS_P_MOD_E_and_P_PHASE_3_*, PortfolioExposureTests.P_MOD_H_* | 26d54f23 | Pass (test) |
@@ -2224,19 +2502,19 @@ figures come from core banking's loan arrears data, not a second engine.
 | PORT-002 | Aggregation | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_002_* | fde9048a | Pass (test) |
 | PORT-003 | Approved but undisbursed: not drawn | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_003_* | fde9048a | Pass (test) |
 | PORT-004 | Partial disbursement | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_004_* | fde9048a | Pass (test) |
-| PORT-005 | Confirmed repayment reduces exposure | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | fde9048a | Built, needs TEST check: proven on balances written as the read-back holds them; check against a real core banking repayment |
+| PORT-005 | Confirmed repayment reduces exposure | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | fde9048a | Built, needs TEST check: proven on balances written as the read-back holds them; a real core banking repayment is check AG step 4 |
 | PORT-006 | Pending: unchanged | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_*, PortfolioExposureTests.P_ATTR_* | fde9048a | Pass (test) |
-| PORT-007 | Reversed: restored | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | fde9048a | Built, needs TEST check: check against a real core banking undo |
+| PORT-007 | Reversed: restored | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | fde9048a | Built, needs TEST check: a real core banking undo is check AG step 4 |
 | PORT-008 | Grace: not overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_008_and_DOD_03_* | 49bc75f6 | Pass (test) |
 | PORT-009 | One-day DPD | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_009_and_EXP_007_* | 49bc75f6 | Pass (test) |
 | PORT-010 | 31 days: PAR30 | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test) |
-| PORT-011 | Partial overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_011_* | 49bc75f6 | Built, needs TEST check: the allocation waterfall is core banking's; check a partial payment on TEST |
+| PORT-011 | Partial overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_011_* | 49bc75f6 | Built, needs TEST check: the allocation waterfall is core banking's; a partial payment on TEST is check AG step 4 |
 | PORT-012 | PAR numerator uses whole principal | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test) |
 | PORT-013 | Cash counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_013_PORT_014_and_P_RECOV_* | 49bc75f6 | Pass (test) |
 | PORT-014 | Grain counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_013_PORT_014_and_P_RECOV_* | 49bc75f6 | Pass (test) |
 | PORT-015 | Mixed: no double count | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_015_* | 49bc75f6 | Pass (test) |
 | PORT-016 | Duplicate event: no duplicate recovery | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_016_and_DOD_05_* | 49bc75f6 | Pass (test) |
-| PORT-017 | Certified opening included | CRMS | D | `Portfolio` (`IPortfolioOpeningCertification`) | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_* | fde9048a, 3867576c | Built, needs TEST check: reads LR-015 through `HistoricalOpeningCertificationReader` (PORT_018 and H_PANEL_and_FAC_R009_* use it); a facility linked before LR-015 recorded a status stays held out as uncertified; a certified loan counted in a snapshot needs TEST check HIST then a snapshot |
+| PORT-017 | Certified opening included | CRMS | D | `Portfolio` (`IPortfolioOpeningCertification`) | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_* | fde9048a, 3867576c | Built, needs TEST check: reads LR-015 through `HistoricalOpeningCertificationReader` (PORT_018 and H_PANEL_and_FAC_R009_* use it); a facility linked before LR-015 recorded a status stays held out as uncertified; a certified loan counted in a snapshot is TEST check AE step 6 |
 | PORT-018 | Uncertified held or excluded | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_*, PortfolioExposureTests.PORT_018_* | fde9048a | Pass (test) |
 | PORT-019 | NAPEIFP ESP attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test) for the portfolio's attribution; NAPEIFP facilities come from LR-019 (Wave E) |
 | PORT-020 | CPF attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test) for the portfolio's attribution; CPF facilities come from LR-019 (Wave E) |
@@ -2246,7 +2524,7 @@ figures come from core banking's loan arrears data, not a second engine.
 | PORT-024 | Stale: warning | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_024_and_DOD_10_* | 26d54f23 | Pass (test) |
 | PORT-025 | Cross-programme denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests.PORT_025_* | 26d54f23 | Pass (test) |
 | PORT-026 | Unauthorised export denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests.PORT_026_* | 26d54f23 | Pass (test) |
-| PORT-027 | Large portfolio | CRMS | D | `Portfolio` | PortfolioPerformanceTests.PORT_027_and_P_PERF_* | 26d54f23 | Built, needs TEST check: 1,500 facilities in process; timings on MySQL with staging data |
+| PORT-027 | Large portfolio | CRMS | D | `Portfolio` | PortfolioPerformanceTests.PORT_027_and_P_PERF_* | 26d54f23 | Built, needs TEST check: 1,500 facilities in process; timings on MySQL with staging data (check AG step 6) |
 | PORT-028 | Snapshot replay | CRMS | D | `Portfolio` (`PortfolioSnapshotService.ReplayAsync`) | PortfolioSnapshotTests.PORT_028_and_DOD_09_* | fde9048a | Pass (test) |
 | PORT-029 | Case drill-down | CRMS | D | `Portfolio` | PortfolioRecoveryTests.P_MOD_G_PORT_029_* | 26d54f23 | Pass (test) |
 | PORT-030 | Audit | CRMS | D | `Portfolio` (`PortfolioReportingAudit`) | PortfolioAuthorisationTests.PORT_030_* | 26d54f23 | Pass (test) |
@@ -2255,14 +2533,14 @@ figures come from core banking's loan arrears data, not a second engine.
 | DOD-03 | Arrears and DPD follow BOA rules | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_008_and_DOD_03_* | 49bc75f6 | Pass (test) against the settings; BOA has not yet approved the values (P3) |
 | DOD-04 | PAR mathematically correct | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test) |
 | DOD-05 | Recoveries not double-counted | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_016_and_DOD_05_*, PortfolioRecoveryTests.PORT_015_* | 49bc75f6 | Pass (test) |
-| DOD-06 | Reversals reflected | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_*, PortfolioRecoveryTests.P_METRICS_write_offs_* | fde9048a | Built, needs TEST check: check against a real core banking undo |
+| DOD-06 | Reversals reflected | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_*, PortfolioRecoveryTests.P_METRICS_write_offs_* | fde9048a | Built, needs TEST check: a real core banking undo is check AG step 4 |
 | DOD-07 | Opening balances certified | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_* | fde9048a, 3867576c | Built, needs TEST check: as PORT-017 |
 | DOD-08 | Programme and borrower attribution accurate | CRMS | D | `Portfolio` | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test) |
 | DOD-09 | Snapshots reproducible | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_028_and_DOD_09_* | fde9048a | Pass (test) |
 | DOD-10 | Reconciliation status and freshness visible | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_024_and_DOD_10_* | 26d54f23, c0b8273e | Pass (test); the banner needs a browser check on TEST |
 | DOD-11 | Role-based access enforced | CRMS | D | `Portfolio` | PortfolioAuthorisationTests.P_FILTER_P_ROLES_and_DOD_11_* | 26d54f23 | Pass (test) |
 | DOD-12 | Reports export correctly | CRMS | D | `PortfolioExportService`, `PortfolioSpreadsheetWriter` | PortfolioExportTests.DOD_12_* | 26d54f23 | Pass (test); the signed download route needs a browser check on TEST |
-| DOD-13 | Performance and staging UAT pass | CRMS | D | `Portfolio` | UAT | — | Not started: needs staging data and BOA's UAT |
+| DOD-13 | Performance and staging UAT pass | CRMS | D | `Portfolio` | UAT | — | Not done: needs staging-sized data on TEST, the p95 measurements and BOA's UAT; only the in-process 1,500-facility test exists (PORT-027). Check AG step 6 is the first measurement |
 | DOD-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started: BOA's |
 
 ## LR-018 (#22): integration with CRMSQA #1 to #4
@@ -2460,15 +2738,15 @@ GATE-G1 to GATE-G8 here, so they are not confused with LR-013's decisions G1 to 
 | E2E-I | Timeout → Unknown → read-back → resolution | CRMS | E | `Certification` | UAT | — | Not started |
 | E2E-J | Security denials, audited | Both | E | `Certification` | UAT | — | Not started |
 | PHASES | Activation phases 0 disabled to 5 monitoring; read-only shadow first; no automatic expansion | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
-| SW-1 | LoanRepaymentEngineEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; every CRMS posting type needs it on, with PostingOrchestratorEnabled (FinancialTransactionTypes) |
-| SW-2 | CashRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; the cash repayment posting type needs it on (FinancialTransactionTypes) and the cash overview shows it (CashQueryService, LR-010) |
-| SW-3 | GrainRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; grain intake, the check before an offset is posted and the GMP offset posting type need it on (LR-007, LR-009) |
-| SW-4 | MixedRepaymentEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; mixed repayment, the reservation ledger and the mixed posting type need it on (LR-011) |
-| SW-5 | HistoricalFacilityOnboardingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; the historical facility link needs it on (LR-003) |
-| SW-6 | FinancialReversalEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; the reversal posting type needs it on; the reversal case itself is LR-014, Wave D |
-| SW-7 | CpfRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
-| SW-8 | NapeifpRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
-| SW-9 | PortfolioFinancialReportingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_forty_nine_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-1 | LoanRepaymentEngineEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; every CRMS posting type needs it on, with PostingOrchestratorEnabled (FinancialTransactionTypes) |
+| SW-2 | CashRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; the cash repayment posting type needs it on (FinancialTransactionTypes) and the cash overview shows it (CashQueryService, LR-010) |
+| SW-3 | GrainRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; grain intake, the check before an offset is posted and the GMP offset posting type need it on (LR-007, LR-009) |
+| SW-4 | MixedRepaymentEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; mixed repayment, the reservation ledger and the mixed posting type need it on (LR-011) |
+| SW-5 | HistoricalFacilityOnboardingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once; HistoricalOnboardingLr015Tests.SW_5_with_historical_onboarding_off_nothing_is_discovered_received_reconstructed_certified_or_activated | 651b97d, bb56e87, ff3f98a7 | Pass (test). Registered, off, two-person; the historical facility link (LR-003) and, since Wave D, the whole LR-015 onboarding (discover, evidence, reconstruct, certify, activate) need it on |
+| SW-6 | FinancialReversalEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once; ReversalTests.FINANCIAL_REVERSAL_ENABLED_off_refuses_every_request_and_holds_an_approved_one | 651b97d, bb56e87, af45a8a2 | Pass (test). Registered, off, two-person; the reversal posting type and, since Wave D, every LR-014 correction and the register's lifecycle actions need it on; an approved correction waits while it is off |
+| SW-7 | CpfRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-8 | NapeifpRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
+| SW-9 | PortfolioFinancialReportingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once; PortfolioSnapshotTests.P_SNAP_the_scheduled_run_takes_one_snapshot_a_day_after_the_snapshot_hour_and_only_with_the_switch_on, PortfolioFeedTests.P_FEED_is_refused_while_the_switch_is_off_and_its_state_drives_geography_when_the_setting_says_so | 651b97d, bb56e87, fde9048a, 5d576227 | Pass (test). Registered, off, two-person; since Wave D it gates LR-017 portfolio reporting and the portal attribute feed, read for the whole environment |
 | SW-AUDIT | Each switch records environment, programme, product, scope, approval ref, activated at/by, deactivation and audit | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
 | EVREG | Evidence register (issue, requirement, test, environment, commit, migration, expected, actual, result, reviewer, date), reproducible | CRMS | E | `Certification` | Review | — | Not started |
 | SEVERITY | P0 blockers (duplicate posting, wrong balance, unreconciled, MC bypass, ...); no open P0 at activation | BOA | E | `Certification` | Sign-off | — | Not started |

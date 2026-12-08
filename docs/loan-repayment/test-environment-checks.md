@@ -1,4 +1,4 @@
-# Loan repayment waves A, B and C: checks on the TEST environment
+# Loan repayment waves A to D: checks on the TEST environment
 
 The real-MySQL tests (`tests/CRMS.Infrastructure.Tests/RealDb`) need Docker, which cannot run on the
 development laptop. They stay in the code, compile, and skip unless `CRMS_REALDB_TESTS=1` is set. The
@@ -16,7 +16,11 @@ Covers CRMSQA#7, #9, #24 (CRMS-LR-001..020): FIX-02, FIX-03, BK-06, BK-07, INV-0
 SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033); Wave B: CRMSQA#6,
 #7, #8, #10, #16, #17 (LR-002, LR-003, LR-004, LR-006, LR-012, LR-013) in checks H to S; Wave C: CRMSQA#11 to #15 (LR-007 to LR-011) in checks MX, T to X, GMP, GRAINPOST, CASH, EWR, and Y to AA. All of Wave C
 is merged on `loan-repayment` (migrations up to `LoanRepaymentWaveC3`; LR-009 needed none), so every step below can
-be run on TEST.
+be run on TEST. Wave D: CRMSQA#18 to #21 (LR-014 to LR-017) in checks REV, HIST and FAC (written by the builders) and AB
+to AG (added at the Wave D register update): the migration `LoanRepaymentWaveD1`, switches, settings and roles (AB), a
+reversal approved by four people and read back (AC), the double-reversal race (AD), a historical loan certified with no
+one approving their own work (AE), statement and export downloads and masking (AF), and the portfolio pages against core
+banking (AG). Clicks that change core banking in AC, AD and AG are made only on TEST loans.
 
 ## Before you start
 
@@ -1702,3 +1706,301 @@ One booked TEST RH-SHF loan with at least one repayment, read back today (press 
 SELECT PortalRequestId, COUNT(*) FROM FacStatements WHERE PortalRequestId IS NOT NULL GROUP BY PortalRequestId HAVING COUNT(*) > 1; -- none
 SELECT Action, Outcome, Format, ActorId, StatementReference, Reason, At FROM FacDocumentAccessLog ORDER BY At DESC LIMIT 20;
 ```
+
+## AB. Wave D on TEST: the migration, the switches and settings, the approval rules and the roles (CRMS-LR-020 SW-5, SW-6, SW-9; LR-014 XLIFE; LR-015 H-TBL, H1; LR-016 D16-1; LR-017 P-TBL, P-ROLES)
+
+Run this first after the deploy that carries `LoanRepaymentWaveD1`. Every Wave D behaviour is behind a switch registered
+off, so with nothing turned on the pages should behave exactly as before.
+
+**Click-through.**
+1. **Administration > Financial Controls**, tab **Switches**. **Historical facility onboarding**, **Financial reversals**,
+   **Portfolio financial reporting** and **FAC loan dashboard and statements** read Off. Portfolio financial reporting
+   offers no programme or product fields (it applies to the whole environment).
+2. Admin A asks to turn **Financial reversals** on for RH-SHF; Admin A then tries to approve it (expected: refused, or no
+   button); Admin B approves it. Turn it back off the same way at the end of check AD.
+3. Tab **Servicing policy**: the exception SLA hours (24, 72, 168 by severity), the statement header ("Loan Statement"),
+   footer and line limit (2,000), and the five portfolio settings (grace 0 days, due-date rule Calendar, geography basis,
+   PAR eligibility, snapshot hour 06:00) each show version 1. `HistoricalCutoverDate` shows no value until two people set
+   it (BOA decision H1).
+4. **Admin > Approval Matrix**: the version in force (or the seeded default) routes Reversal, Adjustment and Historical
+   opening certification through all four stages, and Correction cancellation to FC maker then FC checker.
+5. **Admin > Users**, edit a test user. Known gap found on 2026-12-08: the role list does not yet offer
+   **ProgrammeManager** or **RecoveryOfficer**, although the start-up seeder creates both roles (SQL below). Record whether
+   the list offers them; until it does, those two roles cannot be given from the screen (LR-017 P-ROLES).
+6. The menu shows **Reversals and cancellations** and **Exception register** to posting
+   roles, and the **Portfolio** section to its roles; with `FacLoanStatementsEnabled` off, the Repayments tab of an RH-SHF
+   loan shows no FAC dashboard card.
+
+```sql
+-- The migration ran (look for "Applying migration '20261208151228_LoanRepaymentWaveD1'" in the API log too).
+SELECT MigrationId FROM __EFMigrationsHistory WHERE MigrationId LIKE '%LoanRepaymentWaveD1';
+
+-- The 24 new tables exist.
+SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (
+  'FinancialCorrectionRequests','FinancialCorrectionAudits','FinancialExceptionEvidence',
+  'HistoricalFacilityOnboardings','HistoricalOnboardingAudits','HistoricalFinancialSnapshots','HistoricalSourceAttributions',
+  'HistoricalSourceClaims','OpeningBalanceCertifications','HistoricalEvidencePacks','HistoricalEvidenceRecords',
+  'FacStatements','FacDocumentAccessLog',
+  'PortfolioReportingSnapshots','PortfolioSnapshotTotals','PortfolioSnapshotChecks','FacilityRiskSnapshots',
+  'PortfolioRecoverySnapshots','RecoveryCases','RecoveryCaseActions','PortfolioReportingAudits','PortfolioFacilityAttributes',
+  'PortfolioExports','PortfolioAccessGrants') ORDER BY TABLE_NAME;            -- 24 rows
+
+-- Existing register rows read as open; no new column holds a value on an old row.
+SELECT Stage, COUNT(*) FROM ServicingReconciliationExceptions GROUP BY Stage;                    -- 'Open' only, at first
+SELECT COUNT(*) FROM CreditFacilities WHERE OpeningBalanceStatus IS NOT NULL;                   -- 0 at first
+SELECT COUNT(*) FROM FinancialPostingInstructions WHERE ReversalSlot IS NOT NULL;               -- 0 at first
+
+-- Switches registered and off.
+SELECT Name, IsOn, ProgrammeScope, ProductScope, PendingIsOn FROM FinancialSwitches
+WHERE Name IN ('HistoricalFacilityOnboardingEnabled','FinancialReversalEnabled','PortfolioFinancialReportingEnabled',
+               'FacLoanStatementsEnabled') ORDER BY Name;
+
+-- The settings Wave D reads, latest version of each.
+SELECT p.`Key`, p.Version, p.Status, p.ValueJson FROM ServicingPolicyVersions p
+WHERE p.`Key` IN ('ExceptionSlaHours','HistoricalCutoverDate','StatementHeaderText','StatementFooterText','StatementMaxLines',
+  'PortfolioGraceDays','PortfolioDueDateRule','PortfolioGeographyBasis','PortfolioParEligibility','PortfolioSnapshotHour')
+ORDER BY p.`Key`, p.Version;
+
+-- The two new roles.
+SELECT Name FROM Roles WHERE Name IN ('ProgrammeManager','RecoveryOfficer');
+```
+
+Expected: one migration row; 24 tables; the switches `IsOn = 0`; one version per key with the defaults above (no
+`HistoricalCutoverDate` row until it is set); both roles. If a table or column name differs, read it with `SHOW COLUMNS`.
+Two to three minutes after start-up the API log has no "Correction worker pass failed" or "Portfolio reporting pass failed"
+line (the two new background services; each logs only when it does something or fails).
+
+## AC. A reversal approved by four different people and read back from core banking (LR-014 REV-WF, REV-R002, REV-R003, REV-R004, RC-003, REV-003, REV-010, REV-027, REV-028, PERM-COR, DOD-03, DOD-07, DOD-08; LR-013 FT-007, CBS-019)
+
+Needs check AB, `FinancialReversalEnabled` on for RH-SHF (two people), the posting switches on as in check O, and the
+FT-007 account mapping approved (**Posting Account Mappings**). Use a TEST loan, never a borrower's. Six logins: the
+officer who asks, four approvers holding one stage each (IC maker, IC checker, FC maker, FC checker), and an administrator.
+
+1. Post a cash repayment of NGN 1,000 on the test loan as in check O and let it reach **Confirmed** on its posting page
+   (**Posting queue**, open the posting).
+2. On that posting page press **Ask to correct it**. Choose **Reverse it (whole or part)**, NGN 1,000, reason code
+   **WrongAmount**, a reason, and attach a PDF. Press **Check against core banking** first: the page shows the original,
+   pending (P) and what can still be reversed. Submit.
+3. The asker opens **My approvals** and tries to approve their own request: refused, or no button. The administrator
+   tries the same: refused, or no button (no administrator bypass).
+4. The four approvers each open **My approvals** in their own browser and approve their stage, in order. One approver
+   tries a second stage after deciding the first: refused.
+5. Within a few minutes **Reversals and cancellations** shows the correction **Completed**. On its page press **Read back
+   from core banking**: the original transaction reads reversed, once.
+6. Read core banking yourself (read-only): `GET /loans/{loanId}?associations=transactions` on the sandbox. The repayment's
+   transaction has `manuallyReversed: true`; there is no second reversal and no new transaction.
+7. On the loan's **Repayments** tab the repayment shows under **Corrected repayments** as 1,000.00, -1,000.00, net 0.00,
+   and the balance is back where it was before step 1. Press **Refresh from core banking**: no new reconciliation exception.
+
+```sql
+-- The correction, its approval and its posting.
+SELECT Reference, Kind, Status, OriginalReference, RootCbsTransactionId, RequestedAmount, ApprovalReference,
+       PostingReference, ConfirmedCbsReference, RequestedByUserId, CompletedAt
+FROM FinancialCorrectionRequests ORDER BY RequestedAt DESC LIMIT 3;
+
+-- Four decisions by four different people, none of them the requester.
+SELECT d.Stage, d.Outcome, d.DeciderUserId, d.DeciderName, d.RoleUsed, d.DecidedAt, r.RequestedByUserId
+FROM ApprovalDecisions d JOIN ApprovalRequests r ON r.Id = d.ApprovalRequestId
+WHERE r.Reference = 'APR-...' ORDER BY d.DecidedAt;
+SELECT COUNT(DISTINCT d.DeciderUserId) AS People, SUM(d.DeciderUserId = r.RequestedByUserId) AS SelfDecided
+FROM ApprovalDecisions d JOIN ApprovalRequests r ON r.Id = d.ApprovalRequestId WHERE r.Reference = 'APR-...';
+
+-- The reversal posting: confirmed by read-back, GL reconciled.
+SELECT Reference, TransactionType, Status, ReconciliationStatus, ReversesCbsTransactionId, ReversalSlot, ExternalTransactionReference
+FROM FinancialPostingInstructions WHERE Reference = '...';
+
+-- The mirror keeps the original and marks it reversed once.
+SELECT CbsTransactionId, TransactionType, Amount, IsReversed, FirstSeenAt FROM LoanFinancialEvents
+WHERE CbsLoanId = ... ORDER BY CbsTransactionId DESC LIMIT 5;
+
+-- The correction's trail in order.
+SELECT a.Sequence, a.Action, a.PreviousValue, a.NewValue, a.Actor, a.At FROM FinancialCorrectionAudits a
+JOIN FinancialCorrectionRequests c ON c.Id = a.CorrectionId WHERE c.Reference = '...' ORDER BY a.Sequence;
+```
+
+Expected: `People = 4`, `SelfDecided = 0`; the posting Confirmed and its GL reconciled; one mirror row for the original,
+reversed; the audit runs Requested, approval, posting, Confirmed, Completed. Record the correction and approval references
+in the LR-014 rows. If `IsReversed` or `FirstSeenAt` is named differently, read it with `SHOW COLUMNS FROM LoanFinancialEvents`.
+
+## AD. Double reversal: two people at once, and a transaction already reversed (LR-014 REV-R005, REV-006, REV-007, CONC-COR, PARTIAL, BELONGS, REV-020, DOD-04, DOD-05, DOD-13; LR-013 CBS-020)
+
+Core banking's undo has no double-reverse guard and does not check which loan a transaction belongs to; the CRMS's unique
+keys are the only guard. This check proves them on real MySQL. Same set-up as check AC, on a new NGN 1,000 repayment.
+
+1. **Two requests at once.** Two officers, each signed in to the API (Scalar, **Authorize** with their own token), prepare
+   `POST /api/crms/corrections/reversals` for the same repayment (`facilityId`, `instructionId`, amount 600, reason code
+   **DuplicatePosting**, evidence) with different `idempotencyKey` values, and send them together (two `curl` in the
+   background, or two tabs pressed at the same moment). Expected: one is accepted; the other is refused because a
+   reversal of that transaction is already open, or, if both fit (600 + 600 is more than 1,000, so they cannot), the second
+   sees only 400 left. **Reversals and cancellations** lists one open reversal.
+2. **The same key twice.** Send the accepted request again with its own `idempotencyKey`: the same correction comes back, no
+   second row.
+3. **Approve and run it.** Approve the open reversal through four people as in check AC. While it is between the last
+   approval and **Completed**, restart the API container (`docker compose restart` on TEST). Expected after restart: one
+   reversal in core banking (read back as in check AC step 6), the correction **Completed**, never a second undo.
+4. **Already reversed.** Ask to reverse the remaining 400 of the transaction reversed in check AC: refused before anything
+   is sent ("already reversed"). Ask to reverse a transaction id from another test loan against this facility
+   (`cbsTransactionId` of the other loan): refused (it does not belong to this loan). Core banking shows no new transaction
+   on either loan.
+5. **Real-database tests.** On a machine with Docker (never the development laptop), run
+   `CRMS_REALDB_TESTS=1 dotnet test CRMS.slnx --filter "FullyQualifiedName~ReversalRealDbTests"`. Expected: all four pass.
+
+```sql
+-- One live reversal per original transaction, one live reversal posting per core banking transaction.
+SELECT ActiveSlotKey, COUNT(*) FROM FinancialCorrectionRequests WHERE ActiveSlotKey IS NOT NULL
+GROUP BY ActiveSlotKey HAVING COUNT(*) > 1;                                                     -- none
+SELECT ReversalSlot, COUNT(*) FROM FinancialPostingInstructions WHERE ReversalSlot IS NOT NULL
+GROUP BY ReversalSlot HAVING COUNT(*) > 1;                                                       -- none
+SELECT IdempotencyKey, COUNT(*) FROM FinancialCorrectionRequests GROUP BY IdempotencyKey HAVING COUNT(*) > 1; -- none
+
+-- Never more reversed than the original, per transaction.
+SELECT RootCbsTransactionId, MAX(OriginalAmount) AS Original, SUM(CASE WHEN Status = 'Completed' THEN RequestedAmount ELSE 0 END) AS Reversed
+FROM FinancialCorrectionRequests WHERE Kind = 'Reversal' GROUP BY RootCbsTransactionId HAVING Reversed > Original; -- none
+
+-- The guards themselves.
+SHOW INDEX FROM FinancialCorrectionRequests WHERE Non_unique = 0;
+SHOW INDEX FROM FinancialPostingInstructions WHERE Key_name LIKE '%ReversalSlot%';
+```
+
+Expected: no rows from the "none" queries; unique indexes on `Reference`, `IdempotencyKey`, `ActiveSlotKey`,
+`ApprovalRequestId`, `PostingInstructionId` and `ReversalSlot`. Turn `FinancialReversalEnabled` off afterwards (two people).
+
+## AE. A historical loan onboarded and certified, with no one approving their own work (LR-015 HFC-001, H-FLOW, H-CERT, H-MC, H-REC, H-ACT, HIST-001, HIST-021, HIST-022, HIST-024, DOD-08, DOD-11; LR-016 FAC-R009, FAC-015, FAC-016, OB-4; LR-017 PORT-017, DOD-07)
+
+Check HIST walks every step through the API. This check is the people side: certification decided by different people,
+then what the Repayments tab, the portal and the portfolio show before and after. There is no staff screen for onboarding;
+the steps use `api/crms/historical-onboardings` in Scalar, each person with their own token.
+
+**Before.** Check AB; `ApprovalEngineEnabled`, `HistoricalFacilityOnboardingEnabled`, `ServicingReadBackEnabled` and, for
+steps 5 and 6, `FacLoanStatementsEnabled` and `PortfolioFinancialReportingEnabled` on (two people each).
+`HistoricalCutoverDate` set by one administrator and approved by another (**Servicing policy**). A TEST loan booked in
+core banking without the CRMS, for an RH-SHF case's customer.
+
+1. Discover and reconstruct as in check HIST steps 1 and 2. On the loan's **Repayments** tab a banner says the opening
+   balance is under certification; the portal's balance and facility reads carry `openingBalance` with `final: false`;
+   a statement asked for now is WITHHELD with no figures.
+2. A Disbursement Officer submits the certification (`POST .../{id}/certification`). The same officer then tries to decide
+   it (`POST .../certifications/{certId}/decision`): refused. An administrator tries: refused.
+3. Four other people decide it, one stage each: IC maker, IC checker, FC maker, FC checker. The IC maker tries the IC
+   checker stage too: refused.
+4. Activate (`POST .../{id}/activate`) as a fifth person. Activate again: `alreadyActivated: true`. Core banking shows no new
+   transaction and no new journal entry for the loan (`GET /loans/{loanId}?associations=transactions`, `GET /journalentries?loanId=...`).
+5. The **Repayments** tab banner now gives the date the opening balance was certified; the FAC dashboard card shows the certified
+   opening; a statement from the cutover date to today is ISSUED and its opening equals the certified figures.
+6. Take a portfolio snapshot (**Portfolio > Snapshots**, as a Risk Manager). Before step 4 the facility was held out as
+   uncertified; after it, **Portfolio > Facilities** lists it with its outstanding principal equal to core banking's.
+
+```sql
+-- Requester, deciders and activator are all different people.
+SELECT c.Reference, c.Status, c.RequestedByUserId, c.ApprovalReference, c.SnapshotHash, c.CutoverDate, c.OpeningTotal
+FROM OpeningBalanceCertifications c ORDER BY c.CreatedAt DESC LIMIT 3;
+SELECT d.Stage, d.Outcome, d.DeciderUserId, d.DeciderName, d.DecidedAt FROM ApprovalDecisions d
+JOIN ApprovalRequests r ON r.Id = d.ApprovalRequestId WHERE r.Reference = 'APR-...' ORDER BY d.DecidedAt;
+SELECT COUNT(DISTINCT d.DeciderUserId) AS People, SUM(d.DeciderUserId = r.RequestedByUserId) AS SelfDecided
+FROM ApprovalDecisions d JOIN ApprovalRequests r ON r.Id = d.ApprovalRequestId WHERE r.Reference = 'APR-...';
+
+-- The facility carries the certified opening once.
+SELECT FacilityReference, CbsLoanId, OpeningBalanceStatus, OpeningBalanceCertifiedAt, OpeningBalanceCutoverDate, OpeningBalanceWatermark
+FROM CreditFacilities WHERE CbsLoanId = ...;
+
+-- The portfolio counted it only after certification.
+SELECT s.AsOfDate, s.RestatementVersion, f.OpeningStatus, f.ExposureStatus, f.OutstandingPrincipal
+FROM FacilityRiskSnapshots f JOIN PortfolioReportingSnapshots s ON s.Id = f.PortfolioSnapshotId
+WHERE f.FacilityId = '...' ORDER BY s.AsOfDate, s.RestatementVersion;
+```
+
+Expected: `People = 4`, `SelfDecided = 0`, the requester and activator not among the deciders; `OpeningBalanceStatus`
+Certified with the cutover and watermark; the snapshot after activation shows the facility certified and included.
+
+## AF. FAC statement files: download through signed links, and masking (LR-016 MOD-6, FAC-017, FAC-018, FAC-022, FAC-030, EXPORT, SEC16, DOD-10; LR-017 DOD-12)
+
+Check FAC step 4 opens the files once. This check is the full download and masking pass, for the portal's links and the
+staff links, and for the portfolio export, which uses the same kind of signed link.
+
+**Before.** Check FAC steps 1 to 3 done, so the test loan has one ISSUED statement. Note the loan's full core banking
+account number, the borrower's BVN and phone number from the case (TEST data only).
+
+1. **Portal link, PDF.** From the statement's `downloads.pdf` (with the X-Api-Key and `facId`), save the PDF. Open it:
+   BOA heading and logo, period, opening and closing, every line, reconciliation status, generated and data-as-of times.
+   Search the PDF text for the full account number, the BVN and the phone number: none found; the account shows as its
+   last four characters behind stars.
+2. **Portal link, Excel.** Save `downloads.xlsx` and open it. Money cells are numbers (right-aligned, they sum); dates
+   are in one format; the same identifiers are masked. In a text cell whose value starts with `=`, `+`, `-` or `@` (for
+   example a narration), the cell shows the text with a leading apostrophe and does not calculate.
+3. **Tampered links.** Change one character of the `t` parameter: 403. Ask for `xlsx` with the PDF's token: 403. Use
+   another FAC's `facId`: 404. Wait four hours and reuse the first link: 403. Restart the API container and reuse a fresh
+   link: if it now answers 403, the data-protection keys are not kept across restarts; produce the document again and note
+   it (the integrator's notes).
+4. **Staff links.** On the loan's **Repayments** tab, card **Statements and schedule documents**, open **PDF** and
+   **Excel** for the same statement: the same figures and the same masking. Copy the PDF link into a private window where
+   no one is signed in: it still opens for four hours (the link is the credential), and its address names the officer.
+   Change the user id in the address: 403.
+5. **Logged.** Every download and every refusal above is in the access log with who asked.
+6. **Portfolio export.** As a Risk Manager, **Portfolio > Exports**, request an Excel export of **Facilities**. When ready,
+   download it through its link: borrower identifiers masked as above, money as numbers, no formula cells. The link opened
+   with its user id changed in the address: refused.
+
+```sql
+SELECT Action, Outcome, Audience, Format, ActorId, ActorName, StatementReference, Reason, ByteCount, At
+FROM FacDocumentAccessLog ORDER BY At DESC LIMIT 30;
+SELECT Reference, Status, RequestedByUserId, RequestedAt FROM PortfolioExports ORDER BY RequestedAt DESC LIMIT 5;
+SELECT ActorUserId, Action, ReportReference, Timestamp FROM PortfolioReportingAudits ORDER BY Timestamp DESC LIMIT 10;
+```
+
+Expected: one DOWNLOAD row per file opened and one refused row per tampered link; the export and its download in the
+portfolio audit. Nothing in either file shows an identifier in full.
+
+## AG. Portfolio dashboards against core banking (LR-017 EXP-001 to EXP-008, P-DPD, P-PAR, P-MOD-A to P-MOD-I, P-SNAP, P-RECON, P-FEED, P-ROLES, PORT-005, PORT-007, PORT-011, PORT-027, DOD-06, DOD-10, DOD-13; LR-004 BR-009)
+
+The tests prove the arithmetic on figures written as the read-back holds them. This check compares the pages with core
+banking itself, and times them.
+
+**Before.** Check AB; `ServicingReadBackEnabled` and `PortfolioFinancialReportingEnabled` on (two people). At least three
+booked TEST loans read back today (**Refresh from core banking** on each): one current, one with an instalment past due
+(back-dated on the sandbox), one with a partial repayment. A Risk Manager login, a SystemAdmin, and, if the role can be
+given (check AB step 5), a Programme Manager granted RH-SHF only (**Portfolio > Portfolio access**, granted by a Risk
+Manager, never by themselves).
+
+1. **A snapshot.** As the Risk Manager, **Portfolio > Snapshots**, take a snapshot. It completes with its checks passed
+   (or lists which failed). Take another for the same day: refused or answered with the same snapshot; a restatement needs
+   a reason and gets version 2.
+2. **Exposure.** **Executive overview** and **Programme exposure**: for each test loan, **Facilities** shows outstanding
+   principal, interest and charges equal to core banking's loan summary (`GET /loans/{loanId}` `summary`), and the totals
+   equal the sum of the facilities, per currency. A figure core banking could not give reads "not available", never 0.00.
+3. **Arrears.** **Arrears ageing**: the past-due loan's days past due equals core banking's `summary.daysInArrears` (or the
+   schedule's oldest unpaid due date to today, with grace 0); it sits in the right bucket and counts in PAR (DPD greater
+   than n). A loan inside its grace is due, not overdue (BR-009).
+4. **Repayment and reversal.** Post a partial repayment on the past-due loan (check O), read it back, take a restatement:
+   outstanding and DPD follow core banking's allocation (PORT-005, PORT-011). Reverse it (check AC), read back, restate:
+   the figures return to what they were (PORT-007, DOD-06).
+5. **Who sees what.** The Programme Manager, if one could be set up, sees RH-SHF only; the SystemAdmin sees the Portfolio menu but no figures, and
+   cannot grant themselves access. **Reconciliation exceptions** lists the register's open items for the facilities in scope.
+6. **Timing.** With the TEST data as it is, time **Executive overview**, **Arrears ageing** and **Facilities** (first load
+   after sign-in, three times each). Record the times in #21 against DOD-13; staging-sized data and BOA's UAT are still
+   needed before DOD-13 can pass.
+
+```sql
+-- Each facility once per snapshot, and the snapshot against the projection the CRMS read from core banking.
+SELECT AsOfDate, RestatementVersion, COUNT(*) FROM PortfolioReportingSnapshots GROUP BY AsOfDate, RestatementVersion HAVING COUNT(*) > 1; -- none
+SELECT f.FacilityReference, f.OutstandingPrincipal, p.OutstandingPrincipal AS FromCoreBanking, f.DaysPastDue, p.DaysInArrears,
+       f.ArrearsBucket, f.InGrace, f.OpeningStatus, f.ExposureStatus
+FROM FacilityRiskSnapshots f
+JOIN PortfolioReportingSnapshots s ON s.Id = f.PortfolioSnapshotId
+LEFT JOIN LoanBalanceProjections p ON p.FacilityId = f.FacilityId
+WHERE s.Id = (SELECT Id FROM PortfolioReportingSnapshots ORDER BY ExtractedAt DESC LIMIT 1);
+
+-- Totals per currency against the sum of the facilities.
+SELECT t.Currency, t.* FROM PortfolioSnapshotTotals t
+WHERE t.PortfolioSnapshotId = (SELECT Id FROM PortfolioReportingSnapshots ORDER BY ExtractedAt DESC LIMIT 1);
+SELECT Currency, SUM(OutstandingPrincipal) FROM FacilityRiskSnapshots
+WHERE PortfolioSnapshotId = (SELECT Id FROM PortfolioReportingSnapshots ORDER BY ExtractedAt DESC LIMIT 1) GROUP BY Currency;
+
+-- The snapshot's own checks, and the portal attribute feed once per message.
+SELECT Name, Against, Expected, Actual, Status, Detail FROM PortfolioSnapshotChecks
+WHERE PortfolioSnapshotId = (SELECT Id FROM PortfolioReportingSnapshots ORDER BY ExtractedAt DESC LIMIT 1);
+SELECT Source, MessageId, COUNT(*) FROM PortfolioFacilityAttributes GROUP BY Source, MessageId HAVING COUNT(*) > 1;           -- none
+```
+
+Expected: every snapshot figure equal to the projection's (which is core banking's) and to the sandbox's own summary
+read in step 2; DPD within a day of `DaysInArrears` (a difference is the grace or business-day setting, recorded in #21);
+totals equal the sums; every snapshot check `Passed`, or a failed one names what it compared.
