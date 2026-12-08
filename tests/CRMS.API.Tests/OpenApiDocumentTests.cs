@@ -251,6 +251,8 @@ public class OpenApiDocumentTests : IAsyncLifetime
     private static readonly HashSet<string> Bodiless =
     [
         "POST /api/v1/Auth/logout",
+        // CRMS-LR-014: a status inquiry; nothing is sent and the signed-in user is the actor.
+        "POST /api/crms/corrections/{id}/read-back",
         "POST /api/crms/cash/lines/{lineId}/put-forward",
         // CRMS-LR-009: the action is in the path; the signed-in user is the actor.
         "POST /api/crms/grain-allocations/{allocationId}/actions/{action}",
