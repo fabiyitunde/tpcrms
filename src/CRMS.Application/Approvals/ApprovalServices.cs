@@ -231,7 +231,7 @@ public class ApprovalGate : IApprovalGate
         // Releasing an unposted repayment reservation moves no money and is how an over-cap difference is cured: never held.
         // Giving a reversed grain offset's tonnes back to the batch moves no money either (CRMS-LR-009).
         if (r.ActionType is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.ReservationRelease
-            or ApprovalActionType.ReversedGrainRelease))
+            or ApprovalActionType.ReversedGrainRelease or ApprovalActionType.CorrectionCancellation))
         {
             var open = (await _servicing.GetExceptionsAsync(r.FacilityId, ct))
                 .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference

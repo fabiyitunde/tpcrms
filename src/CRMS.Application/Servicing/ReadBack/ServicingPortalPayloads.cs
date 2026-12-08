@@ -52,7 +52,11 @@ public record ServicingPortalEnvelope(
     /// <summary>REPAYMENT_EXCESS_DETECTED and REPAYMENT_EXCESS_RESOLVED (CRMS-LR-011 Stage G).</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalExcessPayload? Excess = null,
     /// <summary>REPAYMENT_RECEIVED, REPAYMENT_HELD and REPAYMENT_REJECTED (CRMS-LR-007): a grain allocation's standing.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Grain.PortalGrainAllocationPayload? GrainAllocation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Grain.PortalGrainAllocationPayload? GrainAllocation = null,
+    /// <summary>REPAYMENT_REVERSED and REPAYMENT_CONFIRMED raised by a CRMS correction (CRMS-LR-014 REV-R010, PT-REVVER, PM-NET): the
+    /// correction, the original it corrects, what was reversed in all and what is left, and the correction's revision so the portal
+    /// shows a reversal as its own line linked to the original and never as an edited repayment. Optional; schemaVersion 1.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Corrections.PortalCorrectionPayload? Correction = null);
 
 
 /// <summary>

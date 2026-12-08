@@ -1,0 +1,141 @@
+@page "/servicing/exceptions"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@inject NavigationManager Nav
+@using CRMS.Application.Corrections
+@using CRMS.Domain.Aggregates.Corrections
+@using CRMS.Domain.Enums
+@using CRMS.Domain.Interfaces
+
+<PageTitle>Exception register - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Exception register</h1>
+        <p class="page-subtitle">
+            Every difference the CRMS finds between itself, core banking, the GL, the bank and the portal, in one place. Each has an owner,
+            a stage, an age against its SLA and the evidence kept with it. An exception is closed only once its resolution is confirmed by a
+            second person, on evidence; never by changing its status.
+        </p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body fx-filters">
+        <label>Status
+            <select class="form-control form-control-sm" @bind="status">
+                <option value="">Any</option>
+                @foreach (var s in Enum.GetValues<ServicingExceptionStatus>()) { <option value="@s">@s</option> }
+            </select>
+        </label>
+        <label>Stage
+            <select class="form-control form-control-sm" @bind="stage">
+                <option value="">Any</option>
+                @foreach (var s in Enum.GetValues<FinancialExceptionStage>()) { <option value="@s">@s</option> }
+            </select>
+        </label>
+        <label>Category
+            <select class="form-control form-control-sm" @bind="category">
+                <option value="">Any</option>
+                @foreach (var c in Enum.GetValues<FinancialExceptionCategory>()) { <option value="@c">@c</option> }
+            </select>
+        </label>
+        <label>Severity
+            <select class="form-control form-control-sm" @bind="severity">
+                <option value="">Any</option>
+                @foreach (var s in Enum.GetValues<ServicingExceptionSeverity>()) { <option value="@s">@s</option> }
+            </select>
+        </label>
+        <label>Search <input class="form-control form-control-sm" placeholder="Reference, facility, transaction" @bind="search" /></label>
+        <label class="fx-check"><input type="checkbox" @bind="mine" /> Assigned to me</label>
+        <label class="fx-check"><input type="checkbox" @bind="overdue" /> Past SLA only</label>
+        <button class="btn btn-primary btn-sm" disabled="@loading" @onclick="LoadAsync">Show</button>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (rows is null)
+{
+    <div class="alert alert-danger">@(error ?? "The register could not be loaded.")</div>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            @if (rows.Count == 0)
+            {
+                <div class="fx-muted">No exceptions match.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Reference</th><th>Facility</th><th>Category</th><th>Severity</th><th>Status</th><th>Stage</th><th>Owner</th>
+                                <th class="text-right">At stake</th><th>Age / SLA</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var x in rows)
+                            {
+                                <tr style="cursor: pointer;" @onclick="@(() => Nav.NavigateTo($"/servicing/exceptions/{x.Id}"))" title="@x.Detail">
+                                    <td class="fx-mono">@x.Reference</td>
+                                    <td class="fx-mono">@x.FacilityReference</td>
+                                    <td>@x.Category</td>
+                                    <td><span class="badge @(x.Severity == "High" ? "badge-danger" : x.Severity == "Medium" ? "badge-warning" : "badge-gray")">@x.Severity</span></td>
+                                    <td>@x.Status</td>
+                                    <td>@x.Stage</td>
+                                    <td>@(x.AssignedTo ?? x.Owner)</td>
+                                    <td class="text-right">@(x.FinancialExposure?.ToString("N2") ?? "")</td>
+                                    <td><span class="@(x.Overdue ? "fx-overdue" : "")">@x.AgeHours.ToString("0")h / @(x.SlaHours)h</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .fx-filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .fx-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .fx-filters .fx-check { flex-direction: row; align-items: center; gap: 6px; }
+    .fx-muted { color: var(--gray-500); font-size: 13px; }
+    .fx-mono { font-family: monospace; font-size: 12px; }
+    .fx-overdue { color: var(--danger, #b91c1c); font-weight: 600; }
+</style>
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private IReadOnlyList<FinancialExceptionDto>? rows;
+    private string status = nameof(ServicingExceptionStatus.Open);
+    private string stage = "";
+    private string category = "";
+    private string severity = "";
+    private string? search;
+    private bool mine;
+    private bool overdue;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var filter = new FinancialExceptionFilter(
+            Statuses: Enum.TryParse<ServicingExceptionStatus>(status, out var s) ? [s] : null,
+            Stages: Enum.TryParse<FinancialExceptionStage>(stage, out var st) ? [st] : null,
+            Severities: Enum.TryParse<ServicingExceptionSeverity>(severity, out var sv) ? [sv] : null,
+            AssignedToUserId: mine ? AuthService.CurrentUser?.Id : null,
+            Search: search);
+        var r = await AppService.GetFinancialExceptionsAsync(filter, Enum.TryParse<FinancialExceptionCategory>(category, out var c) ? c : null, overdue);
+        rows = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

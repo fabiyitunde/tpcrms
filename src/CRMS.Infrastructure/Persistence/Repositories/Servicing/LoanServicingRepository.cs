@@ -96,7 +96,8 @@ public class LoanServicingRepository : ILoanServicingRepository
     // The steps are appended through the exception's collection without loading it: they are never
     // read back through it, and the history is read on its own below.
     public Task<ServicingReconciliationException?> GetExceptionForResolutionAsync(Guid exceptionId, CancellationToken ct = default)
-        => _context.ServicingReconciliationExceptions.FirstOrDefaultAsync(x => x.Id == exceptionId, ct);
+        // The evidence is loaded: a resolution with money at stake is confirmed only with evidence kept (CRMS-LR-014).
+        => _context.ServicingReconciliationExceptions.Include(x => x.Evidence).FirstOrDefaultAsync(x => x.Id == exceptionId, ct);
 
     public async Task<IReadOnlyList<ServicingExceptionResolutionStep>> GetResolutionStepsAsync(Guid exceptionId, CancellationToken ct = default)
         => await _context.ServicingExceptionResolutionSteps

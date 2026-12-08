@@ -1216,7 +1216,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Grain.GrainOffsetPostingGate>();
         services.AddScoped<Application.Grain.GetGrainPostingReadinessHandler>();
         services.AddScoped<Application.Grain.GetGrainRepaymentHistoryHandler>();
-        services.AddScoped<Application.Servicing.IServicingPortalEventEnricher, Application.Grain.GrainRepaymentEventEnricher>();
+        // The grain allocation block, then (CRMS-LR-014) the correction block: one enricher chain for the portal writer.
+        services.AddScoped<Application.Grain.GrainRepaymentEventEnricher>();
+        services.AddScoped<Application.Servicing.IServicingPortalEventEnricher>(sp => new Application.Corrections.CorrectionEventEnricher(
+            sp.GetRequiredService<IFinancialCorrectionRepository>(), sp.GetRequiredService<Application.Grain.GrainRepaymentEventEnricher>()));
         services.AddHostedService<BackgroundServices.GrainOffsetBackgroundService>();
         // Exchange and e-WR verification, commodity valuation and receipt pledges (CRMS-LR-008, CRMSQA#12). No exchange
         // offers a receipt interface yet, so the only adapter is the manual fallback; an exchange adapter is one more
@@ -1266,6 +1269,19 @@ public static class DependencyInjection
         services.AddScoped<Application.Cash.CashQueryService>();
         services.AddScoped<Application.Cash.CashPortalService>();
         services.AddHostedService<BackgroundServices.CashRepaymentBackgroundService>();
+
+        // Reversals, cancellations and exception management (CRMS-LR-014, CRMSQA#18): the correction register with its eligibility
+        // checks, the correction orchestrator (cancellations through the approved lifecycle; reversals and interest or charge
+        // corrections through LR-012 and the LR-013 orchestrator), its hold on the posting orchestrator, the one exception register's
+        // lifecycle, the reads, and the worker. Inert while FinancialReversalEnabled is off (off).
+        services.AddScoped<IFinancialCorrectionRepository, Persistence.Repositories.Servicing.FinancialCorrectionRepository>();
+        services.AddScoped<Application.Corrections.ReversalEligibilityService>();
+        services.AddScoped<Application.Corrections.CancellationEligibilityService>();
+        services.AddScoped<Application.Corrections.FinancialCorrectionService>();
+        services.AddScoped<Application.Posting.IPostingHolds, Application.Corrections.CorrectionPostingHolds>();
+        services.AddScoped<Application.Corrections.FinancialExceptionService>();
+        services.AddScoped<Application.Corrections.CorrectionQueries>();
+        services.AddHostedService<BackgroundServices.CorrectionWorkerBackgroundService>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.

@@ -1,0 +1,167 @@
+@page "/servicing/corrections/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@using CRMS.Application.Corrections
+@using CRMS.Domain.Aggregates.Corrections
+
+<PageTitle>@(d?.Correction.Reference ?? "Correction") - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <a href="/servicing/corrections" class="cd-back">&larr; Reversals and cancellations</a>
+        <h1 class="page-title">@(d?.Correction.Reference ?? "Correction")</h1>
+        @if (d is { } v)
+        {
+            <p class="page-subtitle">@v.Correction.Kind (@v.Correction.Classification) of @v.Correction.Currency @v.Correction.RequestedAmount.ToString("N2") on @v.Correction.FacilityReference</p>
+        }
+    </div>
+</div>
+
+@if (message is { } m)
+{
+    <div class="alert @(m.Ok ? "alert-info" : "alert-danger") mb-4">@m.Text</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (d is null)
+{
+    <div class="alert alert-danger">@(error ?? "The correction could not be loaded.")</div>
+}
+else
+{
+    var c = d.Correction;
+    <div class="cd-stats mb-4">
+        <div class="card cd-stat"><div class="cd-label">Status</div>@c.Status</div>
+        <div class="card cd-stat"><div class="cd-label">Approval</div>@(d.ApprovalStatus ?? "none")</div>
+        <div class="card cd-stat"><div class="cd-label">Core banking</div>@(d.Posting?.PostingStatus ?? "nothing sent")</div>
+        <div class="card cd-stat"><div class="cd-label">GL</div>@(d.Posting?.GlStatus ?? "")</div>
+        <div class="card cd-stat"><div class="cd-label">Reconciliation</div>@(d.Posting?.ReconciliationStatus ?? "")</div>
+    </div>
+    @if (!string.IsNullOrEmpty(c.StatusReason))
+    {
+        <div class="alert alert-warning mb-4">@c.StatusReason</div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">The correction</h3></div>
+        <div class="card-body cd-grid">
+            <div><span class="cd-label">Original</span>@c.OriginalReference (@c.OriginalTransactionType)</div>
+            <div><span class="cd-label">Core banking transaction</span>@c.RootCbsTransactionId @(c.TargetCbsTransactionId != c.RootCbsTransactionId ? $"(now {c.TargetCbsTransactionId})" : "")</div>
+            <div><span class="cd-label">O / R / P when asked</span>@c.OriginalAmount.ToString("N2") / @c.AlreadyReversedAmount.ToString("N2") / @c.PendingAmount.ToString("N2")</div>
+            <div><span class="cd-label">This correction</span>@c.RequestedAmount.ToString("N2") @(c.ReplacementAmount is { } r ? $", leaving {r:N2}" : "")</div>
+            <div><span class="cd-label">Reason</span>@c.ReasonCode</div>
+            <div><span class="cd-label">Asked by</span>@c.RequestedBy, @c.RequestedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</div>
+            <div><span class="cd-label">Approval</span>@if (c.ApprovalRequestId is { } aid) { <a href="/approvals/@aid">@c.ApprovalReference</a> }</div>
+            <div><span class="cd-label">Posting</span>@if (c.PostingInstructionId is { } pid) { <a href="/servicing/postings/@pid">@c.PostingReference</a> }</div>
+            @if (c.SubjectExceptionId is { } xid) { <div><span class="cd-label">Settles exception</span><a href="/servicing/exceptions/@xid">open</a></div> }
+            <div><span class="cd-label">Evidence fingerprint</span><span class="cd-mono">@(c.EvidenceFingerprint?[..16])...</span></div>
+            <div class="cd-wide"><span class="cd-label">Why</span>@c.Reason</div>
+        </div>
+    </div>
+
+    <div class="cd-actions mb-4">
+        @if (c.Status is nameof(CorrectionStatus.Requested) or nameof(CorrectionStatus.AwaitingApproval) or nameof(CorrectionStatus.OnHold))
+        {
+            <input class="form-control form-control-sm cd-input" placeholder="Why it is withdrawn" @bind="reason" />
+            <button class="btn btn-secondary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reason))" @onclick="WithdrawAsync">Withdraw</button>
+        }
+        @if (c.PostingInstructionId is not null && c.Status is nameof(CorrectionStatus.Executing) or nameof(CorrectionStatus.ReconciliationPending))
+        {
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="ReadBackAsync">Read back from core banking</button>
+        }
+    </div>
+
+    @if (d.SameOriginal.Count > 0)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Other corrections of the same original</h3></div>
+            <div class="card-body">
+                <table class="table">
+                    <thead><tr><th>Reference</th><th>Revision</th><th class="text-right">Amount</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @foreach (var o in d.SameOriginal)
+                        {
+                            <tr><td><a href="/servicing/corrections/@o.Id">@o.Reference</a></td><td>@o.Revision</td><td class="text-right">@o.RequestedAmount.ToString("N2")</td><td>@o.Status</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Audit trail</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>#</th><th>When</th><th>Step</th><th>From</th><th>To</th><th>By</th><th>Note</th></tr></thead>
+                <tbody>
+                    @foreach (var a in d.Audit)
+                    {
+                        <tr><td>@a.Sequence</td><td>@a.At.ToLocalTime().ToString("dd MMM HH:mm")</td><td>@a.Action</td><td>@a.PreviousValue</td><td>@a.NewValue</td><td>@a.Actor</td><td>@a.Note</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<style>
+    .cd-back { font-size: 13px; }
+    .cd-stats { display: flex; gap: 10px; flex-wrap: wrap; }
+    .cd-stat { padding: 10px 14px; min-width: 140px; }
+    .cd-label { display: block; font-size: 11px; color: var(--gray-500); text-transform: uppercase; }
+    .cd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; font-size: 13px; }
+    .cd-wide { grid-column: 1 / -1; }
+    .cd-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .cd-input { max-width: 320px; }
+    .cd-mono { font-family: monospace; font-size: 12px; }
+</style>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? reason;
+    private CorrectionDetailDto? d;
+    private (bool Ok, string Text)? message;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetCorrectionAsync(Id);
+        d = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task WithdrawAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.WithdrawCorrectionAsync(Id, reason ?? "");
+            message = r.Success ? (true, "Withdrawn.") : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ReadBackAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.ReadBackCorrectionAsync(Id);
+            message = r.Success ? (true, $"Read back: {r.Data!.Status}.") : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+}

@@ -21,7 +21,8 @@ public sealed record PostingInstructionDraft(
     Guid? ReversesInstructionId = null,
     long? ReversesCbsTransactionId = null,
     string? Narrative = null,
-    string? ExternalId = null);
+    string? ExternalId = null,
+    decimal? ReplacementAmount = null);
 
 /// <summary>
 /// One money posting the CRMS asks core banking to make, or one core banking made itself that the CRMS consumes
@@ -77,6 +78,23 @@ public class FinancialPostingInstruction : AggregateRoot
     public Guid? ReversesInstructionId { get; private set; }
     public long? ReversesCbsTransactionId { get; private set; }
     public Guid? ReversedByInstructionId { get; private set; }
+    /// <summary>
+    /// A partial reversal (CRMS-LR-014 RC-004): what stays on the loan in place of the transaction undone. Core banking's adjust
+    /// command undoes the transaction and posts this amount again as a new repayment carrying this instruction's externalId, in
+    /// one step. Null for a whole reversal (undo).
+    /// </summary>
+    public decimal? ReplacementAmount { get; private set; }
+    /// <summary>
+    /// The database's one-live-reversal-per-transaction guard (CRMS-LR-014 REV-005): "{loan}:{transaction}" from the moment a
+    /// reversal is approved for sending until it is refused or stopped, when it is cleared so a controlled retry or a new
+    /// request can take it. Core banking would undo the same transaction twice; this unique column is what stops it.
+    /// </summary>
+    public string? ReversalSlot { get; private set; }
+    /// <summary>The replacement transaction a partial reversal left on the loan, once core banking confirmed it.</summary>
+    public long? ReplacementCbsTransactionId =>
+        _confirmations.LastOrDefault(c => c.ConfirmationStatus == ReplacementStatus) is { } r && long.TryParse(r.CbsReference, out var id) ? id : null;
+
+    public const string ReplacementStatus = "Replacement";
 
     public string IdempotencyKey { get; private set; } = string.Empty;
     public string CorrelationId { get; private set; } = string.Empty;
@@ -156,6 +174,10 @@ public class FinancialPostingInstruction : AggregateRoot
             return Result.Failure<FinancialPostingInstruction>("A reversal names the core banking transaction it undoes.");
         if (d.Type != FinancialTransactionType.RepaymentReversal && (d.ReversesCbsTransactionId is not null || d.ReversesInstructionId is not null))
             return Result.Failure<FinancialPostingInstruction>("Only a reversal names a transaction it undoes.");
+        if (d.ReplacementAmount is not null && d.Type != FinancialTransactionType.RepaymentReversal)
+            return Result.Failure<FinancialPostingInstruction>("Only a partial reversal leaves an amount in place of what it undoes.");
+        if (d.ReplacementAmount is { } rest && (rest <= 0 || decimal.Round(rest, 2) != rest))
+            return Result.Failure<FinancialPostingInstruction>("What a partial reversal leaves on the loan is more than zero, with at most two decimal places.");
         if (d.ExternalId is not null && !IsValidExternalId(d.ExternalId))
             return Result.Failure<FinancialPostingInstruction>(
                 $"An externalId starts with CRMS-, holds only letters, digits and hyphens, and is at most {MaxKeyLength} characters.");
@@ -216,6 +238,7 @@ public class FinancialPostingInstruction : AggregateRoot
         ApprovalVersion = d.ApprovalVersion;
         ReversesInstructionId = d.ReversesInstructionId;
         ReversesCbsTransactionId = d.ReversesCbsTransactionId;
+        ReplacementAmount = d.ReplacementAmount;
         IdempotencyKey = d.ExternalId ?? NewKey(Id);
         CorrelationId = string.IsNullOrWhiteSpace(correlationId) ? Guid.NewGuid().ToString("N") : correlationId.Trim();
         CreatedByUserId = userId;
@@ -246,6 +269,8 @@ public class FinancialPostingInstruction : AggregateRoot
         CbsPaymentTypeId = mapping.CbsPaymentTypeId;
         CbsChargeId = mapping.CbsChargeId;
         CbsLoanId = cbsLoanId;
+        if (TransactionType == FinancialTransactionType.RepaymentReversal)
+            ReversalSlot = SlotOf(cbsLoanId, ReversesCbsTransactionId!.Value);
         return Move(PostingStatus.Approved, actor, at, $"Approval {ApprovalRequestId} v{ApprovalVersion} verified (matrix v{matrixVersion}); " +
             $"account mapping v{mapping.Version}.");
     }
@@ -526,10 +551,37 @@ public class FinancialPostingInstruction : AggregateRoot
 
     // ── Internals ────────────────────────────────────────────────────────────────────────────────
 
+    public static string SlotOf(long cbsLoanId, long cbsTransactionId) => $"{cbsLoanId}:{cbsTransactionId}";
+
+    /// <summary>
+    /// A partial reversal's replacement (CRMS-LR-014 RC-004), as the read-back found it: the new core banking transaction carrying
+    /// this instruction's externalId and what stays on the loan. Written once, beside the reversal's own confirmation.
+    /// </summary>
+    public Result RecordReplacement(FinancialPostingConfirmation replacement)
+    {
+        if (ReplacementAmount is null)
+            return Result.Failure("Only a partial reversal leaves a replacement.");
+        if (_confirmations.Any(c => c.ConfirmationStatus == ReplacementStatus))
+            return Result.Success();
+        if (replacement.ConfirmationStatus != ReplacementStatus)
+            return Result.Failure("A replacement is recorded as such.");
+        _confirmations.Add(replacement);
+        Version++;
+        Log("Replacement", Status.ToString(), Status.ToString(), "Core banking read-back", replacement.ConfirmedAt,
+            $"Core banking holds {replacement.ConfirmedAmount:N2} on the loan as transaction {replacement.CbsReference} in place of {ReversesCbsTransactionId}.");
+        return Result.Success();
+    }
+
     private Result Move(PostingStatus to, string actor, DateTime at, string? note)
     {
         var from = Status;
         Status = to;
+        // The reversal slot follows the instruction: let go when it is refused or stopped, taken again by a controlled retry.
+        if (TransactionType == FinancialTransactionType.RepaymentReversal)
+        {
+            if (to is PostingStatus.Rejected or PostingStatus.Failed) ReversalSlot = null;
+            else if (to == PostingStatus.Queued && CbsLoanId is { } loan && ReversesCbsTransactionId is { } txn) ReversalSlot = SlotOf(loan, txn);
+        }
         Version++;
         ModifiedAt = at;
         ModifiedBy = actor;

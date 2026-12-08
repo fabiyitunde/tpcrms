@@ -26,6 +26,8 @@ public static class ServicingPolicyKeys
     public const string NapeifpBorrower = nameof(NapeifpBorrower);
     public const string HistoricalCutoverDate = nameof(HistoricalCutoverDate);
     public const string ReservationStaleHours = nameof(ReservationStaleHours);
+    /// <summary>CRMS-LR-014: how long an exception of each severity may stay open before it is past its SLA.</summary>
+    public const string ExceptionSlaHours = nameof(ExceptionSlaHours);
 
     // Warehouse receipts and commodity valuation (CRMS-LR-008). Defaults until BOA answers E5.
     public const string ReceiptVerificationFreshnessHours = nameof(ReceiptVerificationFreshnessHours);
@@ -111,6 +113,10 @@ public static class ServicingPolicyKeys
             "A repayment reservation held on a loan for longer than this without reaching core banking is raised in the exception register " +
             "and holds the loan's settlement (CRMS-LR-011 MX-H).",
             typeof(int), "72"),
+        new(ExceptionSlaHours, "Exception SLA (hours, by severity)",
+            "How long an exception in the register may stay open before it is past its SLA, for High, Medium and Low severity in that order " +
+            "(CRMS-LR-014 ageing). Past it, the register shows it as overdue; nothing else changes.",
+            typeof(int[]), "[24,72,168]"),
         new(GrainPendingAlertHours, "Grain allocation pending alert (hours)",
             "A grain offset reserved but not posted, or an ordinary sale the portal has not confirmed paid, for longer than this is raised " +
             "in the exception register (CRMS-LR-007 §10).",

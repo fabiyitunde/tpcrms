@@ -290,6 +290,21 @@ app.MapGet("/api/approval-evidence/{id:guid}/u/{userId:guid}", async (Guid id, G
     return Results.File(result.Data.Content, result.Data.ContentType);
 }).DisableAntiforgery();
 
+// Exception register evidence (CRMS-LR-014 XEVID). The link is signed for one file and one user by the exception's page; the
+// service checks again that the user may see the register, and that the stored bytes still match the fingerprint taken on upload.
+app.MapGet("/api/exception-evidence/{id:guid}/u/{userId:guid}", async (Guid id, Guid userId, HttpContext httpContext,
+    CRMS.Web.Intranet.Services.DocumentLinks links, CRMS.Application.Corrections.FinancialExceptionService register) =>
+{
+    if (!links.IsValid(httpContext))
+        return CRMS.Web.Intranet.Services.DocumentLinks.Refusal();
+
+    var result = await register.EvidenceFileAsync(id, userId);
+    if (!result.IsSuccess || result.Data is null)
+        return Results.Text(result.Error ?? "Not found.", statusCode: StatusCodes.Status404NotFound);
+    httpContext.Response.Headers.ContentDisposition = $"inline; filename=\"{result.Data.FileName.Replace("\"", "")}\"";
+    return Results.File(result.Data.Content, result.Data.ContentType);
+}).DisableAntiforgery();
+
 // RH-SHF generated offer letter (staff) — the offer PDF created at ratification lives on the offer's
 // OfferDocumentPath (not a document row), so it needs its own serving route, resolved by case reference.
 app.MapGet("/api/rhshf-offer-letters/{reference}/{mode}", async (string reference, string mode,

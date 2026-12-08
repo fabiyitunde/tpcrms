@@ -203,6 +203,16 @@ public interface IFineractDirectService
         CancellationToken ct = default) =>
         Task.FromResult(FineractWriteResult.NotAvailable("Reversal is not available from this core banking connection."));
 
+    /// <summary>
+    /// POST /loans/{loanId}/transactions/{transactionId} with no command: core banking's "adjust", which undoes the transaction
+    /// and, in the same step, posts <see cref="FineractAdjustRequest.RemainingAmount"/> as a new repayment carrying the CRMS's
+    /// externalId (a partial reversal, CRMS-LR-014 RC-004). Core banking checks neither that the transaction belongs to the loan
+    /// nor that it is not already reversed, so the CRMS reads the loan first and refuses either; the replacement is read back
+    /// by its externalId like any posting.
+    /// </summary>
+    Task<FineractWriteResult> AdjustLoanTransactionAsync(FineractAdjustRequest request, CancellationToken ct = default) =>
+        Task.FromResult(FineractWriteResult.NotAvailable("Partial reversal is not available from this core banking connection."));
+
     /// <summary>POST /loans/{id}/charges with core banking's charge id and the CRMS's externalId.</summary>
     Task<FineractWriteResult> AddLoanChargeAsync(FineractLoanChargeRequest request, CancellationToken ct = default) =>
         Task.FromResult(FineractWriteResult.NotAvailable("Charges are not available from this core banking connection."));
@@ -264,6 +274,17 @@ public sealed record FineractLoanChargeRequest(
     DateOnly DueDate,
     string ExternalId,
     string? IdempotencyKey = null);
+
+/// <summary>A partial reversal: undo <paramref name="TransactionId"/> and leave <paramref name="RemainingAmount"/> on the loan as a
+/// new repayment under <paramref name="ExternalId"/>, dated <paramref name="TransactionDate"/>, with the original's payment type.</summary>
+public sealed record FineractAdjustRequest(
+    long LoanId,
+    long TransactionId,
+    decimal RemainingAmount,
+    DateOnly TransactionDate,
+    string ExternalId,
+    long? PaymentTypeId,
+    string? Note);
 
 /// <summary>A charge on a loan as core banking holds it.</summary>
 public sealed record FineractLoanCharge(long Id, long ChargeId, string? Name, decimal Amount, DateOnly? DueDate, string? ExternalId, string? CurrencyCode);

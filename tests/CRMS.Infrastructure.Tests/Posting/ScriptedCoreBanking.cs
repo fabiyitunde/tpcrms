@@ -23,6 +23,7 @@ internal sealed class ScriptedCoreBanking(FineractDirectService inner) : IFinera
 
     public Task<FineractWriteResult> UndoLoanTransactionAsync(long loanId, long transactionId, DateOnly transactionDate, string? note, CancellationToken ct = default) =>
         inner.UndoLoanTransactionAsync(loanId, transactionId, transactionDate, note, ct);
+    public Task<FineractWriteResult> AdjustLoanTransactionAsync(FineractAdjustRequest request, CancellationToken ct = default) => inner.AdjustLoanTransactionAsync(request, ct);
     public Task<FineractWriteResult> AddLoanChargeAsync(FineractLoanChargeRequest request, CancellationToken ct = default) => inner.AddLoanChargeAsync(request, ct);
     public Task<Result<IReadOnlyList<FineractLoanCharge>>> GetLoanChargesAsync(long loanId, CancellationToken ct = default) => inner.GetLoanChargesAsync(loanId, ct);
 

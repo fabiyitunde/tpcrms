@@ -1591,3 +1591,34 @@ and FC checker, two users other than the requester, with an `ExecutionClaimKey` 
 `LiveReceiptKey` NULL and `ReleasedByUserId` <> `ReleaseRequestedByUserId`, and a released valuation has `CheckerUserId`
 <> `ReleaseRequestedByUserId`. Record the ids in the register's LR-011
 release rows.
+
+## REV. Reversals, cancellations and the exception register against BOA's core banking sandbox (LR-014 RC-003, RC-004, REV-R002, REV-R005, REV-R009, REV-WF, PARTIAL, TYPE-CASH, TYPE-INT, PM-NET, REV-003 to REV-016, REV-023, REV-027 to REV-029, DOD-04 to DOD-09, DOD-13)
+
+Needs the LR-014 migration on TEST, the FT-007 and FT-008 account mappings approved, and Financial reversals switched on for
+one test programme only (two people, Admin > Financial Controls). Use a test loan; never a borrower's.
+
+1. Real database: run `CRMS_REALDB_TESTS=1 dotnet test --filter "FullyQualifiedName~ReversalRealDbTests"` on a machine with
+   Docker (not the developer laptop). Expected: all four pass.
+2. Whole reversal: post a cash repayment of NGN 1,000 on the test loan (two people), then on its posting page "Ask to correct it",
+   reverse NGN 1,000 with a bank advice attached. Approve through all four stages with four other users. Within a few minutes the
+   correction is Completed; core banking shows the transaction reversed once; the posting's GL is Confirmed.
+3. Partial reversal (core banking's adjust): repeat with NGN 1,000 and reverse NGN 400. Expected: core banking shows the original
+   reversed and a new repayment of NGN 600 with externalId CRMS-PI-..., dated as the original; the Repayments tab shows
+   "Corrected repayments": 1,000.00, -400.00, net 600.00. Ask for a second reversal of 700: refused (only 600 left).
+4. Interest correction: on a consumed interest posting (FT-005), ask for an interest correction of NGN 100. After four approvals,
+   core banking holds a goodwill credit of 100 under the CRMS reference; check its journal against BOA's accounting rule.
+5. Settled loan: on a test loan settled in core banking, reverse its last repayment. Expected: core banking reopens the loan; the
+   facility goes back to Active and the correction's audit shows "FacilityReopened".
+6. The register: raise a suspected duplicate on the test loan, assign it, add a PDF, propose (GM Finance), confirm (risk manager),
+   close on the PDF (a third person). Download the PDF through its signed link.
+
+```sql
+-- One live reversal per original and revision, one per core banking transaction.
+SELECT ActiveSlotKey, COUNT(*) FROM FinancialCorrectionRequests WHERE ActiveSlotKey IS NOT NULL GROUP BY ActiveSlotKey HAVING COUNT(*) > 1; -- none
+SELECT ReversalSlot, COUNT(*) FROM FinancialPostingInstructions WHERE ReversalSlot IS NOT NULL GROUP BY ReversalSlot HAVING COUNT(*) > 1;   -- none
+-- Every correction's trail, in order.
+SELECT c.Reference, a.Sequence, a.Action, a.PreviousValue, a.NewValue, a.Actor, a.At FROM FinancialCorrectionRequests c
+JOIN FinancialCorrectionAudits a ON a.CorrectionId = c.Id ORDER BY c.RequestedAt DESC, a.Sequence LIMIT 40;
+```
+
+Expected: no rows from the two "none" queries. Record the correction references in the register's LR-014 rows.

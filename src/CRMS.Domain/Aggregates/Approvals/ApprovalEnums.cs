@@ -40,6 +40,10 @@ public enum ApprovalActionType
     /// <summary>Giving back the tonnes of a reversed grain offset so the portal may reallocate them (CRMS-LR-009, LR-014
     /// X2): reversed grain is held and never reallocated without this separate approval. No money moves.</summary>
     ReversedGrainRelease,
+    /// <summary>Cancelling a money instruction or approval before it reaches core banking (CRMS-LR-014 RC-001, §5): the
+    /// instruction is stopped and its reservations let go. No money moves, so a reconciliation difference on the loan does
+    /// not hold it.</summary>
+    CorrectionCancellation,
 }
 
 /// <summary>

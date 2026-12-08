@@ -1,0 +1,244 @@
+@page "/servicing/exceptions/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@inject CRMS.Web.Intranet.Services.DocumentLinks Links
+@using CRMS.Application.Corrections
+@using CRMS.Domain.Aggregates.Corrections
+
+<PageTitle>@(d?.Exception.Reference ?? "Exception") - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <a href="/servicing/exceptions" class="xd-back">&larr; Exception register</a>
+        <h1 class="page-title">@(d?.Exception.Reference ?? "Exception")</h1>
+        @if (d is { } v)
+        {
+            <p class="page-subtitle">@v.Exception.Category · @v.Exception.ExceptionType on @v.Exception.FacilityReference · @v.Exception.Severity</p>
+        }
+    </div>
+</div>
+
+@if (message is { } m)
+{
+    <div class="alert @(m.Ok ? "alert-info" : "alert-danger") mb-4">@m.Text</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (d is null)
+{
+    <div class="alert alert-danger">@(error ?? "The exception could not be loaded.")</div>
+}
+else
+{
+    var x = d.Exception;
+    <div class="xd-stats mb-4">
+        <div class="card xd-stat"><div class="xd-label">Status</div>@x.Status</div>
+        <div class="card xd-stat"><div class="xd-label">Stage</div>@x.Stage</div>
+        <div class="card xd-stat"><div class="xd-label">Owner</div>@(x.AssignedTo ?? x.Owner)</div>
+        <div class="card xd-stat"><div class="xd-label">Age / SLA</div><span class="@(x.Overdue ? "xd-overdue" : "")">@x.AgeHours.ToString("0")h / @(x.SlaHours)h</span></div>
+        <div class="card xd-stat"><div class="xd-label">At stake</div>@(x.FinancialExposure?.ToString("N2") ?? "not stated")</div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">The difference</h3></div>
+        <div class="card-body xd-grid">
+            <div><span class="xd-label">Expected</span>@x.Expected</div>
+            <div><span class="xd-label">Found</span>@x.Actual</div>
+            <div><span class="xd-label">Transaction</span>@(x.SourceTransactionId ?? "")</div>
+            <div><span class="xd-label">First seen</span>@x.FirstSeenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") (@x.Occurrences time(s))</div>
+            <div class="xd-wide"><span class="xd-label">Detail</span>@x.Detail</div>
+            @if (x.ResolutionAction is { } ra) { <div class="xd-wide"><span class="xd-label">What was done</span>@ra</div> }
+            @if (x.HasPendingResolution) { <div class="xd-wide"><span class="xd-label">Proposed resolution by @x.ResolutionRequestedBy</span>@x.ResolutionNote</div> }
+            @if (x.ClosedAt is { } closedAt) { <div class="xd-wide"><span class="xd-label">Closed by @x.ClosedBy on @closedAt.ToLocalTime().ToString("dd MMM yyyy")</span>@x.ClosureNote</div> }
+            @if (d.Linked is { } l) { <div class="xd-wide"><span class="xd-label">Repeats</span><a href="/servicing/exceptions/@l.Id">@l.Reference</a> (@l.Status)</div> }
+        </div>
+    </div>
+
+    @if (d.Correction is { } c)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">The correction that settles it</h3></div>
+            <div class="card-body xd-grid">
+                <div><span class="xd-label">Correction</span><a href="/servicing/corrections/@c.Id">@c.Reference</a> · @c.Kind · @c.Status</div>
+                <div><span class="xd-label">Approval</span>@if (c.ApprovalRequestId is { } aid) { <a href="/approvals/@aid">@c.ApprovalReference</a> }</div>
+                @if (d.Posting is { } p)
+                {
+                    <div><span class="xd-label">Posting</span><a href="/servicing/postings/@p.InstructionId">@p.Reference</a> · @p.Stage</div>
+                    <div><span class="xd-label">Core banking / GL / reconciliation</span>@p.PostingStatus / @p.GlStatus / @p.ReconciliationStatus</div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Act on it</h3></div>
+        <div class="card-body xd-form">
+            <textarea class="form-control form-control-sm" rows="2" placeholder="Note, finding or reason" @bind="note"></textarea>
+            <div class="xd-buttons">
+                @if (x.Status == "Open")
+                {
+                    <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => StepAsync("assign")'>Assign to me</button>
+                    <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => StepAsync("investigate")'>Start investigating</button>
+                    <button class="btn btn-secondary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick='() => StepAsync("await")'>Await outside confirmation</button>
+                    @if (!x.HasPendingResolution)
+                    {
+                        <button class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick='() => StepAsync("propose")'>Propose resolution</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick='() => StepAsync("confirm")'>Confirm resolution</button>
+                        <button class="btn btn-danger btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick='() => StepAsync("reject")'>Turn down</button>
+                    }
+                    @if (x.CorrectionRequestId is null)
+                    {
+                        <a class="btn btn-secondary btn-sm" href="/servicing/corrections?facility=@x.FacilityId&exception=@x.Id">Ask for a reversal to settle it</a>
+                    }
+                }
+                else
+                {
+                    @if (x.Stage != nameof(FinancialExceptionStage.Closed))
+                    {
+                        <select class="form-control form-control-sm xd-pick" @bind="closeEvidence">
+                            <option value="">Evidence the closure rests on</option>
+                            @foreach (var e in d.Evidence) { <option value="@e.Id">@e.FileName</option> }
+                        </select>
+                        <button class="btn btn-primary btn-sm" disabled="@(busy || !Guid.TryParse(closeEvidence, out _) || string.IsNullOrWhiteSpace(note))"
+                                @onclick='() => StepAsync("close")'>Close on this evidence</button>
+                    }
+                    <button class="btn btn-secondary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(note))" @onclick='() => StepAsync("reopen")'>Reopen</button>
+                }
+            </div>
+            @if (x.Stage != nameof(FinancialExceptionStage.Closed))
+            {
+                <label class="xd-upload">Keep a file with it (fingerprinted, never removed)
+                    <InputFile OnChange="UploadAsync" disabled="@busy" />
+                </label>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Evidence</h3></div>
+        <div class="card-body">
+            @if (d.Evidence.Count == 0) { <div class="xd-muted">None kept yet.</div> }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>File</th><th>Type</th><th>Fingerprint (SHA-256)</th><th>Added by</th><th>When</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in d.Evidence)
+                        {
+                            <tr>
+                                <td><a href="@Links.Sign($"/api/exception-evidence/{e.Id}/u/{CurrentUserId}")" target="_blank">@e.FileName</a></td>
+                                <td>@e.EvidenceType</td>
+                                <td class="xd-mono">@e.ContentHash[..16]...</td>
+                                <td>@e.UploadedBy</td>
+                                <td>@e.UploadedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">History</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>When</th><th>Step</th><th>By</th><th>Note</th></tr></thead>
+                <tbody>
+                    @foreach (var s in d.Steps)
+                    {
+                        <tr><td>@s.OccurredAt.ToLocalTime().ToString("dd MMM HH:mm")</td><td>@s.Action</td><td>@s.Actor</td><td>@s.Note</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<style>
+    .xd-back { font-size: 13px; }
+    .xd-stats { display: flex; gap: 10px; flex-wrap: wrap; }
+    .xd-stat { padding: 10px 14px; min-width: 140px; }
+    .xd-label { display: block; font-size: 11px; color: var(--gray-500); text-transform: uppercase; }
+    .xd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; font-size: 13px; }
+    .xd-wide { grid-column: 1 / -1; }
+    .xd-form { display: flex; flex-direction: column; gap: 10px; }
+    .xd-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .xd-pick { max-width: 280px; }
+    .xd-upload { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .xd-muted { color: var(--gray-500); font-size: 13px; }
+    .xd-mono { font-family: monospace; font-size: 12px; }
+    .xd-overdue { color: var(--danger, #b91c1c); font-weight: 600; }
+</style>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private FinancialExceptionDetailDto? d;
+    private string? note;
+    private string closeEvidence = "";
+    private (bool Ok, string Text)? message;
+
+    private Guid CurrentUserId => AuthService.CurrentUser?.Id ?? Guid.Empty;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetFinancialExceptionAsync(Id);
+        d = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task StepAsync(string action)
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            var r = await AppService.ActOnFinancialExceptionAsync(Id, action, note, evidenceId: Guid.TryParse(closeEvidence, out var g) ? g : null);
+            message = r.Success ? (true, "Done.") : (false, r.Error ?? "Refused.");
+            if (r.Success) note = null;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        if (e.File.Size > FinancialExceptionService.MaxEvidenceBytes)
+        {
+            message = (false, "The file is larger than 20 MB.");
+            return;
+        }
+        busy = true;
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: FinancialExceptionService.MaxEvidenceBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var r = await AppService.AddFinancialExceptionEvidenceAsync(Id, e.File.Name, e.File.ContentType, ms.ToArray(), "Supporting document", note);
+            message = r.Success ? (true, "File kept with the exception.") : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

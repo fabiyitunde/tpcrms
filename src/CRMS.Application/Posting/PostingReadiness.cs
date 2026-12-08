@@ -149,8 +149,11 @@ public static class PostingReadiness
                         problems.Add($"Transaction {original.Id} is already reversed.");
                     if (!FineractLoanTransaction.IsPaymentType(original.TypeId))
                         problems.Add($"Transaction {original.Id} is a {original.TypeValue ?? original.TypeId.ToString()}, not a repayment.");
-                    if (original.Amount != i.Amount)
-                        problems.Add($"Transaction {original.Id} is for {original.Amount:N2}; the reversal is for {i.Amount:N2}.");
+                    // A whole reversal undoes all of it; a partial one (CRMS-LR-014 RC-004) undoes it and leaves the rest in its place.
+                    if (original.Amount != i.Amount + (i.ReplacementAmount ?? 0m))
+                        problems.Add(i.ReplacementAmount is { } rest
+                            ? $"Transaction {original.Id} is for {original.Amount:N2}; the partial reversal of {i.Amount:N2} leaving {rest:N2} does not add up to it."
+                            : $"Transaction {original.Id} is for {original.Amount:N2}; the reversal is for {i.Amount:N2}.");
                 }
                 break;
         }

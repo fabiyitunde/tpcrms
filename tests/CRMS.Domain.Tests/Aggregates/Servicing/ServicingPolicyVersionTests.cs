@@ -85,6 +85,8 @@ public class ServicingPolicyVersionTests
             "CapBasis", "BackdatingAllowed", "ReservationPriority", "RhshfDebitWindow", "RhshfDebitWindowHours", "ExcessGrain", "BalanceFreshnessHours",
             "ArrearsBuckets", "ParThresholds", "UnknownOutcomeResolution", "ReversedGrainReallocation", "ExceptionRegister",
             "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate", "ReservationStaleHours",
+            // CRMS-LR-014: the register's SLA by severity.
+            "ExceptionSlaHours",
             "GrainPendingAlertHours",
             "ReceiptVerificationFreshnessHours", "CommodityPriceMaxAgeDays", "CommodityValuationTolerance",
             "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",

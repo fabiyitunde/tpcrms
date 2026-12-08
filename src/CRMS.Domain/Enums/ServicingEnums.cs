@@ -360,6 +360,15 @@ public enum ServicingExceptionType
     /// <summary>The check just before posting (Stage C) found a material change since the money approval: the e-WR or
     /// valuation, the reservation, the loan or the cap. Nothing was posted; a new approval or a new allocation is needed.</summary>
     GmpPostingGateBlocked,
+
+    // Reversals, cancellations and exception management (CRMS-LR-014). Raised by a person or by the correction workflow,
+    // never by the nightly read-back, so a read not finding them again proves nothing: they close only through the
+    // register's own two-person resolution with evidence.
+    /// <summary>Two transactions look like the same money twice (RC-005). Investigated; never reversed on the likeness alone.</summary>
+    CorrectionDuplicateSuspected,
+    /// <summary>A difference a person raised in the register under one of the issue's categories (a historical data conflict,
+    /// a suspense or interest calculation mismatch) that no automatic check finds.</summary>
+    CorrectionRaisedByStaff,
 }
 
 /// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>
@@ -398,6 +407,17 @@ public enum ServicingExceptionResolutionAction
     Rejected,
     Superseded,
     Cleared,
+    // The register's lifecycle (CRMS-LR-014 §13). The column holds 20 characters: keep new names that short.
+    Assigned,
+    InvestigationStarted,
+    AwaitingExternal,
+    EvidenceAdded,
+    CorrectionLinked,
+    CorrectionStarted,
+    CorrectionConfirmed,
+    Closed,
+    Reopened,
+    LinkedDuplicate,
 }
 
 /// <summary>The independent version streams of portal updates (LR-006 L6-ORDER).</summary>

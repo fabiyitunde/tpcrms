@@ -60,6 +60,47 @@ public partial class FineractDirectService
         return await SendPostingAsync($"loans/{loanId}/transactions/{transactionId}?command=undo", body, null, "undo", ct);
     }
 
+    public async Task<FineractWriteResult> AdjustLoanTransactionAsync(FineractAdjustRequest request, CancellationToken ct = default)
+    {
+        var started = DateTime.UtcNow;
+        // As with undo: core banking finds the transaction by id alone and adjusts one already reversed, so the CRMS reads the
+        // loan first and refuses both itself (CRMS-LR-014 BELONGS, REV-005).
+        var loan = await GetLoanWithTransactionsAsync(request.LoanId, ct);
+        if (loan.IsFailure)
+            return new FineractWriteResult(FineractWriteOutcome.Blocked, null, null, null, null,
+                $"The loan could not be read before the partial reversal, so nothing was sent: {loan.Error}", started, DateTime.UtcNow, "adjust");
+        var tx = loan.Value.Transactions.FirstOrDefault(t => t.Id == request.TransactionId);
+        if (tx is null)
+            return new FineractWriteResult(FineractWriteOutcome.Blocked, null, null, null, null,
+                $"Transaction {request.TransactionId} is not on loan {request.LoanId}; nothing was sent.", started, DateTime.UtcNow, "adjust");
+        if (tx.ManuallyReversed)
+        {
+            var replacement = loan.Value.Transactions.FirstOrDefault(t => t.ExternalId == request.ExternalId && !t.ManuallyReversed);
+            return replacement is not null
+                ? new FineractWriteResult(FineractWriteOutcome.AlreadyApplied, replacement.Id, null, null, null,
+                    $"Transaction {request.TransactionId} is already adjusted to {replacement.Id}; nothing was sent.", started, DateTime.UtcNow, "adjust")
+                : new FineractWriteResult(FineractWriteOutcome.Blocked, null, null, null, null,
+                    $"Transaction {request.TransactionId} is already reversed by something else; nothing was sent.", started, DateTime.UtcNow, "adjust");
+        }
+        if (request.RemainingAmount <= 0 || request.RemainingAmount >= tx.Amount)
+            return new FineractWriteResult(FineractWriteOutcome.Blocked, null, null, null, null,
+                $"What stays on the loan ({request.RemainingAmount:N2}) must be more than zero and less than the transaction's {tx.Amount:N2}; nothing was sent.",
+                started, DateTime.UtcNow, "adjust");
+
+        // The replacement stands in for the original: same date and payment type, so the loan's schedule and channel stay as they were.
+        var body = new Dictionary<string, object?>
+        {
+            ["dateFormat"] = "dd MMMM yyyy",
+            ["locale"] = "en",
+            ["transactionDate"] = PostingDay(tx.Date),
+            ["transactionAmount"] = request.RemainingAmount,
+            ["externalId"] = request.ExternalId,
+            ["note"] = request.Note,
+        };
+        if ((request.PaymentTypeId ?? tx.PaymentTypeId) is { } pt) body["paymentTypeId"] = pt;
+        return await SendPostingAsync($"loans/{request.LoanId}/transactions/{request.TransactionId}", body, request.ExternalId, "adjust", ct);
+    }
+
     public Task<FineractWriteResult> AddLoanChargeAsync(FineractLoanChargeRequest request, CancellationToken ct = default)
     {
         var body = new Dictionary<string, object?>

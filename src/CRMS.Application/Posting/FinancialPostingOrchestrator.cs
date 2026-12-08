@@ -51,14 +51,17 @@ public class FinancialPostingOrchestrator
     private readonly ILoanServicingSync? _sync;
     private readonly ServicingPortalEventWriter? _portal;
     private readonly IRepaymentCoordination? _coordination;
+    private readonly IPostingHolds? _holds;
 
     public FinancialPostingOrchestrator(
         IFinancialPostingRepository postings, ICreditFacilityRepository facilities, IApprovalRepository approvals, IApprovalGate gate,
         IFinancialSwitches switches, IFineractDirectService cbs, ILoanServicingRepository servicing, GlReconciliationService gl,
         PostingSettings settings, ILogger<FinancialPostingOrchestrator> logger, TimeProvider? clock = null,
-        ILoanServicingSync? sync = null, ServicingPortalEventWriter? portal = null, IRepaymentCoordination? coordination = null)
+        ILoanServicingSync? sync = null, ServicingPortalEventWriter? portal = null, IRepaymentCoordination? coordination = null,
+        IPostingHolds? holds = null)
     {
         _coordination = coordination;
+        _holds = holds;
         _postings = postings;
         _facilities = facilities;
         _approvals = approvals;
@@ -130,9 +133,12 @@ public class FinancialPostingOrchestrator
         {
             // A second request for the same source, approval or key landed first (CBS-007): that one stands.
             var winner = await _postings.FindBySourceAsync(draft.SourceSystem, draft.SourceTransactionId.Trim(), draft.Type, ct);
-            return winner is not null
-                ? Result.Success(winner)
-                : Result.Failure<FinancialPostingInstruction>("Another posting used the approval at the same moment; nothing was raised.");
+            if (winner is not null) return Result.Success(winner);
+            // CRMS-LR-014 REV-005: the database's one-live-reversal-per-transaction slot refused a second reversal raised at the same moment.
+            if (draft.Type == FinancialTransactionType.RepaymentReversal && facility?.CbsLoanId is { } l && draft.ReversesCbsTransactionId is { } t
+                && await _postings.FindReversalOfAsync(l, t, ct) is { } other)
+                return Result.Failure<FinancialPostingInstruction>($"Transaction {t} already has reversal {other.Reference}; it is never reversed twice.");
+            return Result.Failure<FinancialPostingInstruction>("Another posting used the approval at the same moment; nothing was raised.");
         }
         _logger.LogInformation("Posting {Reference} ({Code}) queued for {Facility}: {Amount} {Currency}", i.Reference, i.Rule.Code,
             i.FacilityReference, i.Amount, i.Currency);
@@ -158,6 +164,14 @@ public class FinancialPostingOrchestrator
         var held = await _postings.GetOrCreateLockAsync(facility.Id, ct);
         if (held.IsHeldByOther(i.Id))
             return Result.Failure<FinancialPostingInstruction>("Another posting on this loan is still in flight; this one waits.");
+
+        // CRMS-LR-014 §5: a cancellation two people are deciding holds the instruction; it is never sent from under them.
+        if (_holds is not null && await _holds.HoldReasonAsync(i, ct) is { } hold)
+        {
+            i.Note("Held", Actor, Now, "Waiting: " + hold);
+            await _postings.TrySaveAsync(ct);
+            return Result.Failure<FinancialPostingInstruction>("Waiting: " + hold);
+        }
 
         // Stage B again, before every send: the approval may have been changed, used or held since it was raised.
         var approval = await _approvals.GetRequestAsync(i.ApprovalRequestId!.Value, ct);
@@ -195,6 +209,10 @@ public class FinancialPostingOrchestrator
             others += await _coordination.ReservedAheadAsync(i, facility, ct);
         }
         problems.AddRange(PostingReadiness.AgainstLoan(i, facility, read.Value, others));
+        // CRMS-LR-014: core banking would undo any transaction it is given; the CRMS undoes only one it mirrors for this facility.
+        if (i.TransactionType == FinancialTransactionType.RepaymentReversal && i.ReversesCbsTransactionId is { } target
+            && !(await _servicing.GetEventsAsync(facility.Id, ct)).Any(e => e.CbsTransactionId == target && e.Revision == 0))
+            problems.Add($"Transaction {target} is not in the CRMS's record of {facility.FacilityReference}; the CRMS never reverses a transaction it does not hold.");
         if (problems.Count > 0)
             return await BlockAsync(i, facility, string.Join(" ", problems), ct);
 
@@ -211,7 +229,7 @@ public class FinancialPostingOrchestrator
         var answer = await CallAsync(i, loanId, ct);
         var attempt = new FinancialPostingAttempt(i.Id, i.AttemptCount, i.CorrelationId + ":" + i.AttemptCount,
             string.IsNullOrEmpty(answer.Operation) ? i.Rule.Operation.ToString() : answer.Operation, answer.RequestBody,
-            i.Rule.Operation == CoreBankingPostingOperation.Undo ? null : i.IdempotencyKey, answer.HttpStatus, answer.ResponseBody,
+            i.Rule.Operation == CoreBankingPostingOperation.Undo && i.ReplacementAmount is null ? null : i.IdempotencyKey, answer.HttpStatus, answer.ResponseBody,
             Map(answer.Outcome), answer.ResourceId?.ToString(), answer.Error, answer.StartedAtUtc, answer.CompletedAtUtc);
         i.RecordAttempt(attempt, Now);
         if (i.Status is PostingStatus.Rejected or PostingStatus.Failed && answer.Outcome == FineractWriteOutcome.Blocked)
@@ -235,6 +253,10 @@ public class FinancialPostingOrchestrator
                 loanId, "creditBalanceRefund", i.ValueDate, i.Amount, i.IdempotencyKey, i.CbsPaymentTypeId, note, i.IdempotencyKey), ct),
             CoreBankingPostingOperation.AddCharge => _cbs.AddLoanChargeAsync(new FineractLoanChargeRequest(
                 loanId, i.CbsChargeId!.Value, i.Amount, i.ValueDate, i.IdempotencyKey, i.IdempotencyKey), ct),
+            // A partial reversal (CRMS-LR-014 RC-004) is core banking's adjust: the transaction undone and the rest posted again
+            // under this instruction's externalId, in one step.
+            CoreBankingPostingOperation.Undo when i.ReplacementAmount is { } rest => _cbs.AdjustLoanTransactionAsync(new FineractAdjustRequest(
+                loanId, i.ReversesCbsTransactionId!.Value, rest, CreditFacility.BankDate(Now), i.IdempotencyKey, null, note), ct),
             CoreBankingPostingOperation.Undo => _cbs.UndoLoanTransactionAsync(loanId, i.ReversesCbsTransactionId!.Value,
                 CreditFacility.BankDate(Now), note, ct),
             _ => Task.FromResult(FineractWriteResult.NotAvailable($"{i.Rule.Code} is not sent by the CRMS.")),
@@ -301,10 +323,20 @@ public class FinancialPostingOrchestrator
                     ServicingExceptionType.PostingDuplicateCbs, ServicingExceptionSeverity.High, "one core banking transaction",
                     $"{look.Matches.Count}: {string.Join(", ", look.Matches.Select(x => x.Reference))}",
                     $"More than one core banking transaction carries {i.IdempotencyKey}.", now, ct);
-            if (m.Amount != i.Amount)
+            // A partial reversal's target was the reversed amount and what stays on the loan together; the replacement must be what stays.
+            var expectedAmount = i.Amount + (i.ReplacementAmount ?? 0m);
+            if (m.Amount != expectedAmount)
                 await _exceptions.RaiseAsync(facility, PostingExceptions.InstructionKey(i.Id, ServicingExceptionType.PostingAmountMismatch),
-                    ServicingExceptionType.PostingAmountMismatch, ServicingExceptionSeverity.High, $"{i.Amount:N2}", $"{m.Amount:N2}",
-                    $"Core banking holds {i.Reference} as {m.Reference} for {m.Amount:N2}; {i.Amount:N2} was approved.", now, ct);
+                    ServicingExceptionType.PostingAmountMismatch, ServicingExceptionSeverity.High, $"{expectedAmount:N2}", $"{m.Amount:N2}",
+                    $"Core banking holds {i.Reference} as {m.Reference} for {m.Amount:N2}; {expectedAmount:N2} was approved.", now, ct);
+            else if (look.Replacement is { } rep && rep.Amount != i.ReplacementAmount)
+                await _exceptions.RaiseAsync(facility, PostingExceptions.InstructionKey(i.Id, ServicingExceptionType.PostingAmountMismatch),
+                    ServicingExceptionType.PostingAmountMismatch, ServicingExceptionSeverity.High, $"{i.ReplacementAmount:N2} left on the loan",
+                    $"{rep.Amount:N2}", $"Core banking left {rep.Amount:N2} on the loan as {rep.Reference} after partial reversal {i.Reference}; " +
+                    $"{i.ReplacementAmount:N2} was approved.", now, ct);
+            if (look.Replacement is { } r2)
+                i.RecordReplacement(new FinancialPostingConfirmation(i.Id, r2.Reference, loanId, r2.Amount, r2.Currency ?? i.Currency, r2.ValueDate,
+                    r2.PostingDate, FinancialPostingInstruction.ReplacementStatus, r2.Source, look.ReadAtUtc));
             if (m.Currency is { Length: > 0 } cur && !string.Equals(cur, i.Currency, StringComparison.OrdinalIgnoreCase))
                 await _exceptions.RaiseAsync(facility, PostingExceptions.InstructionKey(i.Id, ServicingExceptionType.PostingCurrencyMismatch),
                     ServicingExceptionType.PostingCurrencyMismatch, ServicingExceptionSeverity.High, i.Currency, cur,
@@ -343,7 +375,7 @@ public class FinancialPostingOrchestrator
     }
 
     private sealed record CbsMatch(string Reference, decimal Amount, string? Currency, DateOnly ValueDate, DateOnly? PostingDate, string Status, string Source);
-    private sealed record CbsLook(IReadOnlyList<CbsMatch> Matches, DateTime ReadAtUtc);
+    private sealed record CbsLook(IReadOnlyList<CbsMatch> Matches, DateTime ReadAtUtc, CbsMatch? Replacement = null);
 
     private async Task<Result<CbsLook>> FindInCoreBankingAsync(FinancialPostingInstruction i, long loanId, CancellationToken ct)
     {
@@ -364,6 +396,18 @@ public class FinancialPostingOrchestrator
         {
             // An undo carries no externalId of its own: it is the original, now marked reversed.
             var original = loan.Transactions.FirstOrDefault(t => t.Id == i.ReversesCbsTransactionId);
+            if (i.ReplacementAmount is not null)
+            {
+                // A partial reversal (adjust) is done only when both halves are there: the original marked reversed and the
+                // replacement under this instruction's externalId. Core banking makes both in one step.
+                var replacement = loan.Transactions.FirstOrDefault(t => t.ExternalId == i.IdempotencyKey && !t.ManuallyReversed);
+                return Result.Success(original is { ManuallyReversed: true } && replacement is not null
+                    ? new CbsLook([new CbsMatch(original.Id.ToString(), original.Amount, original.CurrencyCode ?? loan.CurrencyCode, original.Date,
+                            CreditFacility.BankDate(loan.ReadAtUtc), "Reversed", "Loan read-back")], loan.ReadAtUtc,
+                        new CbsMatch(replacement.Id.ToString(), replacement.Amount, replacement.CurrencyCode ?? loan.CurrencyCode, replacement.Date,
+                            replacement.SubmittedOn, FinancialPostingInstruction.ReplacementStatus, "Loan read-back"))
+                    : new CbsLook([], loan.ReadAtUtc));
+            }
             return Result.Success(new CbsLook(original is { ManuallyReversed: true }
                 ? [new CbsMatch(original.Id.ToString(), original.Amount, original.CurrencyCode ?? loan.CurrencyCode, original.Date,
                     CreditFacility.BankDate(loan.ReadAtUtc), "Reversed", "Loan read-back")]
@@ -417,15 +461,34 @@ public class FinancialPostingOrchestrator
             var txnId = long.Parse(i.ExternalTransactionReference);
             var reversal = i.TransactionType == FinancialTransactionType.RepaymentReversal;
             var mapping = i.AccountMappingId is { } mid ? await _postings.GetMappingAsync(mid, ct) : null;
-            var outcome = await _gl.CheckAsync(facility, loanId, txnId, i.Amount, reversal, i, mapping, now, ct);
+            // A partial reversal undid the whole target in core banking's journal and journalled what stays as a new repayment:
+            // both are checked, the reversal for the target's full amount and the replacement for what was left (CRMS-LR-014 REV-028).
+            var outcome = await _gl.CheckAsync(facility, loanId, txnId, i.Amount + (reversal ? i.ReplacementAmount ?? 0m : 0m), reversal, i,
+                mapping, now, ct);
             if (outcome is null)
             {
                 await _postings.TrySaveAsync(ct);
                 return Result.Failure<FinancialPostingInstruction>("Core banking's journal could not be read; the GL check waits.");
             }
-            i.RecordGl(outcome.InstructionGlStatus, outcome.JournalReference, outcome.Detail, now);
-            if (outcome.InstructionGlStatus == PostingGlStatus.Hold)
-                hold = outcome.Detail;
+            var glStatus = outcome.InstructionGlStatus;
+            var glDetail = outcome.Detail;
+            if (reversal && i.ReplacementCbsTransactionId is { } replacementTxn && glStatus is PostingGlStatus.Confirmed)
+            {
+                var rest = await _gl.CheckAsync(facility, loanId, replacementTxn, i.ReplacementAmount!.Value, false, i, null, now, ct);
+                if (rest is null)
+                {
+                    await _postings.TrySaveAsync(ct);
+                    return Result.Failure<FinancialPostingInstruction>("Core banking's journal could not be read; the GL check waits.");
+                }
+                if (rest.InstructionGlStatus != PostingGlStatus.Confirmed)
+                {
+                    glStatus = rest.InstructionGlStatus;
+                    glDetail = $"Replacement {replacementTxn}: {rest.Detail}";
+                }
+            }
+            i.RecordGl(glStatus, outcome.JournalReference, glDetail, now);
+            if (glStatus == PostingGlStatus.Hold)
+                hold = glDetail;
         }
 
         // The other differences already raised against the instruction hold it too (an amount core banking posted
@@ -464,7 +527,9 @@ public class FinancialPostingOrchestrator
         var events = await _servicing.GetEventsAsync(facility.Id, ct);
         var original = events.FirstOrDefault(e => e.CbsTransactionId == txnId && e.Revision == 0);
         if (original is null) return false;
-        return i.TransactionType != FinancialTransactionType.RepaymentReversal || original.IsReversed;
+        if (i.TransactionType != FinancialTransactionType.RepaymentReversal) return true;
+        // A partial reversal also needs its replacement in the CRMS's record.
+        return original.IsReversed && (i.ReplacementCbsTransactionId is not { } rep || events.Any(e => e.CbsTransactionId == rep && e.Revision == 0));
     }
 
     /// <summary>

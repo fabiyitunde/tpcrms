@@ -347,6 +347,27 @@ public class ApprovalRequest : AggregateRoot
         return Result.Success();
     }
 
+    /// <summary>
+    /// Voided by an approved cancellation (CRMS-LR-014 RC-001, §5 Stage D): the money action is stopped before it ever reached
+    /// core banking, on the authority of a separate two-person approval rather than the requester's say. Only a request still
+    /// open, or approved and not yet used by a posting, can be voided; one already used is stopped at its instruction instead.
+    /// </summary>
+    public Result VoidByCorrection(string correctionReference, string cancellationApprovalReference, string actorName, DateTime nowUtc)
+    {
+        if (!CanChange)
+            return Result.Failure(ExecutionClaimKey is not null
+                ? $"Request {Reference} was already used by posting {ExecutionClaimKey}; the posting is stopped instead."
+                : $"A request that is {Status.ToString().ToLowerInvariant()} cannot be voided.");
+        var from = Status;
+        Status = ApprovalRequestStatus.Cancelled;
+        CurrentStage = null;
+        ClosedAt = nowUtc;
+        Revision++;
+        Record(ApprovalRequestEventType.Cancelled, from, null, actorName, nowUtc,
+            $"Voided by cancellation {correctionReference}, approved as {cancellationApprovalReference}.");
+        return Result.Success();
+    }
+
     // ── Deciding ────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>

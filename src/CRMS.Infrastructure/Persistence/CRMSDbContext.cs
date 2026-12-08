@@ -235,6 +235,12 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     // A balance snapshot rebuilt from what the CRMS holds, requested by one person and confirmed by another
     // (CRMS-LR-005 SL-API). Its own aggregate, added through its own set.
     public DbSet<SV.ProjectionRebuildRequest> ServicingProjectionRebuilds => Set<SV.ProjectionRebuildRequest>();
+    // Reversals, cancellations and exception management (CRMS-LR-014): correction requests with their audit (appended to a
+    // loaded request, so in the flip below), and the evidence kept with an exception (appended to a loaded exception, so in
+    // the flip below too).
+    public DbSet<Domain.Aggregates.Corrections.FinancialCorrectionRequest> FinancialCorrectionRequests => Set<Domain.Aggregates.Corrections.FinancialCorrectionRequest>();
+    public DbSet<Domain.Aggregates.Corrections.FinancialCorrectionAudit> FinancialCorrectionAudits => Set<Domain.Aggregates.Corrections.FinancialCorrectionAudit>();
+    public DbSet<SV.FinancialExceptionEvidence> FinancialExceptionEvidence => Set<SV.FinancialExceptionEvidence>();
 
     // Money approvals (CRMS-LR-012): requests with their sealed versions, decisions, evidence and trail
     // (all four appended to a loaded request, so all four are in the flip below), the versioned matrix,
@@ -677,6 +683,18 @@ public class CRMSDbContext : DbContext, IUnitOfWork
         }
         // A suspense item's steps (CRMS-LR-010) are appended to a loaded item.
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Cash.CashSuspenseAction>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+
+        // A correction's audit rows and an exception's evidence are appended to a loaded aggregate and never edited (CRMS-LR-014).
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Corrections.FinancialCorrectionAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<SV.FinancialExceptionEvidence>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

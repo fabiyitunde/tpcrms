@@ -83,6 +83,15 @@
                 <span class="material-symbols-outlined nav-item-icon">pending_actions</span>
                 @if (!Collapsed) { <span class="nav-item-text">Cash suspense</span> }
             </NavLink>
+            @* Reversals, cancellations and the one exception register (CRMS-LR-014): the same money roles read them. *@
+            <NavLink href="/servicing/corrections" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">undo</span>
+                @if (!Collapsed) { <span class="nav-item-text">Reversals and cancellations</span> }
+            </NavLink>
+            <NavLink href="/servicing/exceptions" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">report</span>
+                @if (!Collapsed) { <span class="nav-item-text">Exception register</span> }
+            </NavLink>
         }
         @if (CanViewPostingMappings)
         {

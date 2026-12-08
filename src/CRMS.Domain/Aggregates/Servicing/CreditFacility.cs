@@ -361,6 +361,20 @@ public class CreditFacility : AggregateRoot
     }
 
     /// <summary>
+    /// A confirmed reversal (CRMS-LR-014 REV-029) took a repayment off a loan the CRMS had recorded as settled, and core banking
+    /// holds the loan active again: the facility is reopened, under the correction that did it, so the borrower is seen to owe
+    /// money again. Only a settled facility moves, and only once core banking says the loan is active. True when this call moved it.
+    /// </summary>
+    public bool ReopenAfterReversal(bool coreBankingHoldsItActive)
+    {
+        if (Status != CreditFacilityStatus.Settled || !coreBankingHoldsItActive)
+            return false;
+        Status = CreditFacilityStatus.Active;
+        Touch();
+        return true;
+    }
+
+    /// <summary>
     /// An overpaid loan whose refund core banking confirmed, and which core banking then closed with everything
     /// reconciled and nothing open (MX-SETTLE): settled. The caller checks all of it. True when this call settled it.
     /// </summary>
