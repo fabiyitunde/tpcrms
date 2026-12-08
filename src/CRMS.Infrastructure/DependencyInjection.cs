@@ -1107,6 +1107,24 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.Booking.SearchCoreBankingLoansForLinkHandler>();
         services.AddScoped<Application.Servicing.Booking.RequestHistoricalFacilityLinkHandler>();
         services.AddScoped<Application.Servicing.Booking.DecideHistoricalFacilityLinkHandler>();
+        // Historical FAC onboarding and opening-balance certification (CRMS-LR-015). Behind HistoricalFacilityOnboardingEnabled.
+        services.AddScoped<IHistoricalOnboardingRepository, Persistence.Repositories.Servicing.HistoricalOnboardingRepository>();
+        services.AddScoped<Application.Servicing.Historical.HistoricalOnboardingService>();
+        services.AddScoped<Application.Servicing.Historical.DiscoverHistoricalFacilitiesHandler>();
+        services.AddScoped<Application.Servicing.Historical.DiscoverHistoricalLoanHandler>();
+        services.AddScoped<Application.Servicing.Historical.AssignHistoricalLoanToCaseHandler>();
+        services.AddScoped<Application.Servicing.Historical.ReceiveHistoricalEvidencePackHandler>();
+        services.AddScoped<Application.Servicing.Historical.AttachHistoricalEvidenceFileHandler>();
+        services.AddScoped<Application.Servicing.Historical.ReconstructHistoricalOpeningBalanceHandler>();
+        services.AddScoped<Application.Servicing.Historical.SubmitOpeningBalanceCertificationHandler>();
+        services.AddScoped<Application.Servicing.Historical.DecideOpeningBalanceCertificationHandler>();
+        services.AddScoped<Application.Servicing.Historical.ActivateHistoricalFacilityHandler>();
+        services.AddScoped<Application.Servicing.Historical.CheckHistoricalFacilityAfterActivationHandler>();
+        services.AddScoped<Application.Servicing.Historical.ListHistoricalOnboardingsHandler>();
+        services.AddScoped<Application.Servicing.Historical.GetHistoricalOnboardingHandler>();
+        services.AddScoped<Application.Servicing.Historical.GetHistoricalCertificationHistoryHandler>();
+        services.AddScoped<Application.Servicing.Historical.GetHistoricalOnboardingAuditHandler>();
+        services.AddScoped<Application.Servicing.Historical.GetPortalHistoricalOpeningsHandler>();
         services.AddScoped<Application.Servicing.Booking.GetBookingReconciliationDashboardHandler>();
         services.AddScoped<Application.Servicing.Booking.GetFacilityLifecycleHandler>();
         services.AddScoped<Application.Servicing.Booking.GetFacilityByIdHandler>();

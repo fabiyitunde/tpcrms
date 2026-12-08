@@ -369,6 +369,47 @@ public enum ServicingExceptionType
     /// <summary>A difference a person raised in the register under one of the issue's categories (a historical data conflict,
     /// a suspense or interest calculation mismatch) that no automatic check finds.</summary>
     CorrectionRaisedByStaff,
+    // Historical FAC onboarding (CRMS-LR-015 H-EXC). Held against the onboarding (subject key HIST:{onboarding id}:{subject}),
+    // on its facility once it has one and against no facility before. Found by the reconstruction, never by the nightly read,
+    // so none clears itself there; each blocks certification and activation until the reconstruction no longer finds it or
+    // two people resolve it.
+    /// <summary>No CRMS case or FAC id the loan can be tied to (HIST-004). Never matched by name, phone or narration.</summary>
+    HistoricalMissingBorrowerMapping,
+    /// <summary>The portal names a core banking booking the CRMS cannot find on the loan.</summary>
+    HistoricalMissingFacilityReference,
+    /// <summary>More than one loan, or a loan already held, for the same case and cycle (HFC-005, HIST-003).</summary>
+    HistoricalDuplicateFacility,
+    /// <summary>The reconstructed opening principal differs from core banking's at the cutover (HIST-019).</summary>
+    HistoricalPrincipalMismatch,
+    HistoricalInterestMismatch,
+    HistoricalChargeMismatch,
+    /// <summary>A repayment the evidence shows that core banking does not hold: never deducted (H-REPAY).</summary>
+    HistoricalMissingRepayment,
+    /// <summary>The same repayment evidenced twice, or already counted for another facility (HIST-009).</summary>
+    HistoricalDuplicateRepayment,
+    /// <summary>A disbursement the evidence shows that core banking does not hold, or core banking's total differs (HIST-006).</summary>
+    HistoricalMissingDisbursement,
+    /// <summary>Supplier or financing evidence that conflicts with another facility's or with core banking.</summary>
+    HistoricalSupplierAttributionConflict,
+    /// <summary>A legacy tranche already counted elsewhere (HIST-013).</summary>
+    HistoricalLegacyTrancheDuplication,
+    /// <summary>Financing evidence whose purpose is unknown (HFC-003): a reconciliation hold (HIST-014).</summary>
+    HistoricalUnclassifiedFinancing,
+    HistoricalWrongSeason,
+    HistoricalWrongProgramme,
+    /// <summary>A record of another FAC sent with this FAC's evidence (HIST-026).</summary>
+    HistoricalWrongBorrower,
+    /// <summary>A record would be counted both in the opening balance and as a new event (HIST-017).</summary>
+    HistoricalCutoverOverlap,
+    /// <summary>A transaction dated on or before the cutover reached core banking after the watermark (HIST-018). A reminder for
+    /// a person: the transaction is processed once, as a new event, and the loan is not held for it.</summary>
+    HistoricalLateArrival,
+    /// <summary>A repayment counted in the certified opening balance was reversed in core banking afterwards.</summary>
+    HistoricalReversalMismatch,
+    /// <summary>Core banking's GL journal for a counted transaction is missing, unbalanced or of another amount (HIST-020).</summary>
+    HistoricalGlDifference,
+    /// <summary>Something in the certified snapshot changed: a new certification is needed (HIST-023).</summary>
+    HistoricalSnapshotChanged,
 }
 
 /// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>

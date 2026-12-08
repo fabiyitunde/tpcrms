@@ -55,6 +55,22 @@ else
     var b = view.LatestAvailable;
     var cur = f.Currency == "NGN" ? "₦" : f.Currency + " ";
 
+    @* A historical loan (CRMS-LR-015): nothing about its opening balance is final until IC and FC certify it. *@
+    @if (f.OpeningBalanceStatus == CRMS.Domain.Aggregates.Servicing.FacilityOpeningBalanceStatus.UnderCertification)
+    {
+        <div class="alert alert-warning">
+            This loan was booked in core banking before the CRMS. Its opening balance is under certification: the figures below are
+            provisional, not final, until Internal Control and Financial Control certify it.
+        </div>
+    }
+    else if (f.OpeningBalanceStatus == CRMS.Domain.Aggregates.Servicing.FacilityOpeningBalanceStatus.Certified)
+    {
+        <div class="alert alert-info">
+            Historical loan: opening balance certified on @(f.OpeningBalanceCertifiedAt?.ToLocalTime().ToString("dd MMM yyyy") ?? "—"),
+            as at @(f.OpeningBalanceCutoverDate?.ToString("dd MMM yyyy") ?? "—").
+        </div>
+    }
+
     @* Facility *@
     <div class="card rp-card">
         <div class="card-header"><h3 class="card-title" style="margin: 0;">Facility</h3></div>

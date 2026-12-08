@@ -64,10 +64,24 @@ public static class ServicingReconciliationRules
         && !IsCashCheck(type)
         // The correction register's own exceptions (CRMS-LR-014: a suspected duplicate, one a person raised) are never re-detected by the
         // read-back: they close only through the register's two-person resolution with evidence.
-        && !IsCorrectionCheck(type);
+        && !IsCorrectionCheck(type)
+        // The historical onboarding checks (CRMS-LR-015) are the reconstruction's: the nightly read never looks for them.
+        && !IsHistoricalCheck(type);
 
     public static bool IsCorrectionCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Correction", StringComparison.Ordinal);
+
+    public static bool IsHistoricalCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Historical", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A reminder about a historical facility's certified opening (CRMS-LR-015): a late arrival, a later reversal of an item
+    /// in it, or a changed snapshot. None is a disagreement between the CRMS's record of the loan and core banking's, so none
+    /// makes the loan's reconciliation status a mismatch or holds its money; each waits in the register for a person.
+    /// </summary>
+    public static bool IsHistoricalReminder(ServicingExceptionType type) =>
+        type is ServicingExceptionType.HistoricalLateArrival or ServicingExceptionType.HistoricalReversalMismatch
+            or ServicingExceptionType.HistoricalSnapshotChanged;
 
     public static bool IsCashCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Cash", StringComparison.Ordinal);
@@ -89,7 +103,13 @@ public static class ServicingReconciliationRules
     /// </para>
     /// </summary>
     public static bool HoldsMoney(ServicingExceptionType type) =>
-        type is not (ServicingExceptionType.MixedReservationStale or ServicingExceptionType.CashBankCreditNotPosted);
+        type is not (ServicingExceptionType.MixedReservationStale or ServicingExceptionType.CashBankCreditNotPosted
+            // A late arrival or a later reversal of an item in a certified opening balance (CRMS-LR-015) is about history: the
+            // transaction itself is core banking's and is processed once as a new event (DOD-12). Holding new repayments on
+            // it would hold what keeps the loan current. A changed snapshot is cured by reconstructing and certifying again,
+            // which the onboarding checks itself; it never holds the loan's other money.
+            or ServicingExceptionType.HistoricalLateArrival or ServicingExceptionType.HistoricalReversalMismatch
+            or ServicingExceptionType.HistoricalSnapshotChanged);
 
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch
@@ -110,7 +130,9 @@ public static class ServicingReconciliationRules
         var loan = read.Loan;
         var s = loan.Summary;
 
-        if (!string.IsNullOrWhiteSpace(read.ExternalId)
+        // A loan core banking held before the CRMS (linked, CRMS-LR-003 FR-016 / LR-015) keeps the externalId it was booked
+        // under there; only a loan the CRMS booked carries the facility's reference.
+        if (facility.OpeningBalanceStatus is null && !string.IsNullOrWhiteSpace(read.ExternalId)
             && !string.Equals(read.ExternalId.Trim(), facility.FacilityReference, StringComparison.OrdinalIgnoreCase))
             findings.Add(new(ServicingExceptionType.LoanReferenceMismatch, ServicingExceptionSeverity.High,
                 facility.FacilityReference, read.ExternalId,

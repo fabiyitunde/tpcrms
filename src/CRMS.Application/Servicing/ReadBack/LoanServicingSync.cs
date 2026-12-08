@@ -155,7 +155,10 @@ public class LoanServicingSync : ILoanServicingSync
 
         // 6. What the portal is told, only once each, only while the switch is on.
         //    A booking that does not match its case tells the portal nothing until a person resolves it.
+        //    A historical loan whose opening balance is still under certification (CRMS-LR-015) tells the portal nothing:
+        //    nothing about it is final until IC and FC have certified it.
         if (facility.Track == FacilityTrack.Rhshf && !bookingHeld
+            && facility.OpeningBalanceStatus != FacilityOpeningBalanceStatus.UnderCertification
             && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             await RaisePortalEventsAsync(facility, events, newFailures, added, current, status, loan.Loan.StatusCode, loan.Loan.Status,
                 settled, now, context, ct);
@@ -335,7 +338,8 @@ public class LoanServicingSync : ILoanServicingSync
             matched.Add(held);
             if (f.SubjectKey is not null) unclaimed.Remove(held);
         }
-        return added + open.Count(x => matched.Contains(x) || !ServicingReconciliationRules.ClearsItself(x.ExceptionType));
+        return added + open.Count(x => (matched.Contains(x) || !ServicingReconciliationRules.ClearsItself(x.ExceptionType))
+                                       && !ServicingReconciliationRules.IsHistoricalReminder(x.ExceptionType));
     }
 
     private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
@@ -379,7 +383,8 @@ public class LoanServicingSync : ILoanServicingSync
             cleared++;
         }
 
-        return (opened, cleared, open.Count(x => x.Status == ServicingExceptionStatus.Open));
+        // A reminder about a certified historical opening (CRMS-LR-015) stays in the register but is not a difference with core banking.
+        return (opened, cleared, open.Count(x => x.Status == ServicingExceptionStatus.Open && !ServicingReconciliationRules.IsHistoricalReminder(x.ExceptionType)));
     }
 
     private async Task RaisePortalEventsAsync(
@@ -395,6 +400,10 @@ public class LoanServicingSync : ILoanServicingSync
         foreach (var original in events.Where(e => e.Revision == 0 && e.EventType == LoanFinancialEventType.Repayment)
                      .OrderBy(e => e.CbsTransactionId))
         {
+            // CRMS-LR-015 H-CUT, HIST-017: a repayment in the certified opening balance is history, already in the opening
+            // figures the portal was given; it is never told again as a new repayment.
+            if (facility.InCertifiedOpening(original.CbsTransactionId, original.ValueDate))
+                continue;
             var rows = events.Where(e => e.CbsTransactionId == original.CbsTransactionId).ToList();
             var confirmedKey = ServicingPortalEventWriter.RepaymentConfirmedKey(facility.Id, original.CbsTransactionId);
 

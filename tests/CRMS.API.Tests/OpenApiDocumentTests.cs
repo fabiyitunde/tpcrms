@@ -272,6 +272,11 @@ public class OpenApiDocumentTests : IAsyncLifetime
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/withdraw",
         "POST /api/crms/amortisation/recalculation-requests/{requestId}/retry",
         "POST /api/crms/postings/{id}/send",
+        // CRMS-LR-015: reconstructing, putting forward, activating and checking an onboarding take no body.
+        "POST /api/crms/historical-onboardings/{id}/reconstruct",
+        "POST /api/crms/historical-onboardings/{id}/certification",
+        "POST /api/crms/historical-onboardings/{id}/activate",
+        "POST /api/crms/historical-onboardings/{id}/after-activation-check",
         "POST /api/crms/postings/{id}/read-back",
         "POST /api/v1/LoanProducts/{id}/activate",
         "POST /api/v1/namp/applications/{id}/submit",

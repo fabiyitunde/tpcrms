@@ -90,6 +90,7 @@ public static class ApprovalRoles
         ApprovalActionType.ReservationRelease => "Releasing a repayment reservation",
         ApprovalActionType.ReversedGrainRelease => "Releasing a reversed grain offset's tonnes",
         ApprovalActionType.CorrectionCancellation => "Cancelling an unposted money instruction",
+        ApprovalActionType.HistoricalOpeningCertification => "Certifying a historical opening balance",
         _ => action.ToString(),
     };
 
@@ -200,6 +201,10 @@ public class ApprovalMatrixVersion : AggregateRoot
             // CRMS-LR-014 §5 Stage C: cancelling something that never reached core banking. No money moves; Financial Control's
             // maker and checker decide it, with the evidence of why (default until BOA confirms).
             new(ApprovalActionType.CorrectionCancellation, null, 0m, null, fc),
+            // CRMS-LR-015 H-CERT: Internal Control then Financial Control, maker then checker, on the hashed snapshot. The snapshot,
+            // its attributions and its core banking and GL reconciliation are the evidence, sealed by the CRMS (default until BOA
+            // confirms).
+            new(ApprovalActionType.HistoricalOpeningCertification, null, 0m, null, all, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

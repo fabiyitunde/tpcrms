@@ -312,6 +312,18 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     public DbSet<Domain.Aggregates.Commodity.CommodityValuationItem> CommodityValuationItems => Set<Domain.Aggregates.Commodity.CommodityValuationItem>();
     public DbSet<Domain.Aggregates.Commodity.WarehouseReceiptPledge> WarehouseReceiptPledges => Set<Domain.Aggregates.Commodity.WarehouseReceiptPledge>();
     public DbSet<Domain.Aggregates.Commodity.ReceiptStatusNotice> ReceiptStatusNotices => Set<Domain.Aggregates.Commodity.ReceiptStatusNotice>();
+    // Historical FAC onboarding and opening-balance certification (CRMS-LR-015): the onboarding cases with their audit, the
+    // reconstructed snapshots with their source attributions (written with the snapshot), the claims that keep each source
+    // record to one facility, the certifications, and the portal's evidence packs with their records. Audit rows and
+    // attributions are append-only and are in the flip below.
+    public DbSet<SV.HistoricalFacilityOnboarding> HistoricalFacilityOnboardings => Set<SV.HistoricalFacilityOnboarding>();
+    public DbSet<SV.HistoricalOnboardingAudit> HistoricalOnboardingAudits => Set<SV.HistoricalOnboardingAudit>();
+    public DbSet<SV.HistoricalFinancialSnapshot> HistoricalFinancialSnapshots => Set<SV.HistoricalFinancialSnapshot>();
+    public DbSet<SV.HistoricalSourceAttribution> HistoricalSourceAttributions => Set<SV.HistoricalSourceAttribution>();
+    public DbSet<SV.HistoricalSourceClaim> HistoricalSourceClaims => Set<SV.HistoricalSourceClaim>();
+    public DbSet<SV.OpeningBalanceCertification> OpeningBalanceCertifications => Set<SV.OpeningBalanceCertification>();
+    public DbSet<SV.HistoricalEvidencePack> HistoricalEvidencePacks => Set<SV.HistoricalEvidencePack>();
+    public DbSet<SV.HistoricalEvidenceRecord> HistoricalEvidenceRecords => Set<SV.HistoricalEvidenceRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -337,6 +349,18 @@ public class CRMSDbContext : DbContext, IUnitOfWork
                 entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Grain.GrainAllocationAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // A historical onboarding's audit rows and a snapshot's source attributions are written once and never changed
+        // (CRMS-LR-015 DOD-10, HIST-030).
+        foreach (var entry in ChangeTracker.Entries<SV.HistoricalOnboardingAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<SV.HistoricalSourceAttribution>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

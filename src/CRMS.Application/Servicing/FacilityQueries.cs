@@ -38,7 +38,12 @@ public record CreditFacilityDto(
     int Version,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    IReadOnlyList<FacilityBookingAttemptDto> Attempts)
+    IReadOnlyList<FacilityBookingAttemptDto> Attempts,
+    /// <summary>A historical loan (CRMS-LR-015): UnderCertification until IC and FC certify its opening balance, then Certified.
+    /// Null on a loan the CRMS booked.</summary>
+    FacilityOpeningBalanceStatus? OpeningBalanceStatus = null,
+    DateTime? OpeningBalanceCertifiedAt = null,
+    DateOnly? OpeningBalanceCutoverDate = null)
 {
     public static CreditFacilityDto From(CreditFacility f) => new(
         f.Id, f.FacilityReference, f.Track, f.SourceId, f.Cycle, f.SourceReference, f.BorrowerPartyName,
@@ -50,7 +55,8 @@ public record CreditFacilityDto(
             a.AttemptNumber, a.AttemptedAt, a.AttemptedByUserId, a.AttemptedBy, a.Outcome, a.CbsLoanId,
             a.CbsLoanAccountNumber, a.Resumed, a.ErrorText, a.ExposureMatchStatus, a.ExposureOtherBorrowerFacilities,
             a.ExposureOtherRelationships, a.ExposureActiveDirectOutstanding, a.ExposureActiveContingent,
-            a.ExposureError)).ToList());
+            a.ExposureError)).ToList(),
+        f.OpeningBalanceStatus, f.OpeningBalanceCertifiedAt, f.OpeningBalanceCutoverDate);
 }
 
 public record FacilityBookingAttemptDto(

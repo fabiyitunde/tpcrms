@@ -44,6 +44,10 @@ public enum ApprovalActionType
     /// instruction is stopped and its reservations let go. No money moves, so a reconciliation difference on the loan does
     /// not hold it.</summary>
     CorrectionCancellation,
+    /// <summary>Certifying a historical facility's opening balance (CRMS-LR-015 H-CERT): IC maker, IC checker, FC maker and FC
+    /// checker on one immutable snapshot, by four different people, none of them the preparer. The amount is the opening
+    /// total, which is zero for a settled loan (HFC-004). Nothing is posted: activation only links the loan.</summary>
+    HistoricalOpeningCertification,
 }
 
 /// <summary>

@@ -1622,3 +1622,43 @@ JOIN FinancialCorrectionAudits a ON a.CorrectionId = c.Id ORDER BY c.RequestedAt
 ```
 
 Expected: no rows from the two "none" queries. Record the correction references in the register's LR-014 rows.
+
+## HIST. Historical onboarding: discovered, reconstructed at the cutover, certified by four people, activated without posting (LR-015 HIST-001 to HIST-030, H-ACT, H-DUP, DOD-01 to DOD-13)
+
+Needs on for RH-SHF: `ApprovalEngineEnabled`, `HistoricalFacilityOnboardingEnabled`; for step 7 also `ServicingPortalEventsEnabled`.
+Needs the `HistoricalCutoverDate` servicing policy set by two people (Admin > Servicing Policy). Use a TEST loan booked in core
+banking without the CRMS for an RH-SHF case's customer; no real historical financial posting is made (CRMSQA#19 §UAT).
+
+1. `POST api/crms/historical-onboardings/discover` with the case's track and id. Expected: one onboarding,
+   BookedInCoreBanking, Discovered, naming the loan; core banking's loan list unchanged.
+2. `POST .../{id}/reconstruct`. Expected: snapshot 1 with the figures at the cutover; compare drawn, principal
+   outstanding, interest and charges with the loan's transactions and summary in core banking; no exceptions, status
+   ReadyForCertification. Reconstruct again: no snapshot 2.
+3. `POST .../{id}/certification` as a Disbursement Officer, then `POST .../certifications/{certId}/decision` as IC maker,
+   IC checker, FC maker and FC checker in turn. Try the IC maker again at the IC checker step: refused.
+4. `POST .../{id}/activate`. Expected: the facility holds the loan, `OpeningBalanceStatus` Certified; core banking shows
+   no new transaction and no new journal entry; activate again answers `alreadyActivated: true`.
+5. Two hosts at once: run step 4's activate on two app instances against the same onboarding. Expected: one activation.
+6. Post a repayment in core banking dated before the cutover, then `POST .../{id}/after-activation-check`. Expected: a
+   HistoricalLateArrival exception that does not hold the loan.
+7. `GET v1/historical/opening-balances?facId=...` with the portal key. Expected: CERTIFIED with the certified date; one
+   FACILITY_OPENING_BALANCE_CERTIFIED callback.
+
+```sql
+SELECT Reference, Classification, Status, CbsLoanId, FacilityReference, CertificationReference, ActivatedAt
+FROM HistoricalFacilityOnboardings ORDER BY UpdatedAt DESC LIMIT 5;
+
+SELECT SnapshotVersion, CutoverDate, SourceWatermark, PrincipalOutstanding, PostedInterestOutstanding, ChargesOutstanding,
+       OpeningTotal, ReconciliationStatus, SnapshotHash
+FROM HistoricalFinancialSnapshots WHERE OnboardingId = '...' ORDER BY SnapshotVersion;
+
+SELECT Reference, Status, IcApprovalReference, FcApprovalReference, LiveKey, CertifiedAt, ActivatedAt
+FROM OpeningBalanceCertifications WHERE OnboardingId = '...';
+
+-- Each loan, case, source record and live certification once.
+SELECT CbsLoanId, COUNT(*) FROM HistoricalFacilityOnboardings WHERE CbsLoanId IS NOT NULL GROUP BY CbsLoanId HAVING COUNT(*) > 1;
+SELECT SourceSystem, SourceRecordId, COUNT(*) FROM HistoricalSourceClaims GROUP BY SourceSystem, SourceRecordId HAVING COUNT(*) > 1;
+SELECT LiveKey, COUNT(*) FROM OpeningBalanceCertifications WHERE LiveKey IS NOT NULL GROUP BY LiveKey HAVING COUNT(*) > 1;
+```
+
+Expected: no rows from the duplicate queries; the audit (`GET .../{id}/audit`) lists every step in order.

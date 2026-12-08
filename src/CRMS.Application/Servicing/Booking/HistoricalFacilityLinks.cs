@@ -2,6 +2,7 @@ using CRMS.Application.Approvals;
 using CRMS.Application.Common;
 using CRMS.Domain.Aggregates.Approvals;
 using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 
@@ -64,6 +65,28 @@ public static class HistoricalLinkSteps
     public const string Off = "Historical facility onboarding is switched off (Admin > Financial Controls).";
 
     public static string Key(string facilityReference, long loanId) => $"LINK-{facilityReference}-{loanId}";
+
+    /// <summary>
+    /// Records a loan core banking already holds on the facility, as core banking holds it (FR-016; and the activation of a
+    /// certified historical facility, CRMS-LR-015 H-ACT): its principal, what it disbursed and when, and its status. Nothing
+    /// is written to core banking.
+    /// </summary>
+    public static Result Link(CreditFacility facility, long loanId, FineractLoanWithTransactions read, Guid userId, string userName, DateTime nowUtc)
+    {
+        var l = read.Loan;
+        var disbursements = read.Transactions.Where(t => t.TypeId == FineractLoanTransaction.Disbursement && !t.ManuallyReversed).ToList();
+        var status = l.StatusCode switch
+        {
+            >= 600 and < 700 => CreditFacilityStatus.Settled,
+            700 => CreditFacilityStatus.Overpaid,
+            300 => CreditFacilityStatus.Active,
+            200 => CreditFacilityStatus.Booked,
+            _ => disbursements.Count > 0 ? CreditFacilityStatus.Active : CreditFacilityStatus.BookingPending,
+        };
+        return facility.LinkExistingLoan(loanId, l.AccountNo, read.ClientId,
+            l.ApprovedPrincipal > 0 ? l.ApprovedPrincipal : l.Principal, disbursements.Sum(t => t.Amount),
+            disbursements.Count > 0 ? disbursements.Min(t => t.Date) : null, status, userId, userName, nowUtc);
+    }
 }
 
 /// <summary>
@@ -225,19 +248,7 @@ public class DecideHistoricalFacilityLinkHandler : IRequestHandler<DecideHistori
         var loan = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
         if (loan.IsFailure)
             return Fail($"Core banking loan {loanId} could not be read back: {loan.Error}. The link is approved and can be completed by deciding again later.");
-        var l = loan.Value.Loan;
-        var disbursements = loan.Value.Transactions.Where(t => t.TypeId == FineractLoanTransaction.Disbursement && !t.ManuallyReversed).ToList();
-        var status = l.StatusCode switch
-        {
-            >= 600 and < 700 => CreditFacilityStatus.Settled,
-            700 => CreditFacilityStatus.Overpaid,
-            300 => CreditFacilityStatus.Active,
-            200 => CreditFacilityStatus.Booked,
-            _ => disbursements.Count > 0 ? CreditFacilityStatus.Active : CreditFacilityStatus.BookingPending,
-        };
-        var linked = facility.LinkExistingLoan(loanId, l.AccountNo, loan.Value.ClientId,
-            l.ApprovedPrincipal > 0 ? l.ApprovedPrincipal : l.Principal, disbursements.Sum(t => t.Amount),
-            disbursements.Count > 0 ? disbursements.Min(t => t.Date) : null, status, request.UserId, request.UserName, DateTime.UtcNow);
+        var linked = HistoricalLinkSteps.Link(facility, loanId, loan.Value, request.UserId, request.UserName, DateTime.UtcNow);
         if (linked.IsFailure)
             return Fail(linked.Error);
         var claimed = await _gate.ClaimExecutionAsync(after.Id, after.Version, HistoricalLinkSteps.Key(facility.FacilityReference, loanId), ct);
