@@ -187,7 +187,7 @@ public class CashReconciliationService
                         "another receipt with the same payer, amount and value date on the same loan",
                         $"Bank line {line.LineReference} ({money}, {line.ValueDate:dd MMM yyyy}, payer {line.PayerAccountMasked ?? "not given"}) looks like another " +
                         $"receipt already posted to {line.FacilityReference}. Check with the bank whether the money came twice.",
-                        instruction.Status == PostingStatus.Confirmed ? instruction.Amount : 0, 0, 0);
+                        instruction.Status == PostingStatus.Confirmed ? instruction.AmountOnLoan : 0, 0, 0);
                 return await CheckPostingAsync(instruction, line.AppliedAmount ?? 0, line.FacilityId!.Value, line.Currency, returned: false, mirrors, now, ct);
             }
 
@@ -202,9 +202,9 @@ public class CashReconciliationService
                         return new LineOutcome(CashReconciliationState.ReversalMismatch, ServicingExceptionType.CashReversalMismatch, "nothing on a loan",
                             string.Join(", ", standing.Select(i => $"{i.Reference} {i.Status}")),
                             $"The bank took back receipt {line.LineReference} ({money}), but " +
-                            string.Join(", ", standing.Select(i => $"posting {i.Reference} of {i.Currency} {i.Amount:N2} on {i.FacilityReference} ({i.Status})")) +
+                            string.Join(", ", standing.Select(i => $"posting {i.Reference} of {i.Currency} {i.AmountOnLoan:N2} on {i.FacilityReference} ({i.Status})")) +
                             " was raised from it before the return. It must be reversed through its own reversal approval; the cash route does not reverse it by itself.",
-                            standing.Where(i => i.Status == PostingStatus.Confirmed).Sum(i => i.Amount), 0, 0, standing[0].FacilityId);
+                            standing.Where(i => i.Status == PostingStatus.Confirmed).Sum(i => i.AmountOnLoan), 0, 0, standing[0].FacilityId);
                     // A posting raised from it and since reversed (through its own approval, CRMS-LR-014) leaves the receipt reconciled; the
                     // loan it was on is named so the reversal difference raised there is cleared.
                     var reversedOn = (await PostingsCarryingAsync(line, suspense, ct, includeSettled: true)).FirstOrDefault(i => i.Status == PostingStatus.Reversed)?.FacilityId;
@@ -290,6 +290,8 @@ public class CashReconciliationService
                 "Refresh the loan from core banking.", i.Amount, 0, 0);
         }
         var original = originals[0];
+        if (i.IsPartiallyReversed)
+            return CheckPartlyReversed(i, events, exp, returned);
         var reversedInCbs = original.IsReversed || i.Status == PostingStatus.Reversed;
         if (!reversedInCbs && original.Amount != expected)
             return new(CashReconciliationState.AmountMismatch, ServicingExceptionType.CashAmountMismatch, exp, $"{original.Currency} {original.Amount:N2}",
@@ -305,6 +307,40 @@ public class CashReconciliationService
                 0, 0, 0);
         return new(CashReconciliationState.Reconciled, null, exp, exp,
             $"Bank credit, core banking transaction {original.CbsTransactionId} and the CRMS record agree.", reversedInCbs ? 0 : expected, 0, 0);
+    }
+
+    /// <summary>
+    /// A posting part of which an approved partial reversal undid (CRMS-LR-014 RC-004): core banking's original transaction is marked
+    /// reversed, and the replacement it posted in its place carries what still stands. The replacement is what is compared: it stands
+    /// for a receipt the bank kept, and must be reversed too for one the bank took back.
+    /// </summary>
+    private static LineOutcome CheckPartlyReversed(FinancialPostingInstruction i, IReadOnlyList<LoanFinancialEvent> events, string exp, bool returned)
+    {
+        var standing = i.StandingAmount!.Value;
+        var stands = $"{i.Currency} {standing:N2}";
+        var replacement = events.FirstOrDefault(e => e.Revision == 0 && e.CbsTransactionId == i.StandingCbsTransactionId);
+        if (replacement is null)
+            return new(CashReconciliationState.BankConfirmedPostingPending, null, $"{stands} in the CRMS record of the loan", "not there",
+                $"Posting {i.Reference} was partly reversed and core banking holds {stands} of it as transaction {i.StandingCbsTransactionId}, but the CRMS " +
+                "record of the loan does not hold that transaction yet. Refresh the loan from core banking.", standing, 0, 0);
+        if (!replacement.IsReversed && replacement.Amount != standing)
+            return new(CashReconciliationState.AmountMismatch, ServicingExceptionType.CashAmountMismatch, stands, $"{replacement.Currency} {replacement.Amount:N2}",
+                $"Posting {i.Reference} was partly reversed to leave {stands}, but core banking's transaction {replacement.CbsTransactionId} is for " +
+                $"{replacement.Currency} {replacement.Amount:N2}.", replacement.Amount, 0, 0);
+        if (returned && !replacement.IsReversed)
+            return new(CashReconciliationState.ReversalMismatch, ServicingExceptionType.CashReversalMismatch, "posting reversed", $"{stands} still stands",
+                $"The bank took the money back, but {stands} of posting {i.Reference} still stands on {i.FacilityReference} as transaction " +
+                $"{replacement.CbsTransactionId} after its partial reversal. Ask for the reversal of what stands: it needs all four approvals.", standing, 0, 0);
+        if (!returned && replacement.IsReversed)
+            return new(CashReconciliationState.ReversalMismatch, ServicingExceptionType.CashReversalMismatch, $"{stands} stands", "posting reversed",
+                $"Core banking reversed transaction {replacement.CbsTransactionId}, what stood of posting {i.Reference}, but the bank did not return the money: " +
+                "it is still in the collection account.", 0, 0, 0);
+        return new(CashReconciliationState.Reconciled, null, exp, returned ? "reversed" : stands,
+            returned
+                ? $"The bank took the money back and posting {i.Reference} has been reversed in full, partly and then what stood."
+                : $"Posting {i.Reference} was partly reversed through an approved correction: {i.Currency} {i.Amount - standing:N2} of it was undone and " +
+                  $"{stands} stands as core banking transaction {replacement.CbsTransactionId}, which the CRMS record holds.",
+            returned ? 0 : standing, 0, 0);
     }
 
     /// <summary>Two different bank lines from the same payer, for the same amount on the same value date, both posted to the same loan.</summary>

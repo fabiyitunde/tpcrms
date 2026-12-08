@@ -35,7 +35,7 @@ public enum FinancialTransactionType
 /// ambiguous, resolved only by reading the loan back; Confirmed once the read-back shows it; Rejected when
 /// core banking refused it and the read-back shows nothing; Failed when it was stopped before it was sent,
 /// or an Unknown was found by two people to have never reached core banking; Reversed once a confirmed
-/// reversal undid it.
+/// reversal undid all of it (a partial reversal leaves it Confirmed, with what stands recorded on it).
 /// </summary>
 public enum PostingStatus
 {

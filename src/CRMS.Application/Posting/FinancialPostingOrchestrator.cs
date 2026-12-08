@@ -344,9 +344,17 @@ public class FinancialPostingOrchestrator
             await _exceptions.ClearAsync(facility.Id, $"POST:{i.Id:N}:", now, ct,
                 ServicingExceptionType.PostingDuplicateCbs, ServicingExceptionType.PostingAmountMismatch, ServicingExceptionType.PostingCurrencyMismatch);
 
+            // The original repayment follows: reversed in full, or (a partial reversal, RC-004) still confirmed with the replacement
+            // standing in its place. Only a repayment is ever marked; a reversal instruction is never itself marked reversed.
             if (i.TransactionType == FinancialTransactionType.RepaymentReversal && i.ReversesInstructionId is { } originalId
-                && await _postings.GetAsync(originalId, ct) is { } original)
-                original.MarkReversed(i.Id, "Core banking read-back", now);
+                && await _postings.GetAsync(originalId, ct) is { } original && original.TransactionType != FinancialTransactionType.RepaymentReversal)
+            {
+                var marked = i.ReplacementAmount is { } rest
+                    ? original.MarkPartiallyReversed(i.Id, look.Replacement?.Amount ?? rest, i.ReplacementCbsTransactionId, "Core banking read-back", now)
+                    : original.MarkReversed(i.Id, "Core banking read-back", now);
+                if (marked.IsFailure)
+                    _logger.LogWarning("Posting {Reference}: its original {Original} could not follow the reversal: {Error}", i.Reference, original.Reference, marked.Error);
+            }
         }
         else
         {

@@ -96,6 +96,26 @@ public class FinancialPostingInstruction : AggregateRoot
 
     public const string ReplacementStatus = "Replacement";
 
+    /// <summary>
+    /// What of this posting still stands on the loan after a partial reversal (CRMS-LR-014 RC-004): the replacement core banking
+    /// posted in its place. Null while nothing of it was partially reversed. The posting stays Confirmed, because part of it still
+    /// stands; it becomes Reversed only when what stands is reversed too.
+    /// </summary>
+    public decimal? StandingAmount { get; private set; }
+    /// <summary>The core banking transaction that now carries <see cref="StandingAmount"/> (the latest partial reversal's replacement).</summary>
+    public long? StandingCbsTransactionId { get; private set; }
+
+    /// <summary>Partly undone: confirmed, with a partial reversal's replacement standing in its place.</summary>
+    public bool IsPartiallyReversed => Status == PostingStatus.Confirmed && StandingAmount is not null;
+
+    /// <summary>What of it core banking holds on the loan now: nothing once reversed, the replacement once partially reversed,
+    /// otherwise the amount itself. Meaningful once confirmed.</summary>
+    public decimal AmountOnLoan => Status == PostingStatus.Reversed ? 0m : StandingAmount ?? Amount;
+
+    /// <summary>The core banking transaction that carries it on the loan now: the standing replacement after a partial reversal,
+    /// otherwise its own transaction.</summary>
+    public long? CbsTransactionOnLoan => StandingCbsTransactionId ?? (long.TryParse(ExternalTransactionReference, out var t) ? t : null);
+
     public string IdempotencyKey { get; private set; } = string.Empty;
     public string CorrelationId { get; private set; } = string.Empty;
 
@@ -511,6 +531,32 @@ public class FinancialPostingInstruction : AggregateRoot
             return Result.Failure($"Only a confirmed posting can be reversed; this one is {Status}.");
         ReversedByInstructionId = reversalInstructionId;
         return Move(PostingStatus.Reversed, actor, at, $"Reversed by instruction {reversalInstructionId}.");
+    }
+
+    /// <summary>
+    /// A confirmed partial reversal undid this posting and core banking posted <paramref name="standingAmount"/> again in its place
+    /// as <paramref name="standingCbsTransactionId"/> (CRMS-LR-014 RC-004). The posting stays Confirmed, as part of it still stands;
+    /// a later partial reversal of the replacement moves what stands on again.
+    /// </summary>
+    public Result MarkPartiallyReversed(Guid reversalInstructionId, decimal standingAmount, long? standingCbsTransactionId, string actor, DateTime at)
+    {
+        if (Status == PostingStatus.Confirmed && ReversedByInstructionId == reversalInstructionId && StandingAmount == standingAmount)
+            return Result.Success();
+        if (Status != PostingStatus.Confirmed)
+            return Result.Failure($"Only a confirmed posting can be partially reversed; this one is {Status}.");
+        if (standingAmount <= 0 || standingAmount >= (StandingAmount ?? Amount))
+            return Result.Failure($"What stands after a partial reversal is more than nothing and less than the {StandingAmount ?? Amount:N2} that stood.");
+        var before = StandingAmount ?? Amount;
+        ReversedByInstructionId = reversalInstructionId;
+        StandingAmount = standingAmount;
+        StandingCbsTransactionId = standingCbsTransactionId;
+        Version++;
+        ModifiedAt = at;
+        ModifiedBy = actor;
+        Log("PartiallyReversed", before.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+            standingAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), actor, at,
+            $"Partially reversed by instruction {reversalInstructionId}: {standingAmount:N2} stands as transaction {standingCbsTransactionId}.");
+        return Result.Success();
     }
 
     // ── The issue's state machine, worked out ────────────────────────────────────────────────────

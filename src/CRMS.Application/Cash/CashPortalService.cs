@@ -79,9 +79,12 @@ public class CashPortalService
         var receipts = new List<PortalCashReceiptDto>();
         foreach (var l in (await _cash.GetLinesOfFacilityAsync(f.Id, ct)).Where(l => l.IsCredit))
         {
-            var posting = l.PostingInstructionId is { } pid ? (await _postings.GetAsync(pid, ct))?.Status : null;
-            var status = PortalStatus(CashPaymentStages.Of(l, posting));
-            var applied = status == "CONFIRMED" ? l.AppliedAmount ?? 0m : 0m;
+            var instruction = l.PostingInstructionId is { } pid ? await _postings.GetAsync(pid, ct) : null;
+            var status = PortalStatus(CashPaymentStages.Of(l, instruction?.Status));
+            // A partly reversed posting (CRMS-LR-014 RC-004) stays confirmed for what still stands, and only that is applied.
+            var applied = status == "CONFIRMED"
+                ? instruction is { IsPartiallyReversed: true } ? Math.Min(l.AppliedAmount ?? 0m, instruction.AmountOnLoan) : l.AppliedAmount ?? 0m
+                : 0m;
             receipts.Add(new PortalCashReceiptDto(l.LineReference, l.ValueDate, l.Currency, l.Amount, applied, l.Amount - applied, status, "CASH"));
         }
         var notices = (await _cash.GetNoticesOfFacilityAsync(f.Id, ct)).Select(ToDto).ToList();

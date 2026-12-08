@@ -1829,11 +1829,33 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 table: "RecoveryCases",
                 column: "OpenFacilityKey",
                 unique: true);
+
+            migrationBuilder.AddColumn<decimal>(
+                name: "StandingAmount",
+                table: "FinancialPostingInstructions",
+                type: "decimal(18,2)",
+                precision: 18,
+                scale: 2,
+                nullable: true);
+
+            migrationBuilder.AddColumn<long>(
+                name: "StandingCbsTransactionId",
+                table: "FinancialPostingInstructions",
+                type: "bigint",
+                nullable: true);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropColumn(
+                name: "StandingAmount",
+                table: "FinancialPostingInstructions");
+
+            migrationBuilder.DropColumn(
+                name: "StandingCbsTransactionId",
+                table: "FinancialPostingInstructions");
+
             migrationBuilder.DropTable(
                 name: "FacDocumentAccessLog");
 

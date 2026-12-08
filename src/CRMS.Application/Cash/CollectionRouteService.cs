@@ -437,9 +437,10 @@ public class CollectionRouteService
         // The reversal is what settles the receipt's reversal difference, so that one difference does not hold its own fix (MC-024).
         var mismatch = (await _servicing.GetExceptionsAsync(facility.Id, ct)).FirstOrDefault(x => x.Status == ServicingExceptionStatus.Open
             && x.SubjectKey == CashReconciliationService.KeyOf(line.Id) + ServicingExceptionType.CashReversalMismatch);
-        var raised = await RaiseApprovalAsync(ApprovalActionType.Reversal, facility, posting.Amount, CashSources.ReversalOf(line.Id),
-            posting.ExternalTransactionReference, mismatch?.Id.ToString() ?? line.LineReference,
-            $"Reverse posting {posting.Reference} of {line.Currency} {posting.Amount:N2}: the bank returned receipt {line.LineReference} of {line.ValueDate:dd MMM yyyy}. {note.Trim()}",
+        // What stands on the loan is what is reversed: all of it, or what a partial reversal (CRMS-LR-014 RC-004) left in its place.
+        var raised = await RaiseApprovalAsync(ApprovalActionType.Reversal, facility, posting.AmountOnLoan, CashSources.ReversalOf(line.Id),
+            posting.CbsTransactionOnLoan?.ToString() ?? posting.ExternalTransactionReference, mismatch?.Id.ToString() ?? line.LineReference,
+            $"Reverse posting {posting.Reference} of {line.Currency} {posting.AmountOnLoan:N2}: the bank returned receipt {line.LineReference} of {line.ValueDate:dd MMM yyyy}. {note.Trim()}",
             $"CASH-REV-{line.Id:N}", line, userId, userName, ct);
         if (raised.IsFailure) return ApplicationResult<CashLineDto>.Failure(raised.Error);
         var marked = line.RequestReversal(raised.Value.Id);
@@ -492,7 +493,7 @@ public class CollectionRouteService
         {
             var mismatch = (await _servicing.GetExceptionsAsync(i.FacilityId, ct)).FirstOrDefault(x => x.Status == ServicingExceptionStatus.Open
                 && x.SubjectKey == CashReconciliationService.KeyOf(line.Id) + ServicingExceptionType.CashReversalMismatch);
-            var r = await corrections.RequestReversalAsync(new Corrections.RequestReversalCommand(i.FacilityId, i.Id, null, i.Amount,
+            var r = await corrections.RequestReversalAsync(new Corrections.RequestReversalCommand(i.FacilityId, i.Id, null, i.AmountOnLoan,
                 Domain.Aggregates.Corrections.CorrectionReasonCode.BankReturn,
                 $"The bank took back receipt {line.LineReference} of {line.ValueDate:dd MMM yyyy} after posting {i.Reference} was confirmed. {note.Trim()}",
                 evidence, userId, userName, $"CASH-RET:{line.Id:N}:{i.Id:N}", SubjectExceptionId: mismatch?.Id, SourceKind: "CashReturn",
@@ -979,7 +980,7 @@ public class CollectionRouteService
     private async Task<bool> RaiseReversalPostingAsync(CashStatementLine line, ApprovalRequest approval, CancellationToken ct)
     {
         if (line.PostingInstructionId is not { } pid || await _postings.GetAsync(pid, ct) is not { } original) return false;
-        if (!long.TryParse(original.ExternalTransactionReference, out var cbsTxn)) return false;
+        if (original.CbsTransactionOnLoan is not { } cbsTxn) return false;
         var facility = await _facilities.GetByIdAsync(original.FacilityId, ct);
         if (facility is null) return false;
         var source = CashSources.ReversalOf(line.Id);
@@ -989,7 +990,7 @@ public class CollectionRouteService
         else
         {
             var draft = new PostingInstructionDraft(FinancialTransactionType.RepaymentReversal, PostingSourceSystem.Crms, source, facility.Id,
-                facility.FacilityReference, ApprovalProgrammes.Of(facility), null, original.Amount, original.Currency, CreditFacility.BankDate(Now),
+                facility.FacilityReference, ApprovalProgrammes.Of(facility), null, original.AmountOnLoan, original.Currency, CreditFacility.BankDate(Now),
                 approval.Id, approval.Version, ReversesInstructionId: original.Id, ReversesCbsTransactionId: cbsTxn,
                 Narrative: $"Bank returned receipt {line.LineReference}");
             var submitted = await _orchestrator.SubmitAsync(draft, Guid.Empty, SystemActor, line.CorrelationId, ct);

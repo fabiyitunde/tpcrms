@@ -122,7 +122,8 @@ public class SubmitPostingInstructionHandler : IRequestHandler<SubmitPostingInst
             var original = await _postings.GetAsync(originalId, ct);
             if (original is null || original.FacilityId != c.FacilityId)
                 return ApplicationResult<PostingInstructionDto>.Failure("The posting to reverse is not on this facility.");
-            if (!long.TryParse(original.ExternalTransactionReference, out var tx))
+            // What stands on the loan now: its own transaction, or the replacement a partial reversal left (CRMS-LR-014 RC-004).
+            if (original.CbsTransactionOnLoan is not { } tx)
                 return ApplicationResult<PostingInstructionDto>.Failure($"Posting {original.Reference} has no confirmed core banking transaction to reverse.");
             if (reversesTx is { } given && given != tx)
                 return ApplicationResult<PostingInstructionDto>.Failure($"Posting {original.Reference} is core banking transaction {tx}, not {given}.");

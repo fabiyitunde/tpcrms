@@ -51,6 +51,7 @@ public class FinancialPostingInstructionConfiguration : IEntityTypeConfiguration
         // CRMS-LR-014: a partial reversal's amount left on the loan, and the one-live-reversal-per-transaction slot (unique; NULL
         // once refused or stopped, and on every other type, which MySQL allows many of).
         builder.Property(x => x.ReplacementAmount).HasPrecision(18, 2);
+        builder.Property(x => x.StandingAmount).HasPrecision(18, 2);
         builder.Property(x => x.ReversalSlot).HasMaxLength(60);
         builder.HasIndex(x => x.ReversalSlot).IsUnique();
         builder.HasOne<CreditFacility>().WithMany().HasForeignKey(x => x.FacilityId).OnDelete(DeleteBehavior.Restrict);
