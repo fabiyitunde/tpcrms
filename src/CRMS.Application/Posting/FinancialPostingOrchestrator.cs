@@ -165,6 +165,9 @@ public class FinancialPostingOrchestrator
         if (held.IsHeldByOther(i.Id))
             return Result.Failure<FinancialPostingInstruction>("Another posting on this loan is still in flight; this one waits.");
 
+        // CRMS-LR-014: a posting raised by a correction that was withdrawn or turned down before it took the posting up is stopped.
+        if (_holds is not null && await _holds.StopReasonAsync(i, ct) is { } stopped)
+            return await BlockAsync(i, facility, stopped, ct);
         // CRMS-LR-014 §5: a cancellation two people are deciding holds the instruction; it is never sent from under them.
         if (_holds is not null && await _holds.HoldReasonAsync(i, ct) is { } hold)
         {

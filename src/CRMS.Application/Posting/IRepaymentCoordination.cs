@@ -42,4 +42,8 @@ public interface IPostingHolds
 {
     /// <summary>Why the instruction must wait now without failing, or null.</summary>
     Task<string?> HoldReasonAsync(FinancialPostingInstruction instruction, CancellationToken ct = default);
+
+    /// <summary>Why the instruction must never be sent (it is stopped before sending), or null: the correction that raised it
+    /// was withdrawn, turned down or failed before it took the posting up.</summary>
+    Task<string?> StopReasonAsync(FinancialPostingInstruction instruction, CancellationToken ct = default) => Task.FromResult<string?>(null);
 }

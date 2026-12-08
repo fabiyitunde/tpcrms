@@ -343,6 +343,12 @@ public class FinancialCorrectionService
     {
         var c = await _corrections.GetAsync(correctionId, ct);
         if (c is null) return Fail("There is no correction with that id.");
+        // Once its posting is raised the correction is being carried out, whatever its status still says: it is no longer withdrawn.
+        if (c.Kind is not (CorrectionKind.Cancellation or CorrectionKind.AdministrativeCorrection)
+            && await _postings.FindBySourceAsync(PostingSourceSystem.Crms, c.Reference,
+                c.Kind == CorrectionKind.Reversal ? FinancialTransactionType.RepaymentReversal : FinancialTransactionType.FinancialAdjustment, ct)
+                is { Status: not (PostingStatus.Rejected or PostingStatus.Failed) } raised)
+            return Fail($"Correction {c.Reference} already raised posting {raised.Reference} ({raised.Status}); it is being carried out and can no longer be withdrawn.");
         var w = c.Withdraw(userId, userName, reason, Now);
         if (w.IsFailure) return Fail(w.Error);
         if (c.ApprovalRequestId is { } aid && await _approvals.GetRequestAsync(aid, ct) is { IsOpen: true } a)
@@ -554,7 +560,17 @@ public class FinancialCorrectionService
                 instruction = submitted.Value;
             }
             c = (await _corrections.GetAsync(c.Id, ct))!;
-            c.StartExecution(instruction.Id, instruction.Reference, Actor, Now);
+            var started = c.StartExecution(instruction.Id, instruction.Reference, Actor, Now);
+            if (started.IsFailure)
+            {
+                // Withdrawn (or turned down) while the posting was being raised: the posting is stopped here, before anything is
+                // sent. Should this save lose, the orchestrator stops it before sending (CorrectionPostingHolds.StopReasonAsync).
+                if (instruction.Status is PostingStatus.Draft or PostingStatus.Approved or PostingStatus.Queued
+                    && instruction.Block($"Correction {c.Reference} is {c.Status.ToString().ToLowerInvariant()}: {started.Error}", Actor, Now).IsSuccess)
+                    await _postings.TrySaveAsync(ct);
+                _logger.LogInformation("Correction {Reference}: posting {Posting} stopped: {Error}", c.Reference, instruction.Reference, started.Error);
+                return c.Status;
+            }
             if (c.SubjectExceptionId is { } xid && await _corrections.GetExceptionAsync(xid, ct) is { } x)
                 x.CorrectionMoved(false, c.Reference, Actor, Now);
             if (!await _corrections.TrySaveAsync(ct)) return null;
@@ -732,6 +748,7 @@ public class CorrectionPostingHolds : IPostingHolds
 
     public async Task<string?> HoldReasonAsync(FinancialPostingInstruction instruction, CancellationToken ct = default)
     {
+        if (await NotTakenUpAsync(instruction, ct) is { } waiting) return waiting;
         var facility = await _facilities.GetByIdAsync(instruction.FacilityId, ct);
         if (facility is null || !await _switches.IsOnAsync(FinancialSwitchNames.FinancialReversalEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return null;
@@ -740,5 +757,39 @@ public class CorrectionPostingHolds : IPostingHolds
             .FirstOrDefault(c => c.Kind == CorrectionKind.Cancellation && c.Status is CorrectionStatus.Requested or CorrectionStatus.AwaitingApproval
                 or CorrectionStatus.Approved or CorrectionStatus.OnHold);
         return pending is null ? null : $"cancellation {pending.Reference} of this posting is {pending.Status}; it is not sent while that is decided.";
+    }
+
+    /// <summary>
+    /// A correction's own posting (a reversal or adjustment raised under the correction's reference) is sent only while that
+    /// correction is being carried out. Raised and not yet taken up (the worker raises it, then moves the correction on): it waits.
+    /// Regardless of FinancialReversalEnabled: a switch never releases what two people stopped.
+    /// </summary>
+    private async Task<FinancialCorrectionRequest?> OwnerAsync(FinancialPostingInstruction instruction, CancellationToken ct) =>
+        instruction.SourceSystem == PostingSourceSystem.Crms
+        && instruction.TransactionType is FinancialTransactionType.RepaymentReversal or FinancialTransactionType.FinancialAdjustment
+        && await _corrections.GetByReferenceAsync(instruction.SourceTransactionId, ct) is { } c
+        && c.Kind is CorrectionKind.Reversal or CorrectionKind.InterestCorrection or CorrectionKind.ChargeCorrection
+            ? c
+            : null;
+
+    /// <summary>
+    /// A correction withdrawn, turned down or failed before it took up the posting it raised (the requester withdrew it while the
+    /// worker was raising the posting): the posting is never sent, and is stopped before it reaches core banking.
+    /// </summary>
+    public async Task<string?> StopReasonAsync(FinancialPostingInstruction instruction, CancellationToken ct = default)
+    {
+        var c = await OwnerAsync(instruction, ct);
+        if (c is null || c.ConfirmedAt is not null) return null;
+        return c.Status is CorrectionStatus.Withdrawn or CorrectionStatus.Rejected or CorrectionStatus.Failed
+            ? $"Correction {c.Reference} is {c.Status.ToString().ToLowerInvariant()}; the posting it raised is never sent."
+            : null;
+    }
+
+    private async Task<string?> NotTakenUpAsync(FinancialPostingInstruction instruction, CancellationToken ct)
+    {
+        var c = await OwnerAsync(instruction, ct);
+        return c is { Status: CorrectionStatus.Requested or CorrectionStatus.AwaitingApproval or CorrectionStatus.Approved or CorrectionStatus.OnHold }
+            ? $"correction {c.Reference} is {c.Status} and has not taken this posting up yet; it is sent once the correction is carried out."
+            : null;
     }
 }
