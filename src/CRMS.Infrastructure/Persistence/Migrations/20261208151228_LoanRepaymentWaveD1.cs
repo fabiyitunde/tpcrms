@@ -1852,6 +1852,12 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 "UPDATE `CreditFacilities` SET `OpeningBalanceStatus` = 'UnderCertification' " +
                 "WHERE `OpeningBalanceStatus` IS NULL AND EXISTS (SELECT 1 FROM `FacilityBookingAttempts` a " +
                 "WHERE a.`CreditFacilityId` = `CreditFacilities`.`Id` AND a.`Outcome` = 'Linked');");
+
+            // Back-fill (additive: only rows the Stage column was just added to, defaulted to Open). An exception already resolved by
+            // two people, or cleared by a read, before the lifecycle existed is at the Resolved stage, not Open.
+            migrationBuilder.Sql(
+                "UPDATE `ServicingReconciliationExceptions` SET `Stage` = 'Resolved' " +
+                "WHERE `Stage` = 'Open' AND `Status` IN ('Resolved', 'Cleared');");
         }
 
         /// <inheritdoc />

@@ -439,6 +439,8 @@ public class ServicingReconciliationException : AggregateRoot
             ClearPendingResolution();
         }
         Status = ServicingExceptionStatus.Cleared;
+        // The lifecycle follows (CRMS-LR-014 §13): a difference a read cleared is resolved, ready to be closed on evidence.
+        Stage = Corrections.FinancialExceptionStage.Resolved;
         LastRunId = runId;
         ClearedAt = at;
         Revision++;

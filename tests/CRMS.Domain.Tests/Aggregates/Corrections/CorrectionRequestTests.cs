@@ -126,6 +126,25 @@ public class CorrectionRequestTests
     }
 
     [Fact]
+    public void XLIFE_the_stage_follows_the_status_when_a_read_clears_an_exception_or_two_people_resolve_it()
+    {
+        var cleared = ServicingReconciliationException.Open(Guid.NewGuid(), "RHS-1", ServicingExceptionType.CorrectionDuplicateSuspected,
+            ServicingExceptionSeverity.Medium, "one", "two", "two receipts", null, T, subjectKey: "DUP:1:3");
+        Assert.True(cleared.Assign(Guid.NewGuid(), "Ife", Guid.NewGuid(), "Remi", [Roles.RiskManager], T).IsSuccess);
+        Assert.Equal(FinancialExceptionStage.Assigned, cleared.Stage);
+        cleared.Clear(null, T);
+        Assert.Equal(ServicingExceptionStatus.Cleared, cleared.Status);
+        Assert.Equal(FinancialExceptionStage.Resolved, cleared.Stage);
+
+        var resolved = ServicingReconciliationException.Open(Guid.NewGuid(), "RHS-1", ServicingExceptionType.CorrectionDuplicateSuspected,
+            ServicingExceptionSeverity.Medium, "one", "two", "two receipts", null, T, subjectKey: "DUP:1:4");
+        Assert.True(resolved.RequestResolve(Guid.NewGuid(), "Funmi", [Roles.GMFinance], "explained", T).IsSuccess);
+        Assert.True(resolved.ConfirmResolve(Guid.NewGuid(), "Remi", [Roles.RiskManager], null, T).IsSuccess);
+        Assert.Equal(ServicingExceptionStatus.Resolved, resolved.Status);
+        Assert.Equal(FinancialExceptionStage.Resolved, resolved.Stage);
+    }
+
+    [Fact]
     public void REV_R005_the_posting_instructions_reversal_slot_is_held_while_live_and_let_go_on_refusal()
     {
         var draft = new PostingInstructionDraft(FinancialTransactionType.RepaymentReversal, PostingSourceSystem.Crms, "COR-1", Guid.NewGuid(), "RHS-1",
