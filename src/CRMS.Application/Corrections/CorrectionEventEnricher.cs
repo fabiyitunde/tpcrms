@@ -46,12 +46,19 @@ public class CorrectionEventEnricher : IServicingPortalEventEnricher
     {
         if (_next is not null) envelope = await _next.EnrichAsync(facility, type, envelope, ct);
         if (envelope.Correction is not null) return envelope;
-        var reversals = (await _corrections.GetForFacilityAsync(facility.Id, ct)).Where(c => c.Kind == CorrectionKind.Reversal && c.ConfirmedAt is not null).ToList();
+        // The read-back raises these as soon as core banking shows the reversal, which can be before the correction records its own
+        // confirmation: a correction whose posting was raised is matched by the transaction it undid, or by its replacement's externalId
+        // (the posting's own key, CRMS-PI-{id}).
+        var reversals = (await _corrections.GetForFacilityAsync(facility.Id, ct))
+            .Where(c => c.Kind == CorrectionKind.Reversal && c.PostingInstructionId is not null
+                        && c.Status is not (CorrectionStatus.Failed or CorrectionStatus.Rejected or CorrectionStatus.Withdrawn)).ToList();
         if (reversals.Count == 0) return envelope;
         FinancialCorrectionRequest? match = type switch
         {
             RhshfCallbackEventType.RepaymentReversed when envelope.Reversal is { } rv => reversals.FirstOrDefault(c => c.TargetCbsTransactionId == rv.OriginalCbsTransactionId),
-            RhshfCallbackEventType.RepaymentConfirmed when envelope.Repayment is { } r => reversals.FirstOrDefault(c => c.ReplacementCbsTransactionId == r.CbsTransactionId),
+            RhshfCallbackEventType.RepaymentConfirmed when envelope.Repayment is { } r => reversals.FirstOrDefault(c =>
+                c.ReplacementCbsTransactionId == r.CbsTransactionId
+                || (c.ReplacementAmount is not null && r.ExternalId == Domain.Aggregates.Posting.FinancialPostingInstruction.NewKey(c.PostingInstructionId!.Value))),
             _ => null,
         };
         if (match is null) return envelope;
@@ -61,7 +68,8 @@ public class CorrectionEventEnricher : IServicingPortalEventEnricher
         {
             Correction = new PortalCorrectionPayload(match.Reference, match.Kind.ToString().ToUpperInvariant(), match.ReasonCode.ToString(),
                 match.RootCbsTransactionId!.Value, match.OriginalReference, match.OriginalAmount, match.RequestedAmount, total, match.OriginalAmount - total,
-                match.ReplacementCbsTransactionId, match.Revision, "CONFIRMED"),
+                match.ReplacementCbsTransactionId ?? (type == RhshfCallbackEventType.RepaymentConfirmed ? envelope.Repayment?.CbsTransactionId : null),
+                match.Revision, "CONFIRMED"),
         };
     }
 }
