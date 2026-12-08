@@ -338,7 +338,8 @@ public class LoanServicingSync : ILoanServicingSync
             matched.Add(held);
             if (f.SubjectKey is not null) unclaimed.Remove(held);
         }
-        return added + open.Count(x => matched.Contains(x) || !ServicingReconciliationRules.ClearsItself(x.ExceptionType));
+        return added + open.Count(x => (matched.Contains(x) || !ServicingReconciliationRules.ClearsItself(x.ExceptionType))
+                                       && !ServicingReconciliationRules.IsHistoricalReminder(x.ExceptionType));
     }
 
     private static string Cut(string value, int max) => value.Length > max ? value[..max] : value;
@@ -382,7 +383,8 @@ public class LoanServicingSync : ILoanServicingSync
             cleared++;
         }
 
-        return (opened, cleared, open.Count(x => x.Status == ServicingExceptionStatus.Open));
+        // A reminder about a certified historical opening (CRMS-LR-015) stays in the register but is not a difference with core banking.
+        return (opened, cleared, open.Count(x => x.Status == ServicingExceptionStatus.Open && !ServicingReconciliationRules.IsHistoricalReminder(x.ExceptionType)));
     }
 
     private async Task RaisePortalEventsAsync(

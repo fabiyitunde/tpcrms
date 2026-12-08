@@ -83,7 +83,7 @@ public static class HistoricalReconstruction
                 atts.Add(Att(HistoricalAttributionStatus.AfterCutover, "After the cutover: a new event, not part of the opening balance."));
                 if (tx.ManuallyReversed) continue;
                 if (tx.TypeId == FineractLoanTransaction.Disbursement) disbursedAfter += tx.Amount;
-                else if (isPayment)
+                else if (isPayment || tx.TypeId == GoodwillCredit)
                 {
                     principalAfter += tx.PrincipalPortion;
                     interestAfter += tx.InterestPortion;
@@ -128,6 +128,14 @@ public static class HistoricalReconstruction
                 case HistoricalSourceType.CoreBankingAccrual:
                     anyAccrual = true;
                     accrued += tx.InterestPortion > 0 ? tx.InterestPortion : tx.Amount;
+                    break;
+                case HistoricalSourceType.CoreBankingAdjustment when tx.TypeId == GoodwillCredit:
+                    // An approved goodwill credit (CRMS-LR-013 FT-008) settles the loan like a payment but is an authorised
+                    // adjustment, not the borrower's money: its principal is an adjustment, its interest and fees are paid.
+                    adjustments -= tx.PrincipalPortion;
+                    interestPaid += tx.InterestPortion;
+                    chargesPaid += tx.FeeChargesPortion + tx.PenaltyChargesPortion;
+                    overpaid += tx.OverpaymentPortion;
                     break;
                 case HistoricalSourceType.CoreBankingAdjustment:
                     adjustments -= tx.PrincipalPortion;
@@ -385,7 +393,7 @@ public static class HistoricalReconstruction
         FineractLoanTransaction.Disbursement => (HistoricalSourceType.CoreBankingDisbursement, HistoricalFinancialComponent.DrawnPrincipal),
         _ when FineractLoanTransaction.IsPaymentType(typeId) => (HistoricalSourceType.CoreBankingRepayment, HistoricalFinancialComponent.PrincipalRepayment),
         FineractLoanTransaction.Accrual or FineractLoanTransaction.IncomePosting => (HistoricalSourceType.CoreBankingAccrual, HistoricalFinancialComponent.AccruedInterest),
-        FineractLoanTransaction.WaiveInterest or FineractLoanTransaction.WaiveCharges or FineractLoanTransaction.WriteOff =>
+        FineractLoanTransaction.WaiveInterest or FineractLoanTransaction.WaiveCharges or FineractLoanTransaction.WriteOff or GoodwillCredit =>
             (HistoricalSourceType.CoreBankingAdjustment, HistoricalFinancialComponent.AuthorisedAdjustment),
         FineractLoanTransaction.CreditBalanceRefund or FineractLoanTransaction.Refund or FineractLoanTransaction.RefundForActiveLoan =>
             (HistoricalSourceType.CoreBankingRefund, HistoricalFinancialComponent.UnappliedCash),
@@ -400,6 +408,9 @@ public static class HistoricalReconstruction
         HistoricalEvidenceRecordTypes.Disbursement => HistoricalFinancialComponent.DrawnPrincipal,
         _ => HistoricalFinancialComponent.ProgrammeHistory,
     };
+
+    /// <summary>Core banking's goodwill credit (LoanTransactionType 23).</summary>
+    public const int GoodwillCredit = 23;
 
     private static FineractLoanTransaction? Find(string? reference, Dictionary<string, FineractLoanTransaction> map) =>
         string.IsNullOrWhiteSpace(reference) ? null : map.GetValueOrDefault(reference.Trim());
