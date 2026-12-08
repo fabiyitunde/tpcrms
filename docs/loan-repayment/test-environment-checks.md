@@ -1724,9 +1724,9 @@ off, so with nothing turned on the pages should behave exactly as before.
    it (BOA decision H1).
 4. **Admin > Approval Matrix**: the version in force (or the seeded default) routes Reversal, Adjustment and Historical
    opening certification through all four stages, and Correction cancellation to FC maker then FC checker.
-5. **Admin > Users**, edit a test user. Known gap found on 2026-12-08: the role list does not yet offer
-   **ProgrammeManager** or **RecoveryOfficer**, although the start-up seeder creates both roles (SQL below). Record whether
-   the list offers them; until it does, those two roles cannot be given from the screen (LR-017 P-ROLES).
+5. **Admin > Users**, edit a test user. The role list offers **Programme Manager (portfolio)** and **Recovery Officer
+   (portfolio)** (the gap found on 2026-12-08 is fixed: the list now comes from `AdminAssignableRoles`). Give a test user
+   Programme Manager, save, open the user again and see it ticked; then take it off again (LR-017 P-ROLES).
 6. The menu shows **Reversals and cancellations** and **Exception register** to posting
    roles, and the **Portfolio** section to its roles; with `FacLoanStatementsEnabled` off, the Repayments tab of an RH-SHF
    loan shows no FAC dashboard card.

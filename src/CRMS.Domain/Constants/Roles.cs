@@ -225,3 +225,48 @@ public static class VendorRoles
     public static bool Contains(string role) => All.Contains(role, StringComparer.Ordinal);
     public static bool AnyIn(IEnumerable<string> roles) => roles.Any(Contains);
 }
+
+/// <summary>
+/// The roles Admin > Users offers, with the label it shows. Every role in <see cref="Roles.AllRoles"/> is here except those
+/// deliberately left off: <see cref="Roles.BranchApprover"/> and <see cref="Roles.HOReviewer"/> (the old corporate flow,
+/// seeded but no longer given), <see cref="Roles.Customer"/> (not a staff role) and the vendor roles (<see cref="VendorRoles"/>,
+/// granted only from Billing > Access). A role added to the catalogue must be added here too, or no one can be given it.
+/// </summary>
+public static class AdminAssignableRoles
+{
+    public static readonly string[] LeftOff = [Roles.BranchApprover, Roles.HOReviewer, Roles.Customer, .. VendorRoles.All];
+
+    public static readonly (string Value, string Label)[] All =
+    [
+        (Roles.SystemAdmin,             "System Admin"),
+        (Roles.LoanOfficer,             "Loan Officer"),
+        (Roles.CreditOfficer,           "Credit Officer"),
+        (Roles.LegalOfficer,            "Legal Officer"),
+        (Roles.HeadOfLegal,             "Head of Legal"),
+        (Roles.RiskManager,             "Risk Manager"),
+        (Roles.BranchRiskOfficer,       "Branch Risk Officer"),
+        (Roles.ZonalRiskOfficer,        "Zonal Risk Officer"),
+        (Roles.RegionalRiskOfficer,     "Regional Risk Officer"),
+        (Roles.HORiskOfficer,           "HO Risk Officer"),
+        (Roles.FinalApprover,           "Final Approver"),
+        (Roles.GMFinance,               "GM Finance"),
+        (Roles.InternalControlMaker,    "IC Maker (money approvals)"),
+        (Roles.InternalControlChecker,  "IC Checker (money approvals)"),
+        (Roles.FinancialControlMaker,   "FC Maker (money approvals)"),
+        (Roles.FinancialControlChecker, "FC Checker (money approvals)"),
+        (Roles.DisbursementOfficer,     "Disbursement Officer"),
+        (Roles.DeploymentOfficer,       "Deployment Officer"),
+        (Roles.ProgrammeManager,        "Programme Manager (portfolio)"),
+        (Roles.RecoveryOfficer,         "Recovery Officer (portfolio)"),
+        (Roles.CommitteeMember,         "Committee Member"),
+        (Roles.BranchCommitteeMember,   "Branch Committee Member"),
+        (Roles.ZonalCommitteeMember,    "Zonal Committee Member"),
+        (Roles.RegionalCommitteeMember, "Regional Committee Member"),
+        (Roles.HOCommitteeMember,       "HO Committee Member"),
+        (Roles.BranchManager,           "Branch Manager"),
+        (Roles.ZonalManager,            "Zonal Manager"),
+        (Roles.RegionalManager,         "Regional Manager"),
+        (Roles.MdCeo,                   "MD / CEO"),
+        (Roles.Auditor,                 "Auditor"),
+    ];
+}

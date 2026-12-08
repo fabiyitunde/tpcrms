@@ -327,37 +327,8 @@
     // them, and the server refuses them if sent. See Billing > Access.
     private static bool IsVendorAccount(UserModel user) => user.Roles.Any(CRMS.Domain.Constants.VendorRoles.Contains);
 
-    private static readonly (string Value, string Label)[] AvailableRoles =
-    [
-        ("SystemAdmin",             "System Admin"),
-        ("LoanOfficer",             "Loan Officer"),
-        ("CreditOfficer",           "Credit Officer"),
-        ("LegalOfficer",            "Legal Officer"),
-        ("HeadOfLegal",             "Head of Legal"),
-        ("RiskManager",             "Risk Manager"),
-        ("BranchRiskOfficer",       "Branch Risk Officer"),
-        ("ZonalRiskOfficer",        "Zonal Risk Officer"),
-        ("RegionalRiskOfficer",     "Regional Risk Officer"),
-        ("HORiskOfficer",           "HO Risk Officer"),
-        ("FinalApprover",           "Final Approver"),
-        ("GMFinance",               "GM Finance"),
-        ("InternalControlMaker",    "IC Maker (money approvals)"),
-        ("InternalControlChecker",  "IC Checker (money approvals)"),
-        ("FinancialControlMaker",   "FC Maker (money approvals)"),
-        ("FinancialControlChecker", "FC Checker (money approvals)"),
-        ("DisbursementOfficer",     "Disbursement Officer"),
-        ("DeploymentOfficer",       "Deployment Officer"),
-        ("CommitteeMember",         "Committee Member"),
-        ("BranchCommitteeMember",   "Branch Committee Member"),
-        ("ZonalCommitteeMember",    "Zonal Committee Member"),
-        ("RegionalCommitteeMember", "Regional Committee Member"),
-        ("HOCommitteeMember",       "HO Committee Member"),
-        ("BranchManager",           "Branch Manager"),
-        ("ZonalManager",            "Zonal Manager"),
-        ("RegionalManager",         "Regional Manager"),
-        ("MdCeo",                   "MD / CEO"),
-        ("Auditor",                 "Auditor"),
-    ];
+    // The roles the screen offers, kept beside the role catalogue so a new role cannot be left off unnoticed.
+    private static readonly (string Value, string Label)[] AvailableRoles = CRMS.Domain.Constants.AdminAssignableRoles.All;
 
     protected override async Task OnInitializedAsync()
     {
