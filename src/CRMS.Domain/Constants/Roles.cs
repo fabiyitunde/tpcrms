@@ -45,6 +45,11 @@ public static class Roles
     public const string FinancialControlMaker   = "FinancialControlMaker";   // Checks amount, loan, reconciliation and readiness
     public const string FinancialControlChecker = "FinancialControlChecker"; // Confirms limits and gives final financial approval
 
+    // ── Portfolio reporting (CRMS-LR-017) ────────────────────────────────
+    // Programme-scoped: each sees only the programmes an administrator granted them on Portfolio > Access.
+    public const string ProgrammeManager = "ProgrammeManager";               // Reads and exports the portfolio of the programmes granted
+    public const string RecoveryOfficer  = "RecoveryOfficer";                // Works the recovery cases assigned to them; no exports
+
     // ── Vendor roles ─────────────────────────────────────────────────────
     // Held by the platform vendor, not the bank. Never offered in Admin > Users and refused by the
     // user handlers if sent anyway; only a current holder can grant it, from Billing > Access.
@@ -84,6 +89,8 @@ public static class Roles
         InternalControlChecker,
         FinancialControlMaker,
         FinancialControlChecker,
+        ProgrammeManager,
+        RecoveryOfficer,
         BillingManager,
     ];
 
@@ -121,6 +128,8 @@ public static class Roles
         { InternalControlChecker,  "Money approvals: approves, rejects or returns the Internal Control stage" },
         { FinancialControlMaker,   "Money approvals: checks amount, loan, reconciliation and readiness (Financial Control maker)" },
         { FinancialControlChecker, "Money approvals: gives final financial approval (Financial Control checker)" },
+        { ProgrammeManager,    "Portfolio: reads and exports the portfolio of the programmes granted to them" },
+        { RecoveryOfficer,     "Portfolio: works the recovery cases assigned to them, within the programmes granted" },
         { BillingManager,      "Vendor: sets billing prices and reads what is due from the bank" },
     };
 
@@ -163,6 +172,8 @@ public static class Roles
         { InternalControlChecker,  VisibilityScope.Global },
         { FinancialControlMaker,   VisibilityScope.Global },
         { FinancialControlChecker, VisibilityScope.Global },
+        { ProgrammeManager,     VisibilityScope.Branch }, // the portfolio is scoped by programme grant, not by this
+        { RecoveryOfficer,      VisibilityScope.Branch },
         { BillingManager,       VisibilityScope.Global },
     };
 

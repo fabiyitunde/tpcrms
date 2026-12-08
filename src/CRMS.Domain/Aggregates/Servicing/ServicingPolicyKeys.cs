@@ -42,6 +42,13 @@ public static class ServicingPolicyKeys
     // Cash repayment (CRMS-LR-010).
     public const string CollectionExcessTreatment = nameof(CollectionExcessTreatment);
 
+    // Portfolio reporting (CRMS-LR-017). ArrearsBuckets and ParThresholds above are its bands and thresholds.
+    public const string PortfolioGraceDays = nameof(PortfolioGraceDays);
+    public const string PortfolioDueDateRule = nameof(PortfolioDueDateRule);
+    public const string PortfolioGeographyBasis = nameof(PortfolioGeographyBasis);
+    public const string PortfolioParEligibility = nameof(PortfolioParEligibility);
+    public const string PortfolioSnapshotHour = nameof(PortfolioSnapshotHour);
+
     /// <param name="ValueType">The .NET type the JSON value reads as.</param>
     /// <param name="DefaultJson">The agreed default, as JSON.</param>
     /// <param name="AllowedValues">For a text setting, the values it may take; null when any non-blank text is allowed.</param>
@@ -143,6 +150,24 @@ public static class ServicingPolicyKeys
         new(CollectionExcessTreatment, "Excess on the collection-account route",
             "What happens to the part of a collection-account receipt above what the loan owes (BOA decision Dec 4): held in suspense until BOA decides its treatment; it is never applied as a negative balance, a fee or interest.",
             typeof(string), "\"HoldInSuspense\"", ["HoldInSuspense"]),
+        new(PortfolioGraceDays, "Portfolio arrears grace (days)",
+            "Days after an instalment's due date during which it is due but not yet overdue, for days past due, arrears and PAR (CRMS-LR-017 P-DPD). " +
+            "Calendar days. Zero until BOA approves a grace period.",
+            typeof(int), "0"),
+        new(PortfolioDueDateRule, "Portfolio due-date rule",
+            "Whether a due date falling on a Saturday or Sunday is treated as due the next Monday when days past due are counted (CRMS-LR-017 P-DPD). " +
+            "Calendar days until BOA says otherwise.",
+            typeof(string), "\"Calendar\"", ["Calendar", "NextBusinessDay"]),
+        new(PortfolioGeographyBasis, "Portfolio geography",
+            "Which state a facility is reported under: the FAC's registered state (decision P2), or the state the Farmers Portal last sent for it.",
+            typeof(string), "\"FacRegisteredState\"", ["FacRegisteredState", "PortalFeedState"]),
+        new(PortfolioParEligibility, "PAR denominator",
+            "Which facilities make up the portfolio PAR is measured against: drawn facilities with principal outstanding and figures from core banking. " +
+            "Historical loans not yet certified and loans core banking could not be read are never in it.",
+            typeof(string), "\"DrawnWithOutstandingPrincipal\"", ["DrawnWithOutstandingPrincipal"]),
+        new(PortfolioSnapshotHour, "Portfolio snapshot hour (Lagos time)",
+            "The hour of the day, Lagos time, after which the day's portfolio snapshot is taken, once the nightly reconciliation has run.",
+            typeof(int), "6"),
     ];
 
     /// <summary>The limit setting for each approval stage.</summary>

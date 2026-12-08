@@ -89,6 +89,7 @@ public class ServicingPolicyVersionTests
             "ReceiptVerificationFreshnessHours", "CommodityPriceMaxAgeDays", "CommodityValuationTolerance",
             "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",
             "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker", "CollectionExcessTreatment",
+            "PortfolioGraceDays", "PortfolioDueDateRule", "PortfolioGeographyBasis", "PortfolioParEligibility", "PortfolioSnapshotHour",
         ];
         Assert.Equal(expected, ServicingPolicyKeys.All.Select(d => d.Key));
     }
