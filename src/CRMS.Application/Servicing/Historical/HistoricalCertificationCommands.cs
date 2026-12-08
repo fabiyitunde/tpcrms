@@ -213,7 +213,7 @@ public class SubmitOpeningBalanceCertificationHandler : IRequestHandler<SubmitOp
         var facility = o.FacilityId is { } fid ? await _facilities.GetByIdAsync(fid, ct) : await _facilities.GetBySourceAsync(o.Track, sourceId, o.Cycle, ct);
         if (facility is { CbsLoanId: { } held } && held != o.CbsLoanId)
             return Fail($"Facility {facility.FacilityReference} holds core banking loan {held}, not {o.CbsLoanId}. A facility holds one loan.");
-        if (facility is { IsLive: true, OpeningBalanceStatus: null })
+        if (facility is { IsLive: true, BookedThroughCrms: true })
             return Fail($"Facility {facility.FacilityReference} was booked through the CRMS. It is not historical.");
         if (facility is null)
         {

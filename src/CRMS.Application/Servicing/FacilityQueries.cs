@@ -56,7 +56,7 @@ public record CreditFacilityDto(
             a.CbsLoanAccountNumber, a.Resumed, a.ErrorText, a.ExposureMatchStatus, a.ExposureOtherBorrowerFacilities,
             a.ExposureOtherRelationships, a.ExposureActiveDirectOutstanding, a.ExposureActiveContingent,
             a.ExposureError)).ToList(),
-        f.OpeningBalanceStatus, f.OpeningBalanceCertifiedAt, f.OpeningBalanceCutoverDate);
+        f.OpeningStanding, f.OpeningBalanceCertifiedAt, f.OpeningBalanceCutoverDate);
 }
 
 public record FacilityBookingAttemptDto(

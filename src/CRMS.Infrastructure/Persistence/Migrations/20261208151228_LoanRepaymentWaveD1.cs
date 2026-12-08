@@ -1843,6 +1843,15 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 table: "FinancialPostingInstructions",
                 type: "bigint",
                 nullable: true);
+
+            // Back-fill (additive: only rows with no value). A facility linked to an existing core banking loan through the Wave B
+            // FR-016 link before Wave D recorded no opening-balance status, so it read as booked through the CRMS: historical
+            // onboarding refused it and its reference difference held money. Nobody certified its opening: it is under
+            // certification, as a link made today is. A status already set (by onboarding or an administrator) is never touched.
+            migrationBuilder.Sql(
+                "UPDATE `CreditFacilities` SET `OpeningBalanceStatus` = 'UnderCertification' " +
+                "WHERE `OpeningBalanceStatus` IS NULL AND EXISTS (SELECT 1 FROM `FacilityBookingAttempts` a " +
+                "WHERE a.`CreditFacilityId` = `CreditFacilities`.`Id` AND a.`Outcome` = 'Linked');");
         }
 
         /// <inheritdoc />

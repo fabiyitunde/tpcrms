@@ -29,7 +29,11 @@ public class HistoricalOpeningCertificationReader : IOpeningBalanceCertification
             .Where(x => x.Id == facilityId)
             .Select(x => new { x.OpeningBalanceStatus, x.OpeningBalanceCertificationId, x.OpeningBalanceCertifiedAt, x.OpeningBalanceCutoverDate })
             .FirstOrDefaultAsync(ct);
-        if (f?.OpeningBalanceStatus is null)
+        if (f is null)
+            return null;
+        // A Wave B link recorded no status: it reads as under certification, as the portfolio view below and the facility itself
+        // (CreditFacility.OpeningStanding) read it. Only a facility the CRMS booked has no opening to certify.
+        if (f.OpeningBalanceStatus is null && !await LinkedAsync(facilityId, ct))
             return null;
 
         var cert = f.OpeningBalanceCertificationId is { } certId
@@ -72,6 +76,9 @@ public class HistoricalOpeningCertificationReader : IOpeningBalanceCertification
             _ => linked.Contains(id) ? PortfolioOpeningStatus.Uncertified : PortfolioOpeningStatus.NotHistorical,
         });
     }
+
+    private Task<bool> LinkedAsync(Guid facilityId, CancellationToken ct) =>
+        _db.FacilityBookingAttempts.AsNoTracking().AnyAsync(a => a.CreditFacilityId == facilityId && a.Outcome == FacilityBookingOutcome.Linked, ct);
 
     private async Task<DateOnly?> LatestCutoverAsync(Guid facilityId, CancellationToken ct) =>
         await _db.OpeningBalanceCertifications.AsNoTracking()

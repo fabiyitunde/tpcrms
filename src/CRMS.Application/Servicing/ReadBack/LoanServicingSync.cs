@@ -158,7 +158,7 @@ public class LoanServicingSync : ILoanServicingSync
         //    A historical loan whose opening balance is still under certification (CRMS-LR-015) tells the portal nothing:
         //    nothing about it is final until IC and FC have certified it.
         if (facility.Track == FacilityTrack.Rhshf && !bookingHeld
-            && facility.OpeningBalanceStatus != FacilityOpeningBalanceStatus.UnderCertification
+            && facility.OpeningStanding != FacilityOpeningBalanceStatus.UnderCertification
             && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             await RaisePortalEventsAsync(facility, events, newFailures, added, current, status, loan.Loan.StatusCode, loan.Loan.Status,
                 settled, now, context, ct);

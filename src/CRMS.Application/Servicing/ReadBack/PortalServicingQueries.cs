@@ -67,7 +67,7 @@ public record PortalFacilityDto(
 /// </summary>
 public record PortalOpeningStatusDto(string Status, bool Final, DateOnly? CertifiedOn, DateOnly? CutoverDate)
 {
-    public static PortalOpeningStatusDto? Of(CreditFacility f) => f.OpeningBalanceStatus switch
+    public static PortalOpeningStatusDto? Of(CreditFacility f) => f.OpeningStanding switch
     {
         FacilityOpeningBalanceStatus.UnderCertification => new("UNDER_CERTIFICATION", false, null, null),
         FacilityOpeningBalanceStatus.Certified => new("CERTIFIED", true,

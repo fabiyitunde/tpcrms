@@ -132,7 +132,7 @@ public static class ServicingReconciliationRules
 
         // A loan core banking held before the CRMS (linked, CRMS-LR-003 FR-016 / LR-015) keeps the externalId it was booked
         // under there; only a loan the CRMS booked carries the facility's reference.
-        if (facility.OpeningBalanceStatus is null && !string.IsNullOrWhiteSpace(read.ExternalId)
+        if (facility.BookedThroughCrms && !string.IsNullOrWhiteSpace(read.ExternalId)
             && !string.Equals(read.ExternalId.Trim(), facility.FacilityReference, StringComparison.OrdinalIgnoreCase))
             findings.Add(new(ServicingExceptionType.LoanReferenceMismatch, ServicingExceptionSeverity.High,
                 facility.FacilityReference, read.ExternalId,

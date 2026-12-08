@@ -79,7 +79,7 @@ public class DiscoverHistoricalFacilitiesHandler : IRequestHandler<DiscoverHisto
             var holder = await _facilities.GetByCbsLoanIdAsync(l.Id, ct);
             var sameCase = holder is not null && holder.Track == c.Track && holder.SourceId == c.SourceId && holder.Cycle == o.Cycle;
             // A loan the CRMS booked is not historical; one another case holds is not this case's.
-            if (holder is not null && (!sameCase || holder.OpeningBalanceStatus is null))
+            if (holder is not null && (!sameCase || holder.BookedThroughCrms))
                 continue;
             candidates.Add((l, holder));
         }
@@ -187,7 +187,7 @@ public class DiscoverHistoricalLoanHandler : IRequestHandler<DiscoverHistoricalL
             return Fail("Only a Disbursement Officer, Deployment Officer, or an IC or FC maker can onboard a historical facility.");
         if (await _repo.GetByCbsLoanIdAsync(c.CbsLoanId, ct) is { } existing)
             return ApplicationResult<HistoricalOnboardingSummaryDto>.Success(HistoricalOnboardingSummaryDto.From(existing));
-        if (await _facilities.GetByCbsLoanIdAsync(c.CbsLoanId, ct) is { OpeningBalanceStatus: null } booked)
+        if (await _facilities.GetByCbsLoanIdAsync(c.CbsLoanId, ct) is { BookedThroughCrms: true } booked)
             return Fail($"Core banking loan {c.CbsLoanId} is facility {booked.FacilityReference}, booked through the CRMS. It is not historical.");
 
         var read = await _cbs.GetLoanWithTransactionsAsync(c.CbsLoanId, ct);

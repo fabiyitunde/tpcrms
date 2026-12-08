@@ -135,6 +135,20 @@ public class CreditFacility : AggregateRoot
     private readonly List<FacilityBookingAttempt> _attempts = [];
     public IReadOnlyList<FacilityBookingAttempt> Attempts => _attempts.AsReadOnly();
 
+    /// <summary>Linked to a loan core banking held before the CRMS (CRMS-LR-003 FR-016), rather than booked by the CRMS.</summary>
+    public bool LinkedToExistingLoan => _attempts.Any(a => a.Outcome == FacilityBookingOutcome.Linked);
+
+    /// <summary>
+    /// The opening-balance standing every reader goes by: what historical onboarding recorded, or, for a facility linked to an
+    /// existing core banking loan before LR-015 recorded anything (a Wave B link), under certification. Nobody certified that
+    /// loan's opening, so it is never treated as final. Null only for a facility the CRMS booked itself.
+    /// </summary>
+    public FacilityOpeningBalanceStatus? OpeningStanding =>
+        OpeningBalanceStatus ?? (LinkedToExistingLoan ? FacilityOpeningBalanceStatus.UnderCertification : null);
+
+    /// <summary>Booked through the CRMS itself: not historical, so never onboarded or certified as such.</summary>
+    public bool BookedThroughCrms => OpeningStanding is null;
+
     private readonly List<FacilityDrawdown> _drawdowns = [];
     /// <summary>Drawdowns on the limit after booking (BD-04), each one core banking disbursement. Never deleted.</summary>
     public IReadOnlyList<FacilityDrawdown> Drawdowns => _drawdowns.AsReadOnly();
