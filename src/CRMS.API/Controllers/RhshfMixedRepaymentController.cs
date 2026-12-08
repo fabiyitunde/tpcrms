@@ -68,18 +68,15 @@ public class RhshfMixedRepaymentController : ControllerBase
         });
     }
 
-    /// <summary>Reserve a grain offset on the loan before fixing its quantity.</summary>
+    /// <summary>Look up a grain offset's reservation; new grain offsets go to the grain allocation intake.</summary>
     /// <remarks>
-    /// The CRMS's per-loan reservation (CRMS-LR-011 M1). Send it at allocation approval, keyed on your `allocationId`, with
-    /// the amount the offset is worth and `verificationReference` naming the verified grain facts it rests on. The CRMS
-    /// reads what core banking says the loan owes now, takes off what other repayments already reserved, and reserves all,
-    /// part or none of the amount: `decision` is RESERVED, PARTIAL, HELD or DUPLICATE. On PARTIAL, cut the offset's
-    /// quantity to fit `reserved` (rounded down) and hold the rest; `excess` is the value above what the loan can take and is
-    /// never posted. HELD reserves nothing (core banking unreadable, an open difference on the loan, the nightly debit
-    /// window on or after a due date, nothing left owing, another currency, or no verification). The same `allocationId`
-    /// again reserves nothing new and returns the first answer as DUPLICATE; another amount for it is refused. Nothing is
-    /// paid by a reservation: only REPAYMENT_CONFIRMED is a repayment. `not_enabled` while the bank has not switched mixed
-    /// repayment on.
+    /// Grain has one route into the CRMS: `POST v1/grain-allocations` (CRMS-LR-007), which registers the allocation's
+    /// tonnes against its batch (so tonnes sold for cash or claimed by another allocation never also offset a loan) and
+    /// reserves room on the loan through the same per-loan reservation. This endpoint reserves nothing new. For an
+    /// `allocationId` that already holds a reservation on this loan it answers with it as DUPLICATE (`reserved`, `excess`,
+    /// `sequence`); another amount for it is REFUSED. Any other `allocationId` is REFUSED, and `message` says to send the
+    /// allocation to the grain allocation intake. Nothing is paid by a reservation: only REPAYMENT_CONFIRMED is a
+    /// repayment. `not_enabled` while the bank has not switched mixed repayment on.
     /// </remarks>
     [HttpPost("reservations")]
     [ProducesResponseType(typeof(ReservationOutcomeDto), StatusCodes.Status200OK)]

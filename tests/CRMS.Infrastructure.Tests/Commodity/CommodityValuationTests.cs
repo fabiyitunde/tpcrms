@@ -16,6 +16,11 @@ namespace CRMS.Infrastructure.Tests.Commodity;
 /// </summary>
 public class CommodityValuationTests
 {
+    /// <summary>A grain offset reserved as the LR-007 intake reserves it, under GrainRepaymentPostingEnabled.</summary>
+    private static ReservationRequest GrainOffset(string allocationId, decimal amount, EwrHarness h) =>
+        new(ReservationChannel.Grain, allocationId, h.M.FacilityId, h.M.FacilityReference, EwrHarness.Fac, amount, "NGN", null, "e-WR evidence",
+            AllowPartial: true, EnablingSwitch: FinancialSwitchNames.GrainRepaymentPostingEnabled);
+
     private static CommodityValuationItemInput Adj(decimal a, string code = "MOIST") => new(CommodityValuationItemKind.Adjustment, code, "Moisture above 13%", a);
     private static CommodityValuationItemInput Ded(decimal a, string code = "STORE") => new(CommodityValuationItemKind.Deduction, code, "Storage charge", a);
 
@@ -210,13 +215,17 @@ public class CommodityValuationTests
         var v = await h.ApprovedValuationAsync(r.Id, a);
         Assert.True(v.NetValue > owed); // valuing more than the debt is not itself refused: a valuation never reduces a loan
 
-        ReservationOutcomeDto o;
+        // As the grain allocation intake (LR-007) does: the e-WR evidence first, then the one per-loan reservation.
+        ReservationOutcome o;
         await using (var db = h.Ctx())
-            o = (await h.PortalGrain(db).Handle(new ReservePortalGrainCommand(h.M.FacilityReference,
-                new PortalGrainReservationRequest(EwrHarness.Fac, "PORTAL-V-021", v.NetValue, "NGN", "portal facts")))).Data!;
-        Assert.Equal("PARTIAL", o.Decision);
-        Assert.Equal(owed, o.Reserved);
-        Assert.Equal(v.NetValue - owed, o.Excess);
+        {
+            Assert.Equal(CommodityOffsetEvidence.EvidenceOutcome.Confirmed,
+                (await h.Evidence(db).CheckOffsetAsync(a, h.M.FacilityId, "RHSHF", v.NetValue)).Outcome);
+            o = await h.M.Reservations(db).ReserveAsync(GrainOffset("PORTAL-V-021", v.NetValue, h));
+        }
+        Assert.Equal(ReservationDecision.Partial, o.Decision);
+        Assert.Equal(owed, o.ReservedAmount);
+        Assert.Equal(v.NetValue - owed, o.ExcessAmount);
         var x = Assert.Single(await h.M.CasesAsync());
         Assert.Equal(ExcessCaseStatus.Held, x.Status);
         // Nothing was posted and the loan still owes the same: only a confirmed posting reduces it.
@@ -366,51 +375,47 @@ public class CommodityValuationTests
     // ── The evidence a grain offset rests on (LR-007 intake, LR-009 posting) ───────────────────────
 
     [Fact]
-    public async Task VAL_009_and_EWR_021_a_portal_offset_for_another_amount_than_its_approved_valuation_is_held_as_a_discrepancy()
+    public async Task VAL_009_and_EWR_021_an_offset_for_another_amount_than_its_approved_valuation_is_refused_as_a_discrepancy()
     {
         var h = await EwrHarness.StartAsync();
         await h.PriceAsync(CommodityRoute.LoanOffset, 40_000m);
         var r = await h.VerifiedAsync("V-DISC");
-        var v = await h.ApprovedValuationAsync(r.Id, h.Allocation("V-DISC", CommodityRoute.LoanOffset, 10m, portalId: "PORTAL-DISC"));
-        ReservationOutcomeDto o;
+        var a = h.Allocation("V-DISC", CommodityRoute.LoanOffset, 10m, portalId: "PORTAL-DISC");
+        var v = await h.ApprovedValuationAsync(r.Id, a);
+        CommodityOffsetEvidence.EvidenceAnswer e;
         await using (var db = h.Ctx())
-            o = (await h.PortalGrain(db).Handle(new ReservePortalGrainCommand(h.M.FacilityReference,
-                new PortalGrainReservationRequest(EwrHarness.Fac, "PORTAL-DISC", v.NetValue + 1m, "NGN", "portal facts")))).Data!;
-        Assert.Equal("HELD", o.Decision);
-        Assert.Equal(0m, o.Reserved);
+            e = await h.Evidence(db).CheckOffsetAsync(a, h.M.FacilityId, "RHSHF", v.NetValue + 1m);
+        Assert.Equal(CommodityOffsetEvidence.EvidenceOutcome.Refused, e.Outcome);
         Assert.Empty(await h.M.ReservationsAsync());
         Assert.Contains(await h.ReceiptExceptionsAsync(), x => x.ExceptionType == ServicingExceptionType.CommodityValuationDiscrepancy);
     }
 
     [Fact]
-    public async Task WR_009_a_portal_offset_with_no_CRMS_valuation_is_held_and_one_with_an_approved_valuation_is_reserved()
+    public async Task WR_009_an_offset_with_no_CRMS_valuation_is_refused_and_one_with_an_approved_valuation_carries_its_evidence()
     {
         var h = await EwrHarness.StartAsync();
         await h.PriceAsync(CommodityRoute.LoanOffset, 40_000m);
         var r = await h.VerifiedAsync("V-HOOK");
-        ReservationOutcomeDto none, ok;
+        var a = h.Allocation("V-HOOK", CommodityRoute.LoanOffset, 10m, portalId: "PORTAL-HOOK");
+        CommodityOffsetEvidence.EvidenceAnswer none, ok;
         await using (var db = h.Ctx())
-            none = (await h.PortalGrain(db).Handle(new ReservePortalGrainCommand(h.M.FacilityReference,
-                new PortalGrainReservationRequest(EwrHarness.Fac, "PORTAL-HOOK", 400_000m, "NGN", "portal facts")))).Data!;
-        Assert.Equal("HELD", none.Decision);
+            none = await h.Evidence(db).CheckOffsetAsync(a, h.M.FacilityId, "RHSHF", 400_000m);
+        Assert.Equal(CommodityOffsetEvidence.EvidenceOutcome.Refused, none.Outcome);
         Assert.Contains("no CRMS valuation", none.Message);
 
-        var v = await h.ApprovedValuationAsync(r.Id, h.Allocation("V-HOOK", CommodityRoute.LoanOffset, 10m, portalId: "PORTAL-HOOK"));
+        var v = await h.ApprovedValuationAsync(r.Id, a);
         await using (var db = h.Ctx())
-            ok = (await h.PortalGrain(db).Handle(new ReservePortalGrainCommand(h.M.FacilityReference,
-                new PortalGrainReservationRequest(EwrHarness.Fac, "PORTAL-HOOK", v.NetValue, "NGN", "portal facts")))).Data!;
-        Assert.Equal("RESERVED", ok.Decision);
-        var reservation = Assert.Single(await h.M.ReservationsAsync());
-        Assert.StartsWith("EWR AFEX:V-HOOK verification ", reservation.VerificationReference);
-        Assert.Contains(v.Id.ToString(), reservation.VerificationReference);
+            ok = await h.Evidence(db).CheckOffsetAsync(a, h.M.FacilityId, "RHSHF", v.NetValue);
+        Assert.Equal(CommodityOffsetEvidence.EvidenceOutcome.Confirmed, ok.Outcome);
+        Assert.Equal("AFEX:V-HOOK", ok.Evidence!.ReceiptKey);
+        Assert.Equal(v.Id, ok.Evidence.ValuationId);
 
-        // Valuation off for the programme: the portal reservation works as before.
+        // Valuation off for the programme: the e-WR side asks nothing and the offset works as before.
         var h2 = await EwrHarness.StartAsync();
         h2.Switches.On.Remove(Domain.Aggregates.Servicing.FinancialSwitchNames.CommodityValuationEnabled);
         await using var db2 = h2.Ctx();
-        var before = (await h2.PortalGrain(db2).Handle(new ReservePortalGrainCommand(h2.M.FacilityReference,
-            new PortalGrainReservationRequest(EwrHarness.Fac, "PORTAL-OFF", 100_000m, "NGN", "portal facts")))).Data!;
-        Assert.Equal("RESERVED", before.Decision);
+        Assert.Equal(CommodityOffsetEvidence.EvidenceOutcome.NotRequired,
+            (await h2.Evidence(db2).CheckOffsetAsync(Guid.NewGuid(), h2.M.FacilityId, "RHSHF", 100_000m)).Outcome);
     }
 
     [Fact]

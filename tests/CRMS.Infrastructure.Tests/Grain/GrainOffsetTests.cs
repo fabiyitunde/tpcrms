@@ -177,6 +177,29 @@ public class GrainOffsetTests
     }
 
     [Fact]
+    public async Task EX_003_and_DOD_04_tonnes_sold_for_cash_cannot_offset_a_loan_through_the_mixed_repayment_route_either()
+    {
+        // Mixed repayment and grain repayment posting both on, as in any live grain configuration.
+        var h = await GrainHarness.StartAsync(mixedOn: true);
+        Assert.Equal("ACCEPTED", (await h.AnswerAsync(h.Message("GSA-X-SALE", "ORDINARY_SALE", quantityMt: 30m, settlementStatus: "CONFIRMED"))).Outcome);
+
+        // The portal names the same tonnes as a grain offset through the mixed-repayment route: nothing is reserved.
+        PortalServicingResult<Application.Servicing.Mixed.ReservationOutcomeDto> answer;
+        await using (var db = h.Ctx())
+            answer = await new Application.Servicing.Mixed.ReservePortalGrainHandler(new PortalFacilityResolver(new CreditFacilityRepository(db), h.Switches),
+                    new RepaymentReservationRepository(db))
+                .Handle(new Application.Servicing.Mixed.ReservePortalGrainCommand(h.CaseReference,
+                    new Application.Servicing.Mixed.PortalGrainReservationRequest(GrainHarness.Fac, "GSA-X-OFFSET", 1_000_000m, "NGN", "EWR-1 GMP-B1",
+                        BatchReference: "GMP-B1")));
+        Assert.Equal("REFUSED", answer.Data!.Decision);
+        Assert.Contains("v1/grain-allocations", answer.Data.Message);
+        Assert.Empty(await h.ReservationsAsync());
+        var ledger = await h.LedgerAsync("GMP-B1");
+        Assert.Equal(30m, ledger!.CashMt);
+        Assert.Equal(0m, ledger.OffsetMt);
+    }
+
+    [Fact]
     public async Task GMP_006_and_EX_002_one_warehouse_receipt_backs_one_batch_and_one_batch_one_receipt()
     {
         var h = await GrainHarness.StartAsync();

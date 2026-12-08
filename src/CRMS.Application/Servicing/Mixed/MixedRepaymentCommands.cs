@@ -16,8 +16,13 @@ public sealed record ReservationOutcomeDto(
 }
 
 /// <summary>
-/// The portal asks the CRMS to reserve a grain offset on a loan before it fixes the offset's quantity (CRMS-LR-011 M1).
-/// Keyed on the portal's allocation id: the same id again reserves nothing new and answers with the first reservation.
+/// The portal asked the CRMS to reserve a grain offset on a loan through the mixed-repayment route (CRMS-LR-011 M1). Grain
+/// now has one route into the CRMS: the grain allocation intake, <c>POST v1/grain-allocations</c> (CRMS-LR-007), which
+/// registers the allocation's tonnes in the batch's quantity register (so tonnes sold for cash, refused, unclassified or
+/// already allocated can never also offset a loan), takes the portal's maker/checker, price and acceptance facts and the
+/// e-WR evidence, and reserves through the same per-loan ledger. This request therefore never reserves anything new: an
+/// allocation id that already holds a reservation on this loan is answered with it (DUPLICATE), and any other is refused
+/// with a pointer to the intake.
 /// </summary>
 /// <param name="VerificationReference">The portal's verified grain facts the offset rests on (Stage B): the e-WR, the
 /// batch and its approved valuation, as the portal references them.</param>
@@ -27,26 +32,20 @@ public sealed record PortalGrainReservationRequest(
 
 public sealed record ReservePortalGrainCommand(string Reference, PortalGrainReservationRequest Body) : IRequest<PortalServicingResult<ReservationOutcomeDto>>;
 
-/// <remarks>
-/// When commodity valuation is on for the programme (CRMS-LR-008), a new grain reservation also needs the CRMS's own
-/// approved valuation of that allocation against a freshly verified, unpledged receipt, for the amount asked (within the
-/// agreed tolerance): otherwise nothing is reserved and the answer is HELD with the reason. A repeat of an allocation
-/// already reserved is answered by the reservation as before. Off, nothing changes.
-/// </remarks>
 public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainCommand, PortalServicingResult<ReservationOutcomeDto>>
 {
-    private readonly PortalFacilityResolver _resolver;
-    private readonly RepaymentReservationService _reservations;
-    private readonly IRepaymentReservationRepository? _reservationRepo;
-    private readonly Commodity.CommodityOffsetEvidence? _evidence;
+    public const string UseGrainIntake =
+        "Grain offsets are reserved only through the grain allocation intake (POST v1/grain-allocations), which checks that the batch's " +
+        "tonnes are not sold for cash or claimed by another allocation before any room is taken on the loan. Send the allocation there. " +
+        "Nothing was reserved.";
 
-    public ReservePortalGrainHandler(PortalFacilityResolver resolver, RepaymentReservationService reservations,
-        IRepaymentReservationRepository? reservationRepo = null, Commodity.CommodityOffsetEvidence? evidence = null)
+    private readonly PortalFacilityResolver _resolver;
+    private readonly IRepaymentReservationRepository _reservations;
+
+    public ReservePortalGrainHandler(PortalFacilityResolver resolver, IRepaymentReservationRepository reservations)
     {
         _resolver = resolver;
         _reservations = reservations;
-        _reservationRepo = reservationRepo;
-        _evidence = evidence;
     }
 
     public async Task<PortalServicingResult<ReservationOutcomeDto>> Handle(ReservePortalGrainCommand c, CancellationToken ct = default)
@@ -56,22 +55,20 @@ public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainComma
         if (!await _resolver.SwitchOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
             return PortalServicingResult<ReservationOutcomeDto>.No(PortalServicingRefusal.NotEnabled, PortalFacilityResolver.NotEnabledMessage);
         var key = c.Body.AllocationId?.Trim() ?? "";
-        var verification = c.Body.VerificationReference;
-        if (_evidence is not null && _reservationRepo is not null && key.Length > 0
-            && await _reservationRepo.FindReservationAsync(ReservationChannel.Grain, key, ct) is null)
+
+        // A repeat of an allocation already reserved on this loan is answered by its reservation, as before.
+        if (key.Length > 0 && await _reservations.FindReservationAsync(ReservationChannel.Grain, key, ct) is { } existing && existing.FacilityId == f.Id)
         {
-            var e = await _evidence.CheckPortalOffsetAsync(key, f.Id, SwitchProgrammes.Of(f.Track, f.Programme), c.Body.Amount, ct);
-            if (e.Outcome == Commodity.CommodityOffsetEvidence.EvidenceOutcome.Refused)
-                return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(
-                    ReservationOutcome.No(ReservationDecision.Held, $"{e.Message} Nothing was reserved."), key, c.Body.Amount));
-            if (e.Evidence is { } ev)
-                verification = $"EWR {ev.ReceiptKey} verification {ev.VerificationFingerprint[..12]}; valuation {ev.ValuationId} {ev.ValuationFingerprint[..12]}"
-                               + (string.IsNullOrWhiteSpace(verification) ? "" : $"; portal {verification.Trim()}");
+            if (existing.RequestedAmount != c.Body.Amount)
+                return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(ReservationOutcome.No(ReservationDecision.Refused,
+                    $"Allocation {key} was already reserved for {existing.RequestedAmount:N2}; it is not changed."), key, c.Body.Amount));
+            var excess = await _reservations.FindExcessCaseAsync(RepaymentReservationService.ExcessDedupKey(ReservationChannel.Grain, key), ct);
+            return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(new ReservationOutcome(ReservationDecision.Duplicate,
+                existing, excess, existing.Amount, existing.CutAmount,
+                $"Allocation {key} was already reserved ({existing.Amount:N2}, {existing.Status}). Nothing new was reserved."), key, c.Body.Amount));
         }
-        var o = await _reservations.ReserveAsync(new ReservationRequest(ReservationChannel.Grain, key, f.Id, f.FacilityReference, c.Body.FacId,
-            c.Body.Amount, c.Body.Currency ?? f.Currency, c.Body.BatchReference, verification, AllowPartial: true,
-            c.Body.GroupReference), ct);
-        return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(o, key, c.Body.Amount));
+        return PortalServicingResult<ReservationOutcomeDto>.Ok(ReservationOutcomeDto.From(
+            ReservationOutcome.No(ReservationDecision.Refused, UseGrainIntake), key, c.Body.Amount));
     }
 }
 

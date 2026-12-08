@@ -61,15 +61,6 @@ public class CommodityOffsetEvidence
         return await CheckAsync(await _repo.GetLiveValuationForAllocationAsync(grainAllocationId, ct), facilityId, amount, ct);
     }
 
-    /// <summary>The same check for the allocation as the portal names it (its allocation id), as the portal's grain reservation does.</summary>
-    public async Task<EvidenceAnswer> CheckPortalOffsetAsync(string portalAllocationId, Guid facilityId, string programme, decimal amount,
-        CancellationToken ct = default)
-    {
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.CommodityValuationEnabled, SwitchProgrammes.Canonical(programme), null, ct))
-            return new(EvidenceOutcome.NotRequired, null, null);
-        return await CheckAsync(await _repo.GetLiveValuationByPortalAllocationIdAsync(portalAllocationId.Trim(), ct), facilityId, amount, ct);
-    }
-
     private async Task<EvidenceAnswer> CheckAsync(CommodityValuation? v, Guid facilityId, decimal amount, CancellationToken ct)
     {
         if (v is null)

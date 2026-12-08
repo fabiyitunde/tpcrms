@@ -13,25 +13,32 @@ namespace CRMS.Infrastructure.Tests.Mixed;
 public class MixedRepaymentRequestTests
 {
     private static ReservePortalGrainHandler Portal(MixedHarness h, Persistence.CRMSDbContext db) =>
-        new(new PortalFacilityResolver(new CreditFacilityRepository(db), h.Switches), h.Reservations(db));
+        new(new PortalFacilityResolver(new CreditFacilityRepository(db), h.Switches), new RepaymentReservationRepository(db));
 
     [Fact]
-    public async Task M1_the_portal_reserves_a_grain_offset_once_per_allocation_id_and_learns_what_to_cut()
+    public async Task M1_the_portals_mixed_route_reserves_no_grain_itself_and_answers_a_reservation_already_held_once_per_allocation_id()
     {
         var h = await MixedHarness.StartAsync();
         var l = h.Owed;
         var body = new PortalGrainReservationRequest(MixedHarness.Borrower, "PORTAL-ALLOC-1", l + 200_000m, "NGN", "EWR-77/BATCH-9 verified");
 
-        PortalServicingResult<ReservationOutcomeDto> first, again;
-        await using (var db = h.Ctx()) first = await Portal(h, db).Handle(new ReservePortalGrainCommand(h.FacilityReference, body));
-        await using (var db = h.Ctx()) again = await Portal(h, db).Handle(new ReservePortalGrainCommand(h.FacilityReference, body));
+        // Grain has one route in (the LR-007 grain allocation intake): a new allocation id is refused and pointed there.
+        PortalServicingResult<ReservationOutcomeDto> refused;
+        await using (var db = h.Ctx()) refused = await Portal(h, db).Handle(new ReservePortalGrainCommand(h.FacilityReference, body));
+        Assert.Equal("REFUSED", refused.Data!.Decision);
+        Assert.Contains("v1/grain-allocations", refused.Data.Message);
+        Assert.Empty(await h.ReservationsAsync());
 
-        Assert.Equal("PARTIAL", first.Data!.Decision);
-        Assert.Equal(l, first.Data.Reserved);
-        Assert.Equal(200_000m, first.Data.Excess);
-        Assert.Equal("HELD", first.Data.ExcessStatus);
+        // Once reserved (as the intake reserves it), the same id is answered with that reservation and what was cut.
+        var held = await h.ReserveAsync(ReservationChannel.Grain, "PORTAL-ALLOC-1", l + 200_000m);
+        Assert.Equal(ReservationDecision.Partial, held.Decision);
+        PortalServicingResult<ReservationOutcomeDto> again;
+        await using (var db = h.Ctx()) again = await Portal(h, db).Handle(new ReservePortalGrainCommand(h.FacilityReference, body));
         Assert.Equal("DUPLICATE", again.Data!.Decision);
-        Assert.Equal(first.Data.ReservationId, again.Data.ReservationId);
+        Assert.Equal(held.Reservation!.Id, again.Data.ReservationId);
+        Assert.Equal(l, again.Data.Reserved);
+        Assert.Equal(200_000m, again.Data.Excess);
+        Assert.Equal("HELD", again.Data.ExcessStatus);
         Assert.Single(await h.ReservationsAsync());
     }
 

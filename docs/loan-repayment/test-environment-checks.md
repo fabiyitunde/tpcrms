@@ -922,8 +922,10 @@ banking says the loan owes (L) before you start.
 
 1. On two hosts at the same moment, reserve a cash credit for 70% of L
    (`POST /api/crms/facilities/{id}/mixed-repayment/reservations`, as an IC maker) and a grain offset for 60% of L
-   (`POST /v1/credit-profiles/{reference}/mixed-repayment/reservations`, with the portal key) on the same loan. Then
-   send the same grain `allocationId` from both hosts at once.
+   (a GMP DEBT_OFFSET through `POST /v1/grain-allocations`, with the portal key, as in check GMP) on the same loan.
+   Then send the same grain `allocationId` from both hosts at once. Grain has one route in: the same offset sent to
+   `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations` under a fresh `allocationId` is REFUSED, naming
+   `v1/grain-allocations`, and reserves nothing.
 2. Post both reservations (`POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post`, from completed
    approvals), restarting the intranet container while one is being sent; wait for the posting and coordination
    workers on the other host.
@@ -1036,9 +1038,11 @@ Needs check T's switches on for RH-SHF (with `PostingOrchestratorEnabled` and `A
 account mapping for Mixed repayment (FT-004) with BOA Finance's TEST "GMP offset" payment type (check N flow 4).
 
 **Runnable now.**
-1. With the portal key, `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations` a grain offset for half of L
-   with a fresh `allocationId`. Send the same body again, then the same `allocationId` with a different amount.
-   Expected: one reservation; the repeat answers with the same reservation; the changed amount is refused.
+1. With the portal key, send a GMP DEBT_OFFSET worth half of L through `POST /v1/grain-allocations` (check GMP) with a
+   fresh `allocationId`. Send the same body again. Then send that `allocationId` to
+   `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations`, once with the same amount and once with another.
+   Expected: one reservation; the mixed route answers it as DUPLICATE and refuses the changed amount. A fresh
+   `allocationId` on the mixed route is REFUSED, naming `v1/grain-allocations`.
 2. Send a second `allocationId` for more than what is left of L. Expected: only what fits is reserved, and the answer
    tells the portal how much to cut (excess grain cut and held, M2); an excess case is opened, nothing is posted for it.
 3. FCM: **My approvals**, **Raise a request**, action Grain offset, the loan, the reserved amount, the allocation id as
@@ -1522,9 +1526,10 @@ approved, and never once core banking has the money.
 `WarehouseReceiptPledgesEnabled` on, `PostingOrchestratorEnabled` and `ApprovalEngineEnabled` on. FC maker, FC checker,
 IC maker, IC checker, a disbursement officer and an administrator holding none of these roles. One TEST loan with L left to pay.
 
-1. **Portal cancel before posting.** With the portal key, `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations`
-   a grain offset for a fifth of L under a fresh `allocationId`, then `.../reservations/{allocationId}/cancel`. Send the
-   cancel again. Expected: RELEASED, then ALREADY_RELEASED; the loan's room is back.
+1. **No grain reserved outside the grain intake.** With the portal key, `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations`
+   a grain offset for a fifth of L under a fresh `allocationId`, then `.../reservations/{allocationId}/cancel`.
+   Expected: REFUSED, naming `v1/grain-allocations`, then NOT_FOUND; nothing was reserved. A grain offset's room is
+   given back by cancelling its allocation (step 4).
 2. **Staff release, two people.** Reserve a cash amount for another fifth of L, then pay that much at a teller in core
    banking and press **Refresh from core banking**, so the reservation no longer fits. Disbursement officer:
    `POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/release-request`. The officer tries to approve it

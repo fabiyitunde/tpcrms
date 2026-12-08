@@ -351,6 +351,4 @@ internal sealed class EwrHarness
         return await db.FinancialPostingInstructions.CountAsync();
     }
 
-    public ReservePortalGrainHandler PortalGrain(CRMSDbContext db) =>
-        new(new Application.Servicing.PortalFacilityResolver(new CreditFacilityRepository(db), Switches), M.Reservations(db), new RepaymentReservationRepository(db), Evidence(db));
 }
