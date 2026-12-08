@@ -24,4 +24,11 @@ public interface IRepaymentCoordination
     /// </summary>
     Task<string?> WaitReasonAsync(FinancialPostingInstruction instruction, CreditFacility facility, FineractLoanWithTransactions loan,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Why the posting must never be sent (it is stopped before sending), or null: the reservation it was raised to carry was
+    /// let go (the source cancelled or released) or is carried by another posting. Covers a cancellation that landed between
+    /// the check before posting and the instruction being raised, so no posting outlives the room it was promised.
+    /// </summary>
+    Task<string?> StopReasonAsync(FinancialPostingInstruction instruction, CreditFacility facility, CancellationToken ct = default);
 }

@@ -747,6 +747,41 @@ public class GrainRepaymentTests
     }
 
     [Fact]
+    public async Task GR_CANCEL_a_portal_cancellation_that_races_the_raising_of_the_posting_leaves_nothing_that_is_ever_sent()
+    {
+        var h = await GrainHarness.StartAsync();
+        await ApprovedAsync(h, "GR-RACE", 5m);
+        var a = await MarkApprovedAsync(h, "GR-RACE");
+
+        // The worker has passed the check before posting and raises the FT-003 instruction...
+        await using (var db = h.Ctx())
+        {
+            var facility = (await new CreditFacilityRepository(db).GetByIdAsync(a.FacilityId!.Value))!;
+            var approval = (await h.Approvals.Repo(db).GetRequestAsync(a.ApprovalRequestId!.Value))!;
+            var raised = await h.M.Orchestrator(db).SubmitAsync(GrainOffsetService.DraftFor(a, facility, approval, h.Clock.Now), Guid.Empty,
+                GrainOffsetService.Actor, a.CorrelationId);
+            Assert.True(raised.IsSuccess, raised.Error);
+        }
+        // ...while the portal's cancellation, which saw no posting on the allocation, lands first and commits.
+        var cancelled = await h.AnswerAsync(h.Message("GR-RACE", "CANCELLED", quantityMt: 5m, revision: 2, reason: "Sold elsewhere"));
+        Assert.Equal("CANCELLED", cancelled.Status);
+        Assert.Equal(RepaymentReservationStatus.Released, Assert.Single(await h.ReservationsAsync()).Status);
+
+        // The orphan instruction is stopped before sending: core banking never sees it, and the tonnes are not counted twice.
+        await h.TurnAsync();
+        await h.TurnAsync();
+        Assert.Empty(h.CbsRepayments());
+        await using (var db = h.Ctx())
+        {
+            var orphan = await db.FinancialPostingInstructions.AsNoTracking().SingleAsync(i => i.SourceTransactionId == "GR-RACE");
+            Assert.Equal(PostingStatus.Failed, orphan.Status);
+            Assert.Contains("let go", orphan.StatusReason);
+        }
+        Assert.Equal(GrainAllocationStatus.Cancelled, (await h.AllocationAsync("GR-RACE")).Status);
+        Assert.Equal(0m, (await h.LedgerAsync("GMP-B1"))!.ClaimedMt);
+    }
+
+    [Fact]
     public async Task GR_022_and_GR_023_and_GR_020_and_DOD_09_a_reversal_keeps_the_original_is_never_doubled_and_an_old_update_never_overwrites_it()
     {
         var h = await GrainHarness.StartAsync();

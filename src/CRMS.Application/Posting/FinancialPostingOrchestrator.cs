@@ -181,6 +181,9 @@ public class FinancialPostingOrchestrator
             .Sum(o => o.Amount);
         if (_coordination is not null && i.Rule.ReducesObligation)
         {
+            // A posting whose reservation was let go (a cancellation that raced the raising of it) is never sent.
+            if (await _coordination.StopReasonAsync(i, facility, ct) is { } stop)
+                return await BlockAsync(i, facility, stop, ct);
             // CRMS-LR-011: the RH-SHF debit window holds a grain offset back without failing it, and what other sources
             // reserved ahead of this one counts against the loan like a posting in flight (first to reserve wins).
             if (await _coordination.WaitReasonAsync(i, facility, read.Value, ct) is { } wait)

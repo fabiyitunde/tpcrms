@@ -338,6 +338,22 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
             : null;
     }
 
+    public async Task<string?> StopReasonAsync(FinancialPostingInstruction instruction, CreditFacility facility, CancellationToken ct = default)
+    {
+        // The reservation a grain offset (FT-003) or a mixed component (FT-004) carries is keyed on the posting's own source.
+        ReservationChannel? channel = instruction.TransactionType == FinancialTransactionType.GrainOffset || instruction.Component == PostingComponent.Grain
+            ? ReservationChannel.Grain
+            : instruction.Component == PostingComponent.Cash ? ReservationChannel.Cash : null;
+        if (channel is not { } c || !await LedgerInUseAsync(facility, ct)) return null;
+        var r = await _repo.FindReservationAsync(c, instruction.SourceTransactionId, ct);
+        if (r is null || r.FacilityId != facility.Id) return null;
+        if (r.Status == RepaymentReservationStatus.Released)
+            return $"The reservation it carries (#{r.Sequence}, {r.Channel} {r.SourceKey}) was let go before it was sent ({r.CloseReason}). Nothing was sent.";
+        if (r.PostingInstructionId is { } other && other != instruction.Id)
+            return $"The reservation it carries (#{r.Sequence}, {r.Channel} {r.SourceKey}) is carried by another posting. Nothing was sent.";
+        return null;
+    }
+
     // ── IFacilitySettlementGate: MX-SETTLE ───────────────────────────────────────────────────────
 
     public async Task<SettlementGateResult> CheckAsync(CreditFacility facility, CancellationToken ct = default)
