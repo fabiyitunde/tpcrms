@@ -22,7 +22,7 @@ as under certification, with a back-fill in `LoanRepaymentWaveD1` (5d858dd5); a 
 stage, with a back-fill of old rows (43030d58); exception evidence is kept only as listed kinds and downloaded as an
 attachment with the download logged (22bb7626); the data-protection key ring is in the database for both hosts
 (6d341f1c); Admin > Users offers ProgrammeManager and RecoveryOfficer (76d4d76f); a failing scheduled portfolio
-snapshot backs off (2bbc757d). LR-014 REV-025 and DOD-12 moved from Pass to Partial: the cross-programme refusal rests
+snapshot backs off (2bbc757d). LR-014 REV-025, DOD-12 and PERM-COR moved from Pass to Partial: the cross-programme refusal rests
 on the caller's own word, as the correction roles have no per-user programme scope. LR-017 P-ROLES moved from Partial to
 Pass. `LoanRepaymentWaveD1` (still undeployed) gained two nullable posting columns, the `DataProtectionKeys` table and
 two back-fill UPDATEs that touch only rows with no value; check AB proves them on TEST. Run after the fixes:
@@ -77,26 +77,26 @@ repeats them) as Pass.
 
 | Status | Wave A rows | Wave B rows | Wave C rows | Wave D rows |
 |---|---|---|---|---|
-| Pass (test) | 110 | 259 | 137 | 127 |
+| Pass (test) | 110 | 259 | 137 | 126 |
 | Done (CRMSQA reply) | 31 | 2 | 1 | 0 |
 | Done (document) | 11 | 6 | 0 | 2 |
 | Built, needs TEST check | 15 | 56 | 92 | 93 |
-| Partial | 37 | 31 | 52 | 89 |
+| Partial | 37 | 31 | 52 | 90 |
 | Not done | 2 | 0 | 0 | 1 |
 | **Total** | **206** | **354** | **282** | **312** |
 
 Wave C's former Not done row, LR-016 FAC-012, is Partial and marked "C, D", so it now counts in Wave D, with LR-016
 OB-5, FAC-011 and DOD-05; the Wave C list below keeps them for history.
 
-**Wave D by issue.** LR-014 (#18): 79 rows: 34 Pass, 36 Built, needs TEST check, 8 Partial (6 portal halves; REV-025 and DOD-12, no per-user programme scope), 1 Done
+**Wave D by issue.** LR-014 (#18): 79 rows: 33 Pass, 36 Built, needs TEST check, 9 Partial (6 portal halves; REV-025, DOD-12 and PERM-COR, no per-user programme scope), 1 Done
 (document). LR-015 (#19): 70 rows: 22 Pass, 36 Built, needs TEST check, 11 Partial (9 portal halves, H-CUT waiting for
 BOA's cutover date, H-PROG waiting for the Wave E adapters), 1 Done (document). LR-016 (#20):
 71 rows: 2 Pass, 3 Built, needs TEST check, 66 Partial (65 are pages and exports the portal shows, whose CRMS half
 passes; OB-4 waits for a real certification on TEST). LR-017 (#21): 74 rows: 62 Pass, 8 Built, needs TEST check, 3
 Partial (P-METRICS, P-PERF, P-FEED), 1 Not done (DOD-13). Wave D rows of other issues, 18: LR-001 INV-15,
 LR-003 BI-15, LR-004 BR-009, LR-005 AC-06, LR-006 INV-05, LR-013 CBS-020 and DOD-09 Pass; LR-005 SL-REV, SL-T14, LR-010 CS-REV, DOD-09, LR-011 MX-REV, MIX-020, LR-013 FT-007, FT-008, REV-POST and
-CBS-019 Built, needs TEST check; LR-011 MIX-021 Partial (portal half). Of the 89 Partial Wave D rows, 82 are the portal's
-half not evidenced; the other seven are LR-014 REV-025 and DOD-12, LR-015 H-CUT and H-PROG, LR-016 OB-4, and LR-017 P-METRICS and P-PERF.
+CBS-019 Built, needs TEST check; LR-011 MIX-021 Partial (portal half). Of the 90 Partial Wave D rows, 82 are the portal's
+half not evidenced; the other eight are LR-014 REV-025, DOD-12 and PERM-COR, LR-015 H-CUT and H-PROG, LR-016 OB-4, and LR-017 P-METRICS and P-PERF.
 Every one is listed with what is left under "Wave D rows that are not Pass".
 
 **The Wave C check (earlier on 2026-12-08).** Checked against `loan-repayment` at db458f69 (Waves A, B and all of Wave C merged; migrations up to
@@ -626,7 +626,7 @@ row's own status, so the row stays the one place that says what is left. The che
 | LR-017 DOD-06 | a real core banking undo is check AG step 4 |
 | LR-017 DOD-07 | as PORT-017 |
 
-**Partial** (89).
+**Partial** (90).
 
 | Row | What is missing |
 |---|---|
@@ -639,6 +639,7 @@ row's own status, so the row stays the one place that says what is left. The che
 | LR-014 DOD-10 | CRMS half passes (simulator); portal half not evidenced |
 | LR-014 REV-025 | a request naming another programme than the facility's is refused (test), but the programme is the caller's optional word; the correction roles are bank-wide and the CRMS holds no per-user programme scope for them (BOA to decide whether they should be programme-scoped) |
 | LR-014 DOD-12 | as REV-025 |
+| LR-014 PERM-COR | self-approval, evidence and no-deletion parts pass (test); programme scope as REV-025 |
 | LR-015 HFC-003 | CRMS half passes (test); portal half not evidenced (the portal's HFC-003 pre-classification) |
 | LR-015 HFC-006 | CRMS half passes (test); portal half not evidenced (the portal's HFC-006 pre-classification) |
 | LR-015 H-CUT | the cutover date is a two-person setting and the watermark is taken at the snapshot (tests pass against the simulator); BOA has not set the date (H1), and late arrivals and reversals use the defaults (counted once as a new event, held for a person) |
@@ -2244,7 +2245,7 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | XLIFE | Lifecycle Open to Closed plus Reopened; closure needs evidence | CRMS | D | `ServicingReconciliationException` (Assign … Reopen; Clear sets the Resolved stage), `FinancialExceptionService`; `LoanRepaymentWaveD1` moves already resolved or cleared rows to Resolved | ExceptionRegisterTests.XLIFE_*, CorrectionRequestTests.XLIFE_and_XEVID_*, CorrectionRequestTests.XLIFE_the_stage_follows_the_status_* | 10d572cd, 4ec97494, 43030d58 | Pass (test); the migration's back-fill of old rows is check AB on TEST |
 | XEVID | Evidence with content hash, uploader, time; never deleted | CRMS | D | `FinancialExceptionEvidence`, `ExceptionEvidenceTypes` (allowed kinds), the evidence download route (attachment, nosniff, access logged) | ExceptionRegisterTests.XEVID_*, ReversalRealDbTests.XEVID_* | 10d572cd, 4ec97494, 22bb7626 | Pass (test); the download headers are set by the route, seen in a browser on TEST (check AB step 7) |
 | API-COR | Cancellation, reversal, eligibility, approve/reject, status, resolve, exceptions, assign, evidence, close, audit | CRMS | D | `CorrectionsController`, `FinancialExceptionsController` | OpenApiDocumentTests | cd64d471 | Pass (test). Approve and reject are the LR-012 approval of the correction's request |
-| PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `CorrectionPermissions`, `FinancialExceptionRoles`, `ApprovalEngine` | ReversalTests.REV_017_*, REV_018_*, REV_025_*, ExceptionRegisterTests.PERM_COR_* | af45a8a2, a1e2e6b6, 4ec97494 | Pass (test); stage limits are the LR-012 limits (unset until BOA decides) |
+| PERM-COR | Maker cannot self-approve; limits; evidence traced; no deletion; programme scope | CRMS | D | `CorrectionPermissions`, `FinancialExceptionRoles`, `ApprovalEngine` | ReversalTests.REV_017_*, REV_018_*, REV_025_*, ExceptionRegisterTests.PERM_COR_* | af45a8a2, a1e2e6b6, 4ec97494 | Partial: no self-approval, evidence tracing and no deletion pass (test); programme scope as REV-025 (the correction roles are bank-wide); stage limits are the LR-012 limits (unset until BOA decides) |
 | CONC-COR | Unique correction and original refs, reservations, callbacks, restart, out-of-order, no duplicate compensation | CRMS | D | `ActiveSlotKey`, `ReversalSlot`, `IdempotencyKey`, concurrency tokens | ReversalTests.REV_023_*, REV_024_*, ReversalRealDbTests.* | 10d572cd, 55ec66ac | Built, needs TEST check: in-memory passes; the real-MySQL tests are written and the migration exists (`LoanRepaymentWaveD1`, 8a4c2536), but they need Docker and have not run (check AD) |
 | PT-REVVER | Correction events versioned so the portal can order them | CRMS | D | Repayment family versions, correction `revision` | ReversalTests.REV_024_and_PT_REVVER_* | a1e2e6b6 | Pass (test) |
 | PT-REVREF | Portal stores its own reversal bank reference (portal fix) | Portal | — | `Portal` | Portal suite | — | Not started (portal) |
