@@ -311,7 +311,7 @@ public class CollectionRouteService
             return Task.FromResult(new MatchDecision(null, null, CashSuspenseReason.CurrencyMismatch,
                 $"Matched by {how} to {f.FacilityReference}, which is in {f.Currency}; the receipt is in {line.Currency}.", f));
         // CS-XPROG: an account that collects for one programme never pays another programme's loan.
-        if (account.Programme is { } prog && SwitchProgrammes.Canonical(prog) != SwitchProgrammes.Of(f))
+        if (account.Programme is { } prog && !CollectsFor(prog, f))
             return Task.FromResult(new MatchDecision(null, null, CashSuspenseReason.LoanIneligible,
                 $"Matched by {how} to {f.FacilityReference}, a {f.Programme} loan, but the account collects for {prog}.", f));
         if (f.Status is not (CreditFacilityStatus.Active or CreditFacilityStatus.Overpaid) || f.CbsLoanId is null)
@@ -319,6 +319,12 @@ public class CollectionRouteService
                 $"Matched by {how} to {f.FacilityReference}, which is {f.Status} and cannot take a repayment.", f));
         return Task.FromResult(new MatchDecision(f, method, null, how, null));
     }
+
+    /// <summary>CS-XPROG: whether an account collecting for <paramref name="accountProgramme"/> may pay this loan. A generic
+    /// programme (RH-SHF) covers each of its specific programmes; a specific one (RH-SHF-DRY-2026) only itself, never another of
+    /// the same family (RH-SHF-DRY-2025).</summary>
+    public static bool CollectsFor(string accountProgramme, CreditFacility f) =>
+        SwitchProgrammes.Covers(accountProgramme, f.Programme ?? SwitchProgrammes.Of(f.Track));
 
     private static bool NoticeFits(CashPaymentNotice n, CashStatementLine line) =>
         n.BankReference is { Length: > 0 } r && n.Amount == line.Amount && string.Equals(n.Currency, line.Currency, StringComparison.OrdinalIgnoreCase)
@@ -623,7 +629,7 @@ public class CollectionRouteService
         if (facility.Status is not (CreditFacilityStatus.Active or CreditFacilityStatus.Overpaid))
             return ApplicationResult<CashSuspenseItemDto>.Failure($"{facility.FacilityReference} is {facility.Status} and cannot take a repayment.");
         if (await _cash.GetAccountAsync(line?.CollectionAccountId ?? Guid.Empty, ct) is { Programme: { } prog }
-            && SwitchProgrammes.Canonical(prog) != SwitchProgrammes.Of(facility))
+            && !CollectsFor(prog, facility))
             return ApplicationResult<CashSuspenseItemDto>.Failure($"The account collects for {prog}; {facility.FacilityReference} is a {facility.Programme} loan.");
         if (amount <= 0 || decimal.Round(amount, 2) != amount || amount > item.Remaining)
             return ApplicationResult<CashSuspenseItemDto>.Failure($"Give an amount above zero, in at most two decimal places, and no more than the {item.Currency} {item.Remaining:N2} held.");

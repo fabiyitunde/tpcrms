@@ -178,6 +178,27 @@ public class CollectionRouteTests
         Assert.Contains("collects for NAMP", moved.Error);
     }
 
+    [Theory]
+    [InlineData("RH-SHF-DRY-2025", false)]
+    [InlineData(PostingHarness.Programme, true)]
+    [InlineData("RH-SHF", true)]
+    public async Task CS_XPROG_a_specific_programmes_account_never_pays_another_programme_of_the_same_family(string accountProgramme, bool pays)
+    {
+        // The loan is an RH-SHF-DRY-2026 loan.
+        var h = await CashHarness.StartAsync(accountProgramme: accountProgramme);
+        Assert.True((await h.ImportAsync(CashHarness.Csv(CashHarness.Row("XF-1", 40_000m, payRef: h.FacilityReference)))).IsSuccess);
+
+        var line = await h.LineAsync("XF-1");
+        Assert.Equal(pays ? CashLineStatus.Matched : CashLineStatus.Suspense, line.Status);
+        if (pays) return;
+        var item = Assert.Single(await h.SuspenseAsync());
+        Assert.Equal(CashSuspenseReason.LoanIneligible, item.Reason);
+        await using var db = h.Ctx();
+        var moved = await h.Route(db).RequestAllocationAsync(item.Id, h.FacilityReference, 40_000m, false, "move it", CashHarness.Officer, "Rita");
+        Assert.False(moved.IsSuccess);
+        Assert.Contains($"collects for {accountProgramme}", moved.Error);
+    }
+
     [Fact]
     public async Task CT_06_and_CS_OVER_and_CS_ALLOC_500k_against_450k_through_a_collection_account_posts_what_is_owed_and_holds_the_rest()
     {
