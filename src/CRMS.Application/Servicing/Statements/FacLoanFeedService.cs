@@ -179,7 +179,7 @@ public class FacLoanFeedService
         null => new("NOT_HISTORICAL", true, null, null, null, null, null, null, null, null),
         { State: OpeningBalanceCertificationState.Certified } => new("CERTIFIED", true, null, c.OpeningDate, c.Principal, c.Interest, c.Fees,
             c.Penalties, c.CertifiedAt, c.Reference),
-        _ => new("UNDER_CERTIFICATION", false, UnderCertificationMessage, c.OpeningDate, null, null, null, null, null, c.Reference),
+        _ => new("UNDER_CERTIFICATION", false, UnderCertificationMessage, c.OpeningDate == DateOnly.MinValue ? null : c.OpeningDate, null, null, null, null, null, c.Reference),
     };
 
     public static FacFacilityTermsDto? Terms(ServicingScheduleTerms? t) => t is null ? null : new FacFacilityTermsDto(t.AnnualInterestRate,

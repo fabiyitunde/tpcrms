@@ -167,19 +167,3 @@ public interface IPortfolioOpeningCertification
     Task<Dictionary<Guid, PortfolioOpeningStatus>> GetAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);
 }
 
-/// <summary>
-/// Until historical onboarding (LR-015) records its certification, every facility linked to a loan core banking already held is
-/// uncertified and held out; facilities the CRMS booked itself are not historical. LR-015 replaces this registration with its own.
-/// </summary>
-public class LinkedLoanOpeningCertification : IPortfolioOpeningCertification
-{
-    private readonly IPortfolioRepository _repo;
-
-    public LinkedLoanOpeningCertification(IPortfolioRepository repo) => _repo = repo;
-
-    public async Task<Dictionary<Guid, PortfolioOpeningStatus>> GetAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default)
-    {
-        var linked = await _repo.GetLinkedFacilityIdsAsync(facilityIds, ct);
-        return facilityIds.ToDictionary(id => id, id => linked.Contains(id) ? PortfolioOpeningStatus.Uncertified : PortfolioOpeningStatus.NotHistorical);
-    }
-}

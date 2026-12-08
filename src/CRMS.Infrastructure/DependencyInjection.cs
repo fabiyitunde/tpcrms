@@ -1303,9 +1303,10 @@ public static class DependencyInjection
         // Portfolio exposure, arrears and recovery reporting (CRMS-LR-017, CRMSQA#21): daily snapshots built from the repayment
         // module's figures, the dashboard modules A to I, recovery cases, exports made in the background and downloaded through a
         // signed link, programme grants, the reporting audit and the portal's attribute feed. All inert until "Portfolio financial
-        // reporting" is on (off). LR-015 replaces IPortfolioOpeningCertification with its own certification when it lands.
+        // reporting" is on (off). Opening-balance standing comes from LR-015 through HistoricalOpeningCertificationReader.
         services.AddScoped<IPortfolioRepository, Persistence.Repositories.Servicing.PortfolioRepository>();
-        services.AddScoped<Application.Portfolio.IPortfolioOpeningCertification, Application.Portfolio.LinkedLoanOpeningCertification>();
+        services.AddScoped<Persistence.Repositories.Servicing.HistoricalOpeningCertificationReader>();
+        services.AddScoped<Application.Portfolio.IPortfolioOpeningCertification>(sp => sp.GetRequiredService<Persistence.Repositories.Servicing.HistoricalOpeningCertificationReader>());
         services.AddSingleton<Application.Portfolio.IPortfolioSpreadsheetWriter, Documents.PortfolioSpreadsheetWriter>();
         services.AddScoped<Application.Portfolio.PortfolioAccessService>();
         services.AddScoped<Application.Portfolio.PortfolioSnapshotService>();
@@ -1390,7 +1391,8 @@ public static class DependencyInjection
         // the statement and schedule documents with their access log, and the PDF and Excel renderer. Opening-balance
         // certification is read from CRMS-LR-015; until that is in, no facility has one (replace this registration there).
         services.AddScoped<IFacStatementRepository, Persistence.Repositories.Servicing.FacStatementRepository>();
-        services.AddScoped<Application.Servicing.Statements.IOpeningBalanceCertifications, Application.Servicing.Statements.NoOpeningBalanceCertifications>();
+        // LR-015 is the one source of the opening-balance standing (registered with portfolio reporting above).
+        services.AddScoped<Application.Servicing.Statements.IOpeningBalanceCertifications>(sp => sp.GetRequiredService<Persistence.Repositories.Servicing.HistoricalOpeningCertificationReader>());
         services.AddSingleton<Application.Servicing.Statements.IFacDocumentRenderer>(_ => new Documents.FacDocumentRenderer());
         services.AddScoped<Application.Servicing.Statements.FacLoanFeedService>();
         services.AddScoped<Application.Servicing.Statements.FacStatementService>();

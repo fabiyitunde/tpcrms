@@ -28,16 +28,10 @@ public sealed record OpeningBalanceCertificationView(
 /// <summary>
 /// The LR-016 side of the LR-015 contract: the statement feed only reads a facility's certification state, it never
 /// builds or changes one. Null means the facility is not a historical onboarding (its whole history is in the mirror).
-/// The LR-015 work registers its own implementation in place of <see cref="NoOpeningBalanceCertifications"/>.
+/// LR-015 implements it (HistoricalOpeningCertificationReader), from the facility and its activated certification.
 /// </summary>
 public interface IOpeningBalanceCertifications
 {
     Task<OpeningBalanceCertificationView?> GetAsync(Guid facilityId, CancellationToken ct = default);
 }
 
-/// <summary>Until historical onboarding (CRMS-LR-015) is in, no facility has a certification.</summary>
-public sealed class NoOpeningBalanceCertifications : IOpeningBalanceCertifications
-{
-    public Task<OpeningBalanceCertificationView?> GetAsync(Guid facilityId, CancellationToken ct = default) =>
-        Task.FromResult<OpeningBalanceCertificationView?>(null);
-}

@@ -668,6 +668,15 @@ public class HistoricalOnboardingLr015Tests
                 new Persistence.Repositories.Servicing.LoanServicingRepository(db), h.Switches).Handle(new GetRepaymentsViewQuery(FacilityTrack.Rhshf, h.ProfileId));
             Assert.Equal(FacilityOpeningBalanceStatus.UnderCertification, staff.Data!.Facility!.OpeningBalanceStatus);
         }
+        // The FAC statements (LR-016) and portfolio reporting (LR-017) read the same standing through the one reader.
+        Application.Servicing.Statements.OpeningBalanceCertificationView? stmtBefore;
+        Dictionary<Guid, Domain.Aggregates.Portfolio.PortfolioOpeningStatus> portBefore;
+        await using (var db = h.Ctx())
+        {
+            var reader = new Persistence.Repositories.Servicing.HistoricalOpeningCertificationReader(db);
+            stmtBefore = await reader.GetAsync(facilityId);
+            portBefore = await reader.GetAsync([facilityId]);
+        }
         var eventsBefore = await h.B.PortalEventsAsync();
         var o = await h.DiscoveredAsync();
         var underCert = Assert.Single(await h.PortalOpeningsAsync(fac));
@@ -675,6 +684,24 @@ public class HistoricalOnboardingLr015Tests
         await h.CertifyAsync(o.Id);
         var activated = await h.ActivatedAsync(o.Id);
         var final = await h.PortalBalanceAsync(h.B.CaseReference, fac);
+        Application.Servicing.Statements.OpeningBalanceCertificationView? stmtAfter;
+        Dictionary<Guid, Domain.Aggregates.Portfolio.PortfolioOpeningStatus> portAfter;
+        OpeningBalanceCertification certRow;
+        await using (var db = h.Ctx())
+        {
+            var reader = new Persistence.Repositories.Servicing.HistoricalOpeningCertificationReader(db);
+            stmtAfter = await reader.GetAsync(facilityId);
+            portAfter = await reader.GetAsync([facilityId]);
+            certRow = await db.OpeningBalanceCertifications.AsNoTracking().SingleAsync(c => c.FacilityId == facilityId);
+        }
+        Assert.Equal(Application.Servicing.Statements.OpeningBalanceCertificationState.UnderCertification, stmtBefore!.State);
+        Assert.Null(stmtBefore.Principal);
+        Assert.Equal(Domain.Aggregates.Portfolio.PortfolioOpeningStatus.Uncertified, portBefore[facilityId]);
+        Assert.Equal(Application.Servicing.Statements.OpeningBalanceCertificationState.Certified, stmtAfter!.State);
+        Assert.Equal(certRow.OpeningPrincipal, stmtAfter.Principal);
+        Assert.Equal(certRow.CutoverDate, stmtAfter.OpeningDate);
+        Assert.Equal(certRow.Reference, stmtAfter.Reference);
+        Assert.Equal(Domain.Aggregates.Portfolio.PortfolioOpeningStatus.Certified, portAfter[facilityId]);
         var opened = Assert.Single(await h.PortalOpeningsAsync(fac));
 
         Assert.Equal("UNDER_CERTIFICATION", provisional.Data!.OpeningBalance!.Status);

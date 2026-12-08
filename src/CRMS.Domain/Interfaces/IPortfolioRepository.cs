@@ -58,8 +58,6 @@ public interface IPortfolioRepository
     Task<IReadOnlyList<Guid>> GetFacilityIdsAsync(CancellationToken ct = default);
     Task<IReadOnlyList<CreditFacility>> GetFacilitiesAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);
     Task<CreditFacility?> FindFacilityAsync(Guid? facilityId, string? facilityReference, CancellationToken ct = default);
-    /// <summary>Facilities linked to a loan core banking already held (historical onboarding).</summary>
-    Task<HashSet<Guid>> GetLinkedFacilityIdsAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);
     Task<Dictionary<Guid, LoanBalanceProjection>> GetLatestProjectionsAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);
     Task<Dictionary<Guid, LoanBalanceProjection>> GetProjectionsByIdAsync(IReadOnlyCollection<Guid> projectionIds, CancellationToken ct = default);
     Task<Dictionary<Guid, List<LoanFinancialEvent>>> GetEventsAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default);

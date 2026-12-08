@@ -172,7 +172,7 @@ public class PortfolioExposureTests
         var snapshots = new PortfolioSnapshotService(h.Repo, h.Access,
             new CRMS.Application.Servicing.ServicingPolicyService(new CRMS.Infrastructure.Persistence.Repositories.ServicingPolicyRepository(h.Db),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<CRMS.Application.Servicing.ServicingPolicyService>.Instance),
-            new LinkedLoanOpeningCertification(h.Repo), Microsoft.Extensions.Logging.Abstractions.NullLogger<PortfolioSnapshotService>.Instance);
+            new CRMS.Infrastructure.Persistence.Repositories.Servicing.HistoricalOpeningCertificationReader(h.Db), Microsoft.Extensions.Logging.Abstractions.NullLogger<PortfolioSnapshotService>.Instance);
 
         var s = await h.Ok(snapshots.BuildAsync(null, PortfolioSnapshotTrigger.Manual, Risk, "Risk"));
 

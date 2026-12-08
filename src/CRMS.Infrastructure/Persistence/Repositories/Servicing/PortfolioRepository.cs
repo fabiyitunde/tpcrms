@@ -42,11 +42,6 @@ public class PortfolioRepository : IPortfolioRepository
         return Task.FromResult<CreditFacility?>(null);
     }
 
-    public async Task<HashSet<Guid>> GetLinkedFacilityIdsAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default) =>
-        (await _db.FacilityBookingAttempts.AsNoTracking()
-            .Where(a => facilityIds.Contains(a.CreditFacilityId) && a.Outcome == FacilityBookingOutcome.Linked)
-            .Select(a => a.CreditFacilityId).Distinct().ToListAsync(ct)).ToHashSet();
-
     public async Task<Dictionary<Guid, LoanBalanceProjection>> GetLatestProjectionsAsync(IReadOnlyCollection<Guid> facilityIds, CancellationToken ct = default)
     {
         var latest = await _db.LoanBalanceProjections.AsNoTracking()
