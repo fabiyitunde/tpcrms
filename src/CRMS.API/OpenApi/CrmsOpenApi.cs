@@ -66,6 +66,8 @@ public static class CrmsOpenApi
                 "For the Farmers Portal: where a FAC repays (its own BOA account, masked, and any approved virtual account for the facility), its collection-account receipts with what was received, applied and not applied, and its payment notices, which are never repayments. Scoped to one FAC: send its id as `facId`. Same `X-Api-Key` as the credit-profile endpoints."),
             ["ApprovalPolicy"] = ("Money approval matrix", Groups.Partners,
                 "For the Farmers Portal: which CRMS approval stages (IC maker, IC checker, FC maker, FC checker) a money action needs, for a programme and an amount, from the one approval matrix the CRMS holds. Read only. Same `X-Api-Key` as the credit-profile endpoints."),
+            ["RhshfPortfolioFeed"] = ("RH-SHF portfolio attributes", Groups.Partners,
+                "For the Farmers Portal: send each booked RH-SHF facility's programme attributes (FAC, season, state, LGA, crops, EOPs and the EOP value approved and assigned), keyed by the CRMS facility id, so the bank's portfolio dashboards can filter by them. Applied once per message id and never older over newer. Nothing sent here is exposure. Same `X-Api-Key` as the credit-profile endpoints."),
             ["NampWebhook"] = ("NAMP webhook", Groups.Partners,
                 "For the NAMP portal: hand an equipment-loan application to the CRMS and read its status."),
 
@@ -102,6 +104,8 @@ public static class CrmsOpenApi
                 "One loan repaid by cash and grain together: the per-loan reservation every channel shares, each source posted once through the posting orchestrator, excess value with its source and a treatment two or more people approved, and refunds of overpaid loans through core banking (CRMS-LR-011)."),
             ["CashRepayments"] = ("Cash repayments and bank reconciliation", Groups.Operations,
                 "Repayments paid into a BOA collection account: approved collection and virtual accounts, bank statement import (CSV or MT940), matching by virtual account, payment reference or the payer's own account, the suspense queue, two-person approval before anything reaches a loan, posting through the posting orchestrator, chargebacks reversed only through approval, and three-way reconciliation (CRMS-LR-010)."),
+            ["Portfolio"] = ("Portfolio exposure, arrears and recovery", Groups.Operations,
+                "Portfolio reporting from daily snapshots of core banking's figures as the CRMS last read them: exposure, days past due and PAR, confirmed recoveries and their metrics, concentration, trends, recovery cases, reconciliation exceptions and controlled exports. Every answer names its snapshot, as-of date and reconciliation status; reads are limited to your programmes and identifiers masked unless your role needs them. Moves no money (CRMS-LR-017)."),
             ["Reporting"] = ("Reporting", Groups.Operations, "Dashboards and reports: funnel, portfolio, performance, SLA, committee."),
             ["Audit"] = ("Audit trail", Groups.Operations, "Who did what, and who read sensitive data."),
             ["Notification"] = ("Notifications", Groups.Operations, "Notifications sent to staff, and their templates."),

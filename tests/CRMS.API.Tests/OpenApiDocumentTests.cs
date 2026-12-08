@@ -260,6 +260,8 @@ public class OpenApiDocumentTests : IAsyncLifetime
         "POST /api/LoanPack/generate/{loanApplicationId}",
         "POST /api/crms/facilities/{facilityId}/amortisation/generate",
         "POST /api/crms/amortisation/schedules/{scheduleId}/replay",
+        // CRMS-LR-017: the snapshot is in the path; the replay changes nothing.
+        "POST /api/crms/portfolio/snapshots/{snapshotId}/replay",
         // CRMS-LR-003: sending an approved drawdown and reading a drawdown or a booking back take no body.
         "POST /api/crms/facilities/{id}/drawdowns/{drawdownId}/send",
         "POST /api/crms/facilities/{id}/drawdowns/{drawdownId}/resolve",
