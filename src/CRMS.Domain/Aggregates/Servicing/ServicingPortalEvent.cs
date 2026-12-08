@@ -54,7 +54,7 @@ public class ServicingPortalEvent : AggregateRoot
             or RhshfCallbackEventType.RepaymentHeld or RhshfCallbackEventType.RepaymentRejected => ServicingPortalEventFamily.Repayment,
         RhshfCallbackEventType.BalanceUpdated => ServicingPortalEventFamily.Balance,
         RhshfCallbackEventType.FacilitySettled or RhshfCallbackEventType.FacilityAmended
-            or RhshfCallbackEventType.FacilityClosed => ServicingPortalEventFamily.Facility,
+            or RhshfCallbackEventType.FacilityClosed or RhshfCallbackEventType.OpeningCertified => ServicingPortalEventFamily.Facility,
         RhshfCallbackEventType.ScheduleActivated or RhshfCallbackEventType.ScheduleSuperseded
             or RhshfCallbackEventType.ScheduleIssued or RhshfCallbackEventType.ScheduleAmended => ServicingPortalEventFamily.Schedule,
         RhshfCallbackEventType.BookingRequested or RhshfCallbackEventType.BookingApproved

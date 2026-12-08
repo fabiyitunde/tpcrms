@@ -55,7 +55,29 @@ public record PortalFacilityDto(
     /// <summary>The product and version the loan was booked on (CRMS-LR-002 CP-24); omitted for a facility
     /// booked before product versions were switched on.</summary>
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ProductCode = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ProductVersion = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ProductVersion = null,
+    /// <summary>A historical loan (CRMS-LR-015): whether its opening balance is still under certification or certified, and
+    /// when. Omitted for a loan the CRMS booked itself.</summary>
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] PortalOpeningStatusDto? OpeningBalance = null);
+
+/// <summary>
+/// Where a historical loan's opening balance stands (CRMS-LR-015, LR-016 FAC-R009). UNDER_CERTIFICATION: IC and FC have not
+/// certified it, so <c>final</c> is false and no figure is to be shown as final. CERTIFIED: certified on
+/// <c>certifiedOn</c>, as at <c>cutoverDate</c>.
+/// </summary>
+public record PortalOpeningStatusDto(string Status, bool Final, DateOnly? CertifiedOn, DateOnly? CutoverDate)
+{
+    public static PortalOpeningStatusDto? Of(CreditFacility f) => f.OpeningBalanceStatus switch
+    {
+        FacilityOpeningBalanceStatus.UnderCertification => new("UNDER_CERTIFICATION", false, null, null),
+        FacilityOpeningBalanceStatus.Certified => new("CERTIFIED", true,
+            f.OpeningBalanceCertifiedAt is { } at ? CreditFacility.BankDate(at) : null, f.OpeningBalanceCutoverDate),
+        _ => null,
+    };
+
+    public const string UnderCertificationMessage =
+        "The opening balance of this loan is under certification. These figures are provisional, not final.";
+}
 
 /// <summary>One instalment as core banking scheduled it.</summary>
 public record PortalScheduleRowDto(
@@ -151,7 +173,10 @@ public record PortalBalanceDto(
     /// <summary>Undrawn, accrued and unpaid interest, charges, unapplied funds, reversed repayments, the part not
     /// yet due, settlement status and when the loan last reconciled. Only while the ServicingPortalBalanceTotals
     /// switch is on; omitted otherwise.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalanceTotals? Totals = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalBalanceTotals? Totals = null,
+    /// <summary>A historical loan (CRMS-LR-015): its opening balance's certification. While UNDER_CERTIFICATION the figures are
+    /// provisional, never final. Omitted for a loan the CRMS booked itself.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalOpeningStatusDto? OpeningBalance = null);
 
 /// <summary>One repayment core banking posted, with what it settled. A reversed one stays in the list,
 /// marked, with its amounts as originally posted.</summary>
@@ -251,7 +276,7 @@ public class GetPortalFacilityHandler : IRequestHandler<GetPortalFacilityQuery, 
             ServicingPortalVocabulary.ParticipantType(f.BorrowerType), f.Status.ToString(), f.Version, f.Currency, f.ApprovedAmount,
             f.FacilityLimit, f.BookedPrincipal, f.DrawnPrincipal, f.CbsLoanAccountNumber, f.RepaymentAccountNumberMasked,
             f.BookingDate, f.DisbursementDate,
-            f.ProductVersionNumber is null ? null : f.ProductCode, f.ProductVersionNumber));
+            f.ProductVersionNumber is null ? null : f.ProductCode, f.ProductVersionNumber, PortalOpeningStatusDto.Of(f)));
     }
 }
 
@@ -408,18 +433,21 @@ public class GetPortalBalanceHandler : IRequestHandler<GetPortalBalanceQuery, Po
                 latest is null ? "Core banking has not been read for this loan yet." : "Core banking could not be read at the last attempt.",
                 ServicingPortalVocabulary.Status(ServicingReconciliationStatus.Unavailable), true, hours, latest?.AsOf, latest?.ProjectionVersion,
                 latest?.LastCbsTransactionId, f.Currency, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, lastGood?.AsOf, totals));
+                null, lastGood?.AsOf, totals, PortalOpeningStatusDto.Of(f)));
         }
 
         var stale = GetRepaymentsViewHandler.IsStale(latest.AsOf, hours, _clock());
         var p = latest;
+        var opening = PortalOpeningStatusDto.Of(f);
         return PortalServicingResult<PortalBalanceDto>.Ok(new PortalBalanceDto(
-            f.FacilityReference, true, stale ? $"These figures are more than {hours} hours old." : null,
+            f.FacilityReference, true,
+            opening is { Final: false } ? PortalOpeningStatusDto.UnderCertificationMessage
+                : stale ? $"These figures are more than {hours} hours old." : null,
             ServicingPortalVocabulary.Status(stale ? ServicingReconciliationStatus.Stale : p.ReconciliationStatus), stale, hours,
             p.AsOf, p.ProjectionVersion, p.LastCbsTransactionId, p.Currency, p.ApprovedPrincipal, p.DrawnPrincipal,
             p.OutstandingPrincipal, p.OutstandingInterest, p.OutstandingFees, p.OutstandingPenalties, p.TotalOutstanding, p.DueNow,
             p.Overdue, p.DaysInArrears, p.OverpaidCredit, p.ConfirmedRepaymentsTotal, p.NextDueDate, p.NextDueAmount, p.MaturityDate,
-            p.AsOf, totals));
+            p.AsOf, totals, opening));
     }
 }
 

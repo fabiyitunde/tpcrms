@@ -115,6 +115,19 @@ public class CreditFacility : AggregateRoot
     public CreditFacilityStatus Status { get; private set; }
     public DateTime UpdatedAt { get; private set; }
 
+    // A loan core banking held before the CRMS (CRMS-LR-015). Null on a facility the CRMS booked itself.
+    /// <summary>Under certification while the opening balance is not yet certified (its figures are provisional, never
+    /// final, to staff and the portal); Certified once IC and FC certified it and it was activated.</summary>
+    public FacilityOpeningBalanceStatus? OpeningBalanceStatus { get; private set; }
+    /// <summary>The opening-balance certification that was activated.</summary>
+    public Guid? OpeningBalanceCertificationId { get; private set; }
+    public DateTime? OpeningBalanceCertifiedAt { get; private set; }
+    /// <summary>The cutover date the opening balance is at: core banking transactions dated on or before it, up to
+    /// <see cref="OpeningBalanceWatermark"/>, are in the opening balance and are never told again as new repayments.</summary>
+    public DateOnly? OpeningBalanceCutoverDate { get; private set; }
+    /// <summary>The last core banking transaction id counted in the certified opening balance.</summary>
+    public long? OpeningBalanceWatermark { get; private set; }
+
     /// <summary>Concurrency token, raised on every change, so two writers cannot both apply a change
     /// read from the same version.</summary>
     public int Version { get; private set; }
@@ -491,9 +504,49 @@ public class CreditFacility : AggregateRoot
         DisbursementDateFromCoreBanking ??= disbursedOn is not null ? true : null;
         BookingDate ??= disbursedOn ?? BankDate(nowUtc);
         Status = coreBankingStatus;
+        // A loan the CRMS never booked has no certified opening balance until CRMS-LR-015 certifies one.
+        OpeningBalanceStatus ??= FacilityOpeningBalanceStatus.UnderCertification;
         Touch();
         return Result.Success();
     }
+
+    // ── Historical opening balance (CRMS-LR-015) ──────────────────────────────────────────────────
+
+    /// <summary>The facility is being onboarded as a historical loan: never booked through the CRMS, and its opening balance
+    /// is not final until certified. A certified facility stays certified.</summary>
+    public void MarkOpeningUnderCertification()
+    {
+        if (OpeningBalanceStatus is not null)
+            return;
+        OpeningBalanceStatus = FacilityOpeningBalanceStatus.UnderCertification;
+        Touch();
+    }
+
+    /// <summary>
+    /// Records the certified opening balance at activation (H-ACT): which certification, the cutover and the watermark.
+    /// Nothing is posted: core banking's balance stands. Once only; a facility already certified on another certification is
+    /// refused.
+    /// </summary>
+    public Result RecordCertifiedOpening(Guid certificationId, DateOnly cutover, long? watermark, DateTime nowUtc)
+    {
+        if (OpeningBalanceStatus == FacilityOpeningBalanceStatus.Certified)
+            return OpeningBalanceCertificationId == certificationId
+                ? Result.Success()
+                : Result.Failure("This facility's opening balance is already certified on another certification.");
+        OpeningBalanceStatus = FacilityOpeningBalanceStatus.Certified;
+        OpeningBalanceCertificationId = certificationId;
+        OpeningBalanceCertifiedAt = nowUtc;
+        OpeningBalanceCutoverDate = cutover;
+        OpeningBalanceWatermark = watermark;
+        Touch();
+        return Result.Success();
+    }
+
+    /// <summary>Whether a core banking transaction is part of the certified opening balance, so it is never told again as a new
+    /// repayment (H-CUT, HIST-017): dated on or before the cutover and no later than the watermark.</summary>
+    public bool InCertifiedOpening(long cbsTransactionId, DateOnly valueDate) =>
+        OpeningBalanceStatus == FacilityOpeningBalanceStatus.Certified && OpeningBalanceCutoverDate is { } cut
+        && valueDate <= cut && (OpeningBalanceWatermark is null || cbsTransactionId <= OpeningBalanceWatermark);
 
     private static string? Cap(string? value) => value is null || value.Length <= 100 ? value : value[..100];
 

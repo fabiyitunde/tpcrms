@@ -40,6 +40,10 @@ public enum ApprovalActionType
     /// <summary>Giving back the tonnes of a reversed grain offset so the portal may reallocate them (CRMS-LR-009, LR-014
     /// X2): reversed grain is held and never reallocated without this separate approval. No money moves.</summary>
     ReversedGrainRelease,
+    /// <summary>Certifying a historical facility's opening balance (CRMS-LR-015 H-CERT): IC maker, IC checker, FC maker and FC
+    /// checker on one immutable snapshot, by four different people, none of them the preparer. The amount is the opening
+    /// total, which is zero for a settled loan (HFC-004). Nothing is posted: activation only links the loan.</summary>
+    HistoricalOpeningCertification,
 }
 
 /// <summary>

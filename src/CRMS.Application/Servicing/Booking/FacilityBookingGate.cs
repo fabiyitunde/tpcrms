@@ -85,6 +85,12 @@ public class FacilityBookingGate : IFacilityBookingGate
             return FacilityBookingGateResult.Refuse(
                 $"This facility is linked to core banking loan {link.CbsLoanAccountNumber ?? link.CbsLoanId?.ToString()}, which already exists. " +
                 "It is never booked again. Nothing has been sent to Core Banking.");
+        // CRMS-LR-015: a historical loan being onboarded (or onboarded) already exists in core banking; booking it would make a
+        // second loan. Its facility is only ever linked, at activation.
+        if (facility?.OpeningBalanceStatus is not null)
+            return FacilityBookingGateResult.Refuse(
+                $"Facility {facility.FacilityReference} is a historical loan being onboarded from core banking. It is linked, never booked. " +
+                "Nothing has been sent to Core Banking.");
 
         if (await _switches.SwitchedOnAsync(FinancialSwitchNames.FacilityBookingReadinessGate, ct))
         {

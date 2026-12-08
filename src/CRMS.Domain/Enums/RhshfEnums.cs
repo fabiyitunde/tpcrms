@@ -371,6 +371,10 @@ public enum RhshfCallbackEventType
     RepaymentHeld,
     /// <summary>A grain allocation the CRMS refused, or whose posting core banking refused. Nothing was applied.</summary>
     RepaymentRejected,
+    /// <summary>A historical facility's opening balance was certified by IC and FC and activated (CRMS-LR-015 H-PANEL): the
+    /// portal may show "opening balance certified on {date}". Raised only while both HistoricalFacilityOnboardingEnabled and
+    /// ServicingPortalEventsEnabled are on. The portal sees FACILITY_OPENING_BALANCE_CERTIFIED.</summary>
+    OpeningCertified,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

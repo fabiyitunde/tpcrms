@@ -52,7 +52,30 @@ public record ServicingPortalEnvelope(
     /// <summary>REPAYMENT_EXCESS_DETECTED and REPAYMENT_EXCESS_RESOLVED (CRMS-LR-011 Stage G).</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalExcessPayload? Excess = null,
     /// <summary>REPAYMENT_RECEIVED, REPAYMENT_HELD and REPAYMENT_REJECTED (CRMS-LR-007): a grain allocation's standing.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Grain.PortalGrainAllocationPayload? GrainAllocation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Grain.PortalGrainAllocationPayload? GrainAllocation = null,
+    /// <summary>FACILITY_OPENING_BALANCE_CERTIFIED (CRMS-LR-015 H-PANEL): a historical facility's certified opening position.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalOpeningBalancePayload? OpeningBalance = null);
+
+/// <summary>
+/// A historical facility's opening position, certified by IC and FC on the hashed snapshot and activated (CRMS-LR-015). Every
+/// figure is as at the cutover and is core banking's, reconstructed and reconciled; nothing was posted. <c>status</c> is
+/// CERTIFIED; the portal may show "opening balance certified on {certifiedOn}".
+/// </summary>
+public record PortalOpeningBalancePayload(
+    string Status,
+    DateOnly CertifiedOn,
+    DateOnly CutoverDate,
+    string CertificationReference,
+    int CertificationVersion,
+    string SnapshotHash,
+    decimal OpeningPrincipal,
+    decimal PostedInterest,
+    decimal? AccruedInterest,
+    decimal Charges,
+    decimal OpeningTotal,
+    decimal Due,
+    decimal Overdue,
+    decimal UnappliedCash);
 
 
 /// <summary>

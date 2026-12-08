@@ -61,7 +61,12 @@ public static class ServicingReconciliationRules
         // The warehouse receipt and valuation checks (CRMS-LR-008) are about grain, not the loan read back.
         && !IsCommodityCheck(type)
         // The cash checks (CRMS-LR-010) are the collection-account reconciliation's: they clear only when it finds the receipt right.
-        && !IsCashCheck(type);
+        && !IsCashCheck(type)
+        // The historical onboarding checks (CRMS-LR-015) are the reconstruction's: the nightly read never looks for them.
+        && !IsHistoricalCheck(type);
+
+    public static bool IsHistoricalCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Historical", StringComparison.Ordinal);
 
     public static bool IsCashCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Cash", StringComparison.Ordinal);
@@ -83,7 +88,11 @@ public static class ServicingReconciliationRules
     /// </para>
     /// </summary>
     public static bool HoldsMoney(ServicingExceptionType type) =>
-        type is not (ServicingExceptionType.MixedReservationStale or ServicingExceptionType.CashBankCreditNotPosted);
+        type is not (ServicingExceptionType.MixedReservationStale or ServicingExceptionType.CashBankCreditNotPosted
+            // A late arrival or a later reversal of an item in a certified opening balance (CRMS-LR-015) is about history: the
+            // transaction itself is core banking's and is processed once as a new event (DOD-12). Holding new repayments on
+            // it would hold what keeps the loan current.
+            or ServicingExceptionType.HistoricalLateArrival or ServicingExceptionType.HistoricalReversalMismatch);
 
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch

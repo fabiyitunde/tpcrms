@@ -89,6 +89,7 @@ public static class ApprovalRoles
         ApprovalActionType.HistoricalFacilityLink => "Linking an existing core banking loan",
         ApprovalActionType.ReservationRelease => "Releasing a repayment reservation",
         ApprovalActionType.ReversedGrainRelease => "Releasing a reversed grain offset's tonnes",
+        ApprovalActionType.HistoricalOpeningCertification => "Certifying a historical opening balance",
         _ => action.ToString(),
     };
 
@@ -196,6 +197,10 @@ public class ApprovalMatrixVersion : AggregateRoot
             // CRMS-LR-009: a reversed grain offset's tonnes are held until Financial Control's maker and checker release them
             // for reallocation. No money moves (default until BOA confirms).
             new(ApprovalActionType.ReversedGrainRelease, null, 0m, null, fc, EvidenceRequired: false),
+            // CRMS-LR-015 H-CERT: Internal Control then Financial Control, maker then checker, on the hashed snapshot. The snapshot,
+            // its attributions and its core banking and GL reconciliation are the evidence, sealed by the CRMS (default until BOA
+            // confirms).
+            new(ApprovalActionType.HistoricalOpeningCertification, null, 0m, null, all, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

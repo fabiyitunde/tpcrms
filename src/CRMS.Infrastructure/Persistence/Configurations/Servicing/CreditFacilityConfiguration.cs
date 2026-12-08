@@ -39,6 +39,8 @@ public class CreditFacilityConfiguration : IEntityTypeConfiguration<CreditFacili
         builder.Property(x => x.RepaymentAccountRef).HasMaxLength(30);
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(30);
         builder.Property(x => x.Version).IsConcurrencyToken();
+        // CRMS-LR-015: a historical loan's opening balance, under certification or certified. Null on a loan the CRMS booked.
+        builder.Property(x => x.OpeningBalanceStatus).HasConversion<string>().HasMaxLength(30);
 
         builder.HasIndex(x => x.FacilityReference).IsUnique();
         builder.HasIndex(x => new { x.Track, x.SourceId, x.Cycle }).IsUnique();
