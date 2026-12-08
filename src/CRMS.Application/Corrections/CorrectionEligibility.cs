@@ -147,7 +147,7 @@ public class ReversalEligibilityService
                     $"Posting {original.Reference} is {original.Rule.Code} {original.Rule.Label}; only a repayment is reversed. Interest and charges are corrected by an adjustment.");
             if (!long.TryParse(original.ExternalTransactionReference, out var cbsRef))
                 return ReversalEligibility.Refused(facility.Id, $"Posting {original.Reference} has no core banking reference yet.");
-            if (namedTxn is { } n && n != cbsRef && original.ReplacementCbsTransactionId != n)
+            if (namedTxn is { } n && n != cbsRef && original.StandingCbsTransactionId != n)
                 return ReversalEligibility.Refused(facility.Id, $"Posting {original.Reference} is core banking transaction {cbsRef}, not {n}.");
             namedTxn ??= cbsRef;
         }
@@ -178,7 +178,10 @@ public class ReversalEligibilityService
         var A = FinancialCorrectionRequest.Reversible(O, R, P);
         var revision = confirmed.Count;
         var target = confirmed.OrderBy(c => c.Revision).LastOrDefault()?.ReplacementCbsTransactionId ?? rootTxn;
-        var targetInstruction = confirmed.OrderBy(c => c.Revision).LastOrDefault()?.PostingInstructionId ?? original?.Id;
+        // The instruction a reversal names is always the root repayment the chain started from, never an earlier reversal of it: a
+        // confirmed partial reversal moves what stands on the root (what is left, and the transaction that carries it), and a reversal
+        // instruction is never itself marked reversed.
+        var targetInstruction = original?.Id;
         if (revision > 0 && confirmed.OrderBy(c => c.Revision).Last().ReplacementCbsTransactionId is null)
             problems.Add($"Transaction {rootTxn} was already reversed in full ({confirmed.Last().Reference}); nothing of it is left to reverse.");
         if (txn != target && txn != rootTxn)
