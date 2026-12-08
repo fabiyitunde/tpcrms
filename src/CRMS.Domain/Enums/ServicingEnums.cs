@@ -272,7 +272,8 @@ public enum ServicingExceptionType
     // A collection-account receipt compared three ways: the bank credit, the core banking loan posting and the CRMS
     // record (CRMS-LR-010 §11, CS-RECON3). Each is held against the receipt (subject key CASH:{line}:{type}) on the
     // facility it was matched to, waits for a person, and holds further postings on the loan like any other.
-    /// <summary>The bank confirmed the money but it has not reached the loan within the grace period.</summary>
+    /// <summary>The bank confirmed the money but it has not reached the loan within the grace period. A reminder, not a
+    /// disagreement with core banking: it does not hold the loan, since the receipt's own posting is what cures it.</summary>
     CashBankCreditNotPosted,
     /// <summary>The bank credit, the posting and the CRMS record disagree on the amount or currency.</summary>
     CashAmountMismatch,

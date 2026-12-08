@@ -1254,6 +1254,9 @@ four-stage suspense allocation, and a TEST loan with L left to pay.
 4. The third line: core banking takes what is owed; the rest is held in suspense as excess (BOA, Dec 4), never posted.
 5. Import a second statement with a credit that names the loan but leave it unmatched past the grace period, then run
    the nightly reconciliation. Expected: a `Cash*` exception, still open after the next nightly read-back.
+   Then put that line forward and approve it by two. Expected: the reservation is made and the posting is sent (a
+   `CashBankCreditNotPosted` reminder never holds the loan or its own cure); after the next cash reconciliation the
+   line is Reconciled and the reminder Cleared.
 6. On two hosts at once, import the same line from two files and put the same matched line forward. Expected: one line,
    one reservation.
 

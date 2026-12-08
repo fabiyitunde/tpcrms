@@ -75,8 +75,15 @@ public static class ServicingReconciliationRules
     /// unposted past its alert time (MixedReservationStale) does not: it is the CRMS's own reminder, nothing disagrees with
     /// core banking, and holding on it would hold the very posting (or release) that cures it. It stays in the register,
     /// and the open reservation still holds settlement.
+    /// <para>
+    /// A bank credit not yet on the loan past its grace days (CashBankCreditNotPosted) does not hold either, for the same
+    /// reason: core banking holds nothing the CRMS disagrees with, the money is simply not posted yet, and what cures it is
+    /// that receipt's own reservation, approval and FT-002 posting. Holding on it would hold the cure, and every other
+    /// posting on the loan with it. It stays in the register and clears when the receipt reconciles.
+    /// </para>
     /// </summary>
-    public static bool HoldsMoney(ServicingExceptionType type) => type != ServicingExceptionType.MixedReservationStale;
+    public static bool HoldsMoney(ServicingExceptionType type) =>
+        type is not (ServicingExceptionType.MixedReservationStale or ServicingExceptionType.CashBankCreditNotPosted);
 
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch

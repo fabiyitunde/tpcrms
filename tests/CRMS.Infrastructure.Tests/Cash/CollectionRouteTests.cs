@@ -470,6 +470,40 @@ public class CollectionRouteTests
     }
 
     [Fact]
+    public async Task CS_RECON3_a_late_bank_credit_reminder_never_holds_the_posting_that_cures_it_or_the_loans_other_receipts()
+    {
+        var h = await CashHarness.StartAsync();
+        var slow = await MatchedAsync(h, "SLOW-1", 45_000m);
+        Assert.True((await h.PutForwardAsync(slow.Id)).IsSuccess);
+        var waiting = await MatchedAsync(h, "SLOW-2", 20_000m);
+
+        // The approval takes longer than the grace days: both receipts are reported as not on the loan.
+        h.Clock.Now = h.Clock.Now.AddDays(5);
+        h.Sim.UtcNow = () => h.Clock.Now;
+        await h.ReconcileAsync();
+        Assert.Equal(2, (await h.ExceptionsAsync()).Count(e => e.ExceptionType == ServicingExceptionType.CashBankCreditNotPosted
+                                                               && e.Status == ServicingExceptionStatus.Open));
+
+        // The reminder does not stop the receipt still matched from being put forward...
+        var put = await h.PutForwardAsync(waiting.Id);
+        Assert.True(put.IsSuccess, put.Error);
+        Assert.Equal(CashLineStatus.AwaitingApproval, (await h.LineAsync(waiting.Id)).Status);
+
+        // ...nor the late receipt's own posting from reaching core banking.
+        await h.ApproveAndPostAsync(slow.Id);
+        var line = await h.LineAsync(slow.Id);
+        Assert.Equal(CashLineStatus.PostingRaised, line.Status);
+        Assert.Equal(PostingStatus.Confirmed, (await h.M.PostingAsync(line.PostingInstructionId!.Value)).Status);
+
+        // Once it reconciles, its reminder clears by itself.
+        await h.ReconcileAsync();
+        Assert.Equal(CashReconciliationState.Reconciled, (await h.LineAsync(slow.Id)).ReconciliationState);
+        Assert.DoesNotContain(await h.ExceptionsAsync(), e => e.ExceptionType == ServicingExceptionType.CashBankCreditNotPosted
+                                                             && e.Status == ServicingExceptionStatus.Open
+                                                             && e.SubjectKey!.Contains(slow.Id.ToString("N")));
+    }
+
+    [Fact]
     public async Task CS_RECON3_a_crms_cash_repayment_no_bank_line_accounts_for_is_held()
     {
         var h = await CashHarness.StartAsync();
