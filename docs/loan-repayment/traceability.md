@@ -2113,83 +2113,83 @@ figures come from core banking's loan arrears data, not a second engine.
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| EXP-001 | Approved limit | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| EXP-002 | Drawn: confirmed disbursements ± principal movements | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| EXP-003 | Outstanding principal | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| EXP-004 | Undrawn commitment | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| EXP-005 | Total obligation: principal + posted unpaid interest + approved charges | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| EXP-006 | Due as of date | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| EXP-007 | Overdue after grace | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| EXP-008 | Contingent/unassigned financing separate; unassigned EOP never drawn | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-ATTR | Borrower attribution: RH-SHF FAC + season; CPF approved structure; NAPEIFP ESP; GMP creates no exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-DPD | DPD = max(0, as-of − effective due), grace and business days respected; configurable buckets | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| P-PAR | PARn = principal of facilities with DPD > n ÷ eligible outstanding principal × 100 | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| P-RECOV | Recovery: only confirmed counts; cash, grain, mixed, reversed, unapplied, pending distinct | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| P-METRICS | Collection efficiency, recovery rate, cure rate, roll rate; write-offs separate | BOA | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| P-MOD-A | Executive summary | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-MOD-B | Programme exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-MOD-C | Geography | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-MOD-D | Ageing | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| P-MOD-E | Recovery trends | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| P-MOD-F | Concentration | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-MOD-G | Recovery cases (later release) | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| P-MOD-H | Reconciliation exceptions | CRMS | D | `Portfolio`, `NightlyRecon` | PortfolioExposureTests | — | Not started |
-| P-MOD-I | Monthly and seasonal trends (later release) | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| P-FILTER | Filters, all resource-scoped | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
-| P-SNAP | Reproducible snapshots with watermark, projection and policy version; changes only by restatement | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| P-RECON | Reconciled against LR-005/LR-013; current and stale never mixed | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| P-TBL | Tables: portfolio snapshot, facility risk snapshot, recovery snapshot, recovery case, audit | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| P-API | Summary, exposure, ageing, PAR, recovery, concentration, facility risk, cases, exceptions, trends, exports | CRMS | D | `Portfolio` | OpenApiDocumentTests | — | Not started |
-| P-ROLES | Programme-scoped roles, masking, controlled exports, no writes | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
-| P-PERF | Indexed, paginated, incremental snapshots, background exports, p95 from staging data | CRMS | D | `Portfolio` | Review | — | Not started |
-| P-FEED | Inbound portal attribute feed keyed by CRMS facility ID (state, LGA, crops, EOPs) | Both | D | `Portfolio` | PortfolioFeedTests | — | Not started |
-| P-PHASE-1 | Release 1 step 1: exposure by programme | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| P-PHASE-2 | Release 1 step 2: arrears, PAR30/PAR90, approaching due dates | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| P-PHASE-3 | Release 1 step 3: confirmed recovery and reconciliation exceptions | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| PORT-001 | One facility | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-002 | Aggregation | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-003 | Approved but undisbursed: not drawn | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-004 | Partial disbursement | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-005 | Confirmed repayment reduces exposure | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-006 | Pending: unchanged | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-007 | Reversed: restored | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-008 | Grace: not overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| PORT-009 | One-day DPD | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| PORT-010 | 31 days: PAR30 | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| PORT-011 | Partial overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| PORT-012 | PAR numerator uses whole principal | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| PORT-013 | Cash counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| PORT-014 | Grain counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| PORT-015 | Mixed: no double count | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| PORT-016 | Duplicate event: no duplicate recovery | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| PORT-017 | Certified opening included | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-018 | Uncertified held or excluded | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-019 | NAPEIFP ESP attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests | — | Not started |
-| PORT-020 | CPF attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests | — | Not started |
-| PORT-021 | RH-SHF season filter | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-022 | Multi-currency | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| PORT-023 | CBS mismatch: exception | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| PORT-024 | Stale: warning | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| PORT-025 | Cross-programme denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
-| PORT-026 | Unauthorised export denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
-| PORT-027 | Large portfolio | CRMS | D | `Portfolio` | PortfolioPerformanceTests | — | Not started |
-| PORT-028 | Snapshot replay | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| PORT-029 | Case drill-down | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| PORT-030 | Audit | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
-| DOD-01 | Exposure from authoritative data | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| DOD-02 | Approved, drawn, outstanding distinct | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| DOD-03 | Arrears and DPD follow BOA rules | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| DOD-04 | PAR mathematically correct | CRMS | D | `Portfolio` | PortfolioArrearsTests | — | Not started |
-| DOD-05 | Recoveries not double-counted | CRMS | D | `Portfolio` | PortfolioRecoveryTests | — | Not started |
-| DOD-06 | Reversals reflected | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| DOD-07 | Opening balances certified | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| DOD-08 | Programme and borrower attribution accurate | CRMS | D | `Portfolio` | PortfolioExposureTests | — | Not started |
-| DOD-09 | Snapshots reproducible | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| DOD-10 | Reconciliation status and freshness visible | CRMS | D | `Portfolio` | PortfolioSnapshotTests | — | Not started |
-| DOD-11 | Role-based access enforced | CRMS | D | `Portfolio` | PortfolioAuthorisationTests | — | Not started |
-| DOD-12 | Reports export correctly | CRMS | D | `Portfolio` | PortfolioExportTests | — | Not started |
-| DOD-13 | Performance and staging UAT pass | CRMS | D | `Portfolio` | UAT | — | Not started |
-| DOD-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| EXP-001 | Approved limit | CRMS | D | `Portfolio` (`FacilityRiskSnapshot.ApprovedLimit`) | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_* | 49bc75f6, fde9048a | Pass (test) |
+| EXP-002 | Drawn: confirmed disbursements ± principal movements | CRMS | D | `Portfolio` (core banking's principal disbursed, from the LR-005 projection) | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_*, PortfolioExposureTests.PORT_004_* | 49bc75f6, fde9048a | Pass (test) |
+| EXP-003 | Outstanding principal | CRMS | D | `Portfolio` | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_* | 49bc75f6, fde9048a | Pass (test) |
+| EXP-004 | Undrawn commitment | CRMS | D | `Portfolio` (limit less drawn while the facility can draw; zero once settled) | PortfolioExposureTests.PORT_003_and_EXP_004_*, PortfolioExposureTests.PORT_004_and_EXP_004_* | 49bc75f6 | Pass (test) |
+| EXP-005 | Total obligation: principal + posted unpaid interest + approved charges | CRMS | D | `Portfolio` (accrued interest not yet due is not an obligation) | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_* | 49bc75f6 | Pass (test) |
+| EXP-006 | Due as of date | CRMS | D | `Portfolio` (`PortfolioArrears.Assess` on core banking's schedule) | PortfolioExposureTests.EXP_006_* | 49bc75f6 | Pass (test) |
+| EXP-007 | Overdue after grace | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_009_and_EXP_007_*, PortfolioArrearsTests.PORT_008_and_DOD_03_* | 49bc75f6 | Pass (test) |
+| EXP-008 | Contingent/unassigned financing separate; unassigned EOP never drawn | CRMS | D | `Portfolio` (portal feed's approved less assigned EOP value) | PortfolioExposureTests.EXP_008_* | 49bc75f6, 26d54f23 | Pass (test) |
+| P-ATTR | Borrower attribution: RH-SHF FAC + season; CPF approved structure; NAPEIFP ESP; GMP creates no exposure | CRMS | D | `Portfolio` (`PortfolioSnapshotService.Attribute`) | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test). NAPEIFP farmer lease-to-own obligations are not reported: there is no such record in the CRMS until LR-019 Slice B |
+| P-DPD | DPD = max(0, as-of − effective due), grace and business days respected; configurable buckets | CRMS | D | `Portfolio` (`PortfolioArrears`; settings ArrearsBuckets, PortfolioGraceDays, PortfolioDueDateRule) | PortfolioArrearsTests.P_DPD_* | 49bc75f6 | Pass (test). Business days are weekends only: the CRMS holds no public-holiday calendar. Grace 0 and calendar days until BOA approves its own |
+| P-PAR | PARn = principal of facilities with DPD > n ÷ eligible outstanding principal × 100 | CRMS | D | `Portfolio` (`PortfolioPar`, `PortfolioTally`) | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test). Taken literally (DPD greater than n), so PAR1 counts from day 2; BOA to confirm under P3 |
+| P-RECOV | Recovery: only confirmed counts; cash, grain, mixed, reversed, unapplied, pending distinct | CRMS | D | `Portfolio` (`PortfolioRecovery.Classify`) | PortfolioRecoveryTests.PORT_013_PORT_014_and_P_RECOV_*, PortfolioRecoveryTests.PORT_015_*, PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | 49bc75f6, fde9048a | Pass (test) |
+| P-METRICS | Collection efficiency, recovery rate, cure rate, roll rate; write-offs separate | BOA | D | `Portfolio` (`PortfolioQueryService.GetRecoveryAsync`) | PortfolioRecoveryTests.P_METRICS_* | 26d54f23 | Built; the bases are defaults awaiting BOA (P3): efficiency = paid against what fell due in the month ÷ what fell due; recovery rate = net recovered ÷ (overdue at month start + due in month) |
+| P-MOD-A | Executive summary | CRMS | D | `Portfolio`, page /portfolio | PortfolioExposureTests.PORT_002_P_MOD_A_and_P_PHASE_1_* | 26d54f23, c0b8273e | Pass (test) for the figures; the page needs a browser check on TEST |
+| P-MOD-B | Programme exposure | CRMS | D | `Portfolio`, page /portfolio/programmes | PortfolioExposureTests.PORT_002_P_MOD_A_and_P_PHASE_1_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
+| P-MOD-C | Geography | CRMS | D | `Portfolio`, page /portfolio/geography | PortfolioExposureTests.P_MOD_C_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
+| P-MOD-D | Ageing | CRMS | D | `Portfolio`, page /portfolio/ageing | PortfolioArrearsTests.P_MOD_D_and_P_PHASE_2_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
+| P-MOD-E | Recovery trends | CRMS | D | `Portfolio`, page /portfolio/recovery | PortfolioRecoveryTests.P_METRICS_P_MOD_E_and_P_PHASE_3_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
+| P-MOD-F | Concentration | CRMS | D | `Portfolio`, page /portfolio/concentration | PortfolioExposureTests.P_MOD_F_*, PortfolioExposureTests.PORT_022_* | 26d54f23, c0b8273e | Pass (test) for the figures; page needs a browser check on TEST |
+| P-MOD-G | Recovery cases (later release) | CRMS | D | `Portfolio` (`RecoveryCase`, `RecoveryCaseService`), page /portfolio/cases | PortfolioRecoveryTests.P_MOD_G_PORT_029_* | 26d54f23, c0b8273e | Pass (test); page needs a browser check on TEST |
+| P-MOD-H | Reconciliation exceptions | CRMS | D | `Portfolio`, `NightlyRecon` (read live from the one register), page /portfolio/exceptions | PortfolioExposureTests.P_MOD_H_* | 26d54f23, c0b8273e | Pass (test); page needs a browser check on TEST |
+| P-MOD-I | Monthly and seasonal trends (later release) | CRMS | D | `Portfolio`, page /portfolio/trends | PortfolioRecoveryTests.P_MOD_I_* | 26d54f23, c0b8273e | Pass (test); page needs a browser check on TEST |
+| P-FILTER | Filters, all resource-scoped | CRMS | D | `Portfolio` (`PortfolioRowFilter`, applied in the database with the reader's programmes) | PortfolioAuthorisationTests.P_FILTER_P_ROLES_and_DOD_11_*, PortfolioExposureTests.PORT_021_* | fde9048a, 26d54f23 | Pass (test) |
+| P-SNAP | Reproducible snapshots with watermark, projection and policy version; changes only by restatement | CRMS | D | `Portfolio` (`PortfolioReportingSnapshot`, `PortfolioSnapshotService`) | PortfolioSnapshotTests.P_SNAP_* | fde9048a | Pass (test); the unique index on (AsOfDate, RestatementVersion) settling two builders needs a TEST check |
+| P-RECON | Reconciled against LR-005/LR-013; current and stale never mixed | CRMS | D | `Portfolio` (snapshot checks: register count, drawn, outstanding, repayments, reversals vs the mirror; confirmed postings mirrored; historical openings) | PortfolioSnapshotTests.PORT_023_and_P_RECON_*, PortfolioSnapshotTests.P_RECON_* | fde9048a | Pass (test) |
+| P-TBL | Tables: portfolio snapshot, facility risk snapshot, recovery snapshot, recovery case, audit | CRMS | D | `Portfolio` (+ totals, checks, case actions, exports, grants, portal attributes) | PortfolioSnapshotTests.P_SNAP_and_P_TBL_*, PortfolioSnapshotTests.P_TBL_* | 49bc75f6 | Built, needs TEST check: no migration in this branch (the integrator adds it) |
+| P-API | Summary, exposure, ageing, PAR, recovery, concentration, facility risk, cases, exceptions, trends, exports | CRMS | D | `PortfolioController` (api/crms/portfolio/*) | OpenApiDocumentTests, PortfolioApiTests.P_API_* | 7ae8705b | Pass (test) |
+| P-ROLES | Programme-scoped roles, masking, controlled exports, no writes | CRMS | D | `PortfolioAccess` (roles ProgrammeManager and RecoveryOfficer, programme grants) | PortfolioAuthorisationTests.P_ROLES_*, PortfolioApiTests.P_ROLES_* | 49bc75f6, 26d54f23 | Pass (test) |
+| P-PERF | Indexed, paginated, incremental snapshots, background exports, p95 from staging data | CRMS | D | `Portfolio` (paged build, indexes led by the snapshot, page cap 500, export worker) | PortfolioPerformanceTests.PORT_027_and_P_PERF_* | fde9048a, 26d54f23 | Partial: built and tested in process; the p95 targets must be measured on TEST with staging-sized data |
+| P-FEED | Inbound portal attribute feed keyed by CRMS facility id (state, LGA, crops, EOPs) | Both | D | `RhshfPortfolioFeedController` POST v1/portfolio/facility-attributes, `PortfolioFeedService` | PortfolioFeedTests.P_FEED_*, PortfolioApiTests.P_FEED_* | 26d54f23, 7ae8705b | Pass (test) for the CRMS side; the unique index on (Source, MessageId) needs a TEST check; the portal must send it |
+| P-PHASE-1 | Release 1 step 1: exposure by programme | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_002_P_MOD_A_and_P_PHASE_1_* | 26d54f23 | Pass (test) |
+| P-PHASE-2 | Release 1 step 2: arrears, PAR30/PAR90, approaching due dates | CRMS | D | `Portfolio` | PortfolioArrearsTests.P_MOD_D_and_P_PHASE_2_* | 26d54f23 | Pass (test) |
+| P-PHASE-3 | Release 1 step 3: confirmed recovery and reconciliation exceptions | CRMS | D | `Portfolio` | PortfolioRecoveryTests.P_METRICS_P_MOD_E_and_P_PHASE_3_*, PortfolioExposureTests.P_MOD_H_* | 26d54f23 | Pass (test) |
+| PORT-001 | One facility | CRMS | D | `Portfolio` | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_* | fde9048a | Pass (test) |
+| PORT-002 | Aggregation | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_002_* | fde9048a | Pass (test) |
+| PORT-003 | Approved but undisbursed: not drawn | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_003_* | fde9048a | Pass (test) |
+| PORT-004 | Partial disbursement | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_004_* | fde9048a | Pass (test) |
+| PORT-005 | Confirmed repayment reduces exposure | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | fde9048a | Built, needs TEST check: proven on balances written as the read-back holds them; check against a real core banking repayment |
+| PORT-006 | Pending: unchanged | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_*, PortfolioExposureTests.P_ATTR_* | fde9048a | Pass (test) |
+| PORT-007 | Reversed: restored | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_* | fde9048a | Built, needs TEST check: check against a real core banking undo |
+| PORT-008 | Grace: not overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_008_and_DOD_03_* | 49bc75f6 | Pass (test) |
+| PORT-009 | One-day DPD | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_009_and_EXP_007_* | 49bc75f6 | Pass (test) |
+| PORT-010 | 31 days: PAR30 | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test) |
+| PORT-011 | Partial overdue | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_011_* | 49bc75f6 | Built, needs TEST check: the allocation waterfall is core banking's; check a partial payment on TEST |
+| PORT-012 | PAR numerator uses whole principal | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test) |
+| PORT-013 | Cash counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_013_PORT_014_and_P_RECOV_* | 49bc75f6 | Pass (test) |
+| PORT-014 | Grain counted once | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_013_PORT_014_and_P_RECOV_* | 49bc75f6 | Pass (test) |
+| PORT-015 | Mixed: no double count | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_015_* | 49bc75f6 | Pass (test) |
+| PORT-016 | Duplicate event: no duplicate recovery | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_016_and_DOD_05_* | 49bc75f6 | Pass (test) |
+| PORT-017 | Certified opening included | CRMS | D | `Portfolio` (`IPortfolioOpeningCertification`) | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_* | fde9048a | Partial: built and tested; LR-015 must register its certification in place of the default, which treats every linked loan as uncertified |
+| PORT-018 | Uncertified held or excluded | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_*, PortfolioExposureTests.PORT_018_* | fde9048a | Pass (test) |
+| PORT-019 | NAPEIFP ESP attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test) for the portfolio's attribution; NAPEIFP facilities come from LR-019 (Wave E) |
+| PORT-020 | CPF attribution | CRMS | E | `Portfolio`, `ProgrammeAdapters` | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test) for the portfolio's attribution; CPF facilities come from LR-019 (Wave E) |
+| PORT-021 | RH-SHF season filter | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_021_* | 26d54f23 | Pass (test) |
+| PORT-022 | Multi-currency | CRMS | D | `Portfolio` (totals per currency) | PortfolioExposureTests.PORT_022_* | fde9048a | Pass (test) |
+| PORT-023 | CBS mismatch: exception | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_023_and_P_RECON_* | fde9048a | Pass (test) |
+| PORT-024 | Stale: warning | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_024_and_DOD_10_* | 26d54f23 | Pass (test) |
+| PORT-025 | Cross-programme denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests.PORT_025_* | 26d54f23 | Pass (test) |
+| PORT-026 | Unauthorised export denied | CRMS | D | `Portfolio` | PortfolioAuthorisationTests.PORT_026_* | 26d54f23 | Pass (test) |
+| PORT-027 | Large portfolio | CRMS | D | `Portfolio` | PortfolioPerformanceTests.PORT_027_and_P_PERF_* | 26d54f23 | Built, needs TEST check: 1,500 facilities in process; timings on MySQL with staging data |
+| PORT-028 | Snapshot replay | CRMS | D | `Portfolio` (`PortfolioSnapshotService.ReplayAsync`) | PortfolioSnapshotTests.PORT_028_and_DOD_09_* | fde9048a | Pass (test) |
+| PORT-029 | Case drill-down | CRMS | D | `Portfolio` | PortfolioRecoveryTests.P_MOD_G_PORT_029_* | 26d54f23 | Pass (test) |
+| PORT-030 | Audit | CRMS | D | `Portfolio` (`PortfolioReportingAudit`) | PortfolioAuthorisationTests.PORT_030_* | 26d54f23 | Pass (test) |
+| DOD-01 | Exposure from authoritative data | CRMS | D | `Portfolio` | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_* | fde9048a | Pass (test) |
+| DOD-02 | Approved, drawn, outstanding distinct | CRMS | D | `Portfolio` | PortfolioExposureTests.EXP_001_EXP_002_EXP_003_EXP_005_PORT_001_DOD_01_and_DOD_02_* | fde9048a | Pass (test) |
+| DOD-03 | Arrears and DPD follow BOA rules | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_008_and_DOD_03_* | 49bc75f6 | Pass (test) against the settings; BOA has not yet approved the values (P3) |
+| DOD-04 | PAR mathematically correct | CRMS | D | `Portfolio` | PortfolioArrearsTests.PORT_010_PORT_012_P_PAR_and_DOD_04_* | 49bc75f6 | Pass (test) |
+| DOD-05 | Recoveries not double-counted | CRMS | D | `Portfolio` | PortfolioRecoveryTests.PORT_016_and_DOD_05_*, PortfolioRecoveryTests.PORT_015_* | 49bc75f6 | Pass (test) |
+| DOD-06 | Reversals reflected | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_005_PORT_006_PORT_007_and_DOD_06_*, PortfolioRecoveryTests.P_METRICS_write_offs_* | fde9048a | Built, needs TEST check: check against a real core banking undo |
+| DOD-07 | Opening balances certified | CRMS | D | `Portfolio` | PortfolioExposureTests.PORT_017_PORT_018_and_DOD_07_* | fde9048a | Partial: as PORT-017 |
+| DOD-08 | Programme and borrower attribution accurate | CRMS | D | `Portfolio` | PortfolioExposureTests.P_ATTR_PORT_019_PORT_020_and_DOD_08_* | fde9048a | Pass (test) |
+| DOD-09 | Snapshots reproducible | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_028_and_DOD_09_* | fde9048a | Pass (test) |
+| DOD-10 | Reconciliation status and freshness visible | CRMS | D | `Portfolio` | PortfolioSnapshotTests.PORT_024_and_DOD_10_* | 26d54f23, c0b8273e | Pass (test); the banner needs a browser check on TEST |
+| DOD-11 | Role-based access enforced | CRMS | D | `Portfolio` | PortfolioAuthorisationTests.P_FILTER_P_ROLES_and_DOD_11_* | 26d54f23 | Pass (test) |
+| DOD-12 | Reports export correctly | CRMS | D | `PortfolioExportService`, `PortfolioSpreadsheetWriter` | PortfolioExportTests.DOD_12_* | 26d54f23 | Pass (test); the signed download route needs a browser check on TEST |
+| DOD-13 | Performance and staging UAT pass | CRMS | D | `Portfolio` | UAT | — | Not started: needs staging data and BOA's UAT |
+| DOD-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started: BOA's |
 
 ## LR-018 (#22): integration with CRMSQA #1 to #4
 
