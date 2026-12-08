@@ -361,6 +361,56 @@ public class CollectionRouteService
         if (credit.SuspenseItemId is { } sid && await _cash.GetSuspenseAsync(sid, ct) is { } item)
             item.AddNote(Guid.Empty, SystemActor,
                 $"The bank returned this money on line {debit.LineReference}. Release it with the bank's reference; it cannot be allocated.", now);
+        if (!await _cash.TrySaveAsync(ct)) return;
+        await StopUsesOfReturnedAsync(credit.Id, ct);
+    }
+
+    /// <summary>
+    /// A credit the bank took back stops every use of it that has not been handed to core banking yet: the room its own
+    /// reservation holds (a receipt waiting for its approval, a mixed repayment's cash component not yet posted) and a
+    /// suspense allocation waiting for its approval are let go, so an approval that completes afterwards finds nothing to
+    /// post. A use already handed to core banking is not undone here: the cash reconciliation reports it
+    /// (CashReversalMismatch) for a person. Runs on the return and again on every approvals pass, so a release that lost a
+    /// race is tried again. Returns how many uses it stopped.
+    /// </summary>
+    private async Task<int> StopUsesOfReturnedAsync(Guid lineId, CancellationToken ct)
+    {
+        var line = await _cash.GetLineAsync(lineId, ct);
+        if (line is not { Status: CashLineStatus.Returned }) return 0;
+        var stopped = 0;
+        var why = $"The bank took back receipt {line.LineReference}.";
+
+        // The line's own reservation, while no posting carries it (a posting already raised is followed by its own outcome).
+        if (line.ReservationId is { } rid && await _reservationRepo.GetReservationAsync(rid, ct) is { IsActive: true, PostingInstructionId: null } r)
+        {
+            var released = await _reservations.ReleaseAsync(rid, why, SystemActor, null, ct, save: false);
+            if (released.Ok)
+            {
+                await Audit("StatementLine", line.Id, "ReservationReleased", line.StatusBeforeReturn?.ToString(),
+                    $"Reservation #{r.Sequence} ({line.Currency} {r.Amount:N2}) let go: {why}", null, SystemActor, line.CorrelationId, ct);
+                if (await _cash.TrySaveAsync(ct)) stopped++;
+            }
+            else _logger.LogWarning("Returned cash line {Line}: reservation {Reservation} not released yet: {Error}", line.Id, rid, released.Message);
+        }
+
+        // A suspense allocation still waiting for its approval.
+        if (line.SuspenseItemId is { } sid && await _cash.GetSuspenseAsync(sid, ct) is { Status: CashSuspenseStatus.AllocationPending } item)
+        {
+            if (item.PendingReservationId is { } prid)
+            {
+                var released = await _reservations.ReleaseAsync(prid, why, SystemActor, null, ct, save: false);
+                if (!released.Ok)
+                {
+                    _logger.LogWarning("Returned cash line {Line}: suspense reservation {Reservation} not released yet: {Error}", line.Id, prid, released.Message);
+                    return stopped;
+                }
+            }
+            // Released and withdrawn in one save: the item never shows a pending allocation whose room is gone.
+            if (item.WithdrawAllocation($"{why} Nothing of it can be allocated now; release it with the bank's reference.", SystemActor, Now).IsSuccess
+                && await _cash.TrySaveAsync(ct))
+                stopped++;
+        }
+        return stopped;
     }
 
     /// <summary>Asks for the reversal of a posted receipt the bank took back: a Reversal approval through all four stages, then
@@ -704,6 +754,12 @@ public class CollectionRouteService
             if (item.Status != CashSuspenseStatus.AllocationPending || item.PendingApprovalRequestId is not { } aid) continue;
             var tracked = await _cash.GetSuspenseAsync(item.Id, ct);
             if (tracked is null) continue;
+            // The bank took the money back: nothing of it is allocated, whatever the approval says.
+            if ((await _cash.GetLineAsync(tracked.LineId, ct))?.Status == CashLineStatus.Returned)
+            {
+                allocWithdrawn += await StopUsesOfReturnedAsync(tracked.LineId, ct);
+                continue;
+            }
             var approval = await _approvals.GetRequestAsync(aid, ct);
             if (approval is null) continue;
             if (approval.Status is ApprovalRequestStatus.Rejected or ApprovalRequestStatus.Cancelled)
@@ -726,6 +782,9 @@ public class CollectionRouteService
 
         foreach (var line in await _cash.GetLinesByStatusAsync([CashLineStatus.Returned], 200, ct))
         {
+            // A use of the returned credit still under way (a reservation the return could not let go at the time) is stopped now.
+            if (line.StatusBeforeReturn is CashLineStatus.AwaitingApproval or CashLineStatus.ReservedForMixed)
+                await StopUsesOfReturnedAsync(line.Id, ct);
             if (line.ReversalApprovalRequestId is not { } rid || line.ReversalInstructionId is not null) continue;
             var tracked = await _cash.GetLineAsync(line.Id, ct);
             var approval = await _approvals.GetRequestAsync(rid, ct);
@@ -795,6 +854,7 @@ public class CollectionRouteService
     private async Task<bool> RaiseAllocationPostingAsync(CashSuspenseItem item, ApprovalRequest approval, CancellationToken ct)
     {
         if (item.PendingFacilityId is not { } fid || item.PendingSourceId is not { } source) return false;
+        if ((await _cash.GetLineAsync(item.LineId, ct))?.Status == CashLineStatus.Returned) return false;
         var facility = await _facilities.GetByIdAsync(fid, ct);
         if (facility is null) return false;
         var existing = await _postings.FindBySourceAsync(PostingSourceSystem.Crms, source, FinancialTransactionType.CashRepayment, ct);

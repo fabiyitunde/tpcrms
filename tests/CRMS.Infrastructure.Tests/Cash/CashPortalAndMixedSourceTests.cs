@@ -205,6 +205,23 @@ public class CashPortalAndMixedSourceTests
         Assert.Equal(1, run.Reconciled);
         Assert.Equal(CashReconciliationState.Reconciled, (await h.LineAsync(line.Id)).ReconciliationState);
     }
+
+    [Fact]
+    public async Task CS_REV_and_MIX_a_mixed_cash_component_the_bank_returned_before_it_was_posted_is_let_go_and_never_posted()
+    {
+        var (h, line) = await MatchedLineAsync();
+        Assert.True((await ReserveAsync(h, line.Id.ToString(), 50_000m)).IsSuccess);
+        var reservation = Assert.Single(await h.ReservationsAsync());
+
+        Assert.True((await h.ImportAsync(CashHarness.Csv(CashHarness.Row("RT-MX", 50_000m, debit: true, returnOf: "MX-FT1", date: "2026-12-06")),
+            "returns.csv")).IsSuccess);
+
+        Assert.Equal(CashLineStatus.Returned, (await h.LineAsync(line.Id)).Status);
+        Assert.Equal(RepaymentReservationStatus.Released, Assert.Single(await h.ReservationsAsync()).Status);
+        // The mixed approval completing afterwards posts nothing.
+        Assert.False((await h.M.PostAsync(reservation)).IsSuccess);
+        Assert.Empty(h.P.CbsRepayments());
+    }
 }
 
 public class CashPortalEventTests

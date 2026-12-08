@@ -565,6 +565,83 @@ public class CollectionRouteTests
     }
 
     [Fact]
+    public async Task CS_REV_a_bank_return_stops_a_suspense_allocation_and_a_receipt_still_waiting_for_their_approvals()
+    {
+        // Mixed repayment off: the cash route's own reservations must still be let go (the LR-010-first rollout).
+        var h = await CashHarness.StartAsync();
+        var owedBefore = h.Owed;
+
+        // An unidentified credit in suspense, with a manual match to the loan sitting with the IC checker.
+        Assert.True((await h.ImportAsync(CashHarness.Csv(CashHarness.Row("RET-S", 50_000m, payer: "7777777777")), "s.csv")).IsSuccess);
+        var item = Assert.Single(await h.SuspenseAsync());
+        await using (var db = h.Ctx())
+            Assert.True((await h.Route(db).RequestAllocationAsync(item.Id, h.FacilityReference, 50_000m, true, "Payer called", CashHarness.Officer, "Rita"))
+                .IsSuccess);
+        var allocationApproval = (await h.SuspenseAsync()).Single().PendingApprovalRequestId!.Value;
+
+        // A matched receipt put forward, its approval open.
+        var waiting = await MatchedAsync(h, "RET-W", 30_000m);
+        Assert.True((await h.PutForwardAsync(waiting.Id)).IsSuccess);
+        var receiptApproval = (await h.LineAsync(waiting.Id)).ApprovalRequestId!.Value;
+        Assert.Equal(2, (await h.ReservationsAsync()).Count(r => r.Status == RepaymentReservationStatus.Active));
+
+        // The bank's next statement takes both credits back.
+        Assert.True((await h.ImportAsync(CashHarness.Csv(
+            CashHarness.Row("RT-S", 50_000m, debit: true, returnOf: "RET-S", date: "2026-12-06"),
+            CashHarness.Row("RT-W", 30_000m, debit: true, returnOf: "RET-W", date: "2026-12-06")), "returns.csv")).IsSuccess);
+        Assert.Equal(CashLineStatus.Returned, (await h.LineAsync("RET-S")).Status);
+        Assert.Equal(CashLineStatus.Returned, (await h.LineAsync(waiting.Id)).Status);
+
+        // The room both held on the loan is let go and the allocation withdrawn, at once.
+        Assert.All(await h.ReservationsAsync(), r => Assert.Equal(RepaymentReservationStatus.Released, r.Status));
+        item = Assert.Single(await h.SuspenseAsync());
+        Assert.Equal(CashSuspenseStatus.Open, item.Status);
+        Assert.Null(item.PendingApprovalRequestId);
+
+        // The checkers approve afterwards: nothing is posted.
+        await h.ApproveAsync(allocationApproval);
+        await h.ApproveAsync(receiptApproval);
+        var work = await h.WorkAsync();
+        Assert.Equal(0, work.AllocationsRaised);
+        Assert.Equal(0, work.Raised);
+        await h.M.PostingWorkAsync();
+        Assert.Empty(h.P.CbsRepayments());
+        Assert.Equal(owedBefore, h.Owed);
+        await using (var db = h.Ctx())
+            Assert.Empty(await db.FinancialPostingInstructions.AsNoTracking().ToListAsync());
+
+        // And a person cannot allocate the returned money either.
+        await using (var db = h.Ctx())
+            Assert.False((await h.Route(db).RequestAllocationAsync(item.Id, h.FacilityReference, 50_000m, true, "again", CashHarness.Officer, "Rita")).IsSuccess);
+        var run = await h.ReconcileAsync();
+        Assert.Equal(0, run.Exceptions);
+    }
+
+    [Fact]
+    public async Task CS_REV_a_suspense_allocation_posted_before_the_bank_returned_the_credit_is_reported_not_reconciled()
+    {
+        var h = await CashHarness.StartAsync();
+        Assert.True((await h.ImportAsync(CashHarness.Csv(CashHarness.Row("RET-P", 40_000m, payer: "7777777777")), "p.csv")).IsSuccess);
+        var item = Assert.Single(await h.SuspenseAsync());
+        await using (var db = h.Ctx())
+            Assert.True((await h.Route(db).RequestAllocationAsync(item.Id, h.FacilityReference, 40_000m, true, "Payer called", CashHarness.Officer, "Rita"))
+                .IsSuccess);
+        await h.ApproveAsync((await h.SuspenseAsync()).Single().PendingApprovalRequestId!.Value);
+        await h.WorkAsync();
+        await h.M.PostingWorkAsync();
+        Assert.Single(h.P.CbsRepayments());
+
+        Assert.True((await h.ImportAsync(CashHarness.Csv(CashHarness.Row("RT-P", 40_000m, debit: true, returnOf: "RET-P", date: "2026-12-06")),
+            "returns.csv")).IsSuccess);
+        await h.ReconcileAsync();
+
+        Assert.Equal(CashReconciliationState.ReversalMismatch, (await h.LineAsync("RET-P")).ReconciliationState);
+        var x = Assert.Single(await h.ExceptionsAsync(), e => e.ExceptionType == ServicingExceptionType.CashReversalMismatch);
+        Assert.Equal(ServicingExceptionStatus.Open, x.Status);
+        Assert.Equal(h.FacilityId, x.FacilityId);
+    }
+
+    [Fact]
     public async Task CT_13_core_banking_unreadable_reserves_and_assumes_nothing_and_the_receipt_stays_matched()
     {
         var h = await CashHarness.StartAsync();

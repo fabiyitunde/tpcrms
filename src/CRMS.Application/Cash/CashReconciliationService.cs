@@ -103,7 +103,7 @@ public class CashReconciliationService
                 returned += outcome.Returned;
                 line.RecordReconciliation(outcome.State, outcome.Detail, now);
 
-                var facilityId = line.FacilityId ?? suspense.Select(s => s.FacilityId).FirstOrDefault(f => f is not null);
+                var facilityId = outcome.OnFacility ?? line.FacilityId ?? suspense.Select(s => s.FacilityId).FirstOrDefault(f => f is not null);
                 var facility = facilityId is { } fid ? await _facilities.GetByIdAsync(fid, ct) : null;
                 if (outcome.Exception is { } type && facility is not null)
                 {
@@ -141,7 +141,7 @@ public class CashReconciliationService
     }
 
     private sealed record LineOutcome(CashReconciliationState State, ServicingExceptionType? Exception, string Expected, string Actual, string Detail,
-        decimal Posted, decimal InFlight, decimal Returned);
+        decimal Posted, decimal InFlight, decimal Returned, Guid? OnFacility = null);
 
     private async Task<LineOutcome> CheckLineAsync(CashStatementLine line, IReadOnlyList<CashSuspenseItem> suspense, bool duplicate,
         Dictionary<Guid, IReadOnlyList<LoanFinancialEvent>> mirrors, DateTime now, CancellationToken ct)
@@ -194,8 +194,20 @@ public class CashReconciliationService
             case CashLineStatus.Returned:
             {
                 if (line.StatusBeforeReturn != CashLineStatus.PostingRaised || line.PostingInstructionId is not { } pid)
+                {
+                    // Returned from suspense or as a mixed repayment's cash component: a posting raised from it before the return
+                    // (a suspense allocation, the mixed posting) is money core banking holds that the bank took back.
+                    var standing = await PostingsCarryingAsync(line, suspense, ct);
+                    if (standing.Count > 0)
+                        return new LineOutcome(CashReconciliationState.ReversalMismatch, ServicingExceptionType.CashReversalMismatch, "nothing on a loan",
+                            string.Join(", ", standing.Select(i => $"{i.Reference} {i.Status}")),
+                            $"The bank took back receipt {line.LineReference} ({money}), but " +
+                            string.Join(", ", standing.Select(i => $"posting {i.Reference} of {i.Currency} {i.Amount:N2} on {i.FacilityReference} ({i.Status})")) +
+                            " was raised from it before the return. It must be reversed through its own reversal approval; the cash route does not reverse it by itself.",
+                            standing.Where(i => i.Status == PostingStatus.Confirmed).Sum(i => i.Amount), 0, 0, standing[0].FacilityId);
                     return new LineOutcome(CashReconciliationState.Reconciled, null, money, money,
                         "Returned by the bank before it reached a loan.", 0, 0, line.Amount - suspense.Sum(s => s.Remaining + s.PendingAmount));
+                }
                 var instruction = await _postings.GetAsync(pid, ct);
                 if (instruction is null)
                     return Pending(line, money, pastGrace, 0, "the posting instruction could not be found");
@@ -206,6 +218,26 @@ public class CashReconciliationService
             default:
                 return new LineOutcome(CashReconciliationState.NotChecked, null, money, money, "Not a receipt.", 0, 0, 0);
         }
+    }
+
+    /// <summary>The postings raised from a credit other than as its own receipt (a suspense allocation, a mixed repayment's
+    /// posting) that still stand or are on their way: none was refused, failed or reversed.</summary>
+    private async Task<List<FinancialPostingInstruction>> PostingsCarryingAsync(CashStatementLine line, IReadOnlyList<CashSuspenseItem> suspense,
+        CancellationToken ct)
+    {
+        var found = new Dictionary<Guid, FinancialPostingInstruction>();
+        var ids = new List<Guid>();
+        if (line.PostingInstructionId is { } own) ids.Add(own);
+        if (line.ReservationId is { } rid && _reservations is not null && (await _reservations.GetReservationAsync(rid, ct))?.PostingInstructionId is { } carried)
+            ids.Add(carried);
+        foreach (var id in ids)
+            if (await _postings.GetAsync(id, ct) is { } i) found[i.Id] = i;
+        foreach (var item in suspense)
+            for (var n = 1; n <= item.AllocationCount; n++)
+                if (await _postings.FindBySourceAsync(PostingSourceSystem.Crms, CashSuspenseItem.SourceIdOf(item.Id, n), FinancialTransactionType.CashRepayment, ct)
+                    is { } i)
+                    found[i.Id] = i;
+        return found.Values.Where(i => i.Status is not (PostingStatus.Rejected or PostingStatus.Failed or PostingStatus.Reversed)).ToList();
     }
 
     private static LineOutcome Pending(CashStatementLine line, string money, bool pastGrace, decimal inFlight, string why) =>
