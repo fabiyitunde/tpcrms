@@ -1,0 +1,204 @@
+@using CRMS.Application.Servicing.Statements
+@inject ApplicationService AppService
+@inject AuthService AuthService
+@inject CRMS.Web.Intranet.Services.DocumentLinks Links
+
+@* FAC dashboard and statements (CRMS-LR-016), staff view, on the Repayments tab. Shown only while the
+   FacLoanStatementsEnabled switch is on for the loan. The same summary, balance, opening position and pending items
+   the FAC sees on the portal; statements and schedule documents produced from the CRMS's record of core banking, with
+   signed PDF and Excel links; and the log of every document and download. Loads itself once; one call at a time;
+   every action re-reads the panel afterwards. *@
+
+@if (panel is { Enabled: true, Summary: { } s })
+{
+    var b = s.Balance;
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">FAC dashboard (as the FAC sees it)</h3></div>
+        <div class="card-body">
+            @if (!s.Authoritative)
+            {
+                <div class="alert alert-warning" style="margin-bottom: var(--space-2);">Not authoritative right now: @(b.Available ? "" : b.Message) @(b.ReconciliationStatus == "MISMATCH" ? "The record does not agree with core banking." : "") @(s.OpeningBalance.Message)</div>
+            }
+            <div class="rp-grid">
+                @Field("Reconciliation", b.ReconciliationStatus)
+                @Field("As of", b.AsOf?.ToLocalTime().ToString("dd MMM yyyy HH:mm") ?? "—")
+                @Field("Facility limit", Money(b.FacilityLimit))
+                @Field("Drawn principal", Money(b.DrawnPrincipal))
+                @Field("Outstanding principal", Money(b.OutstandingPrincipal))
+                @Field("Posted unpaid interest", Money(b.PostedUnpaidInterest))
+                @Field("Accrued, not yet posted", Money(b.AccruedUnpostedInterest))
+                @Field("Unpaid charges", Money(b.UnpaidCharges))
+                @Field("Total obligation", Money(b.TotalOutstandingObligation))
+                @Field("Currently due", Money(b.AmountCurrentlyDue))
+                @Field("Overdue", Money(b.AmountOverdue))
+                @Field("Unapplied funds", Money(b.UnappliedFunds))
+                @Field("Opening balance", s.OpeningBalance.Status)
+                @Field("Pending items", s.PendingItems.ToString())
+            </div>
+            @if (panel.Pending is { Items.Count: > 0 } p)
+            {
+                <h4 style="margin-top: var(--space-3);">Pending or held (in no figure)</h4>
+                <table class="table rp-table">
+                    <thead><tr><th>Date</th><th>Kind</th><th>Status</th><th>Reference</th><th class="r">Amount</th><th>What it is</th></tr></thead>
+                    <tbody>
+                        @foreach (var i in p.Items)
+                        {
+                            <tr><td>@i.Date?.ToString("dd MMM yyyy")</td><td>@i.Kind</td><td>@i.Status</td><td class="rp-mono">@i.Reference</td><td class="r">@(i.Amount?.ToString("N2"))</td><td>@i.Description</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card rp-card">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Statements and schedule documents</h3></div>
+        <div class="card-body">
+            @if (!string.IsNullOrEmpty(message))
+            {
+                <div class="alert @(messageOk ? "alert-info" : "alert-danger")" style="margin-bottom: var(--space-3);">@message</div>
+            }
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                <label>From</label><input class="form-control form-control-sm" type="date" @bind="from" style="max-width: 170px;" />
+                <label>To</label><input class="form-control form-control-sm" type="date" @bind="to" style="max-width: 170px;" />
+                <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="IssueAsync">Produce statement</button>
+                <button class="btn btn-outline btn-sm" disabled="@busy" @onclick="ScheduleAsync">Produce schedule document</button>
+            </div>
+
+            @if (shown is { } st)
+            {
+                <h4 style="margin-top: var(--space-3);">@st.Reference · @st.Outcome</h4>
+                @foreach (var c in st.Checks)
+                {
+                    <div class="rp-muted"><span class="badge @(c.Passed ? "badge-success" : c.Blocking ? "badge-danger" : "badge-secondary")">@(c.Passed ? "passed" : "failed")</span> @c.Name: @c.Detail</div>
+                }
+                @if (st.Opening is { } o && st.Closing is { } cl)
+                {
+                    <div class="rp-muted" style="margin-top: 4px;">Opening @o.Total.ToString("N2") · closing @cl.Total.ToString("N2") · @st.Lines.Count lines · data as of @st.DataAsOf?.ToLocalTime().ToString("dd MMM yyyy HH:mm")</div>
+                    <div class="table-wrapper" style="max-height: 360px; overflow: auto;">
+                        <table class="table rp-table">
+                            <thead><tr><th>Value date</th><th>Reference</th><th>Description</th><th>Category</th><th class="r">Principal</th><th class="r">Interest</th><th class="r">Charges</th><th class="r">Balance</th></tr></thead>
+                            <tbody>
+                                @foreach (var l in st.Lines)
+                                {
+                                    <tr>
+                                        <td>@l.ValueDate.ToString("dd MMM yyyy")</td><td class="rp-mono">@l.Reference</td><td>@l.Description</td><td>@l.Category</td>
+                                        <td class="r">@l.PrincipalMovement.ToString("N2")</td><td class="r">@l.InterestMovement.ToString("N2")</td>
+                                        <td class="r">@((l.FeeMovement + l.PenaltyMovement).ToString("N2"))</td><td class="r">@l.RunningBalance.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+
+            <h4 style="margin-top: var(--space-3);">Produced for this loan</h4>
+            @if (panel.Documents.Count == 0)
+            {
+                <div class="rp-muted">No statement or schedule document has been produced yet.</div>
+            }
+            else
+            {
+                <table class="table rp-table">
+                    <thead><tr><th>Reference</th><th>Kind</th><th>Outcome</th><th>Period</th><th class="r">Closing</th><th>For</th><th>Produced</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var d in panel.Documents)
+                        {
+                            <tr>
+                                <td class="rp-mono">@d.Reference</td>
+                                <td>@d.Kind</td>
+                                <td><span class="badge @(d.Outcome == "Issued" ? "badge-success" : "badge-danger")">@d.Outcome</span> @d.WithheldCode</td>
+                                <td>@d.PeriodFrom?.ToString("dd MMM yyyy") @(d.PeriodTo is null ? "" : "to") @d.PeriodTo?.ToString("dd MMM yyyy")</td>
+                                <td class="r">@d.ClosingTotal?.ToString("N2")</td>
+                                <td>@d.Audience · @d.RequestedByName</td>
+                                <td>@d.GeneratedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                <td>
+                                    @if (d.Outcome == "Issued")
+                                    {
+                                        <a href="@Link(d.Reference, "pdf")" target="_blank">PDF</a> <span>·</span>
+                                        <a href="@Link(d.Reference, "xlsx")" target="_blank">Excel</a>
+                                        @if (d.Kind == "Statement")
+                                        {
+                                            <span>·</span> <button class="btn btn-ghost btn-sm" @onclick="() => ReplayAsync(d.Reference)">Read again</button>
+                                        }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            <details style="margin-top: var(--space-3);">
+                <summary>Access log (@panel.Access.Count)</summary>
+                <table class="table rp-table">
+                    <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Document</th><th>Format</th><th>Outcome</th><th>Reason</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in panel.Access)
+                        {
+                            <tr><td>@a.At.ToLocalTime().ToString("dd MMM yyyy HH:mm:ss")</td><td>@a.Audience · @(a.ActorName ?? a.ActorId)</td><td>@a.Action</td><td class="rp-mono">@a.StatementReference</td><td>@a.Format</td><td>@a.Outcome</td><td>@a.Reason</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid FacilityId { get; set; }
+
+    private FacStatementsPanelDto? panel;
+    private FacStatementDto? shown;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private DateOnly? from;
+    private DateOnly? to;
+
+    protected override async Task OnInitializedAsync()
+    {
+        panel = await AppService.GetFacStatementsPanelAsync(FacilityId);
+        to = DateOnly.FromDateTime(DateTime.Today);
+        from = to.Value.AddMonths(-3);
+    }
+
+    private string Link(string reference, string format) => Links.Sign($"/api/fac-documents/{reference}/u/{AuthService.CurrentUser?.Id}/{format}");
+
+    private async Task IssueAsync()
+    {
+        if (from is null || to is null) { message = "Choose a period."; messageOk = false; return; }
+        busy = true;
+        message = null;
+        var (r, st) = await AppService.IssueFacStatementAsync(FacilityId, from.Value, to.Value);
+        messageOk = r.Success;
+        message = r.Success ? r.Message : r.Error;
+        shown = st;
+        panel = await AppService.GetFacStatementsPanelAsync(FacilityId);
+        busy = false;
+    }
+
+    private async Task ScheduleAsync()
+    {
+        busy = true;
+        message = null;
+        var (r, _) = await AppService.IssueFacScheduleAsync(FacilityId);
+        messageOk = r.Success;
+        message = r.Success ? r.Message : r.Error;
+        panel = await AppService.GetFacStatementsPanelAsync(FacilityId);
+        busy = false;
+    }
+
+    private async Task ReplayAsync(string reference)
+    {
+        busy = true;
+        shown = await AppService.ReplayFacStatementAsync(reference);
+        panel = await AppService.GetFacStatementsPanelAsync(FacilityId);
+        busy = false;
+    }
+
+    private static string Money(decimal? v) => v is { } d ? d.ToString("N2") : "not available";
+
+    private static RenderFragment Field(string label, string value) => @<div><div class="rp-muted">@label</div><div>@value</div></div>;
+}
