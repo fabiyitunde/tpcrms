@@ -12,20 +12,20 @@ committed to). Where an issue left a list unnumbered (for example the 20 tests i
 
 ## Summary: Waves A, B and C
 
-Checked on 2026-12-07 against `loan-repayment` at b729c889 (Waves A and B and all of Wave C except LR-009 merged;
-migrations up to `20261207161355_LoanRepaymentWaveC3`) plus this register commit, which changes documents only. Build:
+Checked on 2026-12-08 against `loan-repayment` at 1bccab43, the lr/grainpost merge (Waves A, B and all of Wave C merged;
+migrations up to `20261207161355_LoanRepaymentWaveC3`, LR-009 needed none) plus this register commit, which changes documents only. Build:
 `dotnet build CRMS.slnx` succeeded with 0 errors. Tests: `dotnet test CRMS.slnx --filter
 "FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 545/545, Application 487/487, API 24/24,
-Infrastructure 1368 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped (`EmailTemplatePreviewTests`,
-manual) of 1371. No RealDb test ran (no Docker on the development laptop), and no test called the core banking
+Infrastructure 1402 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped (`EmailTemplatePreviewTests`,
+manual) of 1405. No RealDb test ran (no Docker on the development laptop), and no test called the core banking
 sandbox.
 
 **Wave C on this branch.** Merged on 2026-12-07, in this order: the Wave B follow-ups (lr/followups), the #15 review
 fixes (lr/mixedfix), LR-007 GMP batches (#11, lr/gmpbatch), LR-008 e-WR and valuation (#12, lr/ewr) and LR-010 cash
 and the collection-account route (#14, lr/cash), after LR-011 mixed repayment (#15, lr/mixed). Their tables are in
-`LoanRepaymentWaveC2` (#15) and `LoanRepaymentWaveC3` (#11, #12, #14); there is no C1. LR-009 (#13, grain posting) is
-not built: it is written on top of #11 and #12, which are now here, so its 48 rows stay **Partial** (a piece on the
-branch covers part of the row) or **Not done**. See "Wave C integration" under the build notes for what the merge
+`LoanRepaymentWaveC2` (#15) and `LoanRepaymentWaveC3` (#11, #12, #14); there is no C1. LR-009 (#13, grain posting,
+lr/grainpost) was merged last, on 2026-12-08, with no conflicts and no schema change; it took 10 rows from Wave D and
+from no wave into Wave C, so LR-009 now has 58 rows. See "Wave C integration" under the build notes for what the merge
 joined up.
 
 How the statuses were checked: each builder looked up the tests its rows name in its own run. At the integration, all
@@ -44,34 +44,34 @@ Wave B, and the two rows marked "A, B" and "B (A part)" count in Wave B.
 
 | Status | Wave A rows | Wave B rows | Wave C rows |
 |---|---|---|---|
-| Pass (test) | 111 | 259 | 135 |
+| Pass (test) | 111 | 259 | 150 |
 | Done (CRMSQA reply) | 31 | 2 | 1 |
 | Done (document) | 11 | 6 | 0 |
-| Built, needs TEST check | 15 | 56 | 67 |
-| Partial | 59 | 34 | 48 |
-| Not done | 2 | 0 | 25 |
-| **Total** | **229** | **357** | **276** |
+| Built, needs TEST check | 15 | 56 | 89 |
+| Partial | 59 | 34 | 45 |
+| Not done | 2 | 0 | 1 |
+| **Total** | **229** | **357** | **286** |
 
-Wave C has 276 rows, not 224: the #11, #12 and #14 builders moved rows the CRMS now builds a half of from no wave
+Wave C has 286 rows, not 224: the #11, #12 and #14 builders moved rows the CRMS now builds a half of from no wave
 (—) to C. Changes at the integration: LR-001 INV-05 and LR-005 SL-T11 and SL-T12 moved to Pass, LR-005 SL-ROUTE-A to
 Built, needs TEST check, and LR-005 SL-X7 and LR-016 OB-5, FAC-011 and DOD-05 to Partial, because the grain and cash
 intakes they waited for are now merged. By issue: LR-007 has 23 Pass, 23 Built, needs TEST check and 2 Partial; LR-008
-51 Pass, 6 Built, needs TEST check and 1 Partial; LR-009 24 Partial and 24 Not done; LR-010 15 Pass, 24 Built, needs
+51 Pass, 6 Built, needs TEST check and 1 Partial; LR-009 15 Pass, 22 Built, needs TEST check and 21 Partial (the portal halves); LR-010 15 Pass, 24 Built, needs
 TEST check, 4 Partial and 1 Done (CRMSQA reply); LR-011 31 Pass, 11 Built, needs TEST check and 11 Partial. The Wave C
 rows of other issues: LR-001 (2 Pass, 1 Partial), LR-005 (4 Pass, 3 Built, needs TEST check, 1 Partial), LR-013 (9 Pass
 for the posting side, 1 Partial) and LR-016 (3 Partial, 1 Not done).
 
 Of the Partial rows, 45 in Wave A and 22 in Wave B are rows the CRMS shares with the portal where the CRMS half
 passes its test and only the portal's half is unproven. In Wave C most Partial rows are the same (portal half not
-evidenced), and the LR-009 rows wait for #13. All of them are listed with what is missing.
+evidenced). All of them are listed with what is missing.
 
 Rows outside Waves A, B and C:
 
 | Wave | Not started | Pass (test) | Partial | Not done | Total |
 |---|---|---|---|---|---|
-| D | 257 | 7 | 4 | 0 | 268 |
+| D | 254 | 7 | 4 | 0 | 265 |
 | E | 283 | 0 | 0 | 3 | 286 |
-| — | 50 | 0 | 33 | 1 | 85 |
+| — | 43 | 0 | 33 | 1 | 78 |
 
 The no-wave row also has one Done row, counted in its total.
 
@@ -104,7 +104,7 @@ Things a passing test here does not cover:
 TEST checks are in `docs/loan-repayment/test-environment-checks.md`: A to S for Waves A and B (M to S were added for
 Wave B: switches (M), every two-person approval (N), a posting read back from the sandbox (O), a reschedule (P), a
 drawdown (Q), a booking with an unclear outcome and a historical link (R), and the portal updates (S)); MX for the
-LR-011 races; and for Wave C: switches (T), grain offset from the portal (U, whose LR-009 steps wait for #13), the
+LR-011 races; and for Wave C: switches (T), grain offset from the portal (U), grain posting (GRAINPOST), the
 nightly debit (V), the collection-account route (CASH), GMP allocation intake (GMP), warehouse receipts (EWR), the mixed
 reservation race through the real routes (W), and a refund (X).
 
