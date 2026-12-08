@@ -51,6 +51,7 @@ internal sealed class CorrectionHarness
         var m = await MixedHarness.StartAsync(principal);
         var h = new CorrectionHarness(m);
         if (reversalsOn) h.Switches.On[FinancialSwitchNames.FinancialReversalEnabled] = null;
+        else h.Switches.On.Remove(FinancialSwitchNames.FinancialReversalEnabled);
         return h;
     }
 
