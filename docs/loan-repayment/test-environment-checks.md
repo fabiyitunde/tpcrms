@@ -14,9 +14,9 @@ with small amounts, never on a production copy.
 
 Covers CRMSQA#7, #9, #24 (CRMS-LR-001..020): FIX-02, FIX-03, BK-06, BK-07, INV-01, INV-03, INV-04,
 SEC-06, CP-13, AC-07, AC-12, and the switch two-person rule (CRMS-LR-020 UAT-033); Wave B: CRMSQA#6,
-#7, #8, #10, #16, #17 (LR-002, LR-003, LR-004, LR-006, LR-012, LR-013) in checks H to S; Wave C: CRMSQA#11, #13, #14,
-#15 (LR-007, LR-009, LR-010, LR-011) in checks MX and T to X. Checks T to X run only the steps whose code is on
-`loan-repayment`; the rest wait for the GMP, grain-posting and cash builds and say so.
+#7, #8, #10, #16, #17 (LR-002, LR-003, LR-004, LR-006, LR-012, LR-013) in checks H to S; Wave C: CRMSQA#11 to #15 (LR-007 to LR-011) in checks MX, T to X, GMP, GRAINPOST, CASH, EWR, and Y to AA. All of Wave C
+is merged on `loan-repayment` (migrations up to `LoanRepaymentWaveC3`; LR-009 needed none), so every step below can
+be run on TEST.
 
 ## Before you start
 
@@ -968,14 +968,15 @@ is closed, the facility `Settled`, and the portal received FACILITY_SETTLED once
 
 ---
 
-# Wave C checks (T to X)
+# Wave C checks (T to X, GMP, GRAINPOST, CASH, EWR, Y to AA)
 
-What is on `loan-repayment` today for Wave C is the LR-011 mixed repayment build (migration LoanRepaymentWaveC2) on
-top of the Wave A read-back and reconciliation, the LR-012 approval engine and the LR-013 posting orchestrator. The GMP
-batch (#11), e-WR (#12), grain posting (#13) and cash and collection-account (#14) builds are **not merged**. Each check
-below says which steps can be run now and which wait for those builds; a waiting step is skipped and recorded as
-"waiting for #n", never as a pass. Table and screen names for the waiting steps are re-read from the merged code before
-they are run.
+All of Wave C is on `loan-repayment`: LR-011 mixed repayment (migration LoanRepaymentWaveC2), LR-007 GMP batches,
+LR-008 e-WR and valuation and LR-010 cash and the collection-account route (LoanRepaymentWaveC3), and LR-009 grain
+posting (no migration), on top of the Wave A read-back and reconciliation, the LR-012 approval engine and the LR-013
+posting orchestrator. Every channel reserves through the one per-loan ledger (`RepaymentReservations`), every money
+step is approved on My approvals, and every posting goes through the posting queue. Checks T to X were written before
+the last four builds were merged; where one of them says "waiting", the step it waited for is now in check GMP,
+GRAINPOST, CASH, EWR or Y to AA, which it names.
 
 Logins as for M to S, plus the portal's TEST API key for the RH-SHF portal endpoints. Use one RH-SHF test loan in the
 TEST core banking only, with small amounts, and note what core banking says it owes (L) before each check. Turn every
@@ -1080,7 +1081,9 @@ Expected: no rows from the first two queries; the approval shows two decisions b
 `RequestedByUserId`; one instruction per reservation, `Confirmed` then `Reconciled`; one mirror row with `Revision = 0`
 and the GMP offset payment type (if it shows the cash payment type, the FT-004 mapping has no grain dimension yet: see
 the LR-011 open item); the excess case held with no `PostingInstructionId`. In core banking the loan shows one repayment
-per allocation, under its `CRMS-PI-...` external id.
+per allocation, under its `CRMS-PI-...` external id. That is the #15 mixed route used here; an offset raised through
+the GMP allocation route (checks GMP, GRAINPOST, Y) carries the allocation's own `CRMS-GO-...` external id instead, so
+for those use `ExternalId LIKE 'CRMS-GO-%'`.
 
 ## GMP. GMP allocation intake: one claim per tonne, an offset only through two people and core banking (LR-007 CL-B, CL-D, CL-E, EX-003, EX-005, EX-008, EX-010, WF-E, WF-F, WF-G, OFFSET-CAP, GMP-002 to GMP-025, DOD-03, DOD-08, DOD-10, DOD-11)
 
@@ -1099,7 +1102,7 @@ own switch. Use a TEST loan with L left to pay.
    `maximumAmount` = what core banking said was owed less what is reserved; an excess case held by policy.
 5. Staff (DisbursementOfficer): **Grain intake**, open the first allocation, **Send for approval**. FCM recommends, FCC
    approves. Within five minutes the grain worker raises the FT-003 posting and the posting worker sends it. Expected:
-   one repayment in core banking with the GMP offset payment type and the `CRMS-PI-...` external id; the allocation
+   one repayment in core banking with the GMP offset payment type and the allocation's `CRMS-GO-...` external id; the allocation
    Posted then Reconciled; REPAYMENT_RECEIVED earlier, REPAYMENT_CONFIRMED only now.
 6. Send revision 2 of that allocation as CANCELLED. Expected: REVERSAL_REQUESTED and a GmpReversalPending exception.
    **Raise the reversal**; four people approve it. Expected: core banking undoes the repayment once; the allocation is
@@ -1214,7 +1217,7 @@ GROUP BY FacilityId, HistoryKey, ExecutionDate, AmountDue, Reason;
 SELECT EventType, Family, FamilyVersion, OccurredAt FROM ServicingPortalEvents
 WHERE FacilityId = '<loan 2>' AND EventType = 'RepaymentDebitFailed';
 
--- Waiting for #14: the manual-match approval and its posting (tables already exist).
+-- The collection-account route (#14, merged): the manual-match approval and its posting.
 SELECT r.Reference, r.Status, d.Stage, d.DeciderUserId, r.RequestedByUserId
 FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
 WHERE r.ActionType IN ('ManualCollectionMatch','SuspenseAllocation') ORDER BY r.RequestedAt DESC LIMIT 8;
@@ -1223,7 +1226,7 @@ WHERE Channel = 'Cash' ORDER BY ReservedAt DESC LIMIT 5;
 ```
 
 Expected: one row per core banking transaction with `Revision = 0` and the right channel; one failed-debit row
-(`Copies = 1`) and one portal update for it; for #14, two different deciders per request and a cash reservation, keyed
+(`Copies = 1`) and one portal update for it; on the collection-account route, two different deciders per request and a cash reservation, keyed
 on the statement line, for every matched line.
 
 ## CASH. The collection-account route: a BOA statement imported, matched, approved by two, posted once and reconciled three ways (LR-010 CH-A, CH-B, CH-F, CS-PARTIAL, CS-OVER, CS-RECON3, CS-IDEM, CT-03, CT-06, CT-07, DOD-02, DOD-04, DOD-05, DOD-06, DOD-08, DOD-12)
@@ -1272,10 +1275,11 @@ The three cash screens have not yet been opened in a browser; this check is also
 
 ## W. Mixed reservation race through the real routes (LR-011 MIX-013, MIX-R004, MX-CONC, MX-PRIO; LR-005 SL-T09, SL-X4; LR-007 GMP-021)
 
-Check MX already races the two LR-011 endpoints on two hosts. W repeats it through the routes that will feed them, once
-#11 and #14 call `ReserveAsync`: on one loan, at the same moment, the portal sends a GMP offset allocation for 60% of L
-and an IC maker confirms a statement-line match for 70% of L, from two hosts. **Waiting for #11 and #14**; until then
-record "covered by MX".
+Check MX already races the two LR-011 endpoints on two hosts. W repeats it through the routes that feed the same ledger,
+now that #11 and #14 are merged and both reserve through `RepaymentReservationService`. Needs check GMP's and check
+CASH's set-up on one loan. At the same moment, from two hosts: the portal sends `POST /v1/grain-allocations` with a
+DEBT_OFFSET worth 60% of L, and an IC checker approves a matched statement line for 70% of L on **Cash match queue**
+(put forward beforehand by an IC maker, check CASH step 2). Run it three times, swapping which is sent first.
 
 ```sql
 SELECT r.Sequence, r.Channel, r.SourceKey, r.RequestedAmount, r.Amount, r.Status, r.PriorityRule, r.PriorityRuleVersion
@@ -1285,8 +1289,10 @@ SELECT Reference, ExcessType, Amount, SourceChannel, SourceKey, Status FROM Exce
 ```
 
 Expected: the first to reserve has its full amount; the second is cut to what is left (`Amount < RequestedAmount`)
-with an excess case naming it; both rows record the same priority rule and version; `ActiveTotal <= CapAmount`. Then
-both post once each and core banking's outstanding goes to zero, never below.
+with an excess case naming it (for grain, the tonnes above the cut are held, M2; for cash, the rest waits in suspense);
+both rows record the same priority rule and version; `ActiveTotal <= CapAmount`. Then both post once each and core
+banking's outstanding goes to zero, never below. The grain row's `SourceKey` is the CRMS allocation id and the cash
+row has `StatementLineId` set; neither appears twice.
 
 ## X. A refund of an overpaid loan, approved by four people and carried out once (LR-011 MX-OVERPAID, MX-XCASH, MIX-008, MIX-023, MX-SETTLE; LR-005 SL-R06; LR-010 CS-OVER, CT-04, CT-05; LR-013 FT-009)
 
@@ -1366,3 +1372,211 @@ SHOW INDEX FROM ReceiptStatusNotices WHERE Key_name LIKE '%Source%';            
 **Click-through for two-person rules.** As IC maker, record a manual verification with a scan; as the same user try to
 confirm it (refused); as an IC checker confirm it (Verified, the scan's SHA-256 on the receipt). As an admin, try any
 confirm or approve (refused: an administrator holds none of these roles).
+
+## Y. Grain from receipt to repayment, two people at every step (LR-008 WR-001, WR-004, WR-009, VAL-003, EWR-022, DOD-02 to DOD-06, DOD-10; LR-007 GMP-002, GMP-019, SEC-GMP, DOD-07; LR-009 GR-MAKER, GR-CHECKER, GR-L8, GR-REVAL, GR-010, DOD-04)
+
+Checks EWR, GMP and GRAINPOST each test one stage. Y runs one 10 MT offset through all of them on one TEST loan, so the
+links between the stages are seen once: the receipt the CRMS verified is the one the allocation names, the valuation
+the offset was approved on is the one posted, and no step was done by one person alone.
+
+**Before.** Check T's switches on for RH-SHF: `CommodityReceiptVerificationEnabled`, `CommodityValuationEnabled`,
+`GrainRepaymentPostingEnabled`, `PostingOrchestratorEnabled`, `ApprovalEngineEnabled` and `ServicingPortalEventsEnabled`.
+The FT-003 GrainOffset account mapping approved with BOA Finance's TEST "GMP offset" payment type. Six test users, each
+a different person: IC maker, IC checker, FC maker, FC checker, a disbursement officer, and an administrator holding none
+of these roles. A TEST loan with more than 10 MT's worth left to pay.
+
+1. **Price.** FC maker: `POST /api/crms/commodity/prices` for the commodity and grade, route loan offset. FC maker tries
+   `POST .../prices/{id}/decision` (refused); the administrator tries (refused); FC checker approves.
+   Expected: one Approved price version.
+2. **Receipt.** IC maker: `POST /api/crms/commodity/receipts` for a 30 MT e-WR owned by the test FAC, then
+   `.../receipts/{id}/manual-verification` with a scan of the receipt. The same IC maker tries
+   `.../manual-verification/confirm` (refused); IC checker confirms. Expected: the receipt reads Verified, 30 MT
+   accepted, the scan's SHA-256 on it.
+3. **Allocation.** With the portal key, `POST /v1/grain-allocations` a DEBT_OFFSET of 10 MT from that receipt's batch,
+   naming the same exchange and receipt number, with a portal maker and a different portal checker. Send it once more
+   with the portal checker equal to the maker. Expected: the first ACCEPTED/RESERVED; the second refused (GMP-019).
+4. **Valuation.** FC maker: `POST /api/crms/commodity/receipts/{id}/valuations` for that allocation (loan offset, 10 MT).
+   FC maker tries `.../valuations/{vid}/decision` (refused); FC checker approves. Expected: Approved, `ValuedTonnes` on
+   the receipt 10.
+5. **Offset approval.** Disbursement officer: **Grain intake**, open the allocation, **Send for approval**. Open the
+   request on **My approvals**: it carries "Grain offset money facts" (amount, tonnes, reservation, the `CRMS-GO-`
+   externalId, the receipt's and the valuation's fingerprints). The officer tries to decide it (refused); the
+   administrator tries (refused); FC maker recommends; FC checker approves.
+6. **Posting.** Within a minute the allocation reads Posted, then Reconciled after the GL read-back. Core banking shows
+   one repayment with the GMP offset payment type and the allocation's `CRMS-GO-` external id. The valuation reads
+   Settled. The portal received REPAYMENT_RECEIVED at step 3 and REPAYMENT_CONFIRMED, naming the allocation, only now.
+
+```sql
+-- The chain: allocation -> receipt and valuation -> approval -> posting, for the test loan.
+SELECT a.PortalAllocationId, a.Status, a.AppliedQuantityMt, a.AppliedAmount, a.WarehouseReceiptNumber,
+       w.ReceiptKey, w.Status AS ReceiptStatus, w.AcceptedTonnes, w.ValuedTonnes,
+       v.Status AS ValuationStatus, v.Tonnes, v.NetValue, v.Fingerprint = a.CommodityValuationFingerprint AS SameValuation,
+       a.ApprovalReference, i.IdempotencyKey, i.Status AS PostingStatus, i.ReconciliationStatus
+FROM GrainAllocations a
+LEFT JOIN WarehouseReceiptVerifications w ON w.Id = a.WarehouseReceiptVerificationId
+LEFT JOIN CommodityValuations v ON v.Id = a.CommodityValuationId
+LEFT JOIN FinancialPostingInstructions i ON i.Id = a.PostingInstructionId
+WHERE a.FacilityId = '<the test loan>' ORDER BY a.ReceivedAt DESC LIMIT 3;
+
+-- Two people at every step: maker and checker differ on the valuation and on any pledge (the receipt is below).
+SELECT 'valuation' AS Step, MakerUserId, CheckerUserId FROM CommodityValuations WHERE FacilityId = '<the test loan>'
+UNION ALL
+SELECT 'pledge', MakerUserId, CheckerUserId FROM WarehouseReceiptPledges WHERE FacilityId = '<the test loan>';
+SELECT r.Reference, r.ActionType, r.RequestedByUserId, d.Stage, d.DeciderUserId, d.Outcome
+FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE r.ActionType = 'GrainOffset' AND r.FacilityId = '<the test loan>' ORDER BY d.DecidedAt;
+
+-- The receipt's own history: registered, recorded by one officer, confirmed by another.
+SELECT e.Sequence, e.Action, e.FromStatus, e.ToStatus, e.ActorUserId, e.OccurredAt
+FROM WarehouseReceiptVerificationEvents e JOIN WarehouseReceiptVerifications w ON w.Id = e.ReceiptId
+WHERE w.ReceiptKey = '<the receipt key>' ORDER BY e.Sequence;
+```
+
+Expected: one allocation Reconciled, its receipt Verified with `ValuedTonnes` = 10, its valuation Settled with
+`SameValuation = 1`, its instruction keyed `CRMS-GO-` and Reconciled; `MakerUserId` <> `CheckerUserId` on every row;
+the GrainOffset decisions by two different users, neither equal to `RequestedByUserId`; the receipt's history shows the
+manual verification and its confirmation by two different users. If a column name differs on TEST, read it with
+`SHOW COLUMNS FROM <table>`. Record the ids in the register's LR-008 DOD-02 to DOD-06 rows and LR-009 GR-MAKER and GR-CHECKER.
+
+## Z. Cash suspense: an unidentified credit held, allocated by four people, or released to BOA operations by two (LR-010 CS-SUSP, CS-OVER, CT-08, CT-09, DOD-06, DOD-08, DOD-10; LR-005 SL-R06; LR-011 MX-XCASH; the agreed default that payment notices are non-binding)
+
+Check CASH walks a statement through matching. Z follows what does not match: the suspense register, its four-stage
+allocation, its release to BOA operations, and the portal's payment notice, which points at a bank line but never moves
+money by itself.
+
+**Before.** Check CASH's set-up (`CashCollectionAccountRoute` and the **Collection-account route** setting both on,
+`CashRepaymentPostingEnabled`, `PostingOrchestratorEnabled`, `ApprovalEngineEnabled` on, an approved FT-002 cash
+mapping), plus `CashPaymentNotices` on for RH-SHF. Four money users for the four stages (IC maker, IC checker, FC maker,
+FC checker), a disbursement officer, and an administrator holding none of these roles. Two TEST loans of the same
+FAC with something left to pay.
+
+1. **Notice.** With the portal key, `POST /v1/credit-profiles/{reference}/cash/payment-notices` for loan 1 with a fresh
+   `noticeId` and the bank reference the TEST statement will carry. Send it again; then the same `noticeId` with another
+   amount. Expected: one notice, Received; the repeat answers with the first; the changed one is 409. Loan 1's balance
+   on the Repayments tab does not move.
+2. **Import.** **Cash statement imports**: import a TEST statement with three credits: (a) carrying the notice's bank
+   reference but no facility reference, (b) with no reference at all, (c) naming loan 2 for more than it owes.
+   Expected: the notice reads LinedUp at once, pointing at line (a), and nothing else changes; (a) and (b) go to **Cash
+   suspense** as Unidentified, (a) showing the notice as a hint; (c) is Matched to loan 2 in the **Cash match queue**.
+   Nothing is posted by the import.
+3. **Manual match of (a).** On **Cash suspense**, open (a), enter loan 1's reference, **Ask for a manual match**. The
+   asker tries to approve it on **My approvals** (refused); the administrator tries (refused); an IC checker approves
+   (IC maker and IC checker, by default). Expected: one repayment in core banking for loan 1 with a `CRMS-PI-` external
+   id, and the item Resolved. The notice alone never posted anything: until this step loan 1's balance did not move.
+4. **Excess of (c), allocated by four people.** Put (c) forward and approve it as in check CASH step 2. Expected: core
+   banking takes what loan 2 owed, and the rest is a new **Cash suspense** item with reason Excess, never posted. Open it,
+   enter loan 1's reference and the amount, **Ask for a suspense allocation**. On **My approvals** the request goes IC
+   maker, IC checker, FC maker, FC checker; the asker tries a stage (refused). Expected: after the fourth stage, one
+   posting to loan 1 and the item Resolved, its `AllocatedAmount` equal to the excess.
+5. **Release of (b) to BOA operations.** Open (b), **Ask to release to BOA operations** with a note (a return to the
+   sender, paid by the bank outside the loan). The same user tries **Confirm release** (refused). An FC checker (or GM
+   Finance) confirms with the bank's reference for the return. Expected: the item Resolved, `ReleasedAmount` equal to
+   the line, nothing posted to any loan.
+6. Run **Run reconciliation** on Cash suspense, then the nightly reconciliation. Expected: no Cash* exception for these
+   lines; an item still Open past its grace period raises one, and the nightly read-back does not clear it.
+
+```sql
+-- The notice: one per portal id, linked to its bank line, never a repayment by itself.
+SELECT PortalNoticeId, FacilityReference, Amount, BankReference, Status, LineId FROM CashPaymentNotices
+WHERE FacilityReference = '<loan 1 reference>';
+SELECT PortalNoticeId, COUNT(*) FROM CashPaymentNotices GROUP BY PortalNoticeId HAVING COUNT(*) > 1;            -- none
+
+-- The three lines and where each went.
+SELECT LineReference, Amount, Status, FacilityReference, MatchMethod, PaymentNoticeId, AppliedAmount, UnappliedAmount,
+       SuspenseItemId, ExcessSuspenseItemId, PostingInstructionId, ReconciliationState
+FROM CashStatementLines WHERE ImportId = '<the import>' ORDER BY Sequence;
+
+-- The suspense items and every action on them, in order.
+SELECT Reference, Reason, Amount, Status, AllocatedAmount, ReleasedAmount, PendingAmount, PendingApprovalReference,
+       ReleaseRequestedByUserId, ResolutionReference
+FROM CashSuspenseItems WHERE LineId IN (SELECT Id FROM CashStatementLines WHERE ImportId = '<the import>');
+SELECT i.Reference, a.Sequence, a.Action, a.Amount, a.UserId, a.At
+FROM CashSuspenseActions a JOIN CashSuspenseItems i ON i.Id = a.SuspenseItemId
+WHERE i.LineId IN (SELECT Id FROM CashStatementLines WHERE ImportId = '<the import>') ORDER BY i.Reference, a.Sequence;
+-- Money never leaves suspense twice: allocated + released + pending never above the item.
+SELECT Reference, Amount, AllocatedAmount, ReleasedAmount, PendingAmount FROM CashSuspenseItems
+WHERE AllocatedAmount + ReleasedAmount + PendingAmount > Amount;                                                -- none
+
+-- The four stages of the suspense allocation, four different people, none the asker.
+SELECT r.Reference, r.ActionType, r.RequestedByUserId, d.Stage, d.DeciderUserId
+FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE r.ActionType IN ('ManualCollectionMatch','SuspenseAllocation') ORDER BY r.RequestedAt DESC, d.DecidedAt LIMIT 8;
+```
+
+Expected: the notice `LinedUp` with `LineId` set and no other effect; line (a) held as Unidentified, then posted once
+after two people; line (b) released, never posted; line (c) posted for what loan 2 owed with `ExcessSuspenseItemId`
+set, and that excess allocated through four stages; the ReleaseRequested and ReleaseConfirmed actions by two different
+`UserId`s; the ManualCollectionMatch request with two decisions and the SuspenseAllocation request with four, each by
+users other than the requester. Record the ids in the register's LR-010 rows.
+
+## AA. Releases: room on a loan, tonnes, valuations and pledges are given back once, by two people, and never behind core banking's back (LR-011 MIX-026, MIX-R006, MX-REV; LR-007 EX-007, GMP-021; LR-009 GR-L7, GR-022, GR-023; LR-008 WR-006, VAL-003; LR-005 SL-T09)
+
+Every channel reserves through one per-loan ledger (`RepaymentReservations` with `FacilityReservationLedgers`). AA
+checks each way room, tonnes or a receipt is given back: only by the route that owns it, only after the right people
+approved, and never once core banking has the money.
+
+**Before.** `MixedRepaymentEnabled` and `GrainRepaymentPostingEnabled` on for RH-SHF, `CommodityValuationEnabled` and
+`WarehouseReceiptPledgesEnabled` on, `PostingOrchestratorEnabled` and `ApprovalEngineEnabled` on. FC maker, FC checker,
+IC maker, IC checker, a disbursement officer and an administrator holding none of these roles. One TEST loan with L left to pay.
+
+1. **Portal cancel before posting.** With the portal key, `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations`
+   a grain offset for a fifth of L under a fresh `allocationId`, then `.../reservations/{allocationId}/cancel`. Send the
+   cancel again. Expected: RELEASED, then ALREADY_RELEASED; the loan's room is back.
+2. **Staff release, two people.** Reserve a cash amount for another fifth of L, then pay that much at a teller in core
+   banking and press **Refresh from core banking**, so the reservation no longer fits. Disbursement officer:
+   `POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/release-request`. The officer tries to approve it
+   on My approvals (refused); the administrator tries (refused); FC maker, then FC checker approve. FC maker:
+   `.../reservations/{rid}/release`, twice. Expected: Released once; the second answer changes nothing.
+3. **Not while core banking has it.** Reserve and approve a posting, and while it reads Posting (or PostingUnknown) ask
+   for its release and send the portal cancel. Expected: both refused with NOT_RELEASED and the reason; nothing changes
+   until core banking answers. Once it is posted, only a reversal undoes it.
+4. **A GMP reservation only through its allocation.** Send a GMP DEBT_OFFSET through `POST /v1/grain-allocations` (check
+   GMP). Ask for its reservation's release through step 2's route, and send step 1's cancel for its allocation id.
+   Expected: both NOT_RELEASED, naming the allocation. Then send the allocation's next revision as CANCELLED: the
+   reservation is Released and its tonnes go back to the batch register.
+5. **Reversed tonnes.** For an offset reversed in check GRAINPOST step 7, a new allocation needing those tonnes is refused
+   until **Ask to release the held tonnes** has been approved by FC maker and FC checker (the asker refused) and **Release
+   the tonnes (approved)** pressed. Press it twice: the tonnes come back once.
+6. **Valuation and pledge.** For the approved valuation of step 4's cancelled allocation (valued as in check Y step 4),
+   FC maker: `POST /api/crms/commodity/valuations/{id}/release`; the same user tries `.../release/decision` (refused); FC
+   checker confirms. Expected: Released and the receipt's `ValuedTonnes` down by its tonnes; a Settled valuation is
+   refused. For an active pledge (check EWR step 4), IC maker: `.../pledges/{id}/release`; the same user tries
+   `.../release/decision` (refused); IC checker confirms. Expected: Released, and the receipt free for settlement again.
+
+```sql
+-- The ledger always equals its active reservations.
+SELECT l.FacilityId, l.ActiveTotal, l.ActiveCount, COALESCE(SUM(r.Amount),0) AS Active, COUNT(r.Id) AS Rows_
+FROM FacilityReservationLedgers l
+LEFT JOIN RepaymentReservations r ON r.FacilityId = l.FacilityId AND r.Status = 'Active'
+GROUP BY l.FacilityId, l.ActiveTotal, l.ActiveCount
+HAVING l.ActiveTotal <> COALESCE(SUM(r.Amount),0) OR l.ActiveCount <> COUNT(r.Id);                             -- none
+
+-- Every reservation on the test loan, how it closed and why.
+SELECT Sequence, Channel, SourceKey, Amount, Status, CloseReason, ClosedAt, PostingInstructionId
+FROM RepaymentReservations WHERE FacilityId = '<the test loan>' ORDER BY Sequence;
+
+-- A released reservation never carries a posting core banking took, and a GMP one is released only with its allocation.
+SELECT r.SourceKey, r.Status, i.Status AS PostingStatus FROM RepaymentReservations r
+JOIN FinancialPostingInstructions i ON i.Id = r.PostingInstructionId
+WHERE r.Status = 'Released' AND i.Status IN ('Sending','Sent','Unknown','Confirmed');                                       -- none
+SELECT a.PortalAllocationId, a.Status AS AllocationStatus, r.Status AS ReservationStatus, r.CloseReason
+FROM GrainAllocations a JOIN RepaymentReservations r ON r.Id = a.ReservationId
+WHERE r.Status = 'Released' AND a.Status IN ('Reserved','AwaitingApproval','Approved','Posting','PostingUnknown','Posted','Reconciled'); -- none
+
+-- The release approvals: two people, neither the asker, used once.
+SELECT r.Reference, r.ActionType, r.Status, r.RequestedByUserId, r.ExecutionClaimKey, d.Stage, d.DeciderUserId
+FROM ApprovalRequests r JOIN ApprovalDecisions d ON d.ApprovalRequestId = r.Id
+WHERE r.ActionType IN ('ReservationRelease','ReversedGrainRelease') ORDER BY r.RequestedAt DESC, d.DecidedAt LIMIT 8;
+
+-- Valuations and pledges released by a second person.
+SELECT Id, Status, ReleaseRequestedByUserId, CheckerUserId, ReleasedAt FROM CommodityValuations WHERE Status = 'Released';
+SELECT Id, Status, LiveReceiptKey, ReleaseRequestedByUserId, ReleasedByUserId, ReleasedAt FROM WarehouseReceiptPledges
+WHERE Status = 'Released';
+```
+
+Expected: no rows from the three "none" queries; the test loan's reservations show step 1's and step 2's as Released
+with their reason, step 4's Released only after the allocation was cancelled; every release approval decided by FC maker
+and FC checker, two users other than the requester, with an `ExecutionClaimKey` once carried out; a released pledge has
+`LiveReceiptKey` NULL and `ReleasedByUserId` <> `ReleaseRequestedByUserId`, and a released valuation has `CheckerUserId`
+<> `ReleaseRequestedByUserId`. Record the ids in the register's LR-011
+release rows.
