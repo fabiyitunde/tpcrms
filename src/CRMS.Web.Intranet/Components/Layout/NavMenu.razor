@@ -194,6 +194,71 @@
         </div>
     }
 
+    @if (CanViewPortfolio)
+    {
+        <div class="nav-section">
+            @if (!Collapsed)
+            {
+                <div class="nav-section-title">Portfolio</div>
+            }
+            <NavLink href="/portfolio" class="nav-item" Match="NavLinkMatch.All">
+                <span class="material-symbols-outlined nav-item-icon">monitoring</span>
+                @if (!Collapsed) { <span class="nav-item-text">Executive overview</span> }
+            </NavLink>
+            <NavLink href="/portfolio/programmes" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">category</span>
+                @if (!Collapsed) { <span class="nav-item-text">Programme exposure</span> }
+            </NavLink>
+            <NavLink href="/portfolio/geography" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">map</span>
+                @if (!Collapsed) { <span class="nav-item-text">Geography</span> }
+            </NavLink>
+            <NavLink href="/portfolio/ageing" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">hourglass_bottom</span>
+                @if (!Collapsed) { <span class="nav-item-text">Arrears ageing</span> }
+            </NavLink>
+            <NavLink href="/portfolio/recovery" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">savings</span>
+                @if (!Collapsed) { <span class="nav-item-text">Recovery performance</span> }
+            </NavLink>
+            <NavLink href="/portfolio/concentration" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">donut_large</span>
+                @if (!Collapsed) { <span class="nav-item-text">Concentration</span> }
+            </NavLink>
+            <NavLink href="/portfolio/cases" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">assignment_ind</span>
+                @if (!Collapsed) { <span class="nav-item-text">Recovery cases</span> }
+            </NavLink>
+            <NavLink href="/portfolio/exceptions" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">report</span>
+                @if (!Collapsed) { <span class="nav-item-text">Reconciliation exceptions</span> }
+            </NavLink>
+            <NavLink href="/portfolio/trends" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">trending_up</span>
+                @if (!Collapsed) { <span class="nav-item-text">Trends</span> }
+            </NavLink>
+            <NavLink href="/portfolio/facilities" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">list_alt</span>
+                @if (!Collapsed) { <span class="nav-item-text">Facilities</span> }
+            </NavLink>
+            <NavLink href="/portfolio/exports" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">download</span>
+                @if (!Collapsed) { <span class="nav-item-text">Exports</span> }
+            </NavLink>
+            <NavLink href="/portfolio/snapshots" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">photo_camera</span>
+                @if (!Collapsed) { <span class="nav-item-text">Snapshots</span> }
+            </NavLink>
+            @if (CanManagePortfolioAccess)
+            {
+                <NavLink href="/portfolio/access" class="nav-item">
+                    <span class="material-symbols-outlined nav-item-icon">admin_panel_settings</span>
+                    @if (!Collapsed) { <span class="nav-item-text">Portfolio access</span> }
+                </NavLink>
+            }
+        </div>
+    }
+
     @if (CanViewBilling)
     {
         <div class="nav-section">
@@ -414,6 +479,9 @@
     private bool IsCommitteeMember => User?.HasRole("CommitteeMember") ?? false;
     private bool CanViewReports => User?.HasAnyRole("SystemAdmin", "RiskManager", "CreditOfficer", "HOReviewer", "Auditor") ?? false;
     private bool CanViewAudit => User?.HasAnyRole("SystemAdmin", "RiskManager", "Auditor") ?? false;
+    // Portfolio reporting (CRMS-LR-017): what each person sees inside is decided by the server from their roles and programme grants.
+    private bool CanViewPortfolio => User?.HasAnyRole(PortfolioPages.Roles.Split(',')) ?? false;
+    private bool CanManagePortfolioAccess => User?.HasAnyRole("SystemAdmin", "RiskManager") ?? false;
     private bool IsAdmin => User?.HasRole("SystemAdmin") ?? false;
     private bool IsRiskManager => User?.HasRole("RiskManager") ?? false;
     // The IC/FC approval role holders and auditors read the approval matrix and acting assignments.

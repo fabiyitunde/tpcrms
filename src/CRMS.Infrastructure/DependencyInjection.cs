@@ -1300,6 +1300,20 @@ public static class DependencyInjection
         services.AddScoped<Application.Corrections.FinancialExceptionService>();
         services.AddScoped<Application.Corrections.CorrectionQueries>();
         services.AddHostedService<BackgroundServices.CorrectionWorkerBackgroundService>();
+        // Portfolio exposure, arrears and recovery reporting (CRMS-LR-017, CRMSQA#21): daily snapshots built from the repayment
+        // module's figures, the dashboard modules A to I, recovery cases, exports made in the background and downloaded through a
+        // signed link, programme grants, the reporting audit and the portal's attribute feed. All inert until "Portfolio financial
+        // reporting" is on (off). LR-015 replaces IPortfolioOpeningCertification with its own certification when it lands.
+        services.AddScoped<IPortfolioRepository, Persistence.Repositories.Servicing.PortfolioRepository>();
+        services.AddScoped<Application.Portfolio.IPortfolioOpeningCertification, Application.Portfolio.LinkedLoanOpeningCertification>();
+        services.AddSingleton<Application.Portfolio.IPortfolioSpreadsheetWriter, Documents.PortfolioSpreadsheetWriter>();
+        services.AddScoped<Application.Portfolio.PortfolioAccessService>();
+        services.AddScoped<Application.Portfolio.PortfolioSnapshotService>();
+        services.AddScoped<Application.Portfolio.PortfolioQueryService>();
+        services.AddScoped<Application.Portfolio.RecoveryCaseService>();
+        services.AddScoped<Application.Portfolio.PortfolioExportService>();
+        services.AddScoped<Application.Portfolio.PortfolioFeedService>();
+        services.AddHostedService<BackgroundServices.PortfolioReportingBackgroundService>();
 
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.

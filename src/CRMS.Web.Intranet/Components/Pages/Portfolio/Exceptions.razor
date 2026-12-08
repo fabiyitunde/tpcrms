@@ -1,0 +1,88 @@
+@page "/portfolio/exceptions"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Reconciliation exceptions - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Reconciliation exceptions</h1>
+        <p class="page-subtitle">Unmatched payments, stale balances, posting mismatches and unresolved differences, read live from the CRMS's one exception
+            register (resolved on Admin > Servicing Reconciliation), with the current snapshot's own checks.</p>
+    </div>
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="stats-grid mb-4" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Open exceptions</div><div class="stat-value">@data.Exceptions.Count</div>
+            <div class="stat-change">read @PortfolioPages.When(data.ReadAt)</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Stale balances</div><div class="stat-value">@data.StaleFacilities</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Core banking unreadable</div><div class="stat-value">@data.UnavailableFacilities</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Unapplied cash</div><div class="stat-value">@PortfolioPages.Money(data.UnappliedCash)</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Postings not mirrored</div><div class="stat-value">@data.PostingsMissingFromMirror.Count</div></div></div>
+    </div>
+    <div class="card mb-4"><div class="card-body">
+        <table class="table">
+            <thead><tr><th>Facility</th><th>Programme</th><th>Type</th><th>Severity</th><th>Expected</th><th>Found</th><th>Detail</th><th>First seen</th><th class="text-right">Seen</th></tr></thead>
+            <tbody>
+                @foreach (var e in data.Exceptions)
+                {
+                    <tr><td><a href="/portfolio/facilities/@e.FacilityId">@e.FacilityReference</a></td><td>@e.Programme</td><td>@e.Type</td><td>@e.Severity</td>
+                        <td>@e.Expected</td><td>@e.Actual</td><td style="font-size:12px;">@e.Detail</td><td>@PortfolioPages.When(e.FirstSeenAt)</td><td class="text-right">@e.Occurrences</td></tr>
+                }
+            </tbody>
+        </table>
+    </div></div>
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Snapshot checks</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Check</th><th>Against</th><th class="text-right">Expected</th><th class="text-right">Found</th><th>Status</th><th>Detail</th></tr></thead>
+                <tbody>
+                    @foreach (var c in data.SnapshotChecks)
+                    {
+                        <tr><td>@c.Name</td><td>@c.Against</td><td class="text-right">@c.Expected</td><td class="text-right">@c.Actual</td><td>@c.Status</td><td style="font-size:12px;">@c.Detail</td></tr>
+                    }
+                </tbody>
+            </table>
+            @if (data.PostingsMissingFromMirror.Count > 0) { <p>Confirmed postings not yet in the mirror: @string.Join(", ", data.PostingsMissingFromMirror)</p> }
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private PortfolioExceptionsDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioExceptionsAsync(filter);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

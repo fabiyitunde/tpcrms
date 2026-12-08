@@ -1,0 +1,114 @@
+@page "/portfolio"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Portfolio overview - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Portfolio overview</h1>
+        <p class="page-subtitle">How much has been lent, how much is outstanding, what is overdue and what was recovered, from one snapshot of core
+            banking's figures as the CRMS last read them. Approved, drawn and outstanding are kept apart; a loan approved and not disbursed is
+            never counted as drawn.</p>
+    </div>
+    <PortfolioExportButtons Kind="PortfolioExportKind.Portfolio" Filter="filter" />
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="stats-grid mb-4" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Facilities</div><div class="stat-value">@data.TotalFacilities</div>
+            <div class="stat-change">@data.IncludedFacilities drawn · @data.NotDrawnFacilities not drawn · @data.ClosedFacilities settled</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Borrowers</div><div class="stat-value">@data.ByCurrency.Sum(c => c.Borrowers)</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Held out</div><div class="stat-value">@data.HeldUncertifiedFacilities</div>
+            <div class="stat-change">historical, opening not certified</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">No figures</div><div class="stat-value">@data.UnavailableFacilities</div>
+            <div class="stat-change">core banking could not be read</div></div></div>
+        <div class="stat-card"><div class="stat-content"><div class="stat-label">Not reconciled</div><div class="stat-value">@data.MismatchFacilities</div>
+            <div class="stat-change">@data.OpenExceptions open exceptions</div></div></div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Exposure</h3></div>
+        <div class="card-body"><PortfolioFiguresTable Figures="data.ByCurrency" /></div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Confirmed recoveries this month</h3></div>
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Currency</th><th>Period</th><th class="text-right">Cash</th><th class="text-right">Debit</th><th class="text-right">Grain</th>
+                        <th class="text-right">Of which mixed</th><th class="text-right">Reversed</th><th class="text-right">Net recovered</th><th class="text-right">Written off</th>
+                        <th class="text-right">Pending</th><th class="text-right">Unapplied</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in data.RecoveryByCurrency)
+                        {
+                            <tr><td>@r.Currency</td><td>@r.Period</td><td class="text-right">@PortfolioPages.Money(r.Cash)</td><td class="text-right">@PortfolioPages.Money(r.Debit)</td>
+                                <td class="text-right">@PortfolioPages.Money(r.Grain)</td><td class="text-right">@PortfolioPages.Money(r.MixedComponents)</td>
+                                <td class="text-right">@PortfolioPages.Money(r.Reversed)</td><td class="text-right"><strong>@PortfolioPages.Money(r.NetRecovered)</strong></td>
+                                <td class="text-right">@PortfolioPages.Money(r.WrittenOff)</td><td class="text-right">@PortfolioPages.Money(r.Pending)</td>
+                                <td class="text-right">@PortfolioPages.Money(r.Unapplied)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p style="font-size:12px; color: var(--gray-500);">Only repayments core banking posted count as recovered. Pending (reserved or sent, not confirmed) and
+                unapplied cash (in suspense) are shown beside them, never in them. A write-off is never a recovery.</p>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Reconciliation of this snapshot</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Check</th><th>Against</th><th class="text-right">Expected</th><th class="text-right">Found</th><th>Status</th><th>Detail</th></tr></thead>
+                <tbody>
+                    @foreach (var c in data.Checks)
+                    {
+                        <tr><td>@c.Name</td><td>@c.Against</td><td class="text-right">@c.Expected</td><td class="text-right">@c.Actual</td>
+                            <td><span class="badge @(c.Status == "Passed" ? "badge-success" : c.Status == "Failed" ? "badge-danger" : "badge-secondary")">@c.Status</span></td>
+                            <td style="font-size:12px;">@c.Detail</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private PortfolioSummaryDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioSummaryAsync(filter);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

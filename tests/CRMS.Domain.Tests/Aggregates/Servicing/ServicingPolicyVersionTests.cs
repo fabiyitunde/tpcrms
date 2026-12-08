@@ -92,6 +92,7 @@ public class ServicingPolicyVersionTests
             "ApprovalEscalationThreshold", "ApprovalLimitInternalControlMaker", "ApprovalLimitInternalControlChecker",
             "ApprovalLimitFinancialControlMaker", "ApprovalLimitFinancialControlChecker", "CollectionExcessTreatment",
             "StatementHeaderText", "StatementFooterText", "StatementMaxLines",
+            "PortfolioGraceDays", "PortfolioDueDateRule", "PortfolioGeographyBasis", "PortfolioParEligibility", "PortfolioSnapshotHour",
         ];
         Assert.Equal(expected, ServicingPolicyKeys.All.Select(d => d.Key));
     }

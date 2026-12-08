@@ -1,0 +1,68 @@
+@page "/portfolio/exports"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+@inject CRMS.Web.Intranet.Services.DocumentLinks Links
+
+<PageTitle>Portfolio exports - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Your exports</h1>
+        <p class="page-subtitle">Reports you asked for from the portfolio pages. Each is made in the background from one snapshot, limited to your programmes and
+            masked unless your role sees identifiers. Only you can download yours, through a link that expires; every download is recorded.</p>
+    </div>
+    <button class="btn btn-secondary btn-sm" @onclick="LoadAsync">Refresh</button>
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (items is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <div class="card"><div class="card-body">
+        @if (items.Count == 0) { <div>You have not asked for any export.</div> }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Reference</th><th>Report</th><th>Format</th><th>Snapshot</th><th>Asked</th><th>Status</th><th class="text-right">Rows</th><th>Identifiers</th><th>SHA-256</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var x in items)
+                    {
+                        <tr><td>@x.Reference</td><td>@x.Kind</td><td>@x.Format</td><td>@x.SnapshotReference</td><td>@PortfolioPages.When(x.RequestedAt)</td>
+                            <td>@x.Status @x.Error</td><td class="text-right">@x.Rows</td><td>@(x.Masked ? "Masked" : "In full")</td>
+                            <td style="font-family:monospace; font-size:11px;">@(x.Sha256?[..12])</td>
+                            <td>@if (x.Status == "Ready" && userId is { } u) { <a href="@Links.Sign($"/api/portfolio-exports/{x.Id}/u/{u}")" target="_blank">Download</a> }</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div></div>
+}
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private List<PortfolioExportDto>? items;
+    private Guid? userId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = AppService.CurrentPortfolioUserId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetMyPortfolioExportsAsync();
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

@@ -1,0 +1,98 @@
+@page "/portfolio/programmes"
+@page "/portfolio/geography"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">@Title</h1>
+        <p class="page-subtitle">
+            @if (geography)
+            {
+                <span>Exposure by where the borrower is: the FAC's registered state unless the bank's setting says the portal's, and the branch and region
+                    the case belongs to.</span>
+            }
+            else
+            {
+                <span>Exposure by programme, each on its own legal borrower: the booked FAC for RH-SHF, the ESP for NAPEIFP, the cooperative or member for
+                    CPF. Grain allocations create no exposure.</span>
+            }
+        </p>
+    </div>
+    <PortfolioExportButtons Kind="PortfolioExportKind.Portfolio" Filter="filter" />
+</div>
+
+<div class="mb-4" style="display:flex; gap:6px; flex-wrap:wrap;">
+    @foreach (var d in Dimensions)
+    {
+        <button class="btn btn-sm @(dimension == d.Key ? "btn-primary" : "btn-secondary")" @onclick="() => ChooseAsync(d.Key)">@d.Label</button>
+    }
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="card"><div class="card-body">
+        @if (data.Groups.Count == 0) { <div>No facilities match.</div> }
+        else { <PortfolioFiguresTable Groups="data.Groups" GroupLabel="@(Dimensions.First(d => d.Key == dimension).Label)" /> }
+    </div></div>
+}
+
+@code {
+    private bool geography;
+    private string dimension = "programme";
+    private bool loading = true;
+    private string? error;
+    private PortfolioBreakdownDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    private string Title => geography ? "Geographic exposure" : "Programme exposure";
+
+    private IReadOnlyList<(string Key, string Label)> Dimensions => geography
+        ? [("state", "State"), ("region", "Region"), ("lga", "LGA"), ("branch", "Branch")]
+        : [("programme", "Programme"), ("product", "Product"), ("season", "Season"), ("commodity", "Commodity"), ("borrowertype", "Borrower type"),
+           ("track", "Track"), ("status", "Facility status"), ("currency", "Currency")];
+
+    protected override async Task OnInitializedAsync()
+    {
+        geography = Navigation.Uri.Contains("/portfolio/geography", StringComparison.OrdinalIgnoreCase);
+        dimension = geography ? "state" : "programme";
+        await LoadAsync();
+    }
+
+    private async Task ChooseAsync(string d)
+    {
+        dimension = d;
+        await LoadAsync();
+    }
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioBreakdownAsync(dimension, filter);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

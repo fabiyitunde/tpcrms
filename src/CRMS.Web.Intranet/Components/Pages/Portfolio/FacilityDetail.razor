@@ -1,0 +1,141 @@
+@page "/portfolio/facilities/{FacilityId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Facility risk - CRMS</PageTitle>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    var c = data.Current;
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">@c.FacilityReference</h1>
+            <p class="page-subtitle">@c.BorrowerName (@c.LegalBorrowerBasis) · @c.Programme · @c.Season · @c.State @c.Lga · @c.BranchName</p>
+        </div>
+    </div>
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    @if (!string.IsNullOrEmpty(message)) { <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div> }
+
+    <div class="card mb-4"><div class="card-body">
+        <table class="table">
+            <tbody>
+                <tr><th>Counted as</th><td>@c.ExposureStatus · opening @c.OpeningStatus</td><th>Currency</th><td>@c.Currency</td></tr>
+                <tr><th>Approved limit</th><td>@PortfolioPages.Money(c.ApprovedLimit)</td><th>Drawn</th><td>@PortfolioPages.Money(c.DrawnPrincipal)</td></tr>
+                <tr><th>Undrawn commitment</th><td>@PortfolioPages.Money(c.UndrawnCommitment)</td><th>Outstanding principal</th><td>@PortfolioPages.Money(c.OutstandingPrincipal)</td></tr>
+                <tr><th>Interest unpaid (posted)</th><td>@PortfolioPages.Money(c.InterestOutstanding)</td><th>Charges unpaid</th><td>@PortfolioPages.Money(c.ChargesOutstanding)</td></tr>
+                <tr><th>Total obligation</th><td>@PortfolioPages.Money(c.TotalObligation)</td><th>Unassigned programme financing</th><td>@PortfolioPages.Money(c.ContingentUnassigned)</td></tr>
+                <tr><th>Due</th><td>@PortfolioPages.Money(c.AmountDue)</td><th>Overdue</th><td>@PortfolioPages.Money(c.AmountOverdue)</td></tr>
+                <tr><th>Days past due</th><td>@c.DaysPastDue (@c.RiskClassification)@(c.InGrace ? ", in grace" : "")</td>
+                    <th>Oldest unpaid due / effective</th><td>@PortfolioPages.Day(c.OldestUnpaidDueDate) / @PortfolioPages.Day(c.EffectiveDueDate)</td></tr>
+                <tr><th>Next due</th><td>@PortfolioPages.Day(c.NextDueDate) · @PortfolioPages.Money(c.NextDueAmount)</td><th>Maturity</th><td>@PortfolioPages.Day(c.MaturityDate)</td></tr>
+                <tr><th>Core banking loan</th><td>@c.CbsLoanId</td><th>Figures read</th><td>@PortfolioPages.When(c.FiguresReadAt) (projection v@(c.ProjectionVersion))@(c.IsStale ? ", stale" : "")</td></tr>
+                <tr><th>Reconciliation</th><td>@c.SourceReconciliation · @c.OpenExceptions open exceptions</td><th>Borrower id</th><td>@c.BorrowerId</td></tr>
+            </tbody>
+        </table>
+    </div></div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Recovery case</h3></div>
+        <div class="card-body">
+            @if (data.OpenCase is { } oc)
+            {
+                <p><a href="/portfolio/cases?case=@oc.Id">@oc.CaseReference</a> · @oc.Status · @oc.Priority · @(oc.AssignedOfficer ?? "not assigned") · next action
+                    @PortfolioPages.Day(oc.NextActionDate) @oc.NextAction</p>
+            }
+            else if (scope?.CanManageCases == true)
+            {
+                <div style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+                    <div><label class="form-label">Priority</label>
+                        <select class="form-select" @bind="priority">@foreach (var p in Enum.GetValues<RecoveryPriority>()) { <option value="@p">@p</option> }</select></div>
+                    <div><label class="form-label">Next action date</label><input type="date" class="form-input" @bind="nextDate" /></div>
+                    <div><label class="form-label">Next action</label><input class="form-input" style="width:260px" @bind="nextAction" /></div>
+                    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="OpenCaseAsync">Open recovery case</button>
+                </div>
+            }
+            else { <div>No open case.</div> }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Across snapshots</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Counted as</th><th class="text-right">Outstanding</th><th class="text-right">Overdue</th><th class="text-right">DPD</th><th>Band</th><th>Read</th></tr></thead>
+                <tbody>
+                    @foreach (var h in data.History)
+                    {
+                        <tr><td>@h.ExposureStatus</td><td class="text-right">@PortfolioPages.Money(h.OutstandingPrincipal)</td><td class="text-right">@PortfolioPages.Money(h.AmountOverdue)</td>
+                            <td class="text-right">@h.DaysPastDue</td><td>@h.RiskClassification</td><td>@PortfolioPages.When(h.FiguresReadAt)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Recovered</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Period</th><th class="text-right">Cash</th><th class="text-right">Debit</th><th class="text-right">Grain</th><th class="text-right">Reversed</th>
+                    <th class="text-right">Net</th><th class="text-right">Written off</th><th class="text-right">Pending</th><th class="text-right">Unapplied</th></tr></thead>
+                <tbody>
+                    @foreach (var g in data.Recovery)
+                    {
+                        <tr><td>@g.Key</td><td class="text-right">@PortfolioPages.Money(g.Cash)</td><td class="text-right">@PortfolioPages.Money(g.Debit)</td>
+                            <td class="text-right">@PortfolioPages.Money(g.Grain)</td><td class="text-right">@PortfolioPages.Money(g.Reversed)</td>
+                            <td class="text-right">@PortfolioPages.Money(g.NetRecovered)</td><td class="text-right">@PortfolioPages.Money(g.WrittenOff)</td>
+                            <td class="text-right">@PortfolioPages.Money(g.Pending)</td><td class="text-right">@PortfolioPages.Money(g.Unapplied)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid FacilityId { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? message;
+    private bool messageOk;
+    private PortfolioFacilityDetailDto? data;
+    private PortfolioScopeDto? scope;
+    private RecoveryPriority priority = RecoveryPriority.Medium;
+    private DateOnly? nextDate;
+    private string? nextAction;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    // Sequential on purpose: one DbContext per circuit.
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var s = await AppService.GetPortfolioScopeAsync();
+        scope = s.Success ? s.Data : null;
+        var r = await AppService.GetPortfolioFacilityAsync(FacilityId);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task OpenCaseAsync()
+    {
+        busy = true;
+        var r = await AppService.OpenRecoveryCaseAsync(FacilityId, priority, nextDate, nextAction);
+        (message, messageOk) = r.Success ? ($"Case {r.Data!.CaseReference} opened.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+}

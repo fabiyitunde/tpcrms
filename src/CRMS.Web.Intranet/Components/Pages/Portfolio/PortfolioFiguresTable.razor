@@ -1,0 +1,39 @@
+@using CRMS.Application.Portfolio
+
+@* One row per currency: two currencies are never added (PORT-022). *@
+<div class="table-wrapper">
+    <table class="table">
+        <thead>
+            <tr>
+                @if (Groups is not null) { <th>@GroupLabel</th> }
+                <th>Currency</th><th class="text-right">Facilities</th><th class="text-right">Approved limit</th><th class="text-right">Drawn</th>
+                <th class="text-right">Undrawn</th><th class="text-right">Outstanding principal</th><th class="text-right">Total obligation</th>
+                <th class="text-right">Due</th><th class="text-right">Overdue</th><th class="text-right">In arrears</th><th class="text-right">PAR30</th><th class="text-right">PAR90</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (label, f) in Rows())
+            {
+                <tr>
+                    @if (Groups is not null) { <td>@label</td> }
+                    <td>@f.Currency</td><td class="text-right">@f.Facilities</td><td class="text-right">@PortfolioPages.Money(f.ApprovedLimit)</td>
+                    <td class="text-right">@PortfolioPages.Money(f.DrawnPrincipal)</td><td class="text-right">@PortfolioPages.Money(f.UndrawnCommitment)</td>
+                    <td class="text-right">@PortfolioPages.Money(f.OutstandingPrincipal)</td><td class="text-right">@PortfolioPages.Money(f.TotalObligation)</td>
+                    <td class="text-right">@PortfolioPages.Money(f.AmountDue)</td><td class="text-right">@PortfolioPages.Money(f.AmountOverdue)</td>
+                    <td class="text-right">@f.FacilitiesInArrears</td>
+                    <td class="text-right">@PortfolioPages.Pct(f.Par.FirstOrDefault(p => p.Threshold == 30)?.Ratio)</td>
+                    <td class="text-right">@PortfolioPages.Pct(f.Par.FirstOrDefault(p => p.Threshold == 90)?.Ratio)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<PortfolioCurrencyFiguresDto>? Figures { get; set; }
+    [Parameter] public IReadOnlyList<PortfolioGroupDto>? Groups { get; set; }
+    [Parameter] public string GroupLabel { get; set; } = "Group";
+
+    private IEnumerable<(string Label, PortfolioCurrencyFiguresDto F)> Rows() =>
+        Groups is not null ? Groups.Select(g => (g.Label, g.Figures)) : (Figures ?? []).Select(f => ("", f));
+}

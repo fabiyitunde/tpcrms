@@ -328,6 +328,21 @@ public class CRMSDbContext : DbContext, IUnitOfWork
     // added through its own set, never through a collection, so neither needs the Modified-to-Added flip below.
     public DbSet<SV.FacStatement> FacStatements => Set<SV.FacStatement>();
     public DbSet<SV.FacDocumentAccess> FacDocumentAccessLog => Set<SV.FacDocumentAccess>();
+    // Portfolio reporting (CRMS-LR-017): snapshots with their per-currency totals and checks (added with the snapshot as it
+    // completes, so both are in the flip below), the facility risk and recovery rows (added through their own sets), recovery
+    // cases with their actions (appended to a loaded case: in the flip), exports, programme grants, the portal's attribute
+    // messages and the reporting audit.
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioReportingSnapshot> PortfolioReportingSnapshots => Set<Domain.Aggregates.Portfolio.PortfolioReportingSnapshot>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioSnapshotTotal> PortfolioSnapshotTotals => Set<Domain.Aggregates.Portfolio.PortfolioSnapshotTotal>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioSnapshotCheck> PortfolioSnapshotChecks => Set<Domain.Aggregates.Portfolio.PortfolioSnapshotCheck>();
+    public DbSet<Domain.Aggregates.Portfolio.FacilityRiskSnapshot> FacilityRiskSnapshots => Set<Domain.Aggregates.Portfolio.FacilityRiskSnapshot>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioRecoverySnapshot> PortfolioRecoverySnapshots => Set<Domain.Aggregates.Portfolio.PortfolioRecoverySnapshot>();
+    public DbSet<Domain.Aggregates.Portfolio.RecoveryCase> RecoveryCases => Set<Domain.Aggregates.Portfolio.RecoveryCase>();
+    public DbSet<Domain.Aggregates.Portfolio.RecoveryCaseAction> RecoveryCaseActions => Set<Domain.Aggregates.Portfolio.RecoveryCaseAction>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioReportingAudit> PortfolioReportingAudits => Set<Domain.Aggregates.Portfolio.PortfolioReportingAudit>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioFacilityAttribute> PortfolioFacilityAttributes => Set<Domain.Aggregates.Portfolio.PortfolioFacilityAttribute>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioExport> PortfolioExports => Set<Domain.Aggregates.Portfolio.PortfolioExport>();
+    public DbSet<Domain.Aggregates.Portfolio.PortfolioAccessGrant> PortfolioAccessGrants => Set<Domain.Aggregates.Portfolio.PortfolioAccessGrant>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -365,6 +380,24 @@ public class CRMSDbContext : DbContext, IUnitOfWork
             entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<SV.HistoricalSourceAttribution>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+
+        // Portfolio reporting (CRMS-LR-017): a recovery case's actions are appended to a loaded case, and a snapshot's totals and
+        // checks are added to the snapshot when it completes, after it was first saved as Building. All are written once.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Portfolio.RecoveryCaseAction>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Portfolio.PortfolioSnapshotTotal>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Portfolio.PortfolioSnapshotCheck>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

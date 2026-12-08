@@ -123,6 +123,8 @@ public static class FinancialSwitchNames
         RhshfOfferBelowEop, FacilityBookingReconciliation, FacilityBookingReadinessGate,
         // A statement is imported and matched before any one facility is known (CRMS-LR-010).
         CashCollectionAccountRoute,
+        // Portfolio reporting reads the whole portfolio, and the portal's attribute feed arrives before any facility is checked (CRMS-LR-017).
+        PortfolioFinancialReportingEnabled,
     };
 
     public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);

@@ -1,0 +1,149 @@
+@page "/portfolio/snapshots"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Portfolio snapshots - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Portfolio snapshots</h1>
+        <p class="page-subtitle">One a day, taken after the nightly reconciliation, from core banking's figures as the CRMS last read them. A reported day is never
+            changed: a correction is a restatement, which keeps the original. Any snapshot can be checked to replay to the same figures.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message)) { <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div> }
+
+@if (scope?.CanManageSnapshots == true || scope?.CanRestate == true)
+{
+    <div class="card mb-4"><div class="card-body" style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap;">
+        <div><label class="form-label">As of</label><input type="date" class="form-input" @bind="asOf" /></div>
+        @if (scope.CanManageSnapshots) { <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="TakeAsync">Take snapshot</button> }
+        @if (scope.CanRestate)
+        {
+            <div><label class="form-label">Reason to restate</label><input class="form-input" style="width:300px" @bind="reason" /></div>
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="RestateAsync">Restate this date</button>
+        }
+    </div></div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (items is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <div class="card mb-4"><div class="card-body">
+        <div class="table-wrapper">
+            <table class="table">
+                <thead><tr><th>Snapshot</th><th>As of</th><th>Status</th><th>Reconciliation</th><th>How</th><th>Read</th><th>Watermark</th><th class="text-right">Facilities</th>
+                    <th class="text-right">Held</th><th class="text-right">No figures</th><th class="text-right">Stale</th><th class="text-right">Not reconciled</th><th>By</th><th>Content hash</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var s in items)
+                    {
+                        <tr><td>@s.Reference</td><td>@PortfolioPages.Day(s.AsOfDate)</td><td>@s.Status @s.Error</td><td>@s.ReconciliationStatus</td>
+                            <td>@s.Trigger@(s.RestatementReason is null ? "" : $": {s.RestatementReason}")</td><td>@PortfolioPages.When(s.ExtractedAt)</td><td>@s.SourceWatermark</td>
+                            <td class="text-right">@s.Facilities</td><td class="text-right">@s.Held</td><td class="text-right">@s.Unavailable</td><td class="text-right">@s.Stale</td>
+                            <td class="text-right">@s.Mismatch</td><td>@s.BuiltBy</td><td style="font-family:monospace; font-size:11px;" title="@s.PolicyVersion">@(s.ContentHash.Length >= 12 ? s.ContentHash[..12] : "")</td>
+                            <td>@if (s.Status is "Complete" or "Superseded") { <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ReplayAsync(s.Id)">Check replay</button> }</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (replay is not null)
+        {
+            <div class="alert @(replay.Same ? "alert-info" : "alert-warning") mt-2">
+                @replay.SnapshotReference replayed over @replay.Facilities facilities: @(replay.Same ? "the same figures." : "differences found.")
+                @foreach (var d in replay.Differences.Take(20)) { <div>@d</div> }
+            </div>
+        }
+    </div></div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Attributes from the Farmers Portal</h3></div>
+        <div class="card-body">
+            @if (attributes is null || attributes.Count == 0) { <div>None received.</div> }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Received</th><th>Message</th><th>Facility</th><th>FAC</th><th>Season</th><th>State / LGA</th><th>Crops</th><th class="text-right">EOP approved</th>
+                        <th class="text-right">Unassigned</th><th>Outcome</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in attributes)
+                        {
+                            <tr><td>@PortfolioPages.When(a.ReceivedAt)</td><td>@a.MessageId (#@a.Sequence)</td><td>@a.FacilityReference</td><td>@a.FacId</td><td>@a.Season</td>
+                                <td>@a.State / @a.Lga</td><td>@a.Crops</td><td class="text-right">@PortfolioPages.Money(a.ApprovedEopValue)</td>
+                                <td class="text-right">@PortfolioPages.Money(a.UnassignedEopValue)</td><td>@a.Outcome</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? message;
+    private bool messageOk;
+    private DateOnly? asOf;
+    private string reason = "";
+    private PortfolioScopeDto? scope;
+    private List<PortfolioSnapshotDto>? items;
+    private List<PortfolioAttributeDto>? attributes;
+    private PortfolioReplayDto? replay;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var s = await AppService.GetPortfolioScopeAsync();
+        scope = s.Success ? s.Data : null;
+        await LoadAsync();
+    }
+
+    // Sequential on purpose: one DbContext per circuit.
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioSnapshotsAsync();
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+        var a = await AppService.GetPortfolioAttributesAsync();
+        attributes = a.Success ? a.Data : null;
+        loading = false;
+    }
+
+    private async Task TakeAsync()
+    {
+        busy = true;
+        var r = await AppService.TakePortfolioSnapshotAsync(asOf);
+        (message, messageOk) = r.Success ? ($"{r.Data!.Reference} taken: {r.Data.Facilities} facilities, {r.Data.ReconciliationStatus}.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task RestateAsync()
+    {
+        if (asOf is null) { (message, messageOk) = ("Choose the date to restate.", false); return; }
+        busy = true;
+        var r = await AppService.RestatePortfolioAsync(asOf.Value, reason);
+        (message, messageOk) = r.Success ? ($"{r.Data!.Reference} replaces the earlier version.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task ReplayAsync(Guid id)
+    {
+        busy = true;
+        var r = await AppService.ReplayPortfolioSnapshotAsync(id);
+        replay = r.Success ? r.Data : null;
+        if (!r.Success) (message, messageOk) = (r.Error, false);
+        busy = false;
+    }
+}

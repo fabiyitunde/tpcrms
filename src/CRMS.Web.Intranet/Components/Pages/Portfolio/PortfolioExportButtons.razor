@@ -1,0 +1,26 @@
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+
+@* Asks for a report export (CRMS-LR-017 §14). The file is made in the background and downloaded from the Exports page through a signed link. *@
+<span style="display:inline-flex; gap:6px; align-items:center;">
+    <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => AskAsync(PortfolioExportFormat.Csv)">Export CSV</button>
+    <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => AskAsync(PortfolioExportFormat.Excel)">Export Excel</button>
+    @if (message is not null) { <span style="font-size:12px;">@message</span> }
+</span>
+
+@code {
+    [Parameter] public PortfolioExportKind Kind { get; set; }
+    [Parameter] public PortfolioFilterInput Filter { get; set; } = PortfolioFilterInput.None;
+
+    private bool busy;
+    private string? message;
+
+    private async Task AskAsync(PortfolioExportFormat format)
+    {
+        busy = true;
+        var r = await AppService.RequestPortfolioExportAsync(Kind, format, Filter);
+        message = r.Success ? $"Asked for ({r.Data!.Reference}). It will be on the Exports page when it is ready." : r.Error;
+        busy = false;
+    }
+}

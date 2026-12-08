@@ -1,0 +1,25 @@
+@using CRMS.Application.Portfolio
+
+@* Where every figure on the page came from (CRMS-LR-017 §11, §12, PORT-024, DOD-10): never a figure without its as-of date and source. *@
+@if (Provenance is not null)
+{
+    <div class="card mb-4">
+        <div class="card-body" style="font-size: 13px;">
+            <strong>Snapshot @Provenance.SnapshotReference</strong> as of <strong>@PortfolioPages.Day(Provenance.AsOfDate)</strong>
+            @if (Provenance.RestatementVersion > 1) { <span> (restatement @Provenance.RestatementVersion)</span> }
+            · figures read @PortfolioPages.When(Provenance.ExtractedAt)
+            · source: @Provenance.Source
+            · core banking watermark @(Provenance.SourceWatermark?.ToString() ?? "none")
+            · reconciliation <span class="badge @(Provenance.ReconciliationStatus == "Clean" ? "badge-success" : "badge-warning")">@Provenance.ReconciliationStatus</span>
+            <div style="color: var(--gray-500); margin-top: 4px;">Policy: @Provenance.PolicyVersion</div>
+        </div>
+    </div>
+    @foreach (var w in Provenance.Warnings)
+    {
+        <div class="alert alert-warning mb-2">@w</div>
+    }
+}
+
+@code {
+    [Parameter] public PortfolioProvenanceDto? Provenance { get; set; }
+}

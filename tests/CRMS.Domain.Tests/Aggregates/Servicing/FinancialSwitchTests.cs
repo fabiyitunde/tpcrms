@@ -263,6 +263,8 @@ public class FinancialSwitchTests
             FinancialSwitchNames.WebhookSigningKeyRotation, FinancialSwitchNames.WebhookV1SignatureRetired,
             FinancialSwitchNames.RhshfOfferBelowEop, FinancialSwitchNames.FacilityBookingReconciliation, FinancialSwitchNames.FacilityBookingReadinessGate,
             FinancialSwitchNames.CashCollectionAccountRoute,
+            // CRMS-LR-017: the portfolio is read whole, and the portal feed before any facility is checked.
+            FinancialSwitchNames.PortfolioFinancialReportingEnabled,
         ];
         Assert.Equal(wide.OrderBy(n => n), FinancialSwitchNames.All.Where(d => d.EnvironmentWide).Select(d => d.Name).OrderBy(n => n));
         Assert.Equal(FinancialSwitchNames.Groups.BookingCorrections, FinancialSwitchNames.Find(FinancialSwitchNames.FacilityExposureCheckAtBooking)?.Group);

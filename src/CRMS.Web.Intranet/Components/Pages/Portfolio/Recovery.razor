@@ -1,0 +1,156 @@
+@page "/portfolio/recovery"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = PortfolioPages.Roles)]
+@using CRMS.Application.Portfolio
+@using CRMS.Domain.Aggregates.Portfolio
+@inject ApplicationService AppService
+
+<PageTitle>Recovery performance - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Recovery performance</h1>
+        <p class="page-subtitle">Only repayments core banking posted count. Cash, debit and grain are each counted once; the part that came as a mixed
+            repayment is shown inside them, not added again. Reversals lower the month they happened in. Write-offs are apart and never cash.</p>
+    </div>
+    <PortfolioExportButtons Kind="PortfolioExportKind.Recovery" Filter="filter" />
+</div>
+
+<div class="mb-4" style="display:flex; gap:6px; flex-wrap:wrap;">
+    @foreach (var d in Dimensions)
+    {
+        <button class="btn btn-sm @(dimension == d ? "btn-primary" : "btn-secondary")" @onclick="() => ChooseAsync(d)">@d</button>
+    }
+</div>
+
+<PortfolioFilterBar OnApply="ApplyAsync" />
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (data is null)
+{
+    <div class="alert alert-info">@error</div>
+}
+else
+{
+    <PortfolioProvenanceBanner Provenance="data.Provenance" />
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">This period</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Currency</th><th>Period</th><th class="text-right">Cash</th><th class="text-right">Debit</th><th class="text-right">Grain</th>
+                    <th class="text-right">Unattributed</th><th class="text-right">Of which mixed</th><th class="text-right">Reversed</th><th class="text-right">Net recovered</th>
+                    <th class="text-right">Written off</th><th class="text-right">Pending</th><th class="text-right">Unapplied</th>
+                    <th class="text-right">Collection efficiency</th><th class="text-right">Recovery rate</th></tr></thead>
+                <tbody>
+                    @foreach (var r in data.ByCurrency)
+                    {
+                        <tr><td>@r.Currency</td><td>@r.Period</td><td class="text-right">@PortfolioPages.Money(r.Cash)</td><td class="text-right">@PortfolioPages.Money(r.Debit)</td>
+                            <td class="text-right">@PortfolioPages.Money(r.Grain)</td><td class="text-right">@PortfolioPages.Money(r.Unattributed)</td>
+                            <td class="text-right">@PortfolioPages.Money(r.MixedComponents)</td><td class="text-right">@PortfolioPages.Money(r.Reversed)</td>
+                            <td class="text-right"><strong>@PortfolioPages.Money(r.NetRecovered)</strong></td><td class="text-right">@PortfolioPages.Money(r.WrittenOff)</td>
+                            <td class="text-right">@PortfolioPages.Money(r.Pending)</td><td class="text-right">@PortfolioPages.Money(r.Unapplied)</td>
+                            <td class="text-right">@PortfolioPages.Pct(r.CollectionEfficiency)</td><td class="text-right" title="@r.RecoveryRateBasis">@PortfolioPages.Pct(r.RecoveryRate)</td></tr>
+                    }
+                </tbody>
+            </table>
+            <p style="font-size:12px; color: var(--gray-500);">Collection efficiency: what core banking shows paid against the instalments that fell due this month,
+                over what fell due (prepayments of later instalments are not counted). Recovery rate: net recovered over @PortfolioQueryService.RecoveryRateBasis.ToLowerInvariant().
+                Both bases await BOA's approval.</p>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">By @dimension</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>@dimension</th><th>Currency</th><th class="text-right">Cash</th><th class="text-right">Debit</th><th class="text-right">Grain</th>
+                    <th class="text-right">Reversed</th><th class="text-right">Net</th><th class="text-right">Written off</th><th class="text-right">Pending</th><th class="text-right">Unapplied</th></tr></thead>
+                <tbody>
+                    @foreach (var g in data.ByDimension)
+                    {
+                        <tr><td>@g.Key</td><td>@g.Currency</td><td class="text-right">@PortfolioPages.Money(g.Cash)</td><td class="text-right">@PortfolioPages.Money(g.Debit)</td>
+                            <td class="text-right">@PortfolioPages.Money(g.Grain)</td><td class="text-right">@PortfolioPages.Money(g.Reversed)</td>
+                            <td class="text-right">@PortfolioPages.Money(g.NetRecovered)</td><td class="text-right">@PortfolioPages.Money(g.WrittenOff)</td>
+                            <td class="text-right">@PortfolioPages.Money(g.Pending)</td><td class="text-right">@PortfolioPages.Money(g.Unapplied)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Cure and roll rates</h3></div>
+        <div class="card-body">
+            @if (data.Cure is null)
+            {
+                <div>No snapshot was taken before this month began, so there is no opening position to measure against.</div>
+            }
+            else
+            {
+                <p>Of @data.Cure.InArrearsAtStart facilities in arrears on @PortfolioPages.Day(data.Cure.FromAsOf) (@data.Cure.FromSnapshot), @data.Cure.Cured are no
+                    longer in arrears: cure rate <strong>@PortfolioPages.Pct(data.Cure.CureRate)</strong>.</p>
+                <table class="table">
+                    <thead><tr><th>From band</th><th>To band</th><th class="text-right">Facilities</th><th class="text-right">Share of the from band</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in data.RollRates)
+                        {
+                            <tr><td>@r.FromBand</td><td>@r.ToBand</td><td class="text-right">@r.Facilities</td><td class="text-right">@PortfolioPages.Pct(r.ShareOfFromBand)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title">Trend</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>Month</th><th>Currency</th><th class="text-right">Cash</th><th class="text-right">Debit</th><th class="text-right">Grain</th>
+                    <th class="text-right">Reversed</th><th class="text-right">Net</th><th class="text-right">Written off</th></tr></thead>
+                <tbody>
+                    @foreach (var t in data.Trend)
+                    {
+                        <tr><td>@t.Period</td><td>@t.Currency</td><td class="text-right">@PortfolioPages.Money(t.Cash)</td><td class="text-right">@PortfolioPages.Money(t.Debit)</td>
+                            <td class="text-right">@PortfolioPages.Money(t.Grain)</td><td class="text-right">@PortfolioPages.Money(t.Reversed)</td>
+                            <td class="text-right">@PortfolioPages.Money(t.NetRecovered)</td><td class="text-right">@PortfolioPages.Money(t.WrittenOff)</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly string[] Dimensions = ["programme", "channel", "facility", "borrower", "season", "state", "commodity", "officer", "product", "branch"];
+    private string dimension = "programme";
+    private bool loading = true;
+    private string? error;
+    private PortfolioRecoveryDto? data;
+    private PortfolioFilterInput filter = PortfolioFilterInput.None;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task ChooseAsync(string d)
+    {
+        dimension = d;
+        await LoadAsync();
+    }
+
+    private async Task ApplyAsync(PortfolioFilterInput f)
+    {
+        filter = f;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetPortfolioRecoveryAsync(filter, dimension);
+        data = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}
