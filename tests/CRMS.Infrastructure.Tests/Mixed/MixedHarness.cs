@@ -67,7 +67,7 @@ internal sealed class MixedHarness
     public MixedRepaymentCoordinator Coordinator(CRMSDbContext db, IFineractDirectService? cbs = null) =>
         new(new RepaymentReservationRepository(db), new CreditFacilityRepository(db), new FinancialPostingRepository(db), new LoanServicingRepository(db),
             cbs ?? Sim.CreateFineractDirectService(), Switches, Approvals.Policy(db), Approvals.Repo(db), Events(db),
-            NullLogger<MixedRepaymentCoordinator>.Instance, Clock);
+            NullLogger<MixedRepaymentCoordinator>.Instance, Clock, new GrainAllocationRepository(db));
 
     public ExcessValueService Excess(CRMSDbContext db, IFineractDirectService? cbs = null) =>
         new(new RepaymentReservationRepository(db), new CreditFacilityRepository(db), new LoanServicingRepository(db), cbs ?? Sim.CreateFineractDirectService(),

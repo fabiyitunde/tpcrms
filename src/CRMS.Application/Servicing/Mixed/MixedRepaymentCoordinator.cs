@@ -43,11 +43,14 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
     private readonly MixedRepaymentEvents _events;
     private readonly TimeProvider _clock;
     private readonly ILogger<MixedRepaymentCoordinator> _logger;
+    private readonly IGrainAllocationRepository? _grain;
 
     public MixedRepaymentCoordinator(IRepaymentReservationRepository repo, ICreditFacilityRepository facilities, IFinancialPostingRepository postings,
         ILoanServicingRepository servicing, IFineractDirectService cbs, IFinancialSwitches switches, IServicingPolicy policy,
-        IApprovalRepository approvals, MixedRepaymentEvents events, ILogger<MixedRepaymentCoordinator> logger, TimeProvider? clock = null)
+        IApprovalRepository approvals, MixedRepaymentEvents events, ILogger<MixedRepaymentCoordinator> logger, TimeProvider? clock = null,
+        IGrainAllocationRepository? grain = null)
     {
+        _grain = grain;
         _repo = repo;
         _facilities = facilities;
         _postings = postings;
@@ -95,6 +98,12 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
             return Result.Success(existing);
         if (!r.IsActive)
             return Result.Failure<FinancialPostingInstruction>($"The reservation is {r.Status}; only an active reservation is posted.");
+        // A grain offset that came through the GMP intake (CRMS-LR-007) is posted only by its allocation (FT-003), after its
+        // own approval and the check just before posting (CRMS-LR-009). Never as a mixed component, which would skip both.
+        if (r.Channel == ReservationChannel.Grain && _grain is not null && await _grain.GetByPortalIdAsync(r.SourceKey, ct) is { } gmp)
+            return Result.Failure<FinancialPostingInstruction>(
+                $"The reservation belongs to GMP allocation {gmp.PortalAllocationId} ({gmp.Reference}); a grain offset is posted only by its " +
+                "allocation, after its own approval and the check just before posting.");
 
         var draft = new PostingInstructionDraft(FinancialTransactionType.MixedRepayment,
             r.Channel == ReservationChannel.Grain && facility.Track == FacilityTrack.Rhshf ? PostingSourceSystem.RhshfPortal : PostingSourceSystem.Crms,

@@ -926,10 +926,12 @@ banking says the loan owes (L) before you start.
    Then send the same grain `allocationId` from both hosts at once. Grain has one route in: the same offset sent to
    `POST /v1/credit-profiles/{reference}/mixed-repayment/reservations` under a fresh `allocationId` is REFUSED, naming
    `v1/grain-allocations`, and reserves nothing.
-2. Post both reservations (`POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post`, from completed
-   approvals), restarting the intranet container while one is being sent; wait for the posting and coordination
-   workers on the other host.
-3. On a second test loan: post a grain component, then pay the rest plus a little more at a branch in core banking.
+2. Post both reservations, restarting the intranet container while one is being sent; wait for the posting and
+   coordination workers on the other host. The cash one through
+   `POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post` from its completed approval; the grain one
+   only through its allocation (approved by FC maker and FC checker, posted by the grain worker, as in check GRAINPOST).
+   The same `/post` with the grain reservation and its approval is refused, naming the GMP allocation.
+3. On a second test loan: post a grain offset (through its allocation), then pay the rest plus a little more at a branch in core banking.
    Run the loan's reconciliation, propose the refund, approve it through all four stages and carry it out. Run the
    reconciliation again.
 
@@ -1048,8 +1050,9 @@ account mapping for Mixed repayment (FT-004) with BOA Finance's TEST "GMP offset
 3. FCM: **My approvals**, **Raise a request**, action Grain offset, the loan, the reserved amount, the allocation id as
    source; **Submit for approval**. FCM then tries to approve it (refused); an administrator without the FC checker
    role tries (refused); FCC approves.
-4. FCM: `POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post` with that approval. Press it twice.
-   The posting reaches Confirmed once, then Reconciled once the GL journal is read.
+4. FCM: `POST /api/crms/facilities/{id}/mixed-repayment/reservations/{rid}/post` with that approval. Expected: refused,
+   naming the GMP allocation (a GMP offset is posted only by its allocation, after the check just before posting). Then
+   let the grain worker post it: the posting reaches Confirmed once, then Reconciled once the GL journal is read.
 5. On an instalment's due date, after the RH-SHF nightly debit window opens, try steps 1 and 4 for a new allocation.
    Expected: refused (no grain offset in the debit window), nothing sent to core banking.
 

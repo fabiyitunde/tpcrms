@@ -509,6 +509,46 @@ public class GrainRepaymentTests
         Assert.Empty(h.CbsRepayments());
     }
 
+    [Fact]
+    public async Task GR_L8_and_GR_SEC_a_held_gmp_offset_cannot_be_posted_as_a_mixed_component_with_its_unused_approval()
+    {
+        var h = await GrainHarness.StartAsync(mixedOn: true);
+        var e = EwrHarness.On(h.M);
+        await h.AnswerAsync(h.Message("GR-MIXED", quantityMt: 10m, perMt: 100_000m, ewr: "EWR-13", batch: "GMP-B13", accepted: 10m));
+        var a = await h.AllocationAsync("GR-MIXED");
+        var receipt = await e.VerifiedAsync("EWR-13", declared: 10m, accepted: 10m);
+        await e.PriceAsync(Domain.Aggregates.Commodity.CommodityRoute.LoanOffset, 100_000m);
+        await e.ApprovedValuationAsync(receipt.Id, a.Id);
+        Assert.True((await h.SendForApprovalAsync(a.Id)).Ok);
+        await h.Approvals.ApproveAllAsync((await h.AllocationAsync("GR-MIXED")).ApprovalRequestId!.Value);
+
+        // The evidence goes after approval, so the grain path holds the posting and the approval stays unused.
+        await using (var db = h.Ctx())
+        {
+            var v = await db.Set<Domain.Aggregates.Commodity.CommodityValuation>().SingleAsync(x => x.LiveGrainAllocationId == a.Id);
+            Assert.True((await e.RequestReleaseAsync(v.Id)).IsSuccess);
+            Assert.True((await e.DecideReleaseAsync(v.Id)).IsSuccess);
+        }
+        await h.TurnAsync();
+        Assert.Empty(h.CbsRepayments());
+
+        // Someone with the right to submit tries the mixed route with the allocation's reservation and its approval.
+        a = await h.AllocationAsync("GR-MIXED");
+        var approval = await h.Approvals.ReadAsync(a.ApprovalRequestId!.Value);
+        Domain.Common.Result<FinancialPostingInstruction> submitted;
+        await using (var db = h.Ctx())
+            submitted = await h.M.Coordinator(db).SubmitComponentAsync(h.M.Orchestrator(db), a.ReservationId!.Value, approval.Id, approval.Version,
+                PostingHarness.Poster, "Femi Poster", sendNow: true);
+
+        Assert.True(submitted.IsFailure);
+        Assert.Contains("GMP allocation", submitted.Error);
+        await h.M.PostingWorkAsync();
+        Assert.Empty(h.CbsRepayments());
+        await using (var db = h.Ctx())
+            Assert.DoesNotContain(await db.FinancialPostingInstructions.AsNoTracking().ToListAsync(),
+                i => i.TransactionType == FinancialTransactionType.MixedRepayment);
+    }
+
     // ── Outcomes from core banking ──────────────────────────────────────────────────────────────
 
     [Fact]
