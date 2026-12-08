@@ -11,16 +11,17 @@ namespace CRMS.Infrastructure.Persistence;
 /// the CRMS gained after the version in force was approved (the booking actions of CRMS-LR-003) is
 /// routed by its seeded default rule, read at the time (<see cref="ApprovalMatrixVersion.FindOrDefault"/>)
 /// and shown on the page as a default not yet in an approved version, until an approved version names it.
-/// Safe on every start.
+/// Safe on every start. Version 1 is in force from the start of the day it is seeded; <paramref name="clock"/>
+/// lets a test seed it on the test's own date rather than the machine's.
 /// </summary>
 public static class ApprovalMatrixSeeder
 {
-    public static async Task SeedAsync(CRMSDbContext context, ILogger logger, CancellationToken ct = default)
+    public static async Task SeedAsync(CRMSDbContext context, ILogger logger, CancellationToken ct = default, TimeProvider? clock = null)
     {
         if (await context.ApprovalMatrixVersions.AnyAsync(ct))
             return;
 
-        var v1 = ApprovalMatrixVersion.SeedStarting(DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc));
+        var v1 = ApprovalMatrixVersion.SeedStarting(DateTime.SpecifyKind((clock ?? TimeProvider.System).GetUtcNow().UtcDateTime.Date, DateTimeKind.Utc));
         context.ApprovalMatrixVersions.Add(v1);
         try
         {

@@ -17,7 +17,7 @@ namespace CRMS.Infrastructure.Persistence;
 /// </summary>
 public static class ServicingControlsSeeder
 {
-    public static async Task SeedAsync(CRMSDbContext context, ILogger logger, CancellationToken ct = default)
+    public static async Task SeedAsync(CRMSDbContext context, ILogger logger, CancellationToken ct = default, TimeProvider? clock = null)
     {
         var existingSwitches = await context.FinancialSwitches.Select(s => s.Name).ToListAsync(ct);
         var missingSwitches = FinancialSwitchNames.All.Where(d => !existingSwitches.Contains(d.Name)).ToList();
@@ -33,7 +33,8 @@ public static class ServicingControlsSeeder
         var existingKeys = await context.ServicingPolicyVersions.Select(v => v.Key).Distinct().ToListAsync(ct);
         var missingKeys = ServicingPolicyKeys.All.Where(d => !existingKeys.Contains(d.Key)).ToList();
         // Effective from the start of today, so the defaults are in force the moment they are added.
-        var effectiveFrom = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+        // The clock is only passed by tests, so a seeded default is in force on the test's own date.
+        var effectiveFrom = DateTime.SpecifyKind((clock ?? TimeProvider.System).GetUtcNow().UtcDateTime.Date, DateTimeKind.Utc);
         foreach (var def in missingKeys)
         {
             var policy = ServicingPolicyVersion.SeedDefault(def.Key, def.DefaultJson, effectiveFrom);

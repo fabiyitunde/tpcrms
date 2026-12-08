@@ -160,8 +160,8 @@ internal sealed class ApprovalHarness
     public async Task SeedAsync()
     {
         await using var db = Ctx();
-        await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance);
-        await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance);
+        await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
+        await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
         RhshfFacilityId = await AddFacilityAsync(db, FacilityTrack.Rhshf, RhshfFacilityReference, RhshfProgramme, "FAC-1");
         RhshfFacility2Id = await AddFacilityAsync(db, FacilityTrack.Rhshf, RhshfFacility2Reference, RhshfProgramme, "FAC-2");
         NampFacilityId = await AddFacilityAsync(db, FacilityTrack.Namp, NampFacilityReference, "NAMP", null);

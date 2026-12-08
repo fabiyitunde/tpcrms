@@ -72,7 +72,10 @@ internal sealed class BookingHarness
     public BookingHarness(string name)
     {
         _options = new DbContextOptionsBuilder<CRMSDbContext>().UseInMemoryDatabase($"Booking_{name}_{Guid.NewGuid()}").Options;
-        Sim.UtcNow = () => Clock.Now;
+        // The booking handler dates the disbursement by the real clock (DateTime.UtcNow), so core banking's
+        // "today" must never be earlier than the machine's, or every booking after 2026-12-07 is refused as
+        // disbursed in the future. Tests that move the clock forward still move core banking with it.
+        Sim.UtcNow = () => Clock.Now > DateTime.UtcNow ? Clock.Now : DateTime.UtcNow;
         Sim.AddLoanProduct(new SimLoanProduct(CbsProductId, "RH-SHF Dry Season", "RHSHF", 12.5m, 1, 9, false, false, "NGN") { MultiDisburse = true });
         Client = Sim.AddClient("Alliedsoft Limited", externalId: "22200000042");
         Sim.AddSavingsAccount(Client.Id, Account, 0m);
@@ -105,8 +108,8 @@ internal sealed class BookingHarness
     public async Task SeedAsync(decimal? approvedBelowEop = null)
     {
         await using var db = Ctx();
-        await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance);
-        await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance);
+        await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
+        await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
         var profile = approvedBelowEop is { } below ? RhshfBelowEop(below) : FacilityTestCases.RhshfAtDisbursement(Account);
         db.RhshfCreditProfiles.Add(profile);
         db.RhshfOffers.Add(FacilityTestCases.AcceptedOffer(profile));
