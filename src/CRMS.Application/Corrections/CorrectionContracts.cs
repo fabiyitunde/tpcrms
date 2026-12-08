@@ -131,5 +131,5 @@ public sealed record CorrectionDetailDto(CorrectionDto Correction, IReadOnlyList
 public sealed record CorrectedRepaymentDto(long OriginalCbsTransactionId, string OriginalReference, decimal OriginalAmount,
     IReadOnlyList<CorrectionLineDto> Reversals, decimal ReversedTotal, decimal Net, string Currency, bool HasPending);
 
-public sealed record CorrectionLineDto(string CorrectionReference, string Status, decimal Amount, string ReasonCode, DateTime RequestedAt,
+public sealed record CorrectionLineDto(Guid CorrectionId, string CorrectionReference, string Status, decimal Amount, string ReasonCode, DateTime RequestedAt,
     DateTime? ConfirmedAt, long? ReplacementCbsTransactionId);

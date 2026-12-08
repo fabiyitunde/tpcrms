@@ -1,0 +1,253 @@
+@page "/servicing/corrections"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "FinancialControlMaker,FinancialControlChecker,InternalControlMaker,InternalControlChecker,GMFinance,RiskManager,Auditor,DisbursementOfficer")]
+@inject ApplicationService AppService
+@inject NavigationManager Nav
+@using CRMS.Application.Corrections
+@using CRMS.Domain.Aggregates.Corrections
+
+<PageTitle>Reversals and cancellations - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Reversals and cancellations</h1>
+        <p class="page-subtitle">
+            Money that went wrong is corrected, never edited or deleted. A cancellation stops what has not reached core banking, after its own
+            two-person approval. A reversal of a confirmed repayment, whole or partial, is its own approved posting: checked against core banking
+            first, sent once, confirmed by reading core banking back, and reconciled with its GL. Ask from a posting's page or an exception's page.
+        </p>
+    </div>
+</div>
+
+@if (message is { } m)
+{
+    <div class="alert @(m.Ok ? "alert-info" : "alert-danger") mb-4">@m.Text</div>
+}
+
+@if (facilityId is { } fid)
+{
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Ask for a correction</h3></div>
+        <div class="card-body cr-form">
+            <label>What
+                <select class="form-control form-control-sm" @bind="kind">
+                    @if (instructionId is not null) { <option value="Cancellation">Cancel it (not yet in core banking)</option> }
+                    <option value="Reversal">Reverse it (whole or part)</option>
+                    @if (instructionId is not null)
+                    {
+                        <option value="InterestCorrection">Interest correction (adjustment)</option>
+                        <option value="ChargeCorrection">Charge correction (adjustment)</option>
+                    }
+                </select>
+            </label>
+            @if (instructionId is null)
+            {
+                <label>Core banking transaction id <input type="number" class="form-control form-control-sm" @bind="cbsTransactionId" /></label>
+            }
+            else
+            {
+                <div class="cr-muted">Posting <a href="/servicing/postings/@instructionId">@instructionId</a></div>
+            }
+            @if (kind == "Reversal")
+            {
+                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="CheckAsync">Check against core banking</button>
+                @if (reversal is { } e)
+                {
+                    <div class="cr-elig @(e.Eligible ? "cr-ok" : "cr-no")">
+                        <div>Original @e.OriginalReference: <b>@e.Currency @e.OriginalAmount.ToString("N2")</b> (O) · reversed @e.ConfirmedReversed.ToString("N2") (R) ·
+                            pending @e.PendingReversed.ToString("N2") (P) · <b>can still be reversed @e.Available.ToString("N2")</b> (A = O - R - P)</div>
+                        @foreach (var p in e.Problems) { <div>@p</div> }
+                        @foreach (var n in e.Notes) { <div class="cr-muted">@n</div> }
+                    </div>
+                }
+            }
+            @if (kind != "Cancellation")
+            {
+                <label>Amount <input type="number" step="0.01" class="form-control form-control-sm" @bind="amount" /></label>
+            }
+            <label>Reason
+                <select class="form-control form-control-sm" @bind="reasonCode">
+                    @foreach (var r in Enum.GetValues<CorrectionReasonCode>()) { <option value="@r">@r</option> }
+                </select>
+            </label>
+            <label>Why, in words <textarea class="form-control form-control-sm" rows="2" @bind="reason"></textarea></label>
+            <label>Evidence (bank advice, statement, portal record) <InputFile OnChange="PickAsync" multiple /></label>
+            @if (files.Count > 0) { <div class="cr-muted">@string.Join(", ", files.Select(f => f.FileName))</div> }
+            <div>
+                <button class="btn btn-primary btn-sm" disabled="@(busy || string.IsNullOrWhiteSpace(reason) || files.Count == 0)" @onclick="SubmitAsync">Ask for it</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="cr-filters mb-4">
+    @foreach (var f in Filters)
+    {
+        <button class="btn btn-sm @(filter == f.Key ? "btn-primary" : "btn-secondary")" @onclick="() => FilterAsync(f.Key)">@f.Key</button>
+    }
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (rows is null)
+{
+    <div class="alert alert-danger">@(error ?? "The corrections could not be loaded.")</div>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            @if (rows.Count == 0) { <div class="cr-muted">No corrections here.</div> }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Reference</th><th>What</th><th>Facility</th><th>Original</th><th class="text-right">Amount</th><th>Status</th><th>Asked by</th><th>When</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in rows)
+                            {
+                                <tr style="cursor: pointer;" @onclick="@(() => Nav.NavigateTo($"/servicing/corrections/{c.Id}"))" title="@c.Reason">
+                                    <td class="cr-mono">@c.Reference</td>
+                                    <td>@c.Kind (@c.Classification)</td>
+                                    <td class="cr-mono">@c.FacilityReference</td>
+                                    <td class="cr-mono">@c.OriginalReference</td>
+                                    <td class="text-right">@c.Currency @c.RequestedAmount.ToString("N2")</td>
+                                    <td>@c.Status</td>
+                                    <td>@c.RequestedBy</td>
+                                    <td>@c.RequestedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .cr-form { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+    .cr-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .cr-muted { color: var(--gray-500); font-size: 13px; }
+    .cr-mono { font-family: monospace; font-size: 12px; }
+    .cr-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .cr-elig { padding: 8px 10px; border-radius: 6px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+    .cr-ok { background: var(--success-50, #ecfdf5); }
+    .cr-no { background: var(--danger-50, #fef2f2); }
+</style>
+
+@code {
+    private static readonly Dictionary<string, CorrectionStatus[]?> Filters = new()
+    {
+        ["All"] = null,
+        ["Waiting for approval"] = [CorrectionStatus.AwaitingApproval],
+        ["On hold"] = [CorrectionStatus.OnHold],
+        ["With core banking"] = [CorrectionStatus.Executing, CorrectionStatus.ReconciliationPending],
+        ["Completed"] = [CorrectionStatus.Completed],
+        ["Turned down or failed"] = [CorrectionStatus.Rejected, CorrectionStatus.Failed, CorrectionStatus.Withdrawn],
+    };
+
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string filter = "All";
+    private IReadOnlyList<CorrectionDto>? rows;
+    private (bool Ok, string Text)? message;
+
+    private Guid? facilityId;
+    private Guid? instructionId;
+    private Guid? exceptionId;
+    private string kind = "Reversal";
+    private long? cbsTransactionId;
+    private decimal amount;
+    private CorrectionReasonCode reasonCode = CorrectionReasonCode.BankChargeback;
+    private string? reason;
+    private ReversalEligibility? reversal;
+    private readonly List<CorrectionEvidenceFile> files = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Blazor Server: the query is read from the address itself.
+        var q = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Nav.ToAbsoluteUri(Nav.Uri).Query);
+        if (q.TryGetValue("facility", out var f) && Guid.TryParse(f, out var fg)) facilityId = fg;
+        if (q.TryGetValue("instruction", out var i) && Guid.TryParse(i, out var ig)) instructionId = ig;
+        if (q.TryGetValue("exception", out var x) && Guid.TryParse(x, out var xg)) exceptionId = xg;
+        if (q.TryGetValue("kind", out var k)) kind = k.ToString();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetCorrectionsAsync(Filters[filter]);
+        rows = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+
+    private async Task FilterAsync(string key)
+    {
+        filter = key;
+        await LoadAsync();
+    }
+
+    private async Task CheckAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.CheckReversalAsync(facilityId!.Value, instructionId, cbsTransactionId, amount > 0 ? amount : null);
+            reversal = r.Success ? r.Data : null;
+            if (!r.Success) message = (false, r.Error ?? "The check could not be made.");
+            else if (amount <= 0 && reversal is { } e) amount = e.Available;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task PickAsync(InputFileChangeEventArgs e)
+    {
+        files.Clear();
+        foreach (var file in e.GetMultipleFiles(5))
+        {
+            if (file.Size > FinancialCorrectionService.MaxEvidenceBytes)
+            {
+                message = (false, $"{file.Name} is larger than 20 MB.");
+                continue;
+            }
+            using var stream = file.OpenReadStream(maxAllowedSize: FinancialCorrectionService.MaxEvidenceBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            files.Add(new CorrectionEvidenceFile(file.Name, file.ContentType, ms.ToArray(), "Correction evidence"));
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            var r = kind switch
+            {
+                "Cancellation" => await AppService.RequestCancellationAsync(instructionId, null, reasonCode, reason ?? "", files),
+                "InterestCorrection" or "ChargeCorrection" => await AppService.RequestAdjustmentCorrectionAsync(facilityId!.Value, Enum.Parse<CorrectionKind>(kind),
+                    instructionId?.ToString() ?? "", amount, reasonCode, reason ?? "", files),
+                _ => await AppService.RequestReversalAsync(facilityId!.Value, instructionId, cbsTransactionId, amount, reasonCode, reason ?? "", files, exceptionId),
+            };
+            if (r.Success)
+            {
+                Nav.NavigateTo($"/servicing/corrections/{r.Data!.Id}");
+                return;
+            }
+            message = (false, r.Error ?? "Refused.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

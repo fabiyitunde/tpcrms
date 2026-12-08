@@ -227,7 +227,7 @@ public class FinancialCorrectionService
     {
         var instructions = await _postings.GetForFacilityAsync(facility.Id, ct);
         var wanted = kind == CorrectionKind.InterestCorrection ? FinancialTransactionType.InterestPosting : FinancialTransactionType.Charge;
-        if (instructions.FirstOrDefault(i => i.Reference == reference || i.ExternalTransactionReference == reference) is { } i)
+        if (instructions.FirstOrDefault(i => i.Reference == reference || i.Id.ToString() == reference || i.ExternalTransactionReference == reference) is { } i)
         {
             if (i.TransactionType != wanted)
                 return new($"{i.Reference} is {i.Rule.Code} {i.Rule.Label}, not {FinancialTransactionTypes.Of(wanted).Label}.", "", "", 0, null, null);

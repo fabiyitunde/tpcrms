@@ -81,7 +81,7 @@ public class CorrectionQueries
         {
             var first = g.OrderBy(c => c.RequestedAt).First();
             var lines = g.OrderBy(c => c.RequestedAt).Where(c => c.Status is not (CorrectionStatus.Rejected or CorrectionStatus.Withdrawn or CorrectionStatus.Failed))
-                .Select(c => new CorrectionLineDto(c.Reference, c.Status.ToString(), c.RequestedAmount, c.ReasonCode.ToString(), c.RequestedAt, c.ConfirmedAt,
+                .Select(c => new CorrectionLineDto(c.Id, c.Reference, c.Status.ToString(), c.RequestedAmount, c.ReasonCode.ToString(), c.RequestedAt, c.ConfirmedAt,
                     c.ReplacementCbsTransactionId)).ToList();
             var reversed = g.Where(c => c.IsConfirmedReversal).Sum(c => c.RequestedAmount);
             return new CorrectedRepaymentDto(g.Key, first.OriginalReference, first.OriginalAmount, lines, reversed, first.OriginalAmount - reversed,

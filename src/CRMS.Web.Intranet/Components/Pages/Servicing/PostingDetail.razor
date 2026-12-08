@@ -64,6 +64,21 @@ else
                 Retry under the same reference
             </button>
         }
+        @* CRMS-LR-014: a posting not yet in core banking is cancelled; a confirmed one is reversed or corrected, never edited. *@
+        @if (i.Status is nameof(PostingStatus.Draft) or nameof(PostingStatus.Approved) or nameof(PostingStatus.Queued))
+        {
+            <a class="btn btn-secondary btn-sm" href="/servicing/corrections?facility=@i.FacilityId&instruction=@i.Id&kind=Cancellation">Ask to cancel it</a>
+        }
+        @if (i.Status == nameof(PostingStatus.Confirmed) && i.TransactionType != nameof(FinancialTransactionType.RepaymentReversal))
+        {
+            var correctionKind = i.TransactionType switch
+            {
+                nameof(FinancialTransactionType.InterestPosting) => "InterestCorrection",
+                nameof(FinancialTransactionType.Charge) => "ChargeCorrection",
+                _ => "Reversal",
+            };
+            <a class="btn btn-secondary btn-sm" href="/servicing/corrections?facility=@i.FacilityId&instruction=@i.Id&kind=@correctionKind">Ask to correct it</a>
+        }
         @if (i.Status is nameof(PostingStatus.Unknown) or nameof(PostingStatus.Sent))
         {
             <input class="form-control form-control-sm pd-input" placeholder="Approved resolution request id" @bind="resolutionId" />

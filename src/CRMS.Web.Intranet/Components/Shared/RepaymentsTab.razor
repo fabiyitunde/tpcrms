@@ -191,6 +191,44 @@ else
         </div>
     </div>
 
+
+    @* Corrected repayments (CRMS-LR-014 PM-NET): each original as core banking first held it, every reversal of it as its own
+       linked line, and what is left. Never an edited repayment. *@
+    @if (corrected.Count > 0)
+    {
+        <div class="card rp-card">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Corrected repayments</h3></div>
+            <div class="card-body">
+                <div class="table-wrapper">
+                    <table class="table rp-table">
+                        <thead><tr><th>Original</th><th class="r">Original amount</th><th>Correction</th><th>Status</th><th class="r">Reversed</th><th class="r">Net</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in corrected)
+                            {
+                                <tr>
+                                    <td class="rp-mono">@r.OriginalReference (@r.OriginalCbsTransactionId)</td>
+                                    <td class="r">@r.OriginalAmount.ToString("N2")</td>
+                                    <td></td><td></td><td></td>
+                                    <td class="r"><strong>@r.Net.ToString("N2")</strong>@(r.HasPending ? " (a reversal is pending)" : "")</td>
+                                </tr>
+                                @foreach (var rv in r.Reversals)
+                                {
+                                    <tr class="rp-derived">
+                                        <td></td><td></td>
+                                        <td class="rp-mono"><a href="/servicing/corrections/@rv.CorrectionId">@rv.CorrectionReference</a> · @rv.ReasonCode</td>
+                                        <td>@rv.Status</td>
+                                        <td class="r">-@rv.Amount.ToString("N2")</td>
+                                        <td></td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="rp-muted" style="margin-top: var(--space-2);">Only reversals core banking confirmed count against the net; a pending one is shown but not taken off.</div>
+            </div>
+        </div>
+    }
     @* Failed nightly debits *@
     <div class="card rp-card">
         <div class="card-header"><h3 class="card-title" style="margin: 0;">Nightly debits not taken</h3></div>
@@ -273,6 +311,7 @@ else
     [Parameter] public string? SourceReference { get; set; }
 
     private RepaymentsViewDto? view;
+    private IReadOnlyList<CRMS.Application.Corrections.CorrectedRepaymentDto> corrected = [];
     private bool loading = true;
     private bool refreshing;
     private string? message;
@@ -284,6 +323,8 @@ else
     {
         loading = true;
         view = await AppService.GetRepaymentsViewAsync(Track, SourceId, SourceReference);
+        // Sequential, never together: one context per circuit.
+        corrected = view?.Facility?.FacilityId is { } fid ? await AppService.GetCorrectedRepaymentsAsync(fid) : [];
         loading = false;
     }
 
