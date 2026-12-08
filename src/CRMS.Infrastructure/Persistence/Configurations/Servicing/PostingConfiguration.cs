@@ -48,6 +48,11 @@ public class FinancialPostingInstructionConfiguration : IEntityTypeConfiguration
         builder.HasIndex(x => new { x.FacilityId, x.Status });
         builder.HasIndex(x => new { x.Status, x.ReconciliationStatus });
         builder.HasIndex(x => new { x.CbsLoanId, x.ReversesCbsTransactionId });
+        // CRMS-LR-014: a partial reversal's amount left on the loan, and the one-live-reversal-per-transaction slot (unique; NULL
+        // once refused or stopped, and on every other type, which MySQL allows many of).
+        builder.Property(x => x.ReplacementAmount).HasPrecision(18, 2);
+        builder.Property(x => x.ReversalSlot).HasMaxLength(60);
+        builder.HasIndex(x => x.ReversalSlot).IsUnique();
         builder.HasOne<CreditFacility>().WithMany().HasForeignKey(x => x.FacilityId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasMany(x => x.Attempts).WithOne().HasForeignKey(a => a.InstructionId).OnDelete(DeleteBehavior.Restrict);
@@ -62,6 +67,7 @@ public class FinancialPostingInstructionConfiguration : IEntityTypeConfiguration
         builder.Ignore(x => x.IsAwaitingReadBack);
         builder.Ignore(x => x.IsInFlight);
         builder.Ignore(x => x.IsOutstandingClaim);
+        builder.Ignore(x => x.ReplacementCbsTransactionId);
     }
 }
 

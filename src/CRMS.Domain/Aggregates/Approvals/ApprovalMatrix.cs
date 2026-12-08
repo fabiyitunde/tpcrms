@@ -89,6 +89,7 @@ public static class ApprovalRoles
         ApprovalActionType.HistoricalFacilityLink => "Linking an existing core banking loan",
         ApprovalActionType.ReservationRelease => "Releasing a repayment reservation",
         ApprovalActionType.ReversedGrainRelease => "Releasing a reversed grain offset's tonnes",
+        ApprovalActionType.CorrectionCancellation => "Cancelling an unposted money instruction",
         _ => action.ToString(),
     };
 
@@ -196,6 +197,9 @@ public class ApprovalMatrixVersion : AggregateRoot
             // CRMS-LR-009: a reversed grain offset's tonnes are held until Financial Control's maker and checker release them
             // for reallocation. No money moves (default until BOA confirms).
             new(ApprovalActionType.ReversedGrainRelease, null, 0m, null, fc, EvidenceRequired: false),
+            // CRMS-LR-014 §5 Stage C: cancelling something that never reached core banking. No money moves; Financial Control's
+            // maker and checker decide it, with the evidence of why (default until BOA confirms).
+            new(ApprovalActionType.CorrectionCancellation, null, 0m, null, fc),
             .. BookingStartingRules(),
         ];
     }

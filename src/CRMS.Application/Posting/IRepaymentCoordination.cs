@@ -32,3 +32,14 @@ public interface IRepaymentCoordination
     /// </summary>
     Task<string?> StopReasonAsync(FinancialPostingInstruction instruction, CreditFacility facility, CancellationToken ct = default);
 }
+
+/// <summary>
+/// What the posting orchestrator asks the correction workflow (CRMS-LR-014 §5) before it sends anything: a pending cancellation
+/// of the instruction holds it (Stage B to D of the cancellation), so a posting is never sent while two people are deciding
+/// whether to stop it. Neutral while FinancialReversalEnabled is off.
+/// </summary>
+public interface IPostingHolds
+{
+    /// <summary>Why the instruction must wait now without failing, or null.</summary>
+    Task<string?> HoldReasonAsync(FinancialPostingInstruction instruction, CancellationToken ct = default);
+}

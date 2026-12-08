@@ -163,8 +163,55 @@ public class ServicingReconciliationExceptionConfiguration : IEntityTypeConfigur
             .HasForeignKey(s => s.ExceptionId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // The one exception register (CRMS-LR-014 §12, §13). All additive and nullable, except the stage, which the migration
+        // adds with the default 'Open' so existing rows read as open.
+        builder.Property(x => x.Reference).HasMaxLength(40);
+        builder.Property(x => x.CategoryOverride).HasConversion<string>().HasMaxLength(40);
+        builder.Property(x => x.Stage).IsRequired().HasConversion<string>().HasMaxLength(40);
+        builder.Property(x => x.AssignedToName).HasMaxLength(200);
+        builder.Property(x => x.FinancialExposure).HasPrecision(18, 2);
+        builder.Property(x => x.SourceTransactionId).HasMaxLength(120);
+        builder.Property(x => x.ResolutionAction).HasMaxLength(500);
+        builder.Property(x => x.ApprovalReference).HasMaxLength(40);
+        builder.Property(x => x.ClosedBy).HasMaxLength(200);
+        builder.Property(x => x.ClosureNote).HasMaxLength(2000);
+        // MySQL lets many rows hold NULL in a unique index: rows from before LR-014 have none.
+        builder.HasIndex(x => x.Reference).IsUnique();
+        builder.HasIndex(x => new { x.Stage, x.Status });
+        builder.HasIndex(x => x.AssignedToUserId);
+        builder.HasIndex(x => x.CorrectionRequestId);
+
+        // Evidence is never deleted with, or apart from, its exception.
+        builder.HasMany(x => x.Evidence)
+            .WithOne()
+            .HasForeignKey(e => e.ExceptionId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(x => x.Evidence).UsePropertyAccessMode(PropertyAccessMode.Field).HasField("_evidence");
+
         builder.Ignore(x => x.DomainEvents);
         builder.Ignore(x => x.HasPendingResolution);
+        builder.Ignore(x => x.DisplayReference);
+        builder.Ignore(x => x.Category);
+        builder.Ignore(x => x.IsMaterial);
+    }
+}
+
+/// <summary>A file kept with an exception (CRMS-LR-014 XEVID): fingerprinted, never changed or removed.</summary>
+public class FinancialExceptionEvidenceConfiguration : IEntityTypeConfiguration<FinancialExceptionEvidence>
+{
+    public void Configure(EntityTypeBuilder<FinancialExceptionEvidence> builder)
+    {
+        builder.ToTable("FinancialExceptionEvidence");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.EvidenceType).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.FileName).IsRequired().HasMaxLength(260);
+        builder.Property(x => x.ContentType).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.StoragePath).IsRequired().HasMaxLength(500);
+        builder.Property(x => x.ContentHash).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.Note).HasMaxLength(1000);
+        builder.Property(x => x.UploadedBy).IsRequired().HasMaxLength(200);
+        // The same file twice on one exception is refused by the database as well as by the register.
+        builder.HasIndex(x => new { x.ExceptionId, x.ContentHash }).IsUnique();
     }
 }
 

@@ -582,6 +582,45 @@ public sealed class CoreBankingSimulator
     }
 
     /// <summary>
+    /// POST /loans/{loanId}/transactions/{transactionId} with no command: core banking's "adjust". As core banking: the
+    /// transaction is found by id alone, whichever loan the path names, and one already reversed is reversed again; it is
+    /// reversed and a new repayment of <paramref name="remaining"/> (with <paramref name="externalId"/>) posted in its place
+    /// in one step. Only a repayment-type transaction can be adjusted.
+    /// </summary>
+    public SimResult<SimTransaction> Adjust(long pathLoanId, long transactionId, DateOnly transactionDate, decimal remaining, string? externalId,
+        SimPaymentType? paymentType)
+    {
+        lock (_gate)
+        {
+            if (!_transactions.TryGetValue(transactionId, out var tx))
+                return SimResult<SimTransaction>.NotFound("error.msg.loan.transaction.id.invalid",
+                    $"Transaction with identifier {transactionId} does not exist for loan with identifier {pathLoanId}.");
+            if (tx.Type is not (SimTransactionType.Repayment or SimTransactionType.GoodwillCredit))
+                return SimResult<SimTransaction>.Rule("error.msg.loan.transaction.adjustment.is.only.allowed.to.repayment.or.waiver.or.creditbalancerefund.transactions",
+                    "Only transactions of type repayment, waiver or credit balance refund can be adjusted.");
+            if (remaining < 0)
+                return SimResult<SimTransaction>.Validation("transactionAmount", "The parameter `transactionAmount` must be zero or greater.");
+            if (!string.IsNullOrWhiteSpace(externalId) && _transactions.Values.Any(t => t.ExternalId == externalId))
+                return SimResult<SimTransaction>.DataIntegrity();
+            var loan = _loans[tx.LoanId];
+            tx.Reversed = true;
+            tx.UndoCount++;
+            PostJournal(tx, reversal: true);
+            SimTransaction result = tx;
+            if (remaining > 0)
+            {
+                var replacement = NewTransaction(loan, SimTransactionType.Repayment, transactionDate, remaining,
+                    string.IsNullOrWhiteSpace(externalId) ? null : externalId, idempotencyKey: null);
+                replacement.PaymentType = paymentType ?? tx.PaymentType;
+                result = replacement;
+            }
+            Recalculate(loan);
+            if (result != tx) PostJournal(result, reversal: false);
+            return SimResult<SimTransaction>.Ok(result);
+        }
+    }
+
+    /// <summary>
     /// Core banking's nightly standing-instruction job for <paramref name="runDate"/>: for each active
     /// loan with an instruction, everything due by that date is debited from the linked savings account
     /// in one go, or nothing is and the run history says why.

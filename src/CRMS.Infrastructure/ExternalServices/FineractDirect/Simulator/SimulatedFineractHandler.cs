@@ -74,7 +74,8 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         };
         if (s.Length == 3 && s[2].Equals("transactions", StringComparison.OrdinalIgnoreCase)) return command ?? "transaction";
         if (s.Length == 3 && s[2].Equals("charges", StringComparison.OrdinalIgnoreCase)) return "charge";
-        if (s.Length == 4) return command ?? "transaction";
+        // An adjust (a partial reversal, CRMS-LR-014) is POST loans/{id}/transactions/{txId} with no command.
+        if (s.Length == 4) return command ?? "adjust";
         return null;
     }
 
@@ -377,6 +378,26 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
                     if (!r.IsSuccess) return Fail(r);
                     var cmd = CommandJson(_sim.FindLoan(r.Value!.LoanId)!.ClientId, r.Value.LoanId, r.Value.Id);
                     cmd["changes"] = new JsonObject { ["transactionAmount"] = "0" };
+                    return Ok(cmd);
+                }
+                if (method == HttpMethod.Post && command is null)
+                {
+                    // Adjust: the transaction is reversed and what is left posted in its place, answered with the original's id.
+                    if (body is null) return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The request body is empty.");
+                    var date = ParseDate(Str(body, "transactionDate"), Str(body, "dateFormat"));
+                    if (date is null)
+                        return Error(HttpStatusCode.BadRequest, "validation.msg.validation.errors.exist", "The parameter `transactionDate` is mandatory.", "transactionDate");
+                    var ptId = (long)Num(body, "paymentTypeId");
+                    var pt = ptId == 0 ? null : ptId == SimPaymentType.Cash.Id ? SimPaymentType.Cash : ptId == SimPaymentType.GmpOffset.Id ? SimPaymentType.GmpOffset
+                        : new SimPaymentType(ptId, $"Payment type {ptId}", false);
+                    var r = _sim.Adjust(loanId, txId, date.Value, Num(body, "transactionAmount"), Str(body, "externalId"), pt);
+                    if (!r.IsSuccess) return Fail(r);
+                    var cmd = CommandJson(_sim.FindLoan(r.Value!.LoanId)!.ClientId, r.Value.LoanId, txId);
+                    cmd["changes"] = new JsonObject
+                    {
+                        ["transactionDate"] = Str(body, "transactionDate"),
+                        ["transactionAmount"] = Num(body, "transactionAmount").ToString(CultureInfo.InvariantCulture),
+                    };
                     return Ok(cmd);
                 }
             }
