@@ -162,6 +162,7 @@ internal sealed class CpfHarness
 
     public IProgrammeAdapterRegistry Registry(CRMSDbContext db) => new ProgrammeAdapterRegistry([
         new CpfFinancingAdapter(new ProgrammeRepository(db), new CreditFacilityRepository(db), new LoanProductRepository(db), new LoanServicingRepository(db)),
+        new NapeifpFinancingAdapter(new ProgrammeRepository(db), new CreditFacilityRepository(db), new LoanProductRepository(db), new LoanServicingRepository(db)),
         new RhshfFinancingAdapter(new RhshfCreditProfileRepository(db), new RhshfOfferRepository(db), new LoanProductRepository(db)),
     ]);
 

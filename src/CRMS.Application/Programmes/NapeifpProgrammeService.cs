@@ -501,6 +501,13 @@ public class NapeifpProgrammeService
                 if (sent.IsSuccess) instruction = sent.Value;
                 s = await _repo.GetSubsidyAsync(subsidyId, ct) ?? s;
             }
+            if (instruction.Status is PostingStatus.Sent or PostingStatus.Unknown)
+            {
+                // The outcome only ever comes from reading core banking back (LR-013 Stage F); never a second send.
+                var resolved = await _orchestrator.ResolveAsync(instruction.Id, ct);
+                if (resolved.IsSuccess) instruction = resolved.Value;
+                s = await _repo.GetSubsidyAsync(subsidyId, ct) ?? s;
+            }
             if (instruction.Status == PostingStatus.Confirmed)
             {
                 var applied = s.TreatmentApplied(instruction.Reference, Now);

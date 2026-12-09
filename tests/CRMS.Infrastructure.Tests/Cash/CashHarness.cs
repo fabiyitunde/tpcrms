@@ -45,9 +45,10 @@ internal sealed class CashHarness
 
     /// <summary>The route on (switch and the bank's setting), an approved collection account, mixed repayment off unless asked.</summary>
     public static async Task<CashHarness> StartAsync(bool routeOn = true, bool mixedOn = false, decimal principal = PostingHarness.Principal,
-        string? accountProgramme = null, Func<CRMSDbContext>? make = null)
+        string? accountProgramme = null, Func<CRMSDbContext>? make = null, FacilityTrack track = FacilityTrack.Rhshf, Guid? sourceId = null,
+        string? facilityReference = null)
     {
-        var h = new CashHarness(await MixedHarness.StartAsync(principal, make: make));
+        var h = new CashHarness(await MixedHarness.StartAsync(principal, make: make, track: track, sourceId: sourceId, facilityReference: facilityReference));
         if (!mixedOn) h.Switches.On.Remove(FinancialSwitchNames.MixedRepaymentEnabled);
         if (routeOn) await h.RouteOnAsync();
         var proposed = await h.ProposeAccountAsync(CashCollectionAccountKind.CollectionAccount, CollectionAccount, programme: accountProgramme);

@@ -344,6 +344,8 @@ public class ProgrammeFinancingService
         if (adapter is null) return Fail<ProgrammeParticipantDto>(off!);
         if (!await HoldsAsync(userId, VerificationRoles, ct))
             return Fail<ProgrammeParticipantDto>("Only a credit officer or a risk manager can verify a programme participant.");
+        if (p.ParticipantType == ProgrammeParticipantType.Farmer)
+            return Fail<ProgrammeParticipantDto>("A farmer beneficiary is never a BOA borrower and has no core banking client to verify (NAP-003).");
         if (string.IsNullOrWhiteSpace(p.BoaAccountNumber))
             return Fail<ProgrammeParticipantDto>("The participant has no BOA account to resolve its core banking client from.");
         var account = await _cbs.GetNampBoaAccountAsync(p.BoaAccountNumber, ct);

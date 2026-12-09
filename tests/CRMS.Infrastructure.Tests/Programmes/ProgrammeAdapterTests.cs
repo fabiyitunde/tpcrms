@@ -39,9 +39,9 @@ public class ProgrammeAdapterTests
     // ── The contract ─────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task A19_IFACE_DOD_02_one_contract_describes_CPF_and_RHSHF_and_routes_only_CPF_through_it()
+    public async Task A19_IFACE_DOD_02_one_contract_describes_CPF_NAPEIFP_and_RHSHF_and_routes_only_the_programmes_through_it()
     {
-        var h = new CpfHarness(nameof(A19_IFACE_DOD_02_one_contract_describes_CPF_and_RHSHF_and_routes_only_CPF_through_it));
+        var h = new CpfHarness(nameof(A19_IFACE_DOD_02_one_contract_describes_CPF_NAPEIFP_and_RHSHF_and_routes_only_the_programmes_through_it));
         await h.SeedAsync();
         await h.Read(db =>
         {
@@ -62,8 +62,13 @@ public class ProgrammeAdapterTests
             Assert.Null(registry.ForTrack(FacilityTrack.Rhshf));
             Assert.Null(registry.ForTrack(FacilityTrack.Corporate));
             Assert.Null(registry.ForTrack(FacilityTrack.Namp));
-            // NAPEIFP plugs in as slice B; until then nothing answers for it.
-            Assert.Null(registry.ForProgramme(SwitchProgrammes.Napeifp));
+            // NAPEIFP (slice B) plugs into the same contract on its own track; NAMP is not reused for it.
+            var nap = Assert.IsType<NapeifpFinancingAdapter>(registry.ForProgramme("NAPEIFP-SOLAR-2027"));
+            Assert.Same(nap, registry.ForTrack(FacilityTrack.Napeifp));
+            Assert.IsAssignableFrom<IProgrammeFinancingAdapter>(nap);
+            Assert.Equal((SwitchProgrammes.Napeifp, FacilityTrack.Napeifp, FinancialSwitchNames.NapeifpRepaymentAdapterEnabled, true),
+                (nap.Identity.ProgrammeCode, nap.Identity.Track, nap.Identity.SwitchName, nap.Identity.RoutesThroughAdapter));
+            Assert.NotSame(nap, registry.ForTrack(FacilityTrack.Namp));
             return Task.FromResult(0);
         });
     }
