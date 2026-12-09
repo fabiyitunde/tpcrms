@@ -615,7 +615,8 @@ public class NapeifpAdapterTests
         Assert.True((await cash.DecideAccountAsync(proposed.Data!.Id, true, ApprovalHarness.FcChecker)).IsSuccess);
         var asset = await h.AssetAsync(app, Solar());
         var farmer1 = await h.ParticipantIdAsync(ProgrammeParticipantType.Farmer, Farmer1);
-        Assert.True((await h.Nap(s => s.AssignBeneficiaryAsync(asset.Id, new(farmer1, 24, new DateOnly(2027, 1, 1), 150_000m), Credit, Name(Credit)))).IsSuccess);
+        // The lease began before the receipt below (4 Dec): a collection is the farmer's only for days the farmer held the kit.
+        Assert.True((await h.Nap(s => s.AssignBeneficiaryAsync(asset.Id, new(farmer1, 24, new DateOnly(2026, 12, 1), 150_000m), Credit, Name(Credit)))).IsSuccess);
         var linked = await h.Nap(s => s.LinkVirtualAccountAsync(asset.Id, CashHarness.Bank, "9900777001", Credit, Name(Credit)));
         Assert.True(linked.IsSuccess, linked.Error);
         var other = await h.AssetAsync(app, Tricycle());
@@ -641,6 +642,60 @@ public class NapeifpAdapterTests
         Assert.False(SwitchProgrammes.Covers(SwitchProgrammes.Napeifp, "CPF-ONION-2027"));
         Assert.False(SwitchProgrammes.Covers(SwitchProgrammes.Cpf, "NAPEIFP-SOLAR-2027"));
         Assert.True(SwitchProgrammes.Covers(SwitchProgrammes.Napeifp, "NAPEIFP-SOLAR-2027"));
+    }
+
+    [Fact]
+    public async Task NAP_010_NAP_003_a_collection_is_attributed_to_the_farmer_who_held_the_asset_on_its_value_date_and_a_day_with_nobody_is_left_for_staff()
+    {
+        var options = new DbContextOptionsBuilder<CRMSDbContext>().UseInMemoryDatabase($"NapVaDated_{Guid.NewGuid()}").Options;
+        CRMSDbContext Make() => new(options);
+        var h = new NapeifpHarness(nameof(NAP_010_NAP_003_a_collection_is_attributed_to_the_farmer_who_held_the_asset_on_its_value_date_and_a_day_with_nobody_is_left_for_staff), Make);
+        var app = await h.ReceivedAsync();
+        await h.ApprovedAsync(app);
+        var mapping = Assert.Single(await h.MappingsAsync(app));
+        var cash = await CashHarness.StartAsync(make: Make, track: FacilityTrack.Napeifp, sourceId: mapping.Id, facilityReference: mapping.FacilityReference);
+        await h.Read(async db =>
+        {
+            var repo = new ProgrammeRepository(db);
+            var m = (await repo.GetMappingAsync(mapping.Id))!;
+            var f = (await new CreditFacilityRepository(db).GetByIdAsync(cash.FacilityId))!;
+            Assert.True(m.LinkFacility(f, h.Clock.Now).IsSuccess);
+            Assert.True(m.MarkBooked(f, h.Clock.Now));
+            return await repo.TrySaveAsync();
+        });
+        var proposed = await cash.ProposeAccountAsync(CashCollectionAccountKind.VirtualAccount, "9900777002", parent: CashHarness.CollectionAccount,
+            facilityReference: mapping.FacilityReference, programme: "NAPEIFP");
+        Assert.True((await cash.DecideAccountAsync(proposed.Data!.Id, true, ApprovalHarness.FcChecker)).IsSuccess);
+        var asset = await h.AssetAsync(app, Solar());
+        var a = await h.ParticipantIdAsync(ProgrammeParticipantType.Farmer, Farmer1);
+        var b = await h.ParticipantIdAsync(ProgrammeParticipantType.Farmer, Farmer2);
+
+        // Farmer A leases the kit from March; the lease is terminated and farmer B takes it from April; B's lease is terminated at the end of June.
+        Assert.True((await h.Nap(s => s.AssignBeneficiaryAsync(asset.Id, new(a, 24, new DateOnly(2026, 3, 1), 150_000m), Credit, Name(Credit)))).IsSuccess);
+        Assert.True((await h.Nap(s => s.LinkVirtualAccountAsync(asset.Id, CashHarness.Bank, "9900777002", Credit, Name(Credit)))).IsSuccess);
+        h.Clock.Now = h.Clock.Now.AddMinutes(1);
+        Assert.True((await h.Nap(s => s.EndLeaseAsync(asset.Id, false, new DateOnly(2026, 4, 1), Credit, Name(Credit)))).IsSuccess);
+        h.Clock.Now = h.Clock.Now.AddMinutes(1);
+        Assert.True((await h.Nap(s => s.AssignBeneficiaryAsync(asset.Id, new(b, 24, new DateOnly(2026, 4, 1), 150_000m), Credit, Name(Credit)))).IsSuccess);
+        h.Clock.Now = h.Clock.Now.AddMinutes(1);
+        Assert.True((await h.Nap(s => s.EndLeaseAsync(asset.Id, false, new DateOnly(2026, 6, 30), Credit, Name(Credit)))).IsSuccess);
+
+        // Receipts dated in March, in April and after B's lease ended, all attributed only now.
+        var imported = await cash.ImportAsync(CashHarness.Csv(
+            CashHarness.Row("VA-MAR", 100_000m, va: "9900777002", date: "2026-03-15"),
+            CashHarness.Row("VA-APR", 120_000m, va: "9900777002", date: "2026-04-20"),
+            CashHarness.Row("VA-JUL", 130_000m, va: "9900777002", date: "2026-07-10")));
+        Assert.True(imported.IsSuccess, imported.Error);
+
+        var run = await h.Nap(s => s.AttributeVirtualAccountCollectionsAsync(cash.FacilityId, FcMaker, Name(FcMaker)));
+        Assert.True(run.IsSuccess, run.Error);
+        Assert.Equal((2, 1), (run.Data!.Attributed, run.Data.NoBeneficiaryOnValueDate));
+        Assert.Contains(run.Data.Findings, f => f.Contains("VA-JUL") && f.Contains("no beneficiary"));
+        var byAmount = (await h.Run(s => s.AttributionsAsync(cash.FacilityId))).Data!.ToDictionary(x => x.Amount, x => x.MemberId);
+        Assert.Equal(Farmer1, byAmount[100_000m]);
+        Assert.Equal(Farmer2, byAmount[120_000m]);
+        // Never to the last farmer: July's receipt waits for staff.
+        Assert.False(byAmount.ContainsKey(130_000m));
     }
 
     [Fact]

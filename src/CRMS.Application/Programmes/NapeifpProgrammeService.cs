@@ -206,6 +206,7 @@ public class NapeifpProgrammeService
         if (farmer is null) return Fail<NapeifpAssetDto>("Farmer not found.");
         var done = asset.AssignBeneficiary(farmer, r.LeaseTermMonths, r.LeaseStartDate, r.LeaseInstalment, Now);
         if (done.IsFailure) return Fail<NapeifpAssetDto>(done.Error);
+        await _repo.AddBeneficiaryPeriodAsync(ProgrammeAssetBeneficiaryPeriod.Assigned(asset, farmer, r.LeaseStartDate ?? Today, userName, Now), ct);
         await AuditAsync(asset.ApplicationReference, "Asset", asset.Id, asset.ApplicationId, "AssignBeneficiary", userId, userName, null,
             $"{asset.Reference} to farmer {farmer.SourceParticipantId}; lease {asset.LeaseStatus} ({asset.LeaseTermMonths?.ToString() ?? "no"} months). " +
             "The farmer owes the ESP, never BOA.", ct);
@@ -219,6 +220,8 @@ public class NapeifpProgrammeService
         if (asset is null) return Fail<NapeifpAssetDto>(error!);
         var done = asset.EndLease(transferred, on, Now);
         if (done.IsFailure) return Fail<NapeifpAssetDto>(done.Error);
+        // The beneficiary's period closes: collections dated from today on belong to nobody until another farmer is named.
+        await _repo.AddBeneficiaryPeriodAsync(ProgrammeAssetBeneficiaryPeriod.Ended(asset, transferred, on, userName, Now), ct);
         await AuditAsync(asset.ApplicationReference, "Asset", asset.Id, asset.ApplicationId, transferred ? "OwnershipTransferred" : "LeaseTerminated", userId,
             userName, null, $"{asset.Reference} on {on:dd MMM yyyy}.", ct);
         return await SaveAssetAsync(asset, ct);
@@ -664,7 +667,7 @@ public class NapeifpProgrammeService
         if (facility is null || mapping is null || mapping.AdapterType != ProgrammeAdapterType.Napeifp)
             return Fail<NapeifpAttributionRunDto>("That is not a NAPEIFP ESP facility.");
         var esp = await _repo.GetParticipantAsync(mapping.ParticipantId, ct);
-        int attributed = 0, already = 0, noAsset = 0, mismatched = 0;
+        int attributed = 0, already = 0, noAsset = 0, mismatched = 0, noBeneficiary = 0;
         var findings = new List<string>();
         var lines = (await _cash.GetLinesOfFacilityAsync(facility.Id, ct))
             .Where(l => l.Direction == CashLineDirection.Credit && !string.IsNullOrWhiteSpace(l.VirtualAccountNumber)
@@ -695,11 +698,24 @@ public class NapeifpProgrammeService
                     $"NAP:VA:{line.Id:N}", Now, ct);
                 continue;
             }
-            var payer = asset.BeneficiaryParticipantId is { } b ? await _repo.GetParticipantAsync(b, ct) : esp;
+            // Attributed to whoever held the asset on the day the money arrived (its value date), from the asset's dated history, never to
+            // whoever holds it when this runs. A day nobody held it (a lease ended, no one named yet) is left for staff to attribute by hand.
+            var history = await _repo.GetBeneficiaryHistoryAsync(asset.Id, ct);
+            var (known, holder) = ProgrammeAssetBeneficiaryPeriod.On(history, line.ValueDate);
+            // No change in force that day: before the first lease the asset was the ESP's own (an asset with no history at all keeps the
+            // beneficiary it was given before the history existed).
+            Guid? payerId = known ? holder : history.Count == 0 ? asset.BeneficiaryParticipantId : null;
+            if (known && holder is null)
+            {
+                noBeneficiary++;
+                findings.Add($"Receipt {line.LineReference} of {line.ValueDate:dd MMM yyyy}: asset {asset.Reference} had no beneficiary that day; attribute it by hand.");
+                continue;
+            }
+            var payer = payerId is { } b ? await _repo.GetParticipantAsync(b, ct) : esp;
             if (payer is null) continue;
             var made = ProgrammeRepaymentAttribution.Attribute(mapping, facility, payer, ProgrammeRepaymentAttribution.CashLine, key, line.AppliedAmount ?? line.Amount,
                 facility.Currency, ProgrammeAttributionMethod.VirtualAccount, $"Virtual account {CashStatementLine.Mask(line.VirtualAccountNumber)} of {asset.Reference}.",
-                userId, userName, Now, asset);
+                userId, userName, Now, asset, payerId);
             if (made.IsFailure)
             {
                 findings.Add($"Receipt {line.LineReference}: {made.Error}");
@@ -709,10 +725,11 @@ public class NapeifpProgrammeService
             attributed++;
         }
         await AuditAsync(facility.FacilityReference, "Attribution", facility.Id, mapping.ApplicationId, "AttributeVirtualAccountCollections", userId, userName,
-            mapping.CorrelationId, $"{attributed} attributed, {already} already, {noAsset} without an asset, {mismatched} mismatched.", ct);
+            mapping.CorrelationId, $"{attributed} attributed, {already} already, {noAsset} without an asset, {mismatched} mismatched, {noBeneficiary} on a day with no beneficiary.", ct);
         if (!await _repo.TrySaveAsync(ct))
             return Fail<NapeifpAttributionRunDto>("Those collections were attributed by someone else a moment ago. Run it again.");
-        return ApplicationResult<NapeifpAttributionRunDto>.Success(new(facility.Id, facility.FacilityReference, attributed, already, noAsset, mismatched, findings));
+        return ApplicationResult<NapeifpAttributionRunDto>.Success(new(facility.Id, facility.FacilityReference, attributed, already, noAsset, mismatched, findings,
+            noBeneficiary));
     }
 
     // ── Reconciliation ───────────────────────────────────────────────────────────────────────

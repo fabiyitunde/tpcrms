@@ -1354,11 +1354,45 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 name: "IX_ShadowPostingRecords_Status_RecordedAt",
                 table: "ShadowPostingRecords",
                 columns: new[] { "Status", "RecordedAt" });
+
+            migrationBuilder.CreateTable(
+                name: "ProgrammeAssetBeneficiaryPeriods",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "char(36)", nullable: false, collation: "ascii_general_ci"),
+                    AssetId = table.Column<Guid>(type: "char(36)", nullable: false, collation: "ascii_general_ci"),
+                    ParticipantId = table.Column<Guid>(type: "char(36)", nullable: true, collation: "ascii_general_ci"),
+                    ParticipantSourceId = table.Column<string>(type: "varchar(100)", maxLength: 100, nullable: true)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    EffectiveFrom = table.Column<DateOnly>(type: "date", nullable: false),
+                    Change = table.Column<string>(type: "varchar(30)", maxLength: 30, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    RecordedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    CreatedBy = table.Column<string>(type: "varchar(200)", maxLength: 200, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    ModifiedAt = table.Column<DateTime>(type: "datetime(6)", nullable: true),
+                    ModifiedBy = table.Column<string>(type: "varchar(200)", maxLength: 200, nullable: true)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ProgrammeAssetBeneficiaryPeriods", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ProgrammeAssetBeneficiaryPeriods_AssetId_EffectiveFrom",
+                table: "ProgrammeAssetBeneficiaryPeriods",
+                columns: new[] { "AssetId", "EffectiveFrom" });
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "ProgrammeAssetBeneficiaryPeriods");
+
             migrationBuilder.DropTable(
                 name: "BorrowerPartyLinks");
 

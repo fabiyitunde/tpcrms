@@ -14056,6 +14056,55 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.ToTable("ProgrammeAssets", (string)null);
                 });
 
+            modelBuilder.Entity("CRMS.Domain.Aggregates.Programmes.ProgrammeAssetBeneficiaryPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Change")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid?>("ParticipantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ParticipantSourceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssetId", "EffectiveFrom");
+
+                    b.ToTable("ProgrammeAssetBeneficiaryPeriods", (string)null);
+                });
+
             modelBuilder.Entity("CRMS.Domain.Aggregates.Programmes.ProgrammeFacilityMapping", b =>
                 {
                     b.Property<Guid>("Id")

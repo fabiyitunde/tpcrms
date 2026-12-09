@@ -102,7 +102,7 @@ public sealed record NapeifpSubsidyDto(
 
 /// <summary>What one pass of virtual-account attribution did (NAP-010, ADP-014).</summary>
 public sealed record NapeifpAttributionRunDto(Guid FacilityId, string FacilityReference, int Attributed, int AlreadyAttributed, int NoAssetForAccount,
-    int Mismatched, IReadOnlyList<string> Findings);
+    int Mismatched, IReadOnlyList<string> Findings, int NoBeneficiaryOnValueDate = 0);
 
 /// <summary>What NAPEIFP's reconciliation found: the shared mapping-facility-core banking checks, the subsidy ledgers, the subsidy postings
 /// and the installation evidence.</summary>

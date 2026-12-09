@@ -176,6 +176,13 @@ public class ProgrammeRepository : IProgrammeRepository
 
     public async Task AddAssetAsync(ProgrammeAsset asset, CancellationToken ct = default) => await _db.ProgrammeAssets.AddAsync(asset, ct);
 
+    public async Task<IReadOnlyList<ProgrammeAssetBeneficiaryPeriod>> GetBeneficiaryHistoryAsync(Guid assetId, CancellationToken ct = default) =>
+        await _db.ProgrammeAssetBeneficiaryPeriods.AsNoTracking().Where(p => p.AssetId == assetId).OrderBy(p => p.EffectiveFrom).ThenBy(p => p.RecordedAt)
+            .ToListAsync(ct);
+
+    public async Task AddBeneficiaryPeriodAsync(ProgrammeAssetBeneficiaryPeriod period, CancellationToken ct = default) =>
+        await _db.ProgrammeAssetBeneficiaryPeriods.AddAsync(period, ct);
+
     public Task<ProgrammeSubsidy?> GetSubsidyAsync(Guid id, CancellationToken ct = default) =>
         _db.ProgrammeSubsidies.FirstOrDefaultAsync(s => s.Id == id, ct);
 
@@ -213,7 +220,7 @@ public class ProgrammeRepository : IProgrammeRepository
             foreach (var entry in _db.ChangeTracker.Entries()
                          .Where(e => e.Entity is ProgrammeParticipant or ProgrammeProductPolicy or ProgrammeFinancingApplication or ProgrammeMemberAllocation
                              or ProgrammeGuaranteeReference or ProgrammeFacilityMapping or ProgrammeRepaymentAttribution or ProgrammeIntegrationAudit
-                             or ProgrammeAsset or ProgrammeSubsidy or ProgrammeSubsidyEntry
+                             or ProgrammeAsset or ProgrammeSubsidy or ProgrammeSubsidyEntry or ProgrammeAssetBeneficiaryPeriod
                              && e.State != EntityState.Unchanged)
                          .ToList())
                 entry.State = EntityState.Detached;

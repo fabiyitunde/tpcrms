@@ -203,7 +203,7 @@ public class ProgrammeRepaymentAttribution : Entity
 
     public static Result<ProgrammeRepaymentAttribution> Attribute(ProgrammeFacilityMapping mapping, CreditFacility facility, ProgrammeParticipant member,
         string sourceKind, string sourceKey, decimal amount, string currency, ProgrammeAttributionMethod method, string? note, Guid? userId, string userName,
-        DateTime nowUtc, ProgrammeAsset? asset = null)
+        DateTime nowUtc, ProgrammeAsset? asset = null, Guid? beneficiaryOnValueDate = null)
     {
         if (mapping.FacilityId != facility.Id)
             return Result.Failure<ProgrammeRepaymentAttribution>("The facility is not the mapping's.");
@@ -219,7 +219,7 @@ public class ProgrammeRepaymentAttribution : Entity
             {
                 if (asset.ApplicationId != mapping.ApplicationId || asset.EspParticipantId != mapping.ParticipantId)
                     return Result.Failure<ProgrammeRepaymentAttribution>($"Asset {asset.Reference} was not financed on this facility.");
-                if (isFarmer && asset.BeneficiaryParticipantId != member.Id)
+                if (isFarmer && (beneficiaryOnValueDate ?? asset.BeneficiaryParticipantId) != member.Id)
                     return Result.Failure<ProgrammeRepaymentAttribution>($"Asset {asset.Reference} is not this farmer's.");
             }
         }

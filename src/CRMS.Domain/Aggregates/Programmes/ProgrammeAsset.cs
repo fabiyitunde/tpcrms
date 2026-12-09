@@ -263,3 +263,56 @@ public class ProgrammeAsset : AggregateRoot
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
+
+/// <summary>
+/// One change of who an energy asset's collections are attributed to (CRMS-LR-019 NAP-003, NAP-010): from <see cref="EffectiveFrom"/>,
+/// the farmer named (a lease or an assignment), or nobody (<see cref="ParticipantId"/> null: the lease ended by transfer or termination).
+/// A receipt is attributed by the row in force on its value date, never by whoever holds the asset when the run happens, so March's money
+/// stays March's farmer's after April's assignment. Rows are only ever added, through their own set (never a child collection).
+/// </summary>
+public class ProgrammeAssetBeneficiaryPeriod : Entity
+{
+    public Guid AssetId { get; private set; }
+    public Guid? ParticipantId { get; private set; }
+    public string? ParticipantSourceId { get; private set; }
+    public DateOnly EffectiveFrom { get; private set; }
+    /// <summary>Assigned, OwnershipTransferred or LeaseTerminated.</summary>
+    public string Change { get; private set; } = string.Empty;
+    public DateTime RecordedAt { get; private set; }
+
+    private ProgrammeAssetBeneficiaryPeriod() { }
+
+    public static ProgrammeAssetBeneficiaryPeriod Assigned(ProgrammeAsset asset, ProgrammeParticipant farmer, DateOnly from, string actor, DateTime nowUtc) =>
+        Make(asset, farmer.Id, farmer.SourceParticipantId, from, "Assigned", actor, nowUtc);
+
+    public static ProgrammeAssetBeneficiaryPeriod Ended(ProgrammeAsset asset, bool transferred, DateOnly on, string actor, DateTime nowUtc) =>
+        Make(asset, null, null, on, transferred ? "OwnershipTransferred" : "LeaseTerminated", actor, nowUtc);
+
+    private static ProgrammeAssetBeneficiaryPeriod Make(ProgrammeAsset asset, Guid? participantId, string? sourceId, DateOnly from, string change,
+        string actor, DateTime nowUtc)
+    {
+        var p = new ProgrammeAssetBeneficiaryPeriod
+        {
+            AssetId = asset.Id,
+            ParticipantId = participantId,
+            ParticipantSourceId = sourceId,
+            EffectiveFrom = from,
+            Change = change,
+            RecordedAt = nowUtc,
+        };
+        p.SetAuditInfo(actor, isNew: true);
+        return p;
+    }
+
+    /// <summary>
+    /// Who the asset's collections on <paramref name="valueDate"/> belong to, from its history: the latest change on or before that date
+    /// (a later-recorded change on the same day wins). <c>Known</c> is false when no change was in force that day: the asset was never
+    /// leased, or the day is before its first lease, so it was still the ESP's own. A <c>Known</c> answer with no participant means a lease
+    /// had ended and nobody held it that day: the receipt is left for staff to attribute, never given to the last farmer.
+    /// </summary>
+    public static (bool Known, Guid? ParticipantId) On(IReadOnlyList<ProgrammeAssetBeneficiaryPeriod> history, DateOnly valueDate)
+    {
+        var row = history.Where(h => h.EffectiveFrom <= valueDate).OrderBy(h => h.EffectiveFrom).ThenBy(h => h.RecordedAt).LastOrDefault();
+        return row is null ? (false, null) : (true, row.ParticipantId);
+    }
+}

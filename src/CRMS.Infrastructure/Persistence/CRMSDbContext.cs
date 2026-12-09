@@ -366,6 +366,8 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     public DbSet<Domain.Aggregates.Programmes.ProgrammeAsset> ProgrammeAssets => Set<Domain.Aggregates.Programmes.ProgrammeAsset>();
     public DbSet<Domain.Aggregates.Programmes.ProgrammeSubsidy> ProgrammeSubsidies => Set<Domain.Aggregates.Programmes.ProgrammeSubsidy>();
     public DbSet<Domain.Aggregates.Programmes.ProgrammeSubsidyEntry> ProgrammeSubsidyEntries => Set<Domain.Aggregates.Programmes.ProgrammeSubsidyEntry>();
+    // Who an asset's collections belong to, by date (NAP-003, NAP-010): rows only added, through their own set.
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeAssetBeneficiaryPeriod> ProgrammeAssetBeneficiaryPeriods => Set<Domain.Aggregates.Programmes.ProgrammeAssetBeneficiaryPeriod>();
 
     // Release certification (CRMS-LR-020): gates with their criteria (created with the gate, then edited in place), BOA
     // signatories and history rows (appended to a loaded gate: in the flip below); imported test runs and evidence lines and

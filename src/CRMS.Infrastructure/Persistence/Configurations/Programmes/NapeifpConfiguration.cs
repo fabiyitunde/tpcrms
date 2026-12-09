@@ -114,3 +114,17 @@ public class ProgrammeSubsidyEntryConfiguration : IEntityTypeConfiguration<Progr
         builder.HasIndex(x => x.ReceiptKey).IsUnique();
     }
 }
+
+public class ProgrammeAssetBeneficiaryPeriodConfiguration : IEntityTypeConfiguration<ProgrammeAssetBeneficiaryPeriod>
+{
+    public void Configure(EntityTypeBuilder<ProgrammeAssetBeneficiaryPeriod> builder)
+    {
+        builder.ToTable("ProgrammeAssetBeneficiaryPeriods");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.ParticipantSourceId).HasMaxLength(100);
+        builder.Property(x => x.Change).IsRequired().HasMaxLength(30);
+        builder.Property(x => x.CreatedBy).HasMaxLength(200);
+        builder.Property(x => x.ModifiedBy).HasMaxLength(200);
+        builder.HasIndex(x => new { x.AssetId, x.EffectiveFrom });
+    }
+}

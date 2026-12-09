@@ -46,6 +46,9 @@ public interface IProgrammeRepository
     Task<IReadOnlyList<ProgrammeAsset>> GetAssetsForApplicationAsync(Guid applicationId, CancellationToken ct = default);
     Task<IReadOnlyList<ProgrammeAsset>> GetAssetsAsync(string programmeFamily, CancellationToken ct = default);
     Task AddAssetAsync(ProgrammeAsset asset, CancellationToken ct = default);
+    /// <summary>An asset's beneficiary history, oldest first (NAP-003, NAP-010).</summary>
+    Task<IReadOnlyList<ProgrammeAssetBeneficiaryPeriod>> GetBeneficiaryHistoryAsync(Guid assetId, CancellationToken ct = default);
+    Task AddBeneficiaryPeriodAsync(ProgrammeAssetBeneficiaryPeriod period, CancellationToken ct = default);
 
     Task<ProgrammeSubsidy?> GetSubsidyAsync(Guid id, CancellationToken ct = default);
     Task<ProgrammeSubsidy?> GetSubsidyForAssetAsync(Guid assetId, CancellationToken ct = default);
