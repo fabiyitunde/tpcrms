@@ -19,6 +19,13 @@
         A system administrator or a risk manager can ask for a change; a different system administrator or risk manager must approve it.
         Nobody can approve their own request. A switch applies only in the environment it was approved for
         @if (view is not null) { <text>(this one is <strong>@view.EnvironmentName</strong>)</text> }.
+        A switch that lets money be posted also has an activation phase (CRMS-LR-020): shadow records what would be posted and posts
+        nothing; a pilot is limited to programmes, products, branches or named facilities, with limits.
+        @if (view is { ProductionControls: true })
+        {
+            <strong> This host is configured as production: a posting switch moves one phase at a time, and none can go beyond shadow
+            for a programme until its gate G8 is signed (Certification &gt; Release gates).</strong>
+        }
     </span>
 </div>
 
@@ -105,6 +112,14 @@ else if (tab == "switches")
                         }
                         <span><strong>Approval reference:</strong> @s.ApprovalReference</span>
                         <span><strong>Turned on:</strong> @Wat(s.ActivatedAt) by @s.ActivatedByName</span>
+                        @if (s.Activation is { Phased: true } act)
+                        {
+                            <span><strong>Phase:</strong> @act.Phase</span>
+                            @if (act.BranchScope is not null) { <span><strong>Branches:</strong> @act.BranchScope</span> }
+                            @if (act.FacilityScope is not null) { <span><strong>Facilities:</strong> @act.FacilityScope</span> }
+                            @if (act.MaxAmountPerPosting is not null) { <span><strong>Largest posting:</strong> @act.MaxAmountPerPosting?.ToString("N2")</span> }
+                            @if (act.MaxPostingsPerDay is not null) { <span><strong>Postings a day:</strong> @act.MaxPostingsPerDay</span> }
+                        }
                     </div>
                 }
                 else if (s.DeactivatedAt is not null)
@@ -124,6 +139,10 @@ else if (tab == "switches")
                             else if (s.PendingIsOn == true)
                             {
                                 <text> for programmes @(s.PendingProgrammeScope ?? "all"), products @(s.PendingProductScope ?? "all"), approval reference @s.PendingApprovalReference</text>
+                            }
+                            @if (s.PendingIsOn == true && s.Activation?.PendingPhase is { } pp)
+                            {
+                                <text>, phase @pp@(s.Activation.PendingFacilityScope is { } pf ? $", facilities {pf}" : "")@(s.Activation.PendingBranchScope is { } pb ? $", branches {pb}" : "")@(s.Activation.PendingMaxAmountPerPosting is { } pm ? $", largest posting {pm:N2}" : "")@(s.Activation.PendingMaxPostingsPerDay is { } pd ? $", {pd} a day" : "")</text>
                             }
                         </div>
                         <div class="fc-muted">Asked by @s.PendingRequestedByName on @Wat(s.PendingRequestedAt): @s.PendingReason</div>
@@ -159,6 +178,23 @@ else if (tab == "switches")
                                 <input class="form-control form-control-sm" placeholder="Products, comma-separated (blank for all)" @bind="draft.Products" />
                             }
                             <input class="form-control form-control-sm" placeholder="Bank approval reference (required)" @bind="draft.ApprovalReference" />
+                            @if (s.Activation is { Phased: true })
+                            {
+                                <select class="form-control form-control-sm" @bind="draft.Phase">
+                                    <option value="">No phase (outside production)</option>
+                                    @foreach (var ph in Enum.GetValues<CRMS.Domain.Aggregates.Servicing.ActivationPhase>().Where(p => p != CRMS.Domain.Aggregates.Servicing.ActivationPhase.Disabled))
+                                    {
+                                        <option value="@ph">@CRMS.Domain.Aggregates.Servicing.ReleaseEnvironments.Label(ph)</option>
+                                    }
+                                </select>
+                                @if (draft.Phase is "Pilot" or "ControlledExpansion")
+                                {
+                                    <input class="form-control form-control-sm" placeholder="Pilot branches, comma-separated (blank for all)" @bind="draft.Branches" />
+                                    <input class="form-control form-control-sm" placeholder="Pilot facility references, comma-separated (blank for all)" @bind="draft.Facilities" />
+                                    <input type="number" class="form-control form-control-sm" placeholder="Largest single posting (blank for no limit)" @bind="draft.MaxAmount" />
+                                    <input type="number" class="form-control form-control-sm" placeholder="Postings a day (blank for no limit)" @bind="draft.MaxPerDay" />
+                                }
+                            }
                         }
                         <textarea class="form-control form-control-sm" rows="2" placeholder="Reason (required)" @bind="draft.Reason"></textarea>
                         <div class="fc-actions">
@@ -359,6 +395,16 @@ else
         public string? Products { get; set; }
         public string? ApprovalReference { get; set; }
         public string? Reason { get; set; }
+        public string? Phase { get; set; }
+        public string? Branches { get; set; }
+        public string? Facilities { get; set; }
+        public decimal? MaxAmount { get; set; }
+        public int? MaxPerDay { get; set; }
+
+        public CRMS.Domain.Aggregates.Servicing.ActivationSettings? Activation() =>
+            Enum.TryParse<CRMS.Domain.Aggregates.Servicing.ActivationPhase>(Phase, out var p)
+                ? new(p, Branches, Facilities, MaxAmount, MaxPerDay)
+                : null;
     }
 
     private sealed class PolicyDraft
@@ -395,7 +441,7 @@ else
     {
         await DecideAsync(s.Name, () => AppService.RequestFinancialSwitchChangeAsync(
             s.Name, draft.TurnOn, s.EnvironmentWide ? null : draft.Programmes, s.EnvironmentWide ? null : draft.Products,
-            draft.ApprovalReference, draft.Reason ?? ""), "Sent for approval.");
+            draft.ApprovalReference, draft.Reason ?? "", draft.TurnOn ? draft.Activation() : null), "Sent for approval.");
         if (messages.TryGetValue(s.Name, out var m) && m.Ok) requesting = null;
     }
 

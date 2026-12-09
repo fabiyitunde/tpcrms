@@ -1,0 +1,120 @@
+@page "/certification/gates"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CertificationPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Certification
+@using CRMS.Domain.Aggregates.Certification
+
+<PageTitle>Release gates - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Release gates</h1>
+        <p class="page-subtitle">
+            Gates G1 to G8 of the loan repayment release (CRMS-LR-020), per programme, in @(environment ?? "this environment").
+            Each criterion is met only on evidence from the evidence register. A gate is signed by two or more people through
+            the approval engine, never by the person who put it forward. G8 is BOA's production activation: until it is signed
+            for a programme, no production posting switch can be turned on for that programme beyond shadow.
+        </p>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body fx-filters">
+        <label>Programme
+            <select class="form-control form-control-sm" @bind="programme">
+                @foreach (var p in Programmes) { <option value="@p">@p</option> }
+            </select>
+        </label>
+        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="OpenAsync">Open the gates for this programme</button>
+        @if (message is { } m)
+        {
+            <span class="@(m.Ok ? "text-success" : "text-danger")">@m.Text</span>
+        }
+    </div>
+</div>
+
+@if (gates is null)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (gates.Count == 0)
+{
+    <div class="card"><div class="card-body fx-muted">No gate is open in this environment yet.</div></div>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead>
+                        <tr><th>Programme</th>@foreach (var c in Enum.GetValues<ReleaseGateCode>()) { <th>@c</th> }</tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in gates.GroupBy(g => g.Programme).OrderBy(g => g.Key))
+                        {
+                            <tr>
+                                <td><strong>@row.Key</strong></td>
+                                @foreach (var c in Enum.GetValues<ReleaseGateCode>())
+                                {
+                                    var g = row.FirstOrDefault(x => x.Code == c.ToString());
+                                    <td>
+                                        @if (g is null) { <span class="fx-muted">-</span> }
+                                        else
+                                        {
+                                            <a href="/certification/gates/@g.Id" title="@g.Title">
+                                                <span class="badge @Badge(g.Status)">@g.Status</span>
+                                            </a>
+                                            <div class="fx-muted">@g.CriteriaMet/@g.CriteriaTotal</div>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly string[] Programmes = [ReleaseGateCatalogue.AllProgrammes, "RHSHF", "NAMP", "CORPORATE", "CPF", "NAPEIFP"];
+    private List<ReleaseGateDto>? gates;
+    private string? environment;
+    private string programme = "RHSHF";
+    private bool busy;
+    private (bool Ok, string Text)? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        environment = AppService.CertificationEnvironment();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var r = await AppService.GetReleaseGatesAsync(environment);
+        gates = r.Data ?? [];
+        if (!r.Success) message = (false, r.Error ?? "The gates could not be loaded.");
+    }
+
+    private async Task OpenAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.OpenReleaseGatesAsync(programme);
+            message = r.Success ? (true, $"{r.Data} gate(s) opened for {programme}.") : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    public static string Badge(string status) => status switch
+    {
+        "Signed" => "badge-success",
+        "AwaitingSignOff" => "badge-warning",
+        _ => "badge-secondary",
+    };
+}
