@@ -353,6 +353,34 @@ public class Lr018IntegrationTests
         Assert.Equal(1, doc.RootElement.GetProperty("schemaVersion").GetInt32());
     }
 
+    // ── L18-EVT: the canonical events are the existing contracts, one type for every programme ─────
+
+    [Fact]
+    public void L18_EVT_each_canonical_event_maps_once_to_an_existing_event_type_and_no_type_is_named_after_a_programme()
+    {
+        Assert.Equal(Enum.GetValues<CanonicalEconomicEvent>().Order(), CanonicalEventMap.All.Select(m => m.Event).Order());
+        foreach (var m in CanonicalEventMap.All)
+        {
+            if (m.CallbackType is { } type)
+            {
+                Assert.Equal(CanonicalEventMap.Outbound, m.Direction);
+                Assert.Equal(type.ToExternalEventType(), m.ContractEventType);
+            }
+            else
+                Assert.Equal(CanonicalEventMap.Inbound, m.Direction);
+            Assert.All(m.Switches, s => Assert.NotNull(FinancialSwitchNames.Find(s)));
+            // The #1 to #4 decision and offer events always go; everything the repayment module adds waits for its switch.
+            if (m.Event is CanonicalEconomicEvent.CreditDecisionRecorded or CanonicalEconomicEvent.CreditOfferApproved
+                or CanonicalEconomicEvent.DisbursementConfirmed or CanonicalEconomicEvent.CreditApplicationSubmitted)
+                Assert.Empty(m.Switches);
+            else
+                Assert.Contains(FinancialSwitchNames.ServicingPortalEventsEnabled, m.Switches);
+        }
+        string[] programmes = ["RHSHF", "RH_SHF", "NAMP", "CPF", "NAPEIFP", "GMP", "CORPORATE"];
+        Assert.DoesNotContain(Enum.GetValues<RhshfCallbackEventType>().Select(t => t.ToExternalEventType()),
+            name => programmes.Any(p => name.Contains(p, StringComparison.Ordinal)));
+    }
+
     // ── INT-017: historical onboarding finds the loan, never a second facility ─────────────────────
 
     [Fact]

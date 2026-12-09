@@ -282,7 +282,6 @@ timings (AG).
 
 | Row | Why |
 |---|---|
-| LR-001 AC-02 | the CRMS half of the #1 to #4 evidence belongs to LR-018 (Wave E) |
 | LR-018 L18-WEBHOOK | production delivery waits on the portal pointing at the production CRMS (#10 reply item 1) and a confirmed delivery; no CRMS code change |
 
 ### Wave B rows that are not Pass
@@ -1172,7 +1171,7 @@ issue in the last section, because codes such as BD-01 and G1 repeat across issu
 | INV-17 | RH-SHF keeps no competing loan balance | Both | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source | 4d21518 | Partial: CRMS half passes (the CRMS sends only core banking's figures); portal half not evidenced |
 | INV-18 | Programmes share core rules with product configuration | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
 | AC-01 | Actual CRMS architecture inspected and documented | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1, #9 item 2 |
-| AC-02 | #1 to #4 reviewed against implementation evidence | CRMS | A | `Assessment` | Review | — | Not done: the CRMS half of the #1 to #4 evidence belongs to LR-018 (Wave E) |
+| AC-02 | #1 to #4 reviewed against implementation evidence | CRMS | A | `Assessment` | Review: docs/loan-repayment/lr-018-integration.md §A | ad5b3c32 | Done (document): the CRMS half of the #1 to #4 evidence, written under LR-018 (Wave E) |
 | AC-03 | Booking ownership and authoritative balances identified | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1 |
 | AC-04 | Amortisation compared with BOA's workbook | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 2 |
 | AC-05 | Repayment and posting workflows traced | CRMS | A | `Assessment` | Review | — | Done (CRMSQA reply): #5 item 1, #9 item 2 |
@@ -2565,81 +2564,85 @@ figures come from core banking's loan arrears data, not a second engine.
 
 ## LR-018 (#22): integration with CRMSQA #1 to #4
 
-Its tests reuse INT-001 onward; quote them as "LR-018 INT-nnn" to tell them from LR-006's.
+Its tests reuse INT-001 onward; quote them as "LR-018 INT-nnn" to tell them from LR-006's. The deliverables are
+`docs/loan-repayment/lr-018-integration.md`; the tests are in `tests/CRMS.Infrastructure.Tests/Integration/` (`Lr018ContractRegressionTests`,
+`Lr018IntegrationTests`, `Lr018DatabaseCompatibilityTests`), `tests/CRMS.Infrastructure.Tests/RealDb/IntegrationRealDbTests` and
+`tests/CRMS.API.Tests/ApiInventoryTests`. "Contract off and on" means every financial switch off, then every one on except the
+CRMSQA#6 to #9 corrections (`ContractSwitchRegister`).
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| L18-REPORT | Per #1 to #4: objective, modules, entities, APIs, events, permissions, migrations, defects, tests, deployment, reuse, changes | CRMS | E | `Assessment` | Review | — | Not started |
-| L18-SHARED | Shared services: identity, application, assessment, offer, booking, schedules, mirror, posting, reconciliation, MC, audit, notifications | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-POLICY | Programme-specific policies; no programme ledgers | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
-| L18-BORROWER | Borrower model per programme; receipts never create borrowers | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| L18-IDS | Canonical IDs; never merge borrowers on phone or contact | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| L18-LIFE | Lifecycle mapped to actual CRMS states; offer ≠ booked; booked ≠ drawn | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| L18-S7 | §7 LR-003 integration: no second register | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-S8 | §8 LR-004: generic engine, no programme calculators | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-S9 | §9 LR-005: single projection | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-S10 | §10 LR-006: portal owns EOP/farmer/supply, CRMS owns credit and finance | Both | E | `Lr018Integration` | Review | — | Not started |
-| L18-S11 | §11 LR-007 to LR-009 | Both | E | `Lr018Integration` | Review | — | Not started |
-| L18-S12 | §12 LR-010 and LR-011 | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-S13 | §13 LR-012 to LR-014: one approval engine | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-S14 | §14 LR-015 | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-S15 | §15 LR-016 and LR-017 on the same read models | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-DB | Database: duplicates, conflicting IDs, legacy FKs, missing uniques; no drop or rename of financial tables | CRMS | E | `Lr018Integration` | MigrationSafetyTests | — | Not started |
-| L18-API | API inventory, contract tests, deprecation policy, versioned breaking changes | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | — | Not started |
-| L18-EVT | Canonical events mapped to existing contracts; no per-programme duplicates | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| L18-SEC | No new user store | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| L18-SWITCH | Programme and product switches, per-environment rollout, legacy mode, pilot, rollback; never bypass authority | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
-| L18-RISK1 | `CREDIT_APPROVED` releases supply; trigger move needs decision D1 | BOA | — | `BOA` | Sign-off | — | Not started |
-| L18-RISK2 | New event families as new types at schemaVersion 1 (portal holds > 1) | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source (schemaVersion 1) | 4d21518 | Pass (test) |
-| L18-RISK3 | Portal wording changes to "booked" | Portal | — | `Portal` | Portal suite | — | Not started |
-| L18-RISK4 | #2 end-to-end proof outstanding (test-case reference to portal) | Both | E | `Lr018Integration` | UAT | — | Not started |
+| L18-REPORT | Per #1 to #4: objective, modules, entities, APIs, events, permissions, migrations, defects, tests, deployment, reuse, changes | CRMS | E | `lr-018-integration.md` §A | Review | ad5b3c32 | Done (document) |
+| L18-SHARED | Shared services: identity, application, assessment, offer, booking, schedules, mirror, posting, reconciliation, MC, audit, notifications | CRMS | E | `lr-018-integration.md` §B, §C | Review | ad5b3c32 | Done (document) |
+| L18-POLICY | Programme-specific policies; no programme ledgers | CRMS | E | `IntegrationMaps`, `Lr018DatabaseCompatibilityTests` | Lr018DatabaseCompatibilityTests.L18_DB_one_table_each_* | 278499c9 | Partial: no programme ledger is proven; the CPF and NAPEIFP policies themselves are LR-019's (`ProgrammeAdapters`) |
+| L18-BORROWER | Borrower model per programme; receipts never create borrowers | CRMS | E | `CreditFacility`, `BorrowerPartyLink` | Lr018IntegrationTests.INT_009_*, INT_012_*, INT_010_and_INT_011_* | 8a1a70a2 | Partial: RH-SHF (the FAC) and GMP (existing facility, no borrower from a receipt) pass; CPF and NAPEIFP booking is LR-019's, the shared layer it uses is tested |
+| L18-IDS | Canonical IDs; never merge borrowers on phone or contact | CRMS | E | `CanonicalReferenceResolver`, `BorrowerPartyLink`, `BorrowerPartyLinker` | Lr018IntegrationTests.INT_005_*, INT_006_* | 3fd7a66f, 8a1a70a2 | Pass (test). The unique indexes on real MySQL: TEST check INT18 |
+| L18-LIFE | Lifecycle mapped to actual CRMS states; offer ≠ booked; booked ≠ drawn | CRMS | E | `CreditLifecycleMap` | Lr018IntegrationTests.INT_007_*, INT_008_* | 3fd7a66f, 8a1a70a2 | Pass (test) |
+| L18-S7 | §7 LR-003 integration: no second register | CRMS | E | `CreditFacility` | Review; Lr018DatabaseCompatibilityTests.L18_DB_and_DOD_03_* | ad5b3c32 | Done (document) |
+| L18-S8 | §8 LR-004: generic engine, no programme calculators | CRMS | E | `ScheduleVersion` | Review | ad5b3c32 | Done (document) |
+| L18-S9 | §9 LR-005: single projection | CRMS | E | `LoanBalanceProjection` | Review; Lr018DatabaseCompatibilityTests.L18_DB_one_table_each_* | ad5b3c32 | Done (document) |
+| L18-S10 | §10 LR-006: portal owns EOP/farmer/supply, CRMS owns credit and finance | Both | E | `lr-018-integration.md` §C | Review | ad5b3c32 | Partial: CRMS half documented; portal half not evidenced |
+| L18-S11 | §11 LR-007 to LR-009 | Both | E | `lr-018-integration.md` §B | Review; Lr018IntegrationTests.INT_012_*, INT_014_* | ad5b3c32 | Partial: CRMS half documented and tested; portal half not evidenced |
+| L18-S12 | §12 LR-010 and LR-011 | CRMS | E | `lr-018-integration.md` §B | Review; Lr018IntegrationTests.INT_013_*, INT_015_* | ad5b3c32 | Done (document) |
+| L18-S13 | §13 LR-012 to LR-014: one approval engine | CRMS | E | `lr-018-integration.md` §B | Review; Lr018IntegrationTests.INT_018_* | ad5b3c32 | Done (document) |
+| L18-S14 | §14 LR-015 | CRMS | E | `lr-018-integration.md` §B | Review; Lr018IntegrationTests.INT_017_* | ad5b3c32 | Done (document) |
+| L18-S15 | §15 LR-016 and LR-017 on the same read models | CRMS | E | `lr-018-integration.md` §B | Review | ad5b3c32 | Done (document) |
+| L18-DB | Database: duplicates, conflicting IDs, legacy FKs, missing uniques; no drop or rename of financial tables | CRMS | E | `BorrowerPartyLinks` unique indexes | Lr018DatabaseCompatibilityTests | 278499c9 | Pass (test) |
+| L18-API | API inventory, contract tests, deprecation policy, versioned breaking changes | CRMS | E | `ApiInventoryTests`, `lr018-frozen-contracts.json` | ApiInventoryTests.L18_API_*, INT_022_* | ad5b3c32 | Pass (test) |
+| L18-EVT | Canonical events mapped to existing contracts; no per-programme duplicates | CRMS | E | `CanonicalEventMap` | Lr018IntegrationTests.L18_EVT_*, INT_016_* | register commit | Pass (test) |
+| L18-SEC | No new user store | CRMS | E | `lr-018-integration.md` §D | Review; Lr018IntegrationTests.INT_023_* | ad5b3c32 | Done (document) |
+| L18-SWITCH | Programme and product switches, per-environment rollout, legacy mode, pilot, rollback; never bypass authority | CRMS | E | `FinancialSwitch`, `CanonicalBorrowerLinks`, `ContractSwitchRegister` | Lr018IntegrationTests.INT_025_*, INT_026_*; Lr018ContractRegressionTests.INT_025_* | 3fd7a66f, 8a1a70a2 | Pass (test). LR-020's activation gate is its own row |
+| L18-RISK1 | `CREDIT_APPROVED` releases supply; trigger move needs decision D1 | BOA | — | `BOA` | Sign-off | — | Not done: BOA decision D1. The default is in place and tested (`INT_002_the_offer_ready_*`): CREDIT_APPROVED only after booking, FACILITY_BOOKED added |
+| L18-RISK2 | New event families as new types at schemaVersion 1 (portal holds > 1) | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | LoanServicingSyncTests.A_repayment_is_confirmed_to_the_portal_once_with_its_split_and_source (schemaVersion 1); Lr018ContractRegressionTests.INT_002_with_the_contract_on_* | 4d21518 | Pass (test) |
+| L18-RISK3 | Portal wording changes to "booked" | Portal | — | `Portal` | Portal suite | — | Not started (portal) |
+| L18-RISK4 | #2 end-to-end proof outstanding (test-case reference to portal) | Both | E | `Lr018Integration` | Lr018ContractRegressionTests.INT_002_and_L18_RISK4_*; UAT U18-06 | 1b56e8e2 | Partial: CRMS half proven (RHSHF-2026-211529 verified by the portal 27 Nov, and the automated replay); the portal's screen check of status and stored terms is outstanding |
 | L18-WEBHOOK | Production has never received a CRMS webhook; delivery to be fixed before relying on new families | CRMS | A | `ServicingPortalEvent`, `ServicingPortalEventWriter`, `RhshfCallbackDispatcher` | RhshfCallbackDispatcherTests (outbox only) | — | Not done: production delivery waits on the portal pointing at the production CRMS (#10 reply item 1) and a confirmed delivery; no CRMS code change |
-| INT-001 | #1 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-002 | #2 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-003 | #3 regression | Both | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-004 | #4 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-005 | Identity reused | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-006 | Duplicate borrower mapping prevented | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-007 | Offer ≠ booked | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-008 | Undisbursed: drawn unchanged | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-009 | RH-SHF: correct FAC | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-010 | CPF: correct borrower | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
-| INT-011 | NAPEIFP: correct ESP | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
-| INT-012 | GMP references an existing facility | CRMS | E | `GrainOffset` | GrainOffsetTests | — | Not started |
-| INT-013 | Cash: mirror updated once | CRMS | E | `CashRepayment` | CashRepaymentSimTests | — | Not started |
-| INT-014 | Grain: mirror updated once | CRMS | E | `GrainOffset` | GrainOffsetSimTests | — | Not started |
-| INT-015 | Mixed: no over-settlement | CRMS | E | `Reservation` | ReservationRealDbTests | — | Not started |
-| INT-016 | Duplicate event idempotent | CRMS | E | `Events` | RepaymentEventTests | — | Not started |
-| INT-017 | Historical: no duplicate facility | CRMS | E | `HistOnboarding` | HistoricalOnboardingRealDbTests | — | Not started |
-| INT-018 | Self-approval denied | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| INT-019 | Core banking timeout | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| INT-020 | GL mismatch: exception | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| INT-021 | Reversal immutable | CRMS | E | `Corrections` | ReversalTests | — | Not started |
-| INT-022 | API backward compatibility | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | — | Not started |
-| INT-023 | Permissions preserved | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-024 | Cross-programme denied | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-025 | Switch off: legacy behaviour (contract off and on) | Both | E | `Switches` | ServicingSwitchTests | — | Not started |
-| INT-026 | Pilot scoping | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
-| INT-027 | Restart | CRMS | E | `Lr018Integration` | IntegrationRealDbTests | — | Not started |
-| INT-028 | Concurrency | CRMS | E | `Lr018Integration` | IntegrationRealDbTests | — | Not started |
-| INT-029 | Replay | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| INT-030 | Audit | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| L18-UAT | UAT includes the original #1 to #4 acceptance tests | Both | E | `Certification` | UAT | — | Not started |
-| DOD-01 | #1 to #4 specifications inspected | CRMS | E | `Assessment` | Review | — | Not started |
-| DOD-02 | Capabilities and ownership documented | CRMS | E | `Assessment` | Review | — | Not started |
-| DOD-03 | No duplicate borrower or facility authority | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| DOD-04 | No competing repayment ledger | CRMS | E | `Lr018Integration` | Review | — | Not started |
-| DOD-05 | Existing credit workflows functional | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| DOD-06 | Programme borrower rules preserved | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
-| DOD-07 | Financial events idempotent | CRMS | E | `Events` | RepaymentEventTests | — | Not started |
-| DOD-08 | CBS/GL integration authoritative | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| DOD-09 | Maker-checker enforced | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
-| DOD-10 | API and database compatibility verified | CRMS | E | `Lr018Integration` | OpenApiDocumentTests | — | Not started |
-| DOD-11 | Historical FAC integrity preserved | CRMS | E | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
-| DOD-12 | Cross-programme security tested | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| DOD-13 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| INT-001 | #1 regression | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests.INT_001_* | 1b56e8e2 | Pass (test), contract off and on |
+| INT-002 | #2 regression | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests.INT_002_* | 1b56e8e2 | Pass (test), contract off and on |
+| INT-003 | #3 regression | Both | E | `Lr018Integration` | Lr018ContractRegressionTests.INT_003_* | 1b56e8e2 | Partial: CRMS half passes; portal half not evidenced |
+| INT-004 | #4 regression | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests.INT_004_* | 1b56e8e2 | Pass (test), contract off and on |
+| INT-005 | Identity reused | CRMS | E | `CanonicalReferenceResolver`, `BorrowerPartyLinker` | Lr018IntegrationTests.INT_005_* | 8a1a70a2 | Pass (test) |
+| INT-006 | Duplicate borrower mapping prevented | CRMS | E | `BorrowerPartyLinks` unique indexes, `BorrowerIdentityConflict` | Lr018IntegrationTests.INT_006_*; IntegrationRealDbTests.INT_028_* | 8a1a70a2 | Pass (test). On real MySQL: TEST check INT18 |
+| INT-007 | Offer ≠ booked | CRMS | E | `CreditLifecycleMap` | Lr018IntegrationTests.INT_007_* | 8a1a70a2 | Pass (test) |
+| INT-008 | Undisbursed: drawn unchanged | CRMS | E | `CreditFacility` | Lr018IntegrationTests.INT_008_* | 8a1a70a2 | Pass (test) |
+| INT-009 | RH-SHF: correct FAC | CRMS | E | `FacilityOrigins.ForRhshf` | Lr018IntegrationTests.INT_009_* | 8a1a70a2 | Pass (test) |
+| INT-010 | CPF: correct borrower | CRMS | E | `ProgrammeAdapters` | Lr018IntegrationTests.INT_010_and_INT_011_* (shared layer); ProgrammeAdapterTests (LR-019) | 8a1a70a2 | Partial: the shared layer (participant type, programme scope, cooperative and member kept apart) passes; the CPF adapter's booking test is LR-019's |
+| INT-011 | NAPEIFP: correct ESP | CRMS | E | `ProgrammeAdapters` | Lr018IntegrationTests.INT_010_and_INT_011_* (shared layer); ProgrammeAdapterTests (LR-019) | 8a1a70a2 | Partial: the shared layer (ESP participant type and programme scope) passes; the NAPEIFP adapter's booking test is LR-019's |
+| INT-012 | GMP references an existing facility | CRMS | E | `GrainOffsetService` | Lr018IntegrationTests.INT_012_* | 8a1a70a2 | Pass (test) |
+| INT-013 | Cash: mirror updated once | CRMS | E | `LoanServicingSync` | Lr018IntegrationTests.INT_013_* | 8a1a70a2 | Pass (test). Core banking's own sweep: TEST check V |
+| INT-014 | Grain: mirror updated once | CRMS | E | `GrainOffsetService`, `FinancialPostingOrchestrator` | Lr018IntegrationTests.INT_014_* | 8a1a70a2 | Built, needs TEST check: against the simulator; the GMP-offset payment type on the sandbox is check Y |
+| INT-015 | Mixed: no over-settlement | CRMS | E | `RepaymentReservationService` | Lr018IntegrationTests.INT_015_*; ReservationRealDbTests | 8a1a70a2 | Pass (test). The cap under concurrency on real MySQL: check W |
+| INT-016 | Duplicate event idempotent | CRMS | E | `LoanFinancialEvent`, `ServicingPortalEventWriter` | Lr018IntegrationTests.INT_016_* | 8a1a70a2 | Pass (test) |
+| INT-017 | Historical: no duplicate facility | CRMS | E | Historical onboarding | Lr018IntegrationTests.INT_017_* | 8a1a70a2 | Pass (test). On the sandbox: check AE |
+| INT-018 | Self-approval denied | CRMS | E | Approval engine | Lr018IntegrationTests.INT_018_* | 8a1a70a2 | Pass (test) |
+| INT-019 | Core banking timeout | CRMS | E | `FinancialPostingOrchestrator` | Lr018IntegrationTests.INT_019_* | 8a1a70a2 | Built, needs TEST check: the simulator's timeout; a real sandbox timeout cannot be forced, the read-back path is check AC |
+| INT-020 | GL mismatch: exception | CRMS | E | `GlReconciliationService` | Lr018IntegrationTests.INT_020_* | 8a1a70a2 | Built, needs TEST check: the simulator's unbalanced journal; core banking's own journals are read on TEST (check AC) |
+| INT-021 | Reversal immutable | CRMS | E | `FinancialCorrectionService` | Lr018IntegrationTests.INT_021_* | 8a1a70a2 | Built, needs TEST check: against the simulator; the sandbox's undo is check AC |
+| INT-022 | API backward compatibility | CRMS | E | `ApiInventoryTests`, `lr018-frozen-contracts.json` | ApiInventoryTests.INT_022_* | ad5b3c32 | Pass (test) |
+| INT-023 | Permissions preserved | CRMS | E | Roles, `ApiInventoryTests` | Lr018IntegrationTests.INT_023_*; ApiInventoryTests.INT_022_and_INT_023_* | 8a1a70a2, ad5b3c32 | Pass (test) |
+| INT-024 | Cross-programme denied | CRMS | E | Orchestrator, switch scopes, linker | Lr018IntegrationTests.INT_024_* | 8a1a70a2 | Pass (test) |
+| INT-025 | Switch off: legacy behaviour (contract off and on) | Both | E | `ContractSwitchRegister` | Lr018ContractRegressionTests.INT_001_and_INT_025_*, INT_004_and_INT_025_*, INT_025_*; Lr018IntegrationTests.INT_025_* | 1b56e8e2, 8a1a70a2 | Partial: CRMS half passes; the portal's run with `CrmsUseCreditStatusContract` off and on is not evidenced (TEST check INT18 steps 2 and 3) |
+| INT-026 | Pilot scoping | CRMS | E | `FinancialSwitch` | Lr018IntegrationTests.INT_026_* | 8a1a70a2 | Pass (test) |
+| INT-027 | Restart | CRMS | E | `BorrowerPartyLinker` | Lr018IntegrationTests.INT_027_*; IntegrationRealDbTests.INT_027_and_INT_028_* | 8a1a70a2, 278499c9 | Built, needs TEST check: the in-memory restart passes; the real-MySQL test is skipped without Docker (check INT18 step 4) |
+| INT-028 | Concurrency | CRMS | E | `BorrowerPartyLinks` unique indexes | IntegrationRealDbTests.INT_028_* | 278499c9 | Built, needs TEST check: real-MySQL only (check INT18 step 4) |
+| INT-029 | Replay | CRMS | E | `ProjectionReplay`, resolver | Lr018IntegrationTests.INT_029_* | 8a1a70a2 | Pass (test) |
+| INT-030 | Audit | CRMS | E | Resolver, mirror, outbox | Lr018IntegrationTests.INT_030_* | 8a1a70a2 | Pass (test) |
+| L18-UAT | UAT includes the original #1 to #4 acceptance tests | Both | E | `lr-018-integration.md` §F | UAT | ad5b3c32 | Partial: the matrix (U18-01 to U18-23, with #4's U1 to U12) is written; staging UAT is BOA's and the portal's to run |
+| DOD-01 | #1 to #4 specifications inspected | CRMS | E | `lr-018-integration.md` §A | Review | ad5b3c32 | Done (document) |
+| DOD-02 | Capabilities and ownership documented | CRMS | E | `lr-018-integration.md` §B, §C | Review | ad5b3c32 | Done (document) |
+| DOD-03 | No duplicate borrower or facility authority | CRMS | E | `BorrowerPartyLinks`, `CreditFacilities` | Lr018IntegrationTests.INT_006_*; Lr018DatabaseCompatibilityTests.L18_DB_and_DOD_03_* | 8a1a70a2, 278499c9 | Pass (test) |
+| DOD-04 | No competing repayment ledger | CRMS | E | `lr-018-integration.md` §C | Review; Lr018DatabaseCompatibilityTests.L18_DB_one_table_each_* | ad5b3c32 | Done (document) |
+| DOD-05 | Existing credit workflows functional | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests (INT-001 to INT-004) | 1b56e8e2 | Pass (test) |
+| DOD-06 | Programme borrower rules preserved | CRMS | E | `ProgrammeAdapters` | Lr018IntegrationTests.INT_009_*, INT_010_and_INT_011_* | 8a1a70a2 | Partial: RH-SHF passes; CPF and NAPEIFP rules are LR-019's |
+| DOD-07 | Financial events idempotent | CRMS | E | `LoanFinancialEvent` | Lr018IntegrationTests.INT_016_* | 8a1a70a2 | Pass (test) |
+| DOD-08 | CBS/GL integration authoritative | CRMS | E | `GlReconciliationService` | Lr018IntegrationTests.INT_020_* | 8a1a70a2 | Built, needs TEST check (as INT-020) |
+| DOD-09 | Maker-checker enforced | CRMS | E | Approval engine | Lr018IntegrationTests.INT_018_* | 8a1a70a2 | Pass (test) |
+| DOD-10 | API and database compatibility verified | CRMS | E | `ApiInventoryTests`, `Lr018DatabaseCompatibilityTests` | ApiInventoryTests; Lr018DatabaseCompatibilityTests | 278499c9, ad5b3c32 | Pass (test) |
+| DOD-11 | Historical FAC integrity preserved | CRMS | E | Historical onboarding | Lr018IntegrationTests.INT_017_* | 8a1a70a2 | Pass (test) |
+| DOD-12 | Cross-programme security tested | CRMS | E | `Lr018Integration` | Lr018IntegrationTests.INT_024_* | 8a1a70a2 | Pass (test) |
+| DOD-13 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests | 1b56e8e2 | Pass (test) |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not done: BOA's staging UAT |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not done: BOA's sign-off (G8) |
 
 ## LR-019 (#23): CPF and NAPEIFP product adapters
 
@@ -2708,8 +2711,8 @@ activation and UAT: slice A CPF first, slice B NAPEIFP (CRMS only unless decisio
 | ADP-023 | Core banking timeout | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
 | ADP-024 | Reversal via the shared service | CRMS | E | `Corrections` | ReversalTests | — | Not started |
 | ADP-025 | Cross-programme denied | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
-| ADP-026 | RH-SHF regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
-| ADP-027 | #1 to #4 regression | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| ADP-026 | RH-SHF regression | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests (INT-001 to INT-003), Lr018IntegrationTests.INT_009_* | 1b56e8e2 | Pass (test) on loan-repayment before LR-019; rerun after the adapters merge |
+| ADP-027 | #1 to #4 regression | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests (INT-001 to INT-004, contract off and on) | 1b56e8e2 | Pass (test) on loan-repayment before LR-019; rerun after the adapters merge |
 | ADP-028 | Restart | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
 | ADP-029 | Concurrency | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
 | ADP-030 | Audit | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
@@ -2726,7 +2729,7 @@ activation and UAT: slice A CPF first, slice B NAPEIFP (CRMS only unless decisio
 | DOD-09 | Repayments reuse existing services | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
 | DOD-10 | Maker-checker enforced | CRMS | E | `ApprovalEngine` | ApprovalEngineTests | — | Not started |
 | DOD-11 | Cross-programme isolation | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterTests | — | Not started |
-| DOD-12 | RH-SHF functionality intact | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-12 | RH-SHF functionality intact | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests | 1b56e8e2 | Pass (test) on loan-repayment before LR-019; rerun after the adapters merge |
 | DOD-13 | Real-database concurrency tests pass | CRMS | E | `ProgrammeAdapters` | ProgrammeAdapterRealDbTests | — | Not started |
 | DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
 | DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
@@ -2833,7 +2836,7 @@ GATE-G1 to GATE-G8 here, so they are not confused with LR-013's decisions G1 to 
 | DLV-H | Activation plan | CRMS | E | `Certification` | Review | — | Not started |
 | DLV-I | Final financial certification (scope, evidence, residual risks) | BOA | — | `BOA` | Sign-off | — | Not started |
 | DOD-01 | Release-critical requirements traceable | CRMS | E | `Certification` | Review | — | Not started |
-| DOD-02 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | IntegrationRegressionTests | — | Not started |
+| DOD-02 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests | 1b56e8e2 | Pass (test) |
 | DOD-03 | Calculations independently certified | Both | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
 | DOD-04 | Balances reconcile to core banking | CRMS | E | `NightlyRecon` | NightlyReconTests | — | Not started |
 | DOD-05 | GL reconciliation passes | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
