@@ -104,9 +104,9 @@
       "id": "TS-12",
       "name": "CrossProgrammeIntegration",
       "gate": "G1",
-      "proves": "The RH-SHF contract, the portal reads and events, FAC statements, portfolio and the #1 to #4 regression before and after (LR-006, LR-016, LR-017, LR-018).",
-      "classes": ["RegressionBeforeAfterTests", "Lr006ContractTests", "Lr006OperationsTests", "PortalServicingReadTests", "PortalRefreshTests", "FacilityPortalEventTests", "ProgrammeLookupTests", "StatementFeedTests", "PortfolioExposureTests", "PortfolioArrearsTests", "PortfolioSnapshotTests", "FacLoansApiTests", "PortfolioApiTests", "HandlerWiringTests"],
-      "realDb": [],
+      "proves": "The RH-SHF contract, the portal reads and events, FAC statements, portfolio and the #1 to #4 regression before and after, and the CPF and NAPEIFP adapters (LR-006, LR-016, LR-017, LR-018, LR-019).",
+      "classes": ["RegressionBeforeAfterTests", "Lr006ContractTests", "Lr006OperationsTests", "PortalServicingReadTests", "PortalRefreshTests", "FacilityPortalEventTests", "ProgrammeLookupTests", "StatementFeedTests", "PortfolioExposureTests", "PortfolioArrearsTests", "PortfolioSnapshotTests", "FacLoansApiTests", "PortfolioApiTests", "HandlerWiringTests", "Lr018ContractRegressionTests", "Lr018IntegrationTests", "Lr018DatabaseCompatibilityTests", "ApiInventoryTests", "ProgrammeAdapterTests", "CpfRepaymentAndEventTests", "ProgrammeAdapterApiTests", "NapeifpAdapterTests"],
+      "realDb": ["IntegrationRealDbTests", "ProgrammeAdapterRealDbTests", "NapeifpRealDbTests"],
       "live": []
     },
     {

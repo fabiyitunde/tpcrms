@@ -204,6 +204,37 @@ public class ActivationGateTests
     }
 
     [Fact]
+    public async Task DOD_16_the_CPF_and_NAPEIFP_adapter_switches_wait_for_G8_signed_for_their_own_programme()
+    {
+        var h = await CertificationHarness.StartAsync(production: true);
+        var cpf = FinancialSwitchNames.CpfRepaymentAdapterEnabled;
+        var napeifp = FinancialSwitchNames.NapeifpRepaymentAdapterEnabled;
+        Assert.True(FinancialSwitchNames.IsProductionGuarded(cpf));
+        Assert.True(FinancialSwitchNames.IsProductionGuarded(napeifp));
+
+        // Shadow first (one phase at a time), then a pilot: refused for both while no G8 is signed.
+        await h.SetSwitchAsync(cpf, true, "CPF-ONION-2027", new ActivationSettings(ActivationPhase.Shadow));
+        await h.SetSwitchAsync(napeifp, true, "NAPEIFP", new ActivationSettings(ActivationPhase.Shadow));
+        var cpfBefore = await h.RequestSwitchAsync(cpf, true, "CPF-ONION-2027", new ActivationSettings(ActivationPhase.Pilot, FacilityScope: "CPF-1"));
+        Assert.False(cpfBefore.IsSuccess);
+        Assert.Contains("G8", cpfBefore.Error);
+
+        // G8 signed for RH-SHF covers neither programme.
+        await h.SignAllAsync(SwitchProgrammes.Rhshf);
+        Assert.False((await h.RequestSwitchAsync(napeifp, true, "NAPEIFP", new ActivationSettings(ActivationPhase.Pilot, FacilityScope: "NAP-1"))).IsSuccess);
+
+        // G8 for CPF covers a specific CPF programme, and still not NAPEIFP.
+        await h.SignAllAsync(SwitchProgrammes.Cpf);
+        await h.SetSwitchAsync(cpf, true, "CPF-ONION-2027", new ActivationSettings(ActivationPhase.Pilot, FacilityScope: "CPF-1"));
+        var nap = await h.RequestSwitchAsync(napeifp, true, "NAPEIFP", new ActivationSettings(ActivationPhase.Pilot, FacilityScope: "NAP-1"));
+        Assert.False(nap.IsSuccess);
+        Assert.Contains("NAPEIFP", nap.Error);
+
+        await h.SignAllAsync(SwitchProgrammes.Napeifp);
+        await h.SetSwitchAsync(napeifp, true, "NAPEIFP", new ActivationSettings(ActivationPhase.Pilot, FacilityScope: "NAP-1"));
+    }
+
+    [Fact]
     public async Task DOD_16_a_switch_that_cannot_post_money_is_not_held_back_by_G8()
     {
         var h = await CertificationHarness.StartAsync(production: true);

@@ -96,9 +96,10 @@ public class ReleaseActivationGuard : IReleaseActivationGuard
                 : "Production activation is signed per programme (gate G8). Name the programmes this switch is for; each must have G8 signed.");
 
         var missing = new List<string>();
-        // Sequential: one DbContext.
+        // Sequential: one DbContext. A specific programme (CPF-ONION-2027, NAPEIFP-SOLAR-2027) is covered by its family's
+        // gate (CPF, NAPEIFP), which is the code a gate is recorded under (ReleaseGateCatalogue canonicalises it).
         foreach (var p in programmes)
-            if (!await _repo.IsSignedAsync(ReleaseGateCode.G8, p, env, ct))
+            if (!await _repo.IsSignedAsync(ReleaseGateCode.G8, SwitchProgrammes.Canonical(p) ?? p, env, ct))
                 missing.Add(p);
         return missing.Count == 0
             ? Result.Success()
