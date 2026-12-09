@@ -1,7 +1,7 @@
-# CRMS-LR-019: the programme financing adapter contract (CPF built, NAPEIFP next)
+# CRMS-LR-019: the programme financing adapter contract (CPF and NAPEIFP built)
 
-This is the contract every programme adapter implements, how CPF (slice A) implements it, and what the NAPEIFP builder (slice B) has to
-add. Read it with the LR-019 section of `traceability.md`.
+This is the contract every programme adapter implements, how CPF (slice A) implements it (sections 5 to 8) and how NAPEIFP (slice B)
+implements the same contract (section 9). Read it with the LR-019 section of `traceability.md`.
 
 ## 1. The rule
 
@@ -68,12 +68,12 @@ A new track needs nothing more here.
 | `GetFacilityBookingReadinessHandler.Handle` | `_ =>` branch → `adapter.ReadinessAsync`. |
 | `RaiseFacilityBookingRequestHandler`, `DecideFacilityBookingRequestHandler`, `FacilityBookingGate` | unchanged; they reach the adapter through the two above. |
 | `RhshfCallbackDispatcher` | When the attempt's source is not an RH-SHF case, `registry.PortalTargetAsync(sourceId)` gives the callback URL and the programme the switch is read for. |
-| `ServicingPortalEventWriter` | `ServicingPortalTracks.Sends(track)`; a CPF facility's first update is PROGRAMME_FACILITY_BOOKED (stored), never the case-status FACILITY_BOOKED. |
+| `ServicingPortalEventWriter` | `ServicingPortalTracks.Sends(track)`; a CPF or NAPEIFP facility's first update is PROGRAMME_FACILITY_BOOKED (stored), never the case-status FACILITY_BOOKED. |
 | `LoanServicingSync`, `ScheduleVersionRecorder`, `FinancialPostingOrchestrator.TellPortalAsync`, `FacilityBookingEvents` | `ServicingPortalTracks.Sends(track)` instead of `== Rhshf`. |
-| `PostingReadiness.Static` | Grain refused on `FacilityTrack.Cpf` (ADP-021). Add the same line for NAPEIFP. |
-| `PortfolioRepository.GetSourceAttributesAsync` | `FacilityTrack.Cpf` reads state/LGA from the borrower and crop/season from the application. Add a case for NAPEIFP. |
-| `SwitchProgrammes` | `Cpf = "CPF"`, `Napeifp = "NAPEIFP"` canonical families (any `CPF-…` / `NAPEIFP-…` code falls under them); `Of(FacilityTrack.Cpf)`. Add `FacilityTrack.Napeifp => Napeifp`. |
-| `BookingRoles.TrackLabel` | `Cpf => "CPF"`. Add NAPEIFP. Maker role is DisbursementOfficer for both. |
+| `PostingReadiness.Static` | Grain refused on `FacilityTrack.Cpf` and `FacilityTrack.Napeifp` (ADP-021). |
+| `PortfolioRepository.GetSourceAttributesAsync` | `FacilityTrack.Cpf` reads state/LGA from the borrower and crop/season from the application; `FacilityTrack.Napeifp` the same from the ESP and the asset class. |
+| `SwitchProgrammes` | `Cpf = "CPF"`, `Napeifp = "NAPEIFP"` canonical families (any `CPF-…` / `NAPEIFP-…` code falls under them); `Of(FacilityTrack.Cpf)`, `Of(FacilityTrack.Napeifp)`. |
+| `BookingRoles.TrackLabel` | `Cpf => "CPF"`, `Napeifp => "NAPEIFP"`. Maker role is DisbursementOfficer for both. |
 
 ## 5. The CPF flow (slice A)
 
@@ -125,6 +125,7 @@ New `RhshfCallbackEventType` members, schemaVersion 1, family `PROGRAMME` (`Serv
 | `ProgrammeCredit` | PROGRAMME_CREDIT_DECIDED | application id | same pattern |
 | `ProgrammeBooked` | PROGRAMME_FACILITY_BOOKED | facility id | `PB:{facility}` |
 | `ProgrammeException` | PROGRAMME_EXCEPTION_RAISED | application id | `PX:{exception}` |
+| `ProgrammeSubsidy` (NAPEIFP) | PROGRAMME_SUBSIDY_CONFIRMED | application id | `PS:{subsidy}:{ledger sequence}` (a confirmed receipt, or an applied treatment) |
 
 Every envelope carries `programme`, `participantType` and the `programmeDetail` block (`PortalProgrammePayload`: every canonical id of §8).
 Repayment, balance, schedule and settlement updates for a CPF facility are the existing servicing types, now raised for CPF too.
@@ -138,42 +139,70 @@ New `ServicingExceptionType` members, all in the one register, none cleared by t
 audited; a resend that changes a version's content opens `ProgrammeDuplicateMapping` on the **application id** (which no facility has) and
 holds that application's booking until two people resolve it. A mismatch found after booking is held on the facility.
 
-## 9. Adding NAPEIFP (slice B) — checklist
+## 9. NAPEIFP (slice B) as built
 
-Defaults: the ESP is the legal borrower (`NapeifpBorrower` = `Esp`); N1 = ESPs and farmers do **not** use the portal, so NAPEIFP has no
-portal events (`Identity.PortalEvents = false`) and its intake is staff-side (or a separate partner endpoint if BOA decides otherwise).
+NAPEIFP finances solar irrigation kits, electric cargo tricycles and other approved energy assets through Energy Service Providers. It is a
+new track (`FacilityTrack.Napeifp`); NAMP is not reused. It implements the same `IProgrammeFinancingAdapter`; nothing in the contract changed.
 
-1. `FacilityTrack.Napeifp` (add, never rename) and `SwitchProgrammes.Of(FacilityTrack.Napeifp) => Napeifp`; `BookingRoles.TrackLabel`.
-2. `NapeifpFinancingAdapter : IProgrammeFinancingAdapter` with `AdapterType = ProgrammeAdapterType.Napeifp`, `Track = Napeifp`,
-   `SwitchName = NapeifpRepaymentAdapterEnabled`, `ApplicantTypes = [Esp]`, `LegalBorrowerTypes = [Esp]`, `RoutesThroughAdapter = true`.
-   `LegalBorrowerType`: ESP → `FacilityBorrowerType.Esp`; `Farmer` → always refused (ADP-009, NAP-003).
-3. Register it in `DependencyInjection.cs` beside CPF's (`services.AddScoped<IProgrammeFinancingAdapter, NapeifpFinancingAdapter>()`).
-4. Participants: ESP (registration = accreditation number, NAP-001) and Farmer (parent = the ESP; eligibility and lease-to-own kept, never a
-   borrower). `ProgrammeParticipant` already allows both; the service's member logic is CPF's: generalise "member of the applicant" to
-   "child participant of the applicant" where you need farmer lists.
-5. `ProgrammeBorrowerModel` for NAPEIFP is effectively the cooperative-style single borrower (the ESP): reuse `Cooperative` semantics in
-   `MapApproved` (one mapping, the ESP, the whole amount) or add a member `Esp` to the enum (add only).
-6. New records (additive): asset references (solar kit, e-tricycle, other: NAP-004, ADP-010, ADP-011), installation evidence references
-   (NAP-009), and the subsidy track (NAP-SUBSIDY: gross cost, entitlement, conditions, KPI completion, claim, confirmed receipt, principal
-   treatment, each separately; approval is never cash; no principal reduction without an approved rule: NAP-008, ADP-012, ADP-013). A
-   confirmed receipt that changes principal must go through the LR-012 engine (an `Adjustment`/`Reversal`-style approval) and the posting
-   orchestrator, never a direct write.
-7. Channels: `BANK_TRANSFER`, `VIRTUAL_ACCOUNT`. A virtual account is a `CashCollectionAccount` of kind virtual with `Programme = NAPEIFP`
-   and `FacilityId` = the ESP facility (ADP-014); attribute farmer collections with `ProgrammeRepaymentAttribution` (extend its member check
-   to farmers of the ESP).
-8. `PostingReadiness.Static`: add the grain refusal line for `FacilityTrack.Napeifp`; `PortfolioRepository`: add a source-attribute case.
-9. `ServicingPortalTracks.Sends` stays RH-SHF + CPF unless N1 changes.
-10. The approval action `ProgrammeCreditApproval` and the booking action `FacilityBooking` are shared; nothing new is needed in the matrix
-    unless BOA sets NAPEIFP-specific rules (a rule with programme `NAPEIFP`).
-11. Exceptions `ProgrammeUnverifiedSubsidy` and `ProgrammeMissingInstallationEvidence` already exist for you.
-12. Tests: copy `tests/CRMS.Infrastructure.Tests/Programmes/CpfHarness.cs`; name tests after ADP-008 to ADP-014 and NAP-*. The registry test
-    `A19_IFACE_DOD_02_…` asserts `ForProgramme(NAPEIFP)` is null today: update it when you register the adapter.
+| Piece | Where | What it is |
+|---|---|---|
+| `NapeifpFinancingAdapter` | `src/CRMS.Application/Programmes/` | The contract for NAPEIFP: applicant and only legal borrower the ESP (`ProgrammeBorrowerModel.Esp`, the bank's `NapeifpBorrower` setting); a farmer is refused as borrower and applicant; one mapping, the ESP, for the whole amount; readiness needs the financed assets recorded; channels BANK_TRANSFER and VIRTUAL_ACCOUNT only, grain never. |
+| `ProgrammeAsset` | `src/CRMS.Domain/Aggregates/Programmes/` | One energy asset by type and normalised serial (unique per programme and type), cost, deployment place and GPS, farmer beneficiary and lease-to-own (term, start, instalment to the ESP, transfer), its virtual account (unique), and installation evidence recorded by one person and verified by another. |
+| `ProgrammeSubsidy` + `ProgrammeSubsidyEntry` | same | One asset's REA subsidy, each step apart: entitlement within the policy cap (two people), KPI completion (two people), claim (needs the KPI and the installation verified), receipt (FC maker records, FC checker confirms; one bank reference counts once), and treatment. The entries are its own ledger rows (entitlement, claimed, received, applied, pending), added through their own set, so recording a subsidy never touches the loan's balance. |
+| `ProgrammeProductPolicy.SubsidyMaxPercent`, `SubsidyTreatment` | same | The policy's subsidy cap and BOA's accounting rule: `HoldSeparately` (default) or `ApplyConfirmedReceiptToPrincipal`. |
+| `ApprovalActionType.ProgrammeSubsidyTreatment` | approval engine | Applying a confirmed receipt to principal: four stages by default (like an adjustment), the requester deciding none; it may authorise FT-008 only. |
+| `NapeifpProgrammeService` | `src/CRMS.Application/Programmes/` | Staff intake (N1), assets, installation evidence, the subsidy steps, the treatment through the engine and the posting orchestrator (FT-008, read back), virtual-account attribution, NAPEIFP reconciliation and the lease-to-own report. |
+| Pages | `src/CRMS.Web.Intranet/Components/Pages/Napeifp/` | `/napeifp`, `/napeifp/applications/{id}`, `/napeifp/participants`, `/napeifp/policies`, `/napeifp/lease-to-own`; NavMenu section "NAPEIFP". |
 
-## 10. Schema (no migration in this branch)
+**The flow.**
+1. **Staff intake (N1: no portal).** ESPs (`RecordEspAsync`, keyed on the ESP id, one per normalised accreditation number), farmers under their
+   ESP with eligibility (`RecordFarmerAsync`) and the ESP's application (`RecordApplicationAsync`, keyed on the ESP's application id) all go
+   through the shared intake, audited with the staff member's name.
+2. **Two credit officers verify the ESP** to its core banking client. A farmer is never verified: it has no BOA client.
+3. **Two people approve the policy** (structure Esp, channels bank transfer and virtual account, subsidy cap and rule).
+4. **Credit decision**: the shared `ProgrammeCreditApproval` (FC maker + FC checker). It is the ESP's alone: farmer sub-limits are refused
+   (NAP-005); the farmers on the application are beneficiaries, never sub-borrowers.
+5. **Assets** are recorded by serial before booking; **booking** is the shared LR-003 booking (FacilityBookingMakerChecker required, GM
+   Finance approves), one core banking loan for the ESP's client under the mapping's reference; a lost answer is read back, never re-booked.
+6. **Beneficiaries, leases, virtual accounts and installation evidence** are recorded per asset (two people verify installation).
+7. **Subsidy**: entitlement, KPI, claim, receipt as above. Confirmed money is held apart. Only under `ApplyConfirmedReceiptToPrincipal` may FC
+   ask to apply some of it; after the four-stage approval, `SyncTreatmentAsync` submits one FT-008 (goodwill credit) to the orchestrator under
+   the approval, sends it and reads it back; the subsidy is marked applied only once core banking confirms it.
+8. **Collections**: the shared cash route matches a virtual-account receipt to the ESP's facility (the account names it);
+   `AttributeVirtualAccountCollectionsAsync` attributes it to the asset whose virtual account it came in on and its farmer (or the ESP), once.
+   A bank transfer is attributed by hand with `AttributeRepaymentAsync(..., assetId)`. Neither moves money.
+9. **Reconciliation** (`NapeifpProgrammeService.ReconcileAsync`): the shared mapping-facility-core banking check, each subsidy's ledger, the
+   confirmed subsidy postings against what the ledger applied (an unknown one is a `ProgrammeCbsMismatch`), and installation evidence missing
+   `NapeifpInstallationEvidenceDays` (default 90) after disbursement. Subsidy and installation exceptions are held on the subsidy or asset id,
+   so they never hold the ESP's loan or their own cure.
 
-New tables: `ProgrammeParticipants`, `ProgrammeProductPolicies`, `ProgrammeFinancingApplications`, `ProgrammeMemberAllocations`,
+**Shared code touched for NAPEIFP** (each additive): `FacilityTrack.Napeifp`; `SwitchProgrammes.Of`; `BookingRoles.TrackLabel`;
+`PostingReadiness.Static` refuses grain on NAPEIFP; `PortfolioRepository.GetSourceAttributesAsync` reads the ESP's state and LGA and the
+application's asset class; `ServicingPortalTracks.Sends` includes NAPEIFP (updates are raised only while ServicingPortalEventsEnabled is on
+for NAPEIFP, to the ESP's own callback if one is ever registered; under N1 none is, so the switch stays off);
+`ServicingPortalEventWriter.EnsureFacilityBookedAsync` treats NAPEIFP like CPF; `ProgrammePortalEvents` gives the applicant's participant
+type (COOPERATIVE or ESP) and raises the new PROGRAMME_SUBSIDY_CONFIRMED (`RhshfCallbackEventType.ProgrammeSubsidy`, dedup
+`PS:{subsidy}:{sequence}`); `ProgrammeFacilityBooking` books on the adapter's own track; `ProgrammeFinancingService` takes a farmer's ESP as
+its parent, maps one ESP per accreditation number, lists farmers on a NAPEIFP application, reads the borrower setting per programme, refuses
+farmer sub-limits and NAPEIFP policies with other channels, refuses to verify a farmer, and accepts an optional asset on an attribution;
+`ProgrammeRepaymentAttribution` accepts the ESP or its farmer (with the asset); `FinancialTransactionTypes` FT-008 may rest on
+`ProgrammeSubsidyTreatment`; `ApprovalMatrix.StartingRules` adds its four-stage default; `ServicingPolicyKeys` adds
+`NapeifpInstallationEvidenceDays` (90).
+
+**Switches (all seeded OFF; read for programme NAPEIFP):** `NapeifpRepaymentAdapterEnabled` (everything NAPEIFP), `ApprovalEngineEnabled`,
+`FacilityBookingMakerChecker` (required to book), `ServicingPortalEventsEnabled` (leave off under N1), and for a subsidy treatment
+`PostingOrchestratorEnabled` and `LoanRepaymentEngineEnabled`, with an FT-008 account mapping Finance approved.
+
+## 10. Schema (no migration on lr/cpf or lr/napeifp)
+
+New tables (slice A): `ProgrammeParticipants`, `ProgrammeProductPolicies`, `ProgrammeFinancingApplications`, `ProgrammeMemberAllocations`,
 `ProgrammeGuaranteeReferences`, `ProgrammeFacilityMappings`, `ProgrammeIntegrationAudits`, `ProgrammeRepaymentAttributions` (see
-`Configurations/Programmes/ProgrammeConfiguration.cs` for every unique index). No column on an existing table changes; the new enum members
-(`FacilityTrack.Cpf`, the `ServicingExceptionType`, `RhshfCallbackEventType`, `ServicingPortalEventFamily.Programme` and
-`ApprovalActionType.ProgrammeCreditApproval`) are stored by name in existing string columns. Check the existing columns' lengths hold the
-new names (`RhshfCallbackAttempts.EventType` is 20: `ProgrammeApplication` is exactly 20).
+`Configurations/Programmes/ProgrammeConfiguration.cs` for every unique index). New tables (slice B), in
+`Configurations/Programmes/NapeifpConfiguration.cs`: `ProgrammeAssets` (unique ProgrammeCode + AssetType + SerialNumber; unique
+VirtualAccountNumber, nulls many; Version token), `ProgrammeSubsidies` (unique AssetId; Version token), `ProgrammeSubsidyEntries` (unique
+SubsidyId + Sequence; unique ReceiptKey, nulls many). Slice B also adds columns to the slice A tables, which are not migrated yet either:
+`ProgrammeProductPolicies.SubsidyMaxPercent` decimal(5,2) null and `SubsidyTreatment` varchar(40) not null (`HoldSeparately` for any existing
+row), `ProgrammeRepaymentAttributions.AssetId` char(36) null and `AssetReference` varchar(120) null. No column on a pre-LR-019 table
+changes; the new enum members (`FacilityTrack.Cpf` and `Napeifp`, the `ServicingExceptionType` members, `RhshfCallbackEventType` members
+including `ProgrammeSubsidy` (16 of 20), `ServicingPortalEventFamily.Programme`, `ApprovalActionType.ProgrammeCreditApproval` and
+`ProgrammeSubsidyTreatment` (25 of 40)) are stored by name in existing string columns.
