@@ -118,10 +118,16 @@ public class FinancialPostingOrchestrator
             else
                 return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised while {string.Join(", ", switchesOff)} is off.");
         }
-        // CRMS-LR-020 phase 2 and 3: a pilot's facilities, branches and limits.
-        if (shadow is null && _activation is not null && facility is not null
-            && await _activation.CheckAsync(i, facility, countToday: true, ct) is { Kind: ActivationVerdictKind.OutsidePilot } outside)
-            return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised: {outside.Reason}");
+        // CRMS-LR-020 phase 2 and 3: a pilot's facilities, branches and limits. A programme adapter's switch (CPF, NAPEIFP) is not
+        // one of the posting's own switches, so its shadow is only seen here: recorded, never sent.
+        if (shadow is null && _activation is not null && facility is not null)
+        {
+            var phase = await _activation.CheckAsync(i, facility, countToday: true, ct);
+            if (phase.Kind == ActivationVerdictKind.OutsidePilot)
+                return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised: {phase.Reason}");
+            if (phase.Kind == ActivationVerdictKind.Shadow)
+                shadow = phase;
+        }
 
         var approval = await _approvals.GetRequestAsync(i.ApprovalRequestId!.Value, ct);
         var mapping = facility is null ? null : await _postings.GetActiveMappingAsync(FinancialTransactionTypes.MappingTypeFor(i.TransactionType, i.Component), ApprovalProgrammes.Of(facility), ct);
@@ -183,8 +189,9 @@ public class FinancialPostingOrchestrator
         if (off.Count > 0)
             return Result.Failure<FinancialPostingInstruction>($"Waiting: {string.Join(", ", off)} is off.");
         // A pilot narrowed after this was raised holds it, without failing it: it is sent if the scope covers it again.
+        // So does one whose programme adapter's switch went back to shadow: nothing is sent while it is in shadow.
         if (_activation is not null
-            && await _activation.CheckAsync(i, facility, countToday: false, ct) is { Kind: ActivationVerdictKind.OutsidePilot } outside)
+            && await _activation.CheckAsync(i, facility, countToday: false, ct) is { Kind: ActivationVerdictKind.OutsidePilot or ActivationVerdictKind.Shadow } outside)
             return Result.Failure<FinancialPostingInstruction>($"Waiting: {outside.Reason}");
 
         var held = await _postings.GetOrCreateLockAsync(facility.Id, ct);

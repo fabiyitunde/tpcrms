@@ -94,6 +94,61 @@ public class NapeifpAdapterTests
     // ── Farmers (NAP-003, ADP-009, A19-NOLOAN) ────────────────────────────────────────────────
 
     [Fact]
+    public async Task PHASES_the_NAPEIFP_adapter_switchs_pilot_scope_and_shadow_govern_booking_and_its_postings()
+    {
+        var (h, app) = await ReceivedAsync(nameof(PHASES_the_NAPEIFP_adapter_switchs_pilot_scope_and_shadow_govern_booking_and_its_postings),
+            "ApplyConfirmedReceiptToPrincipal");
+        await h.ApprovedAsync(app);
+        var asset = await h.AssetAsync(app, Solar());
+        var mapping = Assert.Single(await h.MappingsAsync(app));
+        var raised = await h.Book(b => b.RaiseBookingRequestAsync(mapping.Id, Officer, Name(Officer)));
+        Assert.True((await h.Book(b => b.DecideBookingRequestAsync(mapping.Id, raised.Data!.BookingRequestId!.Value, true, null, Gm, Name(Gm)))).IsSuccess);
+        const string adapter = FinancialSwitchNames.NapeifpRepaymentAdapterEnabled;
+        Task PhaseAsync(ActivationSettings settings) =>
+            Certification.SwitchRows.SetAsync(h.Ctx, new Dictionary<string, ActivationSettings?> { [adapter] = settings });
+
+        // A pilot books only the facilities on its list.
+        await PhaseAsync(new ActivationSettings(ActivationPhase.Pilot, FacilityScope: "SOME-OTHER-FACILITY"));
+        var outside = await h.Book(b => b.BookAsync(mapping.Id, Officer, Name(Officer)));
+        Assert.Contains("pilot's facility list", outside.Error);
+        // ... and within its limit for one posting.
+        await PhaseAsync(new ActivationSettings(ActivationPhase.Pilot, FacilityScope: mapping.FacilityReference, MaxAmountPerPosting: 1_000_000m));
+        Assert.Contains("pilot's limit", (await h.Book(b => b.BookAsync(mapping.Id, Officer, Name(Officer)))).Error);
+        // ... and its daily limit (none booked yet today, so a limit of one allows this one).
+        await PhaseAsync(new ActivationSettings(ActivationPhase.Pilot, FacilityScope: mapping.FacilityReference, MaxPostingsPerDay: 1));
+        // In shadow the adapter switch reads off: nothing is booked.
+        await PhaseAsync(new ActivationSettings(ActivationPhase.Shadow));
+        h.Off(adapter);
+        Assert.False((await h.Book(b => b.BookAsync(mapping.Id, Officer, Name(Officer)))).IsSuccess);
+        Assert.Equal(0, h.LoanCreates);
+
+        // Inside the pilot it books.
+        h.On(adapter);
+        await PhaseAsync(new ActivationSettings(ActivationPhase.Pilot, FacilityScope: mapping.FacilityReference, MaxAmountPerPosting: 20_000_000m,
+            MaxPostingsPerDay: 1));
+        var booked = await h.Book(b => b.BookAsync(mapping.Id, Officer, Name(Officer)));
+        Assert.True(booked.IsSuccess, booked.Error);
+        Assert.Equal(1, h.LoanCreates);
+        var facility = Assert.Single(await h.FacilitiesAsync());
+
+        // The facility's postings follow the adapter pilot too: an FT-008 above its per-posting limit is never raised.
+        h.On(FinancialSwitchNames.PostingOrchestratorEnabled, FinancialSwitchNames.LoanRepaymentEngineEnabled, FinancialSwitchNames.ApprovalEngineEnabled,
+            adapter, FinancialSwitchNames.FacilityBookingMakerChecker);
+        await Certification.SwitchRows.SetAsync(h.Ctx, FinancialTransactionTypes.SwitchesFor(FinancialTransactionType.FinancialAdjustment, null)
+            .ToDictionary(n => n, _ => (ActivationSettings?)null));
+        await PhaseAsync(new ActivationSettings(ActivationPhase.Pilot, FacilityScope: facility.FacilityReference, MaxAmountPerPosting: 500_000m));
+        await h.MapAdjustmentAsync();
+        var s = await ReceivedSubsidyAsync(h, asset.Id);
+        Assert.True((await h.Nap(x => x.RequestTreatmentAsync(s.Id, 1_000_000m, "apply", FcMaker, Name(FcMaker)))).IsSuccess);
+        foreach (var who in new[] { IcMaker, IcChecker, FcMaker2 })
+            Assert.True((await h.Nap(x => x.DecideTreatmentAsync(s.Id, true, "checked", who, Name(who)))).IsSuccess);
+        var held = await h.Nap(x => x.DecideTreatmentAsync(s.Id, true, "approved", FcChecker, Name(FcChecker)));
+        Assert.Contains("pilot's limit", held.Error);
+        Assert.Empty(await h.Read(db => db.FinancialPostingInstructions.AsNoTracking().Where(i => i.FacilityId == facility.Id).ToListAsync()));
+        Assert.DoesNotContain(h.Sim.TransactionsOf(facility.CbsLoanId!.Value), t => t.Type == SimTransactionType.GoodwillCredit);
+    }
+
+    [Fact]
     public async Task ADP_009_NAP_003_A19_NOLOAN_XP_NAP_AC_04_AC_13_H_PROG_a_farmer_keeps_eligibility_and_lease_to_own_and_never_gets_a_BOA_loan()
     {
         var (h, app) = await ReceivedAsync(nameof(ADP_009_NAP_003_A19_NOLOAN_XP_NAP_AC_04_AC_13_H_PROG_a_farmer_keeps_eligibility_and_lease_to_own_and_never_gets_a_BOA_loan));

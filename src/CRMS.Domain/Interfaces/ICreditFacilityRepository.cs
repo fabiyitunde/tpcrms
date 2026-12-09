@@ -17,6 +17,8 @@ public interface ICreditFacilityRepository
     /// <summary>Every facility booked from the case with this reference (RH-SHF case reference, or
     /// application number), newest cycle first.</summary>
     Task<IReadOnlyList<CreditFacility>> GetAllBySourceReferenceAsync(FacilityTrack track, string sourceReference, CancellationToken ct = default);
+    /// <summary>How many facilities of one track core banking booked on the bank day (a CPF or NAPEIFP adapter pilot's daily limit).</summary>
+    Task<int> CountBookedOnAsync(FacilityTrack track, DateOnly bankDay, CancellationToken ct = default);
     Task AddAsync(CreditFacility facility, CancellationToken ct = default);
 
     /// <summary>Stops tracking a facility whose save failed, so the next save in the same scope (a

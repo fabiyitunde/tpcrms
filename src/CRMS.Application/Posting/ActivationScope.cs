@@ -31,6 +31,10 @@ public interface IActivationScope
     /// <param name="countToday">Whether to check the pilot's daily limit (when raising), or only its scope (when sending).</param>
     Task<ActivationVerdict> CheckAsync(FinancialPostingInstruction i, CreditFacility facility, bool countToday, CancellationToken ct = default);
 
+    /// <summary>Booking a programme facility under its adapter switch's phase, pilot scope and limits (CRMS-LR-019 with LR-020 §11).</summary>
+    /// <param name="bookingsToday">Facilities of the programme booked today, for the pilot's daily limit; null not to check it.</param>
+    Task<ActivationVerdict> CheckBookingAsync(CreditFacility facility, decimal principal, int? bookingsToday, CancellationToken ct = default);
+
     /// <summary>Records what would have been posted while in shadow, once per source transaction and type. Posts nothing.</summary>
     Task<ShadowPostingRecord> RecordShadowAsync(FinancialPostingInstruction i, CreditFacility facility, IReadOnlyList<string> shadowSwitches,
         string actor, CancellationToken ct = default);
@@ -59,11 +63,52 @@ public class ActivationScope : IActivationScope
         _clock = clock ?? TimeProvider.System;
     }
 
+    /// <summary>
+    /// The programme adapter's own switch for a facility's programme (CRMS-LR-019): CpfRepaymentAdapterEnabled for CPF,
+    /// NapeifpRepaymentAdapterEnabled for NAPEIFP; null for a programme with no adapter switch of its own. Its phase, pilot scope and
+    /// limits apply to every posting and every booking on that programme's facilities.
+    /// </summary>
+    public static string? AdapterSwitchFor(CreditFacility facility) => SwitchProgrammes.Of(facility) switch
+    {
+        SwitchProgrammes.Cpf => FinancialSwitchNames.CpfRepaymentAdapterEnabled,
+        SwitchProgrammes.Napeifp => FinancialSwitchNames.NapeifpRepaymentAdapterEnabled,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Booking or disbursing a programme facility (CRMS-LR-019 CPF-005, NAP-006) under its adapter switch's phase: in shadow nothing is
+    /// booked (Shadow); in a pilot the facility must be in its facility list and branches, the principal within its per-posting limit and
+    /// the day's bookings on the programme within its daily limit (OutsidePilot otherwise). Allowed for a facility with no adapter switch.
+    /// </summary>
+    public async Task<ActivationVerdict> CheckBookingAsync(CreditFacility facility, decimal principal, int? bookingsToday, CancellationToken ct = default)
+    {
+        if (AdapterSwitchFor(facility) is not { } name) return new(ActivationVerdictKind.Allowed);
+        var sw = await _switches.FindStateAsync(name, ct);
+        if (sw is null) return new(ActivationVerdictKind.Off);
+        var env = _environment.Name;
+        var programme = SwitchProgrammes.Of(facility);
+        if (sw.IsShadowFor(env, programme, facility.ProductCode))
+            return new(ActivationVerdictKind.Shadow,
+                $"{FinancialSwitchNames.Find(name)?.Label ?? name} is in shadow: nothing is booked or disbursed in core banking.", [name]);
+        if (!sw.AppliesTo(env, programme, facility.ProductCode)) return new(ActivationVerdictKind.Off);
+        if (!sw.HasPilotLimits) return new(ActivationVerdictKind.Allowed);
+        var why = sw.PilotRefusal(await BranchOfAsync(sw, facility, ct), facility.FacilityReference, principal, bookingsToday);
+        return why is null ? new(ActivationVerdictKind.Allowed) : new(ActivationVerdictKind.OutsidePilot, why);
+    }
+
+    private async Task<IReadOnlyList<string?>> BranchOfAsync(FinancialSwitch sw, CreditFacility facility, CancellationToken ct) =>
+        sw.BranchScope is not null && _portfolio is not null
+        && (await _portfolio.GetSourceAttributesAsync([facility], ct)).TryGetValue(facility.Id, out var source)
+            ? [source.BranchId?.ToString(), source.BranchName]
+            : [];
+
     public async Task<ActivationVerdict> CheckAsync(FinancialPostingInstruction i, CreditFacility facility, bool countToday, CancellationToken ct = default)
     {
         var env = _environment.Name;
         var programme = SwitchProgrammes.Of(facility);
-        var names = FinancialTransactionTypes.SwitchesFor(i.TransactionType, i.Component);
+        var names = FinancialTransactionTypes.SwitchesFor(i.TransactionType, i.Component).ToList();
+        // A CPF or NAPEIFP facility's postings also follow their adapter switch's phase, pilot scope and limits (CRMS-LR-019).
+        if (AdapterSwitchFor(facility) is { } adapter && !names.Contains(adapter)) names.Add(adapter);
         var rows = new List<FinancialSwitch>();
         // Sequential: one DbContext.
         foreach (var name in names)
@@ -79,25 +124,23 @@ public class ActivationScope : IActivationScope
         if (shadow.Count > 0)
             return new(ActivationVerdictKind.Shadow, $"In shadow: {string.Join(", ", shadow.Select(n => FinancialSwitchNames.Find(n)?.Label ?? n))}.", shadow);
 
-        IReadOnlyList<string?>? branch = null;
         foreach (var sw in rows.Where(s => s.HasPilotLimits))
         {
-            if (branch is null)
-            {
-                branch = [];
-                if (sw.BranchScope is not null && _portfolio is not null
-                    && (await _portfolio.GetSourceAttributesAsync([facility], ct)).TryGetValue(facility.Id, out var source))
-                    branch = [source.BranchId?.ToString(), source.BranchName];
-            }
+            var branch = await BranchOfAsync(sw, facility, ct);
             int? today = null;
             if (countToday && sw.MaxPostingsPerDay is not null)
             {
                 var day = _clock.GetUtcNow().UtcDateTime.Date;
-                var types = FinancialTransactionTypes.All.Where(r => r.Switches.Contains(sw.Name)
-                        || (r.Type == FinancialTransactionType.MixedRepayment
-                            && sw.Name is FinancialSwitchNames.CashRepaymentPostingEnabled or FinancialSwitchNames.GrainRepaymentPostingEnabled))
-                    .Select(r => r.Type).ToList();
-                today = await _postings.CountRaisedAsync(types, day, day.AddDays(1), ct);
+                if (sw.Name == AdapterSwitchFor(facility))
+                    today = await _postings.CountRaisedOnTrackAsync(facility.Track, day, day.AddDays(1), ct);
+                else
+                {
+                    var types = FinancialTransactionTypes.All.Where(r => r.Switches.Contains(sw.Name)
+                            || (r.Type == FinancialTransactionType.MixedRepayment
+                                && sw.Name is FinancialSwitchNames.CashRepaymentPostingEnabled or FinancialSwitchNames.GrainRepaymentPostingEnabled))
+                        .Select(r => r.Type).ToList();
+                    today = await _postings.CountRaisedAsync(types, day, day.AddDays(1), ct);
+                }
             }
             if (sw.PilotRefusal(branch, facility.FacilityReference, i.Amount, today) is { } why)
                 return new(ActivationVerdictKind.OutsidePilot, why);

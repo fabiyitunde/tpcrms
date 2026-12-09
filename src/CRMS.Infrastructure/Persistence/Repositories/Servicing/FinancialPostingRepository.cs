@@ -1,3 +1,4 @@
+using CRMS.Domain.Enums;
 using CRMS.Domain.Aggregates.Posting;
 using CRMS.Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,10 @@ public class FinancialPostingRepository : IFinancialPostingRepository
     public Task<int> CountRaisedAsync(IReadOnlyCollection<FinancialTransactionType> types, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default) =>
         _context.FinancialPostingInstructions.CountAsync(i => types.Contains(i.TransactionType) && i.SourceSystem != PostingSourceSystem.CoreBanking
                                                              && i.CreatedAt >= fromUtc && i.CreatedAt < toUtc, ct);
+
+    public Task<int> CountRaisedOnTrackAsync(FacilityTrack track, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default) =>
+        _context.FinancialPostingInstructions.CountAsync(i => i.SourceSystem != PostingSourceSystem.CoreBanking && i.CreatedAt >= fromUtc && i.CreatedAt < toUtc
+                                                             && _context.CreditFacilities.Any(f => f.Id == i.FacilityId && f.Track == track), ct);
 
     public async Task<IReadOnlyList<FinancialPostingInstruction>> GetQueueAsync(IReadOnlyCollection<PostingStatus>? statuses, Guid? facilityId,
         int take, CancellationToken ct = default)

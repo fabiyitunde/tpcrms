@@ -1,4 +1,5 @@
 using CRMS.Application.Common;
+using CRMS.Application.Posting;
 using CRMS.Application.Servicing;
 using CRMS.Application.Servicing.Booking;
 using CRMS.Domain.Aggregates.Programmes;
@@ -36,11 +37,13 @@ public class ProgrammeFacilityBooking
     private readonly ProgrammePortalEvents _events;
     private readonly ILogger<ProgrammeFacilityBooking> _logger;
     private readonly TimeProvider _clock;
+    private readonly IActivationScope? _activation;
 
     public ProgrammeFacilityBooking(IProgrammeRepository repo, IProgrammeAdapterRegistry registry, IFinancialSwitches switches,
         ICreditFacilityRepository facilities, IFineractDirectService cbs, IFacilityBookingGate gate, IFacilityBookingRecorder recorder,
         RaiseFacilityBookingRequestHandler raise, DecideFacilityBookingRequestHandler decide, ProgrammePortalEvents events,
-        ILogger<ProgrammeFacilityBooking> logger, ResolveFacilityBookingHandler? resolve = null, TimeProvider? clock = null)
+        ILogger<ProgrammeFacilityBooking> logger, ResolveFacilityBookingHandler? resolve = null, TimeProvider? clock = null,
+        IActivationScope? activation = null)
     {
         _repo = repo;
         _registry = registry;
@@ -55,6 +58,7 @@ public class ProgrammeFacilityBooking
         _events = events;
         _logger = logger;
         _clock = clock ?? TimeProvider.System;
+        _activation = activation;
     }
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
@@ -162,6 +166,16 @@ public class ProgrammeFacilityBooking
         var cleared = await _gate.CheckAsync(new FacilityBookingGateRequest(adapter.Identity.Track, mapping.Id, CreditFacility.SingleCycle, terms.Value.Principal,
             userId, userName), ct);
         if (!cleared.Allowed) return Fail(cleared.Refusal!);
+
+        // The adapter switch's activation phase (CRMS-LR-020 §11): in shadow nothing is booked; a pilot books only its facilities and
+        // branches, within its per-booking and daily limits.
+        if (_activation is not null)
+        {
+            var verdict = await _activation.CheckBookingAsync(facility, terms.Value.Principal,
+                await _facilities.CountBookedOnAsync(facility.Track, CreditFacility.BankDate(Now), ct), ct);
+            if (verdict.Kind is ActivationVerdictKind.Shadow or ActivationVerdictKind.OutsidePilot)
+                return Fail($"{verdict.Reason} Nothing has been sent to Core Banking.");
+        }
 
         var origin = await adapter.BuildOriginAsync(mapping.Id, ct);
         if (origin.IsFailure) return Fail(origin.Error);

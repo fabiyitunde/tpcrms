@@ -169,7 +169,7 @@ internal sealed class NapeifpHarness
         var servicing = new LoanServicingRepository(db);
         return new FinancialPostingOrchestrator(postings, new CreditFacilityRepository(db), new ApprovalRepository(db), ApprovalGate(db), Switches, cbs,
             servicing, new GlReconciliationService(cbs, postings, servicing, PostingSettings, Clock), PostingSettings,
-            NullLogger<FinancialPostingOrchestrator>.Instance, Clock);
+            NullLogger<FinancialPostingOrchestrator>.Instance, Clock, activation: Certification.SwitchRows.Scope(db, Clock));
     }
 
     public NapeifpProgrammeService Napeifp(CRMSDbContext db) => new(new ProgrammeRepository(db), Registry(db), Switches, RoleRepo(),
@@ -205,7 +205,7 @@ internal sealed class NapeifpHarness
             Events(db), NullLogger<ProgrammeFacilityBooking>.Instance,
             new ResolveFacilityBookingHandler(new CreditFacilityRepository(db), new FacilityBookingRequestRepository(db), cbs, Switches, db,
                 NullLogger<ResolveFacilityBookingHandler>.Instance, BookingEvents(db)),
-            Clock);
+            Clock, Certification.SwitchRows.Scope(db, Clock));
     }
 
     // ── Steps ─────────────────────────────────────────────────────────────────────────────────

@@ -48,6 +48,9 @@ public class CreditFacilityRepository : ICreditFacilityRepository
             .OrderByDescending(f => f.Cycle)
             .ToListAsync(ct);
 
+    public Task<int> CountBookedOnAsync(FacilityTrack track, DateOnly bankDay, CancellationToken ct = default)
+        => _context.CreditFacilities.CountAsync(f => f.Track == track && f.BookingDate == bankDay && f.CbsLoanId != null, ct);
+
     public async Task AddAsync(CreditFacility facility, CancellationToken ct = default)
         => await _context.CreditFacilities.AddAsync(facility, ct);
 

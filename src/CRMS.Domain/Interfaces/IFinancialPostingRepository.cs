@@ -1,3 +1,4 @@
+using CRMS.Domain.Enums;
 using CRMS.Domain.Aggregates.Posting;
 
 namespace CRMS.Domain.Interfaces;
@@ -22,6 +23,9 @@ public interface IFinancialPostingRepository
     /// <summary>How many instructions of these types the CRMS raised (not core banking's own, consumed postings) between the two times:
     /// what a pilot's daily posting limit counts (CRMS-LR-020 §11).</summary>
     Task<int> CountRaisedAsync(IReadOnlyCollection<FinancialTransactionType> types, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default);
+    /// <summary>How many instructions the CRMS raised between the two times on facilities of one track (a CPF or NAPEIFP adapter
+    /// pilot's daily limit, CRMS-LR-020 §11).</summary>
+    Task<int> CountRaisedOnTrackAsync(FacilityTrack track, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default);
     /// <summary>The queue: newest first, without children.</summary>
     Task<IReadOnlyList<FinancialPostingInstruction>> GetQueueAsync(IReadOnlyCollection<PostingStatus>? statuses, Guid? facilityId, int take,
         CancellationToken ct = default);
