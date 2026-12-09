@@ -1,4 +1,4 @@
-# Loan repayment waves A to D: checks on the TEST environment
+# Loan repayment waves A to E: checks on the TEST environment
 
 The real-MySQL tests (`tests/CRMS.Infrastructure.Tests/RealDb`) need Docker, which cannot run on the
 development laptop. They stay in the code, compile, and skip unless `CRMS_REALDB_TESTS=1` is set. The
@@ -21,6 +21,13 @@ to AG (added at the Wave D register update): the migration `LoanRepaymentWaveD1`
 reversal approved by four people and read back (AC), the double-reversal race (AD), a historical loan certified with no
 one approving their own work (AE), statement and export downloads and masking (AF), and the portfolio pages against core
 banking (AG). Clicks that change core banking in AC, AD and AG are made only on TEST loans.
+Wave E: CRMSQA#22 to #24 (LR-018 to LR-020) in checks INT18, CPF, NAP, AH and AI (written by the builders) and AJ to AP
+(added at the Wave E register update): the migration `LoanRepaymentWaveE1`, the switches, settings and approval rules (AJ),
+CRMSQA #1 to #4 with the repayment contract off and on (AK), a CPF cooperative and a member booked by two people (AL), a
+NAPEIFP ESP facility with its assets and the REA subsidy kept apart (AM), virtual-account attribution (AN), gates G1 to G8
+and the G8 guard refusing a production switch (AO), and shadow mode posting nothing (AP). Run AJ first after the deploy.
+Clicks that change core banking in AL, AM, AN and AP are made only on TEST loans; none of them authorises real money, and
+AO's production guard is tried on a developer machine against a copy of the TEST database, never on production.
 
 ## Before you start
 
@@ -2142,6 +2149,7 @@ SELECT AssetId, COUNT(*) FROM ProgrammeSubsidies GROUP BY AssetId HAVING COUNT(*
 SELECT ReceiptKey, COUNT(*) FROM ProgrammeSubsidyEntries WHERE ReceiptKey IS NOT NULL GROUP BY ReceiptKey HAVING COUNT(*) > 1;               -- none
 SELECT SourceId, COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' GROUP BY SourceId HAVING COUNT(*) > 1;                               -- none
 SELECT COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' AND BorrowerType <> 'Esp';                                                   -- 0
+```
 
 ## AH. Release controls: activation phases, shadow, pilot and the G8 guard (LR-020 PHASES, SW-AUDIT, DOD-16, UAT-033 to UAT-035, MIGCTL)
 
@@ -2188,3 +2196,375 @@ SHOW INDEX FROM ReleaseGates;                                                   
 SELECT ArtefactSha256, COUNT(*) FROM ReleaseTestRuns GROUP BY ArtefactSha256 HAVING COUNT(*) > 1;               -- none
 SELECT Code, Programme, Environment, Status, SignedBy, SignedFingerprint FROM ReleaseGates ORDER BY Programme, Code;
 ```
+
+## AJ. Wave E on TEST: the migration, the switches, the settings and the approval rules (LR-020 MIGCTL, SW-7, SW-8, DOD-16; LR-018 L18-DB, L18-SWITCH; LR-019 A19-TBL, CPF-CFG, SLICE-A, SLICE-B)
+
+Run this first after the deploy that carries `20261209150359_LoanRepaymentWaveE1`. Every Wave E behaviour is behind a
+switch registered off, so with nothing turned on every page, portal update and party-exposure answer must be what it was
+before the deploy. The migration only adds: 19 new tables and 15 nullable columns on `FinancialSwitches` and
+`FinancialSwitchChanges`, with no back-fill.
+
+**Before the deploy**, note these counts (they must not change):
+
+```sql
+SELECT COUNT(*) FROM FinancialSwitches;                         -- 51 after the deploy if CanonicalBorrowerLinks is new to TEST
+SELECT COUNT(*) FROM FinancialSwitches WHERE IsOn = 1;          -- the switches already on
+SELECT COUNT(*) FROM FinancialSwitchChanges;
+SELECT COUNT(*) FROM CreditFacilities;
+SELECT COUNT(*) FROM ServicingPortalEvents;
+```
+
+**Click-through.**
+1. **Administration > Financial Controls**, tab **Switches**. The group **Integration and canonical identifiers** lists
+   **Canonical borrower links** Off. **CPF repayment adapter** and **NAPEIFP repayment adapter** read Off. Every switch
+   that was on before the deploy is still on, with the same programme and product scope; its new phase column shows
+   General (or nothing) and no pilot scope or limit.
+2. Same page, tab **Servicing policy**: **CPF legal borrower** shows `Cooperative`, **NAPEIFP legal borrower** `Esp`, and
+   `NapeifpInstallationEvidenceDays` 90, each version 1.
+3. **Admin > Approval Matrix**: the version in force (or the seeded default) lists **Programme credit approval** (FC maker,
+   FC checker), **Programme subsidy treatment** (all four stages), **Signing off a release gate** (IC checker, FC checker)
+   and **Signing off production activation (gate G8)** (all four stages). No existing rule changed.
+4. The menu shows the **CPF** section (CPF applications, Cooperatives and members, CPF product policies), the **NAPEIFP**
+   section (NAPEIFP applications, ESPs and farmers, NAPEIFP product policies, Lease-to-own report) and **Release gates**,
+   **Evidence register** and **Shadow comparison** to their roles. Each page opens and shows an empty list.
+5. Admin > Financial Controls shows whether this host is a production host (`Servicing:ReleaseControls:Production`). TEST
+   must say it is **not**: the TEST server runs as ASPNETCORE_ENVIRONMENT=Production, and the guard must not be inferred
+   from that name.
+
+```sql
+-- The migration ran (and "Applying migration '20261209150359_LoanRepaymentWaveE1'" is in the API log).
+SELECT MigrationId FROM __EFMigrationsHistory WHERE MigrationId LIKE '%LoanRepaymentWaveE1';
+
+-- The 19 new tables.
+SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (
+  'BorrowerPartyLinks',
+  'ProgrammeParticipants','ProgrammeProductPolicies','ProgrammeFinancingApplications','ProgrammeMemberAllocations',
+  'ProgrammeGuaranteeReferences','ProgrammeFacilityMappings','ProgrammeIntegrationAudits','ProgrammeRepaymentAttributions',
+  'ProgrammeAssets','ProgrammeSubsidies','ProgrammeSubsidyEntries',
+  'ReleaseGates','ReleaseGateCriteria','ReleaseGateSignatories','ReleaseGateEvents','ReleaseTestRuns',
+  'ReleaseEvidenceRecords','ShadowPostingRecords') ORDER BY TABLE_NAME;                       -- 19 rows
+
+-- The new columns are on existing rows and empty.
+SELECT COUNT(*) FROM FinancialSwitches WHERE Phase IS NOT NULL OR BranchScope IS NOT NULL OR FacilityScope IS NOT NULL
+  OR MaxAmountPerPosting IS NOT NULL OR MaxPostingsPerDay IS NOT NULL OR PendingPhase IS NOT NULL;         -- 0 at first
+SELECT COUNT(*) FROM FinancialSwitchChanges WHERE Phase IS NOT NULL OR BranchScope IS NOT NULL OR FacilityScope IS NOT NULL
+  OR MaxAmountPerPosting IS NOT NULL OR MaxPostingsPerDay IS NOT NULL;                                      -- 0 at first
+
+-- The Wave E switches are registered and off.
+SELECT Name, IsOn, ProgrammeScope, Phase, PendingIsOn FROM FinancialSwitches
+WHERE Name IN ('CanonicalBorrowerLinks','CpfRepaymentAdapterEnabled','NapeifpRepaymentAdapterEnabled') ORDER BY Name;   -- IsOn 0
+
+-- Nothing was written by the deploy into the new tables (the gates appear only when someone opens Release gates).
+SELECT (SELECT COUNT(*) FROM BorrowerPartyLinks) AS links, (SELECT COUNT(*) FROM ProgrammeParticipants) AS participants,
+       (SELECT COUNT(*) FROM ProgrammeFacilityMappings) AS mappings, (SELECT COUNT(*) FROM ShadowPostingRecords) AS shadow; -- 0, 0, 0, 0
+
+-- No facility on the new tracks, and the counts noted before are unchanged.
+SELECT Track, COUNT(*) FROM CreditFacilities GROUP BY Track;                                 -- no 'Cpf' or 'Napeifp' row
+SELECT COUNT(*) FROM FinancialSwitches WHERE IsOn = 1;                                       -- as noted
+
+-- The Wave E settings, latest version of each.
+SELECT p.`Key`, p.Version, p.Status, p.ValueJson FROM ServicingPolicyVersions p
+WHERE p.`Key` IN ('CpfBorrower','NapeifpBorrower','NapeifpInstallationEvidenceDays') ORDER BY p.`Key`, p.Version;
+
+-- The new unique indexes are in place (spot check).
+SHOW INDEX FROM BorrowerPartyLinks;           -- unique (SourceSystem, ExternalPartyId), unique (SourceSystem, CbsClientId)
+SHOW INDEX FROM ProgrammeFacilityMappings;    -- unique (ApplicationId, ParticipantId, IsUmbrella), FacilityReference, FacilityId
+SHOW INDEX FROM ProgrammeAssets;              -- unique (ProgrammeCode, AssetType, SerialNumber), VirtualAccountNumber
+```
+
+Expected: one migration row; 19 tables; the new columns empty on every old row; the three switches off; one version per
+setting; nothing in the new tables. If a column name differs, read it with `SHOW COLUMNS`. Two to three minutes after
+start-up the API log has no "Shadow comparison pass failed" line (the new background service logs only when it does
+something or fails).
+
+## AK. CRMSQA #1 to #4 after the Wave E deploy, with the repayment contract off and then on (LR-018 INT-001 to INT-004, INT-025, DOD-05, DOD-13, L18-RISK4, L18-UAT; LR-019 ADP-026, ADP-027, DOD-12; LR-020 DOD-02, UAT-025)
+
+The automated regression (`Lr018ContractRegressionTests`, contract off and on) passes on the branch. This repeats it on TEST
+with the real portal, because the portal's half (its staging inbound log and its `CrmsUseCreditStatusContract` setting)
+can only be seen there. Check INT18 steps 2 and 3 hold the details of the event comparison; this check adds #1, #3 and #4
+and runs the whole set once per contract state.
+
+**Contract off (as production runs).** Every financial switch off on TEST (AJ step 1 shows it), and the portal's
+`CrmsUseCreditStatusContract` off on staging.
+1. **#1 status sync.** Take a fresh RH-SHF test case from submission to a credit decision. Workflow > Portal updates (or
+   the SQL below) shows one update per status change, in order, each with the same event id on any retry. The FAC gets the
+   decision email from the portal, not from the CRMS.
+2. **#2 offer.** Issue the offer for that case, have the FAC accept it on the portal, and book it (Disbursement Officer asks,
+   GM Finance approves). The offer's itemised EOP lines and the supplier fulfilment authorisation are what the portal shows;
+   DECIDED carries no `loanNumber`; no `FACILITY_BOOKED` is sent.
+3. **#3 portal changes.** On the portal, the case's status page shows each step from 1 and 2 and the stored offer terms.
+   The portal team confirms each event id in their staging inbound log as `verified`.
+4. **#4 Farmer 360.** As a partner key, `POST /api/v1/party-exposure/lookup` for the FAC's BVN and for its NUBAN. Note the
+   answer (exposure, loans, status) for the same identifiers used before the deploy, if a note exists.
+
+**Contract on.** Two people turn on the repayment contract switches for RHSHF only (ServicingPortalEventsEnabled and the
+others `ContractSwitchRegister` lists as additive), and the portal team turns `CrmsUseCreditStatusContract` on on staging.
+
+5. Repeat steps 1 to 4 with a second fresh case. Expected: the same updates with the same fields as before, plus
+   `FACILITY_BOOKED` (schema version 1) after booking and `decision.loanNumber` and `decision.disbursementDate` on DECIDED.
+   Every update carries `programme` RHSHF and `participantType` FAC. #4 answers for the first case exactly as in step 4;
+   for the second case it adds the booked loan once.
+6. Turn everything back off (two people each), and the portal its setting. Send one more status change on the first case:
+   it goes out in the contract-off shape again.
+
+```sql
+-- Updates per case, in order (pick the two test cases' credit profile ids).
+SELECT e.RhshfCreditProfileId, e.EventType, e.Family, e.FamilyVersion, e.EventId, e.OccurredAt,
+       a.AttemptNumber, a.ResponseStatusCode, a.Succeeded
+FROM ServicingPortalEvents e
+LEFT JOIN RhshfCallbackAttempts a ON a.ServicingPortalEventId = e.Id
+WHERE e.RhshfCreditProfileId IN ('<case 1 id>','<case 2 id>') ORDER BY e.RhshfCreditProfileId, e.OccurredAt, a.AttemptNumber;
+
+-- No update was written twice for one change.
+SELECT DedupKey, COUNT(*) FROM ServicingPortalEvents GROUP BY DedupKey HAVING COUNT(*) > 1;           -- none
+
+-- Booked once, on the RH-SHF track.
+SELECT FacilityReference, Track, Status, CbsLoanId, BorrowerType FROM CreditFacilities
+WHERE SourceReference IN ('<case 1 reference>','<case 2 reference>');                                 -- one row each, Rhshf
+```
+
+Record in #22: both case references, the event ids per state, the portal's verdicts and the two #4 answers. A difference
+other than the additions listed in step 5 fails this check (INT-025 and DOD-13).
+
+## AL. A CPF cooperative and a member booked, each by two people (LR-019 CPF-001, CPF-003, CPF-005, CPF-008, ADP-001, ADP-003, ADP-022, DOD-03, DOD-10; LR-002 XP-CPF, CP-09; LR-003 FR-009, BK-17, AC-12; LR-018 INT-010; LR-020 UAT-023, E2E-F)
+
+Check CPF covers the onion product, a timeout and the races. This one books both legal-borrower structures, so the
+cooperative's loan and a member's loan are each seen in the sandbox with the right client. TEST only; no real money.
+
+**Before.** On TEST, two people switch on for programme CPF: **CPF repayment adapter**, **Approval engine** and **Facility
+booking maker-checker**. A CRMS loan product of type CPF is linked to a sandbox product (check CPF step 1).
+
+1. **The cooperative (CPF-001, ADP-001).** Through `v1/programmes/cpf` (Scalar, partner key), send a cooperative with
+   registration number, state and LGA, and two members under it. On **Cooperatives and members**, credit officer A records
+   the verification and credit officer B confirms it. Try confirming as A: refused. Send the same cooperative again: the
+   same record, nothing new.
+2. **Cooperative structure (CPF-003, DOD-03).** With **CPF legal borrower** at Cooperative, propose a policy with borrower
+   structure Cooperative (risk manager A), approve it (risk manager B). Send an application for the cooperative. On the
+   application page, raise the credit decision (credit officer); FC maker and FC checker approve (two different people; the
+   raiser can do neither). Raise the booking request (disbursement officer), approve it (GM Finance), **Book**.
+   Expected: one sandbox loan for the cooperative's client, externalId = the facility reference; no loan for either member.
+3. **Member structure (CPF-008, BK-17, CP-09).** Two people change **CPF legal borrower** to Member (Financial Controls >
+   Servicing policy). Propose and approve a second policy with structure Member. Send a second application with a sub-limit
+   for each member. After the credit decision (as step 2), each member has its own booking request. For member 1: the
+   disbursement officer raises it and GM Finance approves it, **Book**. Expected: a sandbox loan for member 1's own client,
+   linked on the application page to the cooperative's line; member 2 is not booked until its own request is approved.
+4. **No one approves their own work (ADP-022, DOD-10).** Try approving a booking request as its maker, and as a system
+   administrator who is not the maker: both refused.
+5. Two people set **CPF legal borrower** back to Cooperative and turn the three switches off.
+
+```sql
+-- Who did what: the maker and the checker differ on every booking and every credit decision.
+SELECT r.FacilityReference, r.Track, r.Status, r.RequestedByUserId, r.CheckerUserId, r.CbsLoanId
+FROM FacilityBookingRequests r WHERE r.Track = 'Cpf' ORDER BY r.RequestedAt;          -- RequestedByUserId <> CheckerUserId
+SELECT a.Reference, a.ActionType, a.RequestedByUserId, d.Stage, d.DeciderUserId, d.Outcome
+FROM ApprovalRequests a JOIN ApprovalDecisions d ON d.ApprovalRequestId = a.Id
+WHERE a.ActionType IN ('ProgrammeCreditApproval','FacilityBooking') AND a.Programme LIKE 'CPF%' ORDER BY a.Reference, d.DecidedAt;
+-- (no DeciderUserId equals the request's RequestedByUserId; the two stages have different deciders)
+
+-- The legal borrower of each mapping, and the facility it booked.
+SELECT m.ApplicationReference, m.LegalBorrowerType, m.IsUmbrella, p.Name, p.ParticipantType, m.FacilityReference, m.Status,
+       f.CbsClientId, f.CbsLoanId
+FROM ProgrammeFacilityMappings m JOIN ProgrammeParticipants p ON p.Id = m.ParticipantId
+LEFT JOIN CreditFacilities f ON f.Id = m.FacilityId WHERE m.ProgrammeCode LIKE 'CPF%' ORDER BY m.ApplicationReference;
+-- step 2: one row, Cooperative; step 3: one row per member (Member) linked to the line, member 1 Booked, member 2 not
+
+-- Verification by two people.
+SELECT Name, ParticipantType, VerificationStatus, VerificationRecordedByUserId, VerifiedByUserId FROM ProgrammeParticipants
+WHERE ProgrammeCode LIKE 'CPF%';                                                       -- the two user ids differ
+
+-- One facility per mapping, never a loan for a member without its own approved mapping.
+SELECT f.FacilityReference, f.BorrowerType, f.BorrowerPartyName FROM CreditFacilities f WHERE f.Track = 'Cpf';
+```
+
+Record in #23: both sandbox loan ids and their client ids. **C19-1 is still BOA's decision**; this check proves both
+structures work, not which one BOA uses.
+
+## AM. A NAPEIFP ESP facility with its asset references, and the REA subsidy kept apart from the loan (LR-019 NAP-001 to NAP-004, NAP-008, NAP-009, NAP-SUBSIDY, ADP-008 to ADP-012, DOD-03, DOD-07; LR-002 XP-NAP, CP-10, AC-04, AC-13; LR-003 BK-18; LR-018 INT-011; LR-020 UAT-024, E2E-G)
+
+Check NAP covers the ESP product, a timeout, the subsidy treatment and the races. This one proves on TEST that the ESP is the
+only borrower, that every asset is its own record, and that no subsidy step moves the loan's balance. TEST only.
+
+**Before.** Two people switch on for programme NAPEIFP: **NAPEIFP repayment adapter**, **Approval engine**, **Facility booking
+maker-checker**. A policy with structure Esp, subsidy cap 60 and the rule "Hold apart from the loan" is approved by two people.
+
+1. **ESP and farmers (NAP-001, NAP-002, ADP-008, ADP-009).** On **ESPs and farmers**, record an ESP with accreditation number
+   and BOA account; credit officer A records the verification, credit officer B confirms. Record two farmers under it. Try to
+   verify a farmer: refused (a farmer is never a borrower). Record a second ESP with the same accreditation number: refused.
+2. **Assets (NAP-004, ADP-010, ADP-011).** On the ESP's application, record a solar irrigation kit (serial, deployment state,
+   LGA, GPS, gross cost) and an electric cargo tricycle, each leased to a farmer (term, instalment). Record the same kit
+   serial again: refused. Book the ESP's facility as in check NAP step 1. Expected: one sandbox loan for the ESP's client.
+3. **Lease-to-own (NAP-003, DOD-07).** **Lease-to-own report** lists both assets under the ESP, each with its farmer, term and
+   instalment, as programme records owed to the ESP. The **Portfolio** pages show the ESP's facility only; no farmer appears
+   as a BOA borrower.
+4. **Subsidy kept apart (NAP-008, NAP-SUBSIDY, ADP-012).** Note the ESP loan's outstanding principal in the sandbox. For the
+   kit, record the entitlement (within 60% of gross cost), then KPI completion, installation evidence, the claim and a REA
+   receipt, each recorded by one person and confirmed by another. After every step, the sandbox principal is the number
+   noted, and the CRMS's balance view for the facility is the same. **Ask to apply to principal** is refused under "Hold
+   apart from the loan".
+5. **Installation evidence (NAP-009).** Record an asset with no installation and (on TEST only) have two people set
+   `NapeifpInstallationEvidenceDays` to 0; run **Reconcile** on the application. A ProgrammeMissingInstallationEvidence
+   exception is raised on the asset, not the facility, and the facility's postings are not held by it. Set the days back
+   to 90 (two people).
+
+```sql
+-- The ESP is the only legal borrower; farmers are participants with no facility.
+SELECT f.FacilityReference, f.Track, f.BorrowerType, f.BorrowerPartyName, f.CbsClientId FROM CreditFacilities f
+WHERE f.Track = 'Napeifp';                                                                       -- BorrowerType 'Esp' only
+SELECT p.ParticipantType, COUNT(*) FROM ProgrammeParticipants p WHERE p.ProgrammeCode LIKE 'NAPEIFP%' GROUP BY p.ParticipantType;
+SELECT COUNT(*) FROM ProgrammeFacilityMappings m JOIN ProgrammeParticipants p ON p.Id = m.ParticipantId
+WHERE p.ParticipantType = 'Farmer';                                                               -- 0
+
+-- Every asset is its own record, under the ESP, with its farmer.
+SELECT a.AssetType, a.SerialNumber, a.Status, a.LeaseStatus, a.LeaseTermMonths, a.LeaseInstalment, a.GrossCost,
+       a.InstallationReference, a.InstallationRecordedByUserId, a.InstallationVerifiedByUserId, b.Name AS Farmer
+FROM ProgrammeAssets a LEFT JOIN ProgrammeParticipants b ON b.Id = a.BeneficiaryParticipantId
+WHERE a.ProgrammeCode LIKE 'NAPEIFP%';                                       -- the two installation user ids differ
+
+-- The subsidy has its own ledger; nothing was applied to principal under "hold apart".
+SELECT s.AssetReference, s.Status, s.GrossCost, s.EntitlementPercent, s.EntitlementAmount, s.ClaimedAmount, s.ReceivedAmount,
+       s.AppliedToPrincipal, s.TreatmentInstructionId FROM ProgrammeSubsidies s;                -- AppliedToPrincipal 0, no instruction
+SELECT e.Sequence, e.EntryType, e.EntitlementDelta, e.ClaimedDelta, e.ReceivedDelta, e.AppliedDelta, e.Actor, e.OccurredAt
+FROM ProgrammeSubsidyEntries e JOIN ProgrammeSubsidies s ON s.Id = e.SubsidyId ORDER BY s.AssetReference, e.Sequence;
+SELECT COUNT(*) FROM FinancialPostingInstructions WHERE Programme LIKE 'NAPEIFP%' AND TransactionType = 'FinancialAdjustment';   -- 0 (no FT-008 sent)
+
+-- The installation exception sits on the asset, never on the facility.
+SELECT ExceptionType, SubjectKey, FacilityId, Status FROM ServicingReconciliationExceptions
+WHERE ExceptionType IN ('ProgrammeMissingInstallationEvidence','ProgrammeUnverifiedSubsidy');   -- FacilityId empty
+```
+
+(FT-008, core banking's goodwill credit, is stored as `FinancialAdjustment`. Under "hold apart" there is none for NAPEIFP.)
+Record in #23: the sandbox loan id, the asset serials, and the principal before and after step 4.
+
+## AN. Virtual-account collections attributed to the ESP facility, its asset and its farmer (LR-019 NAP-010, ADP-014, A19-CHAN; LR-010 CS-XPROG; LR-013 PROG-POST; LR-017 PORT-019)
+
+TEST only, after check AM (an ESP facility booked, a kit leased to a farmer). Uses the shared collection-account route
+(check CASH), so CashRepaymentPostingEnabled and the posting switches must be on for NAPEIFP for the posting step.
+
+1. **The virtual account.** Cash > Collection accounts: Finance user A proposes a virtual account under the TEST collection
+   account, programme NAPEIFP, naming the ESP's facility; Finance user B approves it. On the NAPEIFP application page, link
+   it to the kit. Try linking the same virtual account number to the tricycle: refused.
+2. **A statement line paid into it.** Cash > Statements: import a statement with one credit whose virtual account number is
+   the new one, and one credit to an RH-SHF facility's account. The NAPEIFP line matches the ESP's facility by virtual
+   account (match method shown); the RH-SHF line matches its own loan, never the ESP's.
+3. **Posting.** Approve the match through the matrix (two people), post: one repayment on the ESP's sandbox loan, read back
+   Confirmed. A grain allocation for the ESP facility is refused ("grain is not a channel of this programme").
+4. **Attribution.** On the application page, **Attribute virtual-account collections**: the receipt is attributed once to the
+   kit and its farmer. Press it again: nothing new. The attribution moves no money (the sandbox shows only the one repayment).
+5. **Another programme's account never pays.** Import a line paid into the NAPEIFP virtual account but carrying a CPF
+   facility's reference in the narration: it still matches only the ESP facility, or goes to suspense; it never pays CPF.
+
+```sql
+-- The virtual account and its facility.
+SELECT AccountNumber, Kind, Programme, FacilityReference, Status, RequestedByUserId, DecidedByUserId FROM CashCollectionAccounts
+WHERE Programme LIKE 'NAPEIFP%';                                                       -- the two user ids differ
+SELECT SerialNumber, VirtualAccountNumber FROM ProgrammeAssets WHERE VirtualAccountNumber IS NOT NULL;
+
+-- The statement lines and what they matched.
+SELECT LineReference, VirtualAccountNumber, Amount, FacilityReference, MatchMethod, Status, PostingInstructionId
+FROM CashStatementLines WHERE VirtualAccountNumber IS NOT NULL ORDER BY ReceivedAt DESC LIMIT 10;
+
+-- One posting, one attribution per receipt.
+SELECT Reference, TransactionType, Programme, FacilityReference, Amount, Status, ExternalTransactionReference
+FROM FinancialPostingInstructions WHERE Programme LIKE 'NAPEIFP%' ORDER BY CreatedAt DESC LIMIT 5;
+SELECT FacilityReference, SourceKind, SourceKey, Amount, Method, AssetReference, MemberSourceId, AttributedBy
+FROM ProgrammeRepaymentAttributions WHERE Method = 'VirtualAccount';
+SELECT SourceKind, SourceKey, COUNT(*) FROM ProgrammeRepaymentAttributions GROUP BY SourceKind, SourceKey HAVING COUNT(*) > 1;  -- none
+```
+
+## AO. Release gates G1 to G8 signed by two people, and the G8 guard refusing a production switch (LR-020 GATE-G1 to GATE-G8, DOD-16, DOD-18, SW-AUDIT; LR-018 DOD-15; LR-019 DOD-15 and the "production activation separately authorised" rows of every issue)
+
+Check AI tries one gate. This one takes one programme (RHSHF) through all eight on TEST, as a rehearsal, and then proves on
+a production-configured host that the guard holds. **Gates signed on TEST say nothing about production**; production's
+gates are signed in production by BOA's people.
+
+**Before.** Gate sign-offs go through the approval engine, so two people turn **Approval engine** on for RHSHF on TEST
+(the gates cannot be put forward while it is off: "the approval engine is off" is the expected answer if it is).
+
+1. **G1 to G7.** Certification > Release gates, programme RHSHF. For each gate: mark each criterion Met with an evidence
+   reference (an evidence-register line, a check letter from this file, or a document), put it forward as user A (a role
+   that may record gates, as in check AI), and have two other people approve it in Approvals (the IC checker and the FC
+   checker). "Record the sign-off": Signed. Expected refusals on the way: a criterion without evidence; A deciding their
+   own gate; a system administrator deciding any gate; one person deciding both stages.
+2. **G8.** Put G8 forward while one of G1 to G7 is unsigned: refused, "G8 comes last: ... must be signed for RHSHF in ...
+   first." Record the six BOA stakeholders (Technical Lead, Credit Risk, Internal Control, Financial Control, Programme
+   Owner, Release Authority), each with a name, reference and date; with one missing, G8 cannot be signed. Once all are in, it needs all four stages (IC maker, IC checker, FC maker, FC checker), four
+   different people, none of them the person who put it forward.
+3. **A change after signing.** Change one criterion's evidence on G3: the gate goes back to Open and G8's sign-off can no
+   longer be recorded on the old fingerprint.
+4. **The guard (DOD-16), on a production-configured host.** On a developer machine pointed at a copy of the TEST database,
+   set `Servicing:ReleaseControls:Production=true` (environment variable `Servicing__ReleaseControls__Production=true`) and
+   start the intranet. Admin > Financial Controls says this is a production host.
+   - For a programme with no signed G8 (for example CPF): ask to turn **Cash repayment posting** on in phase 2 Pilot for
+     CPF. Refused: "Production activation is not signed for CPF: gate G8 must be signed in ... before this switch can be
+     turned on beyond shadow (Certification > Release gates)."
+   - The same request in phase 1 Shadow: allowed (two people).
+   - **CPF repayment adapter** for `CPF-ONION-2027`: refused the same way; it is looked up under CPF's gate.
+   - A switch with no programme (all programmes): refused until G8 is signed for every programme in the environment.
+   - Turning any switch off: never refused.
+   - For RHSHF, whose G8 was signed in step 2 in this copy: phase 2 is allowed; asking for phase 4 straight from phase 2 is
+     refused (one phase at a time).
+   Stop the developer instance and drop its database copy afterwards.
+
+```sql
+SELECT Code, Programme, Environment, Status, SubmittedByUserId, ApprovalReference, SignedAt, SignedBy, SignedFingerprint
+FROM ReleaseGates WHERE Programme = 'RHSHF' ORDER BY Code;                         -- G1 to G8 Signed after step 2
+SELECT g.Code, c.`Key`, c.Status, c.EvidenceReferences, c.AssessedByName FROM ReleaseGateCriteria c
+JOIN ReleaseGates g ON g.Id = c.ReleaseGateId WHERE g.Programme = 'RHSHF' AND c.Status <> 'Met';      -- none once signed
+SELECT Role, SignatoryName, Reference, SignedOn, RecordedByName FROM ReleaseGateSignatories s
+JOIN ReleaseGates g ON g.Id = s.ReleaseGateId WHERE g.Code = 'G8' AND g.Programme = 'RHSHF';        -- six roles
+-- Every decision on a gate sign-off by someone other than the person who put it forward, and no one twice.
+SELECT a.Reference, a.ActionType, a.RequestedByUserId, d.Stage, d.DeciderUserId, d.RoleUsed FROM ApprovalRequests a
+JOIN ApprovalDecisions d ON d.ApprovalRequestId = a.Id
+WHERE a.ActionType IN ('ReleaseGateSignOff','ProductionActivationSignOff') ORDER BY a.Reference, d.DecidedAt;
+SELECT a.Reference, d.DeciderUserId, COUNT(*) FROM ApprovalRequests a JOIN ApprovalDecisions d ON d.ApprovalRequestId = a.Id
+WHERE a.ActionType IN ('ReleaseGateSignOff','ProductionActivationSignOff') GROUP BY a.Reference, d.DeciderUserId HAVING COUNT(*) > 1; -- none
+-- On the developer copy (step 4): no switch went beyond shadow for a programme without a signed G8.
+SELECT SwitchName, Action, ProgrammeScope, Phase, IsOnAfter, ActorName, OccurredAt FROM FinancialSwitchChanges
+ORDER BY OccurredAt DESC LIMIT 20;
+```
+
+Record in #24 the gate references and the refusal texts seen in step 4. The sign-off of G8 for production is BOA's
+(GATE-G8, DOD-17, DOD-18) and is not part of this check.
+
+## AP. Shadow mode posts nothing, then compares with core banking (LR-020 PHASES, UAT-033, UAT-034; LR-013 L13-UAT; LR-018 L18-SWITCH)
+
+Check AH step 2 tries shadow once for cash. This one runs every posting type the orchestrator sends in shadow for a day on
+TEST, and proves that nothing reaches core banking and that the comparison finds what was posted by other means.
+
+1. **Before.** Note the core banking sandbox transaction count for two TEST loans (one RH-SHF, one CPF if check AL booked one),
+   and run the first SQL block below.
+2. **Shadow on.** Two people turn on, in phase 1 Shadow for RHSHF: Cash repayment posting, Grain repayment posting, Mixed
+   repayment and Financial reversals, with the engine and orchestrator switches they need. The switches page shows each as
+   Shadow, and the history row names the phase.
+3. **Try to post.** Approve one collection-account receipt, one grain offset from the portal (check U), one refund and one
+   reversal request through the matrix (two to four people as each needs). Each is refused at posting with "Shadow mode";
+   the posting queue is empty; one row per attempt in **Shadow comparison**, Pending. Approve the same receipt again: still
+   one shadow row.
+4. **Nothing reached core banking.** The sandbox shows the same transaction counts as in step 1. The RH-SHF portal received
+   no REPAYMENT_* or BALANCE_* update for these attempts.
+5. **Compare.** Post the cash receipt's amount in the sandbox by teller on the same loan. Certification > Shadow comparison >
+   **Compare now** (or wait for the hourly run): the cash row reads Matched; the others read NotInCoreBanking. Post a
+   different amount for the grain one by teller: Differs, with the difference shown.
+6. **Switch off.** Two people turn the four switches off. Nothing queued is sent afterwards (UAT-033); the shadow rows stay
+   as the record.
+
+```sql
+-- Step 1 and step 4: the same numbers.
+SELECT COUNT(*) FROM FinancialPostingInstructions WHERE Status NOT IN ('Rejected','Cancelled');
+SELECT COUNT(*) FROM FinancialPostingInstructions WHERE CreatedAt > NOW() - INTERVAL 1 DAY;   -- 0 during the shadow day
+SELECT COUNT(*) FROM ServicingPortalEvents WHERE Family IN ('Repayment','Balance') AND OccurredAt > NOW() - INTERVAL 1 DAY;  -- 0
+
+-- What shadow recorded: one row per source transaction and type, with what it would have posted.
+SELECT SourceSystem, SourceTransactionId, TransactionType, FacilityReference, Programme, Amount, ValueDate, ShadowSwitches,
+       Status, CbsTransactionId, CbsAmount, Difference, ComparedAt FROM ShadowPostingRecords ORDER BY RecordedAt DESC;
+SELECT SourceSystem, SourceTransactionId, TransactionType, COUNT(*) FROM ShadowPostingRecords
+GROUP BY SourceSystem, SourceTransactionId, TransactionType HAVING COUNT(*) > 1;                     -- none
+
+-- The switches' history names the phase.
+SELECT SwitchName, Action, Phase, ProgrammeScope, IsOnBefore, IsOnAfter, ActorName, RequestedByUserId, ActorUserId, OccurredAt
+FROM FinancialSwitchChanges WHERE Phase = 'Shadow' ORDER BY OccurredAt;              -- RequestedByUserId <> ActorUserId on approvals
+```
+
+Known limit (recorded on LR-020 PHASES): shadow records only postings that reach the posting orchestrator. A channel that
+checks its own switch earlier (grain intake checks GrainRepaymentPostingEnabled at intake) shows up in shadow only through the
+nightly reconciliation; if the grain offset in step 3 is refused at intake rather than recorded, note it and move on.
