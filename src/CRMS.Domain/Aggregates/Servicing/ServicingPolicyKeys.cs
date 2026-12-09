@@ -24,6 +24,9 @@ public static class ServicingPolicyKeys
     public const string PaymentNotices = nameof(PaymentNotices);
     public const string CpfBorrower = nameof(CpfBorrower);
     public const string NapeifpBorrower = nameof(NapeifpBorrower);
+    /// <summary>CRMS-LR-019 NAP-009: days after an ESP facility is disbursed by which each financed asset needs verified installation
+    /// evidence, before the programme reconciliation raises it in the register.</summary>
+    public const string NapeifpInstallationEvidenceDays = nameof(NapeifpInstallationEvidenceDays);
     public const string HistoricalCutoverDate = nameof(HistoricalCutoverDate);
     public const string ReservationStaleHours = nameof(ReservationStaleHours);
     /// <summary>CRMS-LR-014: how long an exception of each severity may stay open before it is past its SLA.</summary>
@@ -117,6 +120,10 @@ public static class ServicingPolicyKeys
         new(NapeifpBorrower, "NAPEIFP legal borrower",
             "Who the legal borrower is on a NAPEIFP facility.",
             typeof(string), "\"Esp\"", ["Esp"]),
+        new(NapeifpInstallationEvidenceDays, "NAPEIFP installation evidence (days)",
+            "How many days after an ESP facility is disbursed each financed energy asset may go without verified installation evidence before " +
+            "the programme reconciliation raises it in the exception register (CRMS-LR-019 NAP-009).",
+            typeof(int), "90"),
         new(HistoricalCutoverDate, "Historical cut-over date",
             "Loans booked before this date are onboarded as historical facilities. Not set until the bank decides it.",
             typeof(DateOnly?), "null"),

@@ -72,6 +72,8 @@ public static class CrmsOpenApi
                 "For the Farmers Portal: which CRMS approval stages (IC maker, IC checker, FC maker, FC checker) a money action needs, for a programme and an amount, from the one approval matrix the CRMS holds. Read only. Same `X-Api-Key` as the credit-profile endpoints."),
             ["RhshfPortfolioFeed"] = ("RH-SHF portfolio attributes", Groups.Partners,
                 "For the Farmers Portal: send each booked RH-SHF facility's programme attributes (FAC, season, state, LGA, crops, EOPs and the EOP value approved and assigned), keyed by the CRMS facility id, so the bank's portfolio dashboards can filter by them. Applied once per message id and never older over newer. Nothing sent here is exposure. Same `X-Api-Key` as the credit-profile endpoints."),
+            ["CpfProgramme"] = ("CPF cooperatives", Groups.Partners,
+                "For the Farmers Portal as Cooperative Production Financing's programme source: send a cooperative and its members (participant type COOPERATIVE or COOPERATIVE_MEMBER) and the cooperative's credit application, check whether a participant may apply, and read an application's credit decision, facilities, balances, schedule preview, exceptions and audit. The CRMS resolves the legal borrower and books through its shared, two-person booking; core banking stays the ledger. Reads are scoped to the cooperative that applied. Same `X-Api-Key` as the credit-profile endpoints."),
             ["NampWebhook"] = ("NAMP webhook", Groups.Partners,
                 "For the NAMP portal: hand an equipment-loan application to the CRMS and read its status."),
 

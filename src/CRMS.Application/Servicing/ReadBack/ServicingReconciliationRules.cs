@@ -68,9 +68,15 @@ public static class ServicingReconciliationRules
         // The historical onboarding checks (CRMS-LR-015) are the reconstruction's: the nightly read never looks for them.
         && !IsHistoricalCheck(type)
         // The canonical identity check (CRMS-LR-018) is the borrower linker's: the nightly read never looks at borrower links.
-        && !IsIdentityCheck(type);
+        && !IsIdentityCheck(type)
+        // The programme adapters' checks (CRMS-LR-019 A19-EXC) are the adapters' intake, mapping and reconciliation: never re-detected
+        // by the nightly read, so a read not finding one proves nothing.
+        && !IsProgrammeCheck(type);
 
     public static bool IsIdentityCheck(ServicingExceptionType type) => type == ServicingExceptionType.BorrowerIdentityConflict;
+
+    public static bool IsProgrammeCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Programme", StringComparison.Ordinal);
 
     public static bool IsCorrectionCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Correction", StringComparison.Ordinal);

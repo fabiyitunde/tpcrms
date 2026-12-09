@@ -41,6 +41,7 @@ public class RhshfCallbackDispatcher
     private readonly ILogger<RhshfCallbackDispatcher> _logger;
     private readonly ICreditFacilityRepository? _facilities;
     private readonly IFinancialSwitches? _switches;
+    private readonly Application.Programmes.IProgrammeAdapterRegistry? _programmes;
 
     public RhshfCallbackDispatcher(
         CRMSDbContext db,
@@ -52,8 +53,10 @@ public class RhshfCallbackDispatcher
         IRhshfPublicUrlProvider urls,
         ILogger<RhshfCallbackDispatcher> logger,
         ICreditFacilityRepository? facilities = null,
-        IFinancialSwitches? switches = null)
+        IFinancialSwitches? switches = null,
+        Application.Programmes.IProgrammeAdapterRegistry? programmes = null)
     {
+        _programmes = programmes;
         _facilities = facilities;
         _switches = switches;
         _db = db;
@@ -118,7 +121,12 @@ public class RhshfCallbackDispatcher
         }
 
         var profile = await _profileRepo.GetByIdAsync(attempt.RhshfCreditProfileId, ct);
-        if (profile is null)
+        // A programme's update (CRMS-LR-019: a CPF application or facility) has no RH-SHF case: it goes to the callback its programme
+        // source registered for the participant. An RH-SHF case is found first, so nothing about RH-SHF sends changes.
+        var target = profile is null && attempt.ServicingPortalEventId is not null && _programmes is not null
+            ? await _programmes.PortalTargetAsync(attempt.RhshfCreditProfileId, ct)
+            : null;
+        if (profile is null && target?.CallbackUrl is null)
         {
             _logger.LogWarning(
                 "RH-SHF callback attempt {AttemptId}: profile {ProfileId} not found — cannot build payload",
@@ -127,10 +135,12 @@ public class RhshfCallbackDispatcher
             await _uow.SaveChangesAsync(ct);
             return true;
         }
+        var callbackUrl = profile?.CallbackUrl ?? target!.CallbackUrl!;
+        var label = profile?.Reference ?? $"{target!.Programme} {attempt.RhshfCreditProfileId:N}";
 
         var payload = attempt.ServicingPortalEventId is { } servicingEventId
             ? await ServicingPayloadAsync(servicingEventId, ct)
-            : await CaseStatusPayloadAsync(attempt, profile, ct);
+            : await CaseStatusPayloadAsync(attempt, profile!, ct);
         if (payload is null)
         {
             _logger.LogError("RH-SHF callback attempt {AttemptId}: servicing event {ServicingEventId} not found — nothing to send",
@@ -139,7 +149,7 @@ public class RhshfCallbackDispatcher
             await _uow.SaveChangesAsync(ct);
             return true;
         }
-        var result = await _callbackService.SendAsync(profile.CallbackUrl, payload, ct);
+        var result = await _callbackService.SendAsync(callbackUrl, payload, ct);
 
         attempt.RecordResult(result.Succeeded, result.StatusCode);
 
@@ -153,13 +163,13 @@ public class RhshfCallbackDispatcher
 
                 _logger.LogWarning(
                     "RH-SHF callback {EventId} attempt {AttemptNumber} failed for {Reference} — retrying in {Delay}",
-                    attempt.EventId, attempt.AttemptNumber, profile.Reference, delay);
+                    attempt.EventId, attempt.AttemptNumber, label, delay);
             }
             else
             {
                 _logger.LogError(
                     "RH-SHF callback {EventId} for {Reference} exhausted all {MaxAttempts} attempts — manual reconciliation required. Last error: {Error}",
-                    attempt.EventId, profile.Reference, MaxAttempts, result.ErrorMessage ?? $"HTTP {result.StatusCode}");
+                    attempt.EventId, label, MaxAttempts, result.ErrorMessage ?? $"HTTP {result.StatusCode}");
             }
         }
 
@@ -223,7 +233,12 @@ public class RhshfCallbackDispatcher
         // A FACILITY_BOOKED from before its id named the facility finds the facility through the case's
         // cycle, so a switch turned on for that programme or product reaches it and it is not held for ever.
         var facility = await FacilityOfAsync(attempt, null, ct);
-        return await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility?.ProductCode, ct);
+        // A programme update about an application has no facility yet: the programme it is for scopes the switch (CRMS-LR-019).
+        var programme = SwitchProgrammes.Of(facility);
+        if (programme is null && attempt.ServicingPortalEventId is not null && _programmes is not null
+            && await _profileRepo.GetByIdAsync(attempt.RhshfCreditProfileId, ct) is null)
+            programme = (await _programmes.PortalTargetAsync(attempt.RhshfCreditProfileId, ct))?.Programme;
+        return await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, programme, facility?.ProductCode, ct);
     }
 
     /// <summary>A servicing update (repayment, balance, settlement) sends exactly what was raised: it

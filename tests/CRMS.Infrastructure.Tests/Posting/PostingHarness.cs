@@ -43,8 +43,10 @@ internal sealed class PostingHarness
     public SimSavingsAccount Savings { get; private set; } = null!;
     public long ClientId { get; private set; }
     public Guid FacilityId { get; private set; }
-    public string FacilityReference { get; } = $"RHS-{Guid.NewGuid().ToString("N")[..8]}-C1";
+    public string FacilityReference { get; private set; } = $"RHS-{Guid.NewGuid().ToString("N")[..8]}-C1";
     public Guid OtherFacilityId { get; private set; }
+    /// <summary>The loan's own programme: RH-SHF's unless the harness was started on another track (CRMS-LR-019 runs it on CPF).</summary>
+    public string FacilityProgramme { get; private set; } = Programme;
     public string OtherFacilityReference { get; } = $"NAMP-{Guid.NewGuid().ToString("N")[..8]}";
 
     public PostingHarness(Func<CRMSDbContext>? make = null)
@@ -69,9 +71,10 @@ internal sealed class PostingHarness
     }
 
     public static async Task<PostingHarness> StartAsync(bool switchesOn = true, decimal principal = Principal, bool mappings = true,
-        Func<CRMSDbContext>? make = null)
+        Func<CRMSDbContext>? make = null, FacilityTrack track = FacilityTrack.Rhshf, Guid? sourceId = null, string? facilityReference = null)
     {
         var h = new PostingHarness(make);
+        if (facilityReference is not null) h.FacilityReference = facilityReference;
         await h.Approvals.SeedAsync();
         h.Sim.AddLoanProduct(77, "RH-SHF Inputs", 12m, defaultNumberOfRepayments: 3);
         var client = h.Sim.AddClient("Alliedsoft Limited");
@@ -83,8 +86,15 @@ internal sealed class PostingHarness
 
         await using (var db = h.Ctx())
         {
-            var f = CreditFacility.Create(new CreditFacilityOrigin(FacilityTrack.Rhshf, Guid.NewGuid(), 1, h.FacilityReference, h.FacilityReference,
-                "Alliedsoft Limited", "FAC-1", FacilityBorrowerType.Fac, Programme, "2026-DRY", null, null, null, 77, "RHSHF-IN", "NGN",
+            var cpf = track == FacilityTrack.Cpf;
+            var nap = track == FacilityTrack.Napeifp;
+            if (cpf) h.FacilityProgramme = "CPF-ONION-2027";
+            if (nap) h.FacilityProgramme = "NAPEIFP-SOLAR-2027";
+            var f = CreditFacility.Create(new CreditFacilityOrigin(track, sourceId ?? Guid.NewGuid(), 1, h.FacilityReference, h.FacilityReference,
+                cpf ? "Kano Onion Growers Cooperative" : nap ? "SunAgro Energy Services Ltd" : "Alliedsoft Limited",
+                cpf ? "COOP-7001" : nap ? "ESP-0001" : "FAC-1",
+                cpf ? FacilityBorrowerType.Cooperative : nap ? FacilityBorrowerType.Esp : FacilityBorrowerType.Fac,
+                h.FacilityProgramme, "2026-DRY", null, null, null, 77, "RHSHF-IN", "NGN",
                 principal, principal, "0123456789")).Value;
             f.RecordAttempt(new FacilityBookingAttemptDetails(FacilityBookingOutcome.Disbursed, Guid.NewGuid(), null, CbsLoanId: h.Loan.Id,
                 CbsLoanAccountNumber: h.Loan.AccountNo, CbsClientId: client.Id, Principal: principal, DisbursedOn: Disbursed));
@@ -177,7 +187,7 @@ internal sealed class PostingHarness
         Guid? facilityId = null, string? facilityReference = null, string? programme = null, string? borrower = null, string currency = "NGN",
         PostingComponent? component = null, string? group = null, long? reverses = null, Guid? reversesInstruction = null,
         PostingSourceSystem system = PostingSourceSystem.Crms, DateOnly? valueDate = null) =>
-        new(type, system, source, facilityId ?? FacilityId, facilityReference ?? FacilityReference, programme ?? Programme.ToUpperInvariant(),
+        new(type, system, source, facilityId ?? FacilityId, facilityReference ?? FacilityReference, programme ?? FacilityProgramme.ToUpperInvariant(),
             borrower, amount, currency, valueDate ?? Sim.Today, approval.Id, approval.Version, component, group, reversesInstruction, reverses);
 
     public async Task<Domain.Common.Result<FinancialPostingInstruction>> SubmitAsync(PostingInstructionDraft draft, IFineractDirectService? cbs = null)

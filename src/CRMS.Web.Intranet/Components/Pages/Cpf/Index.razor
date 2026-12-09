@@ -1,0 +1,85 @@
+@page "/cpf"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CpfPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>CPF applications - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">CPF applications</h1>
+        <p class="page-subtitle">
+            Cooperative Production Financing credit applications from the Farmers Portal. A cooperative applies; the bank's approved borrower
+            structure decides who borrows (the cooperative, or each member on their own loan linked to the cooperative's line). Membership
+            never makes a loan. Each decision is approved by two people, and each loan is booked once through the shared booking.
+        </p>
+    </div>
+    <div style="display: flex; gap: 6px;">
+        <a class="btn btn-secondary btn-sm" href="/cpf/participants">Cooperatives and members</a>
+        <a class="btn btn-secondary btn-sm" href="/cpf/policies">Product policies</a>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (items is null)
+{
+    <div class="alert alert-danger">@(error ?? "The applications could not be loaded.")</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            @if (items.Count == 0)
+            {
+                <div class="cpf-muted">No CPF application has been received. CPF is off until two people switch it on in Admin &gt; Financial Controls.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Reference</th><th>Portal id</th><th>Cooperative</th><th>Policy</th><th>Season</th><th class="text-right">Requested</th><th class="text-right">Approved</th><th>Structure</th><th>Status</th><th>Received</th></tr></thead>
+                        <tbody>
+                            @foreach (var a in items)
+                            {
+                                <tr>
+                                    <td class="cpf-mono"><a href="@($"/cpf/applications/{a.Id}")">@a.Reference</a></td>
+                                    <td class="cpf-mono">@a.SourceApplicationId v@(a.SourceVersion)</td>
+                                    <td>@a.ApplicantName</td>
+                                    <td>@a.PolicyCode v@(a.PolicyVersion)</td>
+                                    <td>@a.Season</td>
+                                    <td class="text-right">@a.Currency @CpfPages.Money(a.RequestedAmount)</td>
+                                    <td class="text-right">@(a.ApprovedAmount is null ? "" : $"{a.Currency} {CpfPages.Money(a.ApprovedAmount)}")</td>
+                                    <td>@a.BorrowerModel</td>
+                                    <td>@a.Status</td>
+                                    <td>@a.ReceivedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .cpf-muted { color: var(--gray-500); font-size: 13px; }
+    .cpf-mono { font-family: monospace; font-size: 12px; }
+</style>
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private IReadOnlyList<ProgrammeApplicationDto>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var r = await AppService.GetProgrammeApplicationsAsync(CpfPages.Programme);
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+        loading = false;
+    }
+}

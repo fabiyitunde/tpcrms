@@ -1339,6 +1339,21 @@ public static class DependencyInjection
         services.AddScoped<Application.Portfolio.PortfolioFeedService>();
         services.AddHostedService<BackgroundServices.PortfolioReportingBackgroundService>();
 
+        // Programme financing adapters (CRMS-LR-019): the adapter family and its registry, CPF (slice A) and RH-SHF described through
+        // the contract (never routed through it). NAPEIFP (slice B) registers its adapter here beside CPF's. Everything is behind the
+        // programme's own adapter switch (CpfRepaymentAdapterEnabled, off), and books only through the shared LR-003 booking.
+        services.AddScoped<IProgrammeRepository, Persistence.Repositories.Programmes.ProgrammeRepository>();
+        services.AddScoped<Application.Programmes.IProgrammeFinancingAdapter, Application.Programmes.CpfFinancingAdapter>();
+        // NAPEIFP (CRMS-LR-019 slice B): a new track (NAMP is not reused), behind NapeifpRepaymentAdapterEnabled (off).
+        services.AddScoped<Application.Programmes.IProgrammeFinancingAdapter, Application.Programmes.NapeifpFinancingAdapter>();
+        services.AddScoped<Application.Programmes.IProgrammeFinancingAdapter, Application.Programmes.RhshfFinancingAdapter>();
+        services.AddScoped<Application.Programmes.IProgrammeAdapterRegistry, Application.Programmes.ProgrammeAdapterRegistry>();
+        services.AddScoped<Application.Programmes.ProgrammePortalEvents>();
+        services.AddScoped<Application.Programmes.ProgrammeExceptions>();
+        services.AddScoped<Application.Programmes.ProgrammeFinancingService>();
+        services.AddScoped<Application.Programmes.ProgrammeFacilityBooking>();
+        services.AddScoped<Application.Programmes.NapeifpProgrammeService>();
+
         // Schedule versions and amendments (CRMS-LR-004, CRMSQA#8). Core banking stays the schedule engine;
         // the CRMS records each schedule, approves changes by two people and has core banking reschedule.
         // Everything users or the portal see is behind ScheduleVersionsEnabled and IndicativePreviewMarking (off).

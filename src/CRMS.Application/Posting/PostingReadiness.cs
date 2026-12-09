@@ -41,8 +41,17 @@ public static class PostingReadiness
         if (i.SourceSystem == PostingSourceSystem.RhshfPortal && facility.Track != FacilityTrack.Rhshf)
             problems.Add("The RH-SHF portal can only send postings for RH-SHF facilities.");
         if (i.TransactionType is FinancialTransactionType.GrainOffset || i.Component == PostingComponent.Grain)
+        {
             if (facility.Track == FacilityTrack.Corporate)
                 problems.Add("A grain offset is not a repayment route for a corporate loan.");
+            // CRMS-LR-019 A19-CHAN, ADP-021: grain is never a CPF repayment route unless a product policy enables it explicitly with the
+            // GMP controls, which slice A does not build; a CPF loan is repaid in cash through the shared routes.
+            if (facility.Track == FacilityTrack.Cpf)
+                problems.Add("Grain repayment is not enabled for CPF facilities: it needs explicit product eligibility and the GMP controls.");
+            // CRMS-LR-019 slice B: NAPEIFP's ESP repays by bank transfer or virtual account (NAP-010); grain is never offset against it.
+            if (facility.Track == FacilityTrack.Napeifp)
+                problems.Add("Grain repayment is not enabled for NAPEIFP facilities: an ESP repays by bank transfer or virtual account.");
+        }
 
         // CBS-004: the legal borrower.
         if (i.BorrowerId is not null && !string.Equals(i.BorrowerId, facility.BorrowerPartyId, StringComparison.OrdinalIgnoreCase))

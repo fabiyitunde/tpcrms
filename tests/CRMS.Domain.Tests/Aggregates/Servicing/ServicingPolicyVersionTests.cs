@@ -84,7 +84,9 @@ public class ServicingPolicyVersionTests
         [
             "CapBasis", "BackdatingAllowed", "ReservationPriority", "RhshfDebitWindow", "RhshfDebitWindowHours", "ExcessGrain", "BalanceFreshnessHours",
             "ArrearsBuckets", "ParThresholds", "UnknownOutcomeResolution", "ReversedGrainReallocation", "ExceptionRegister",
-            "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower", "HistoricalCutoverDate", "ReservationStaleHours",
+            "CollectionAccountRoute", "PaymentNotices", "CpfBorrower", "NapeifpBorrower",
+            // CRMS-LR-019 NAP-009: days after disbursement for each financed asset's verified installation evidence.
+            "NapeifpInstallationEvidenceDays", "HistoricalCutoverDate", "ReservationStaleHours",
             // CRMS-LR-014: the register's SLA by severity.
             "ExceptionSlaHours",
             "GrainPendingAlertHours",

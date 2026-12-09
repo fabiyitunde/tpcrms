@@ -10,6 +10,12 @@ public enum FacilityTrack
     Corporate,
     Namp,
     Rhshf,
+    /// <summary>Cooperative Production Financing (CRMS-LR-019 slice A): a facility booked through the CPF programme adapter, for the
+    /// cooperative or for one of its members as the approved borrower structure says. Its source is the programme facility mapping.</summary>
+    Cpf,
+    /// <summary>NAPEIFP energy-asset financing (CRMS-LR-019 slice B): a facility booked through the NAPEIFP programme adapter for the
+    /// Energy Service Provider, the legal borrower (NAP-002). Its source is the programme facility mapping. NAMP is not reused.</summary>
+    Napeifp,
 }
 
 /// <summary>Who is legally liable on the facility (CRMS-LR-003 FR-009), and the borrower types a product
@@ -415,6 +421,32 @@ public enum ServicingExceptionType
     // client, or one client to a second participant, in the same source system. Found by the borrower linker, never by the
     // nightly read, so it never clears itself there: a person decides which mapping is right, and the link already held stays.
     BorrowerIdentityConflict,
+
+    // Programme adapters (CRMS-LR-019 A19-EXC). Raised by the adapters' intake, mapping, booking and reconciliation, never by the
+    // nightly read-back, so none clears itself: each closes only through the register's two-person resolution. An intake exception
+    // raised before any facility exists is held on the programme application's id, which is never a facility id.
+    /// <summary>A message names a programme participant the CRMS does not hold (a member of an unknown cooperative, say).</summary>
+    ProgrammeParticipantMissing,
+    /// <summary>A participant of a type the programme's borrower structure does not allow.</summary>
+    ProgrammeWrongBorrowerType,
+    /// <summary>The same participant or facility mapped twice, or a resend that changed what was mapped.</summary>
+    ProgrammeDuplicateMapping,
+    /// <summary>No approved product policy in force for the programme and product.</summary>
+    ProgrammePolicyMissing,
+    /// <summary>The product policy named is not approved, or no longer in force.</summary>
+    ProgrammePolicyUnapproved,
+    /// <summary>A message or posting for one programme names another programme's participant, application or facility.</summary>
+    ProgrammeWrongProgramme,
+    /// <summary>A repayment channel the product policy does not allow (grain on a product without grain enabled, say).</summary>
+    ProgrammeInvalidChannel,
+    /// <summary>A subsidy recorded as received that has not been verified (NAPEIFP).</summary>
+    ProgrammeUnverifiedSubsidy,
+    /// <summary>Installation evidence a booking or claim needs is missing (NAPEIFP).</summary>
+    ProgrammeMissingInstallationEvidence,
+    /// <summary>The booked facility differs from its programme mapping (borrower, amount, product or programme).</summary>
+    ProgrammeFacilityMismatch,
+    /// <summary>Core banking's loan for a programme facility differs from what the mapping approved.</summary>
+    ProgrammeCbsMismatch,
 }
 
 /// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>
@@ -478,6 +510,9 @@ public enum ServicingPortalEventFamily
     Booking,
     /// <summary>POSTING_STATUS_CHANGED (CRMS-LR-013 Stage I): one stream per loan for the postings the CRMS made on it.</summary>
     Posting,
+    /// <summary>The programme adapters' updates (CRMS-LR-019 A19-EVT): application received, credit decided, programme facility booked,
+    /// exception raised. One stream per programme subject (the application, or the facility once booked).</summary>
+    Programme,
 }
 
 // ── Schedule versions (CRMS-LR-004) ──────────────────────────────────────────────────────────────

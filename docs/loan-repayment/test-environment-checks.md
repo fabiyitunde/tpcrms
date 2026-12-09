@@ -2075,3 +2075,71 @@ WHERE f.Track = 'Rhshf' AND f.CbsClientId <> l.CbsClientId;
 ```
 
 5. **Turn it off again** (two people) and run the reconciliation once more: no new link or exception is written.
+
+## CPF. Cooperative Production Financing on TEST: the onion product, one booking, the races (LR-019 CPF-005, CPF-006, CPF-007, CPF-ONION, ADP-004, ADP-005, ADP-015, ADP-016, ADP-023, ADP-028, ADP-029, A19-TBL, DOD-04, DOD-06, DOD-13)
+
+Before: the migration that adds the `Programme*` tables is applied, and on TEST only, two people switch on for programme CPF:
+CpfRepaymentAdapterEnabled, ApprovalEngineEnabled, FacilityBookingMakerChecker (and ServicingPortalEventsEnabled to see the updates).
+Nothing here touches production; no real disbursement is authorised by this check.
+
+1. **The onion product (CPF-ONION, ADP-004, ADP-005, CPF-006, CPF-007).** In the core banking sandbox, set up (or confirm) a loan product
+   with 6 monthly repayments, grace on principal 4 and grace on interest 4. Link it to a CRMS loan product; propose policy `CPF-ONION`
+   (tenor 6, grace 4/4, harvest months 4 to 6, balloon, CASH_OWN_ACCOUNT and CASH_COLLECTION_ACCOUNT) as one risk manager, approve as
+   another. On an approved application, **Schedule** on the facility row must read "Indicative: core banking's calculation", show nothing
+   due in months 1 to 4 and all principal in months 5 and 6, and say the product gives the policy's shape. Record the schedule in #23.
+2. **One booking (CPF-005, DOD-04).** Send a test cooperative and application through `v1/programmes/cpf` (Scalar), verify the
+   cooperative by two credit officers, raise and approve the credit decision (credit officer, FC maker, FC checker), raise the booking
+   request (disbursement officer), approve it (GM Finance), **Book**. Expect one sandbox loan with externalId equal to the facility
+   reference, the mapping Booked, and PROGRAMME_FACILITY_BOOKED queued for the test callback.
+3. **Timeout (ADP-023, ADP-028).** Repeat 2 with the sandbox made slow for the disburse step (or the network cut after the call), then
+   **Read back**: the same loan, never a second.
+4. **The races (ADP-015, ADP-016, ADP-029, DOD-13).** With Docker available locally, run
+   `CRMS_REALDB_TESTS=1 dotnet test tests/CRMS.Infrastructure.Tests --filter "FullyQualifiedName~ProgrammeAdapterRealDbTests"`; or on TEST
+   send the same application twice at once (two Scalar tabs) and check:
+
+```sql
+SELECT ProgrammeCode, SourceApplicationId, COUNT(*) FROM ProgrammeFinancingApplications GROUP BY ProgrammeCode, SourceApplicationId HAVING COUNT(*) > 1; -- none
+SELECT ProgrammeCode, RegistrationNumber, COUNT(*) FROM ProgrammeParticipants WHERE ParticipantType = 'Cooperative' GROUP BY ProgrammeCode, RegistrationNumber HAVING COUNT(*) > 1; -- none
+SELECT ApplicationId, ParticipantId, IsUmbrella, COUNT(*) FROM ProgrammeFacilityMappings GROUP BY ApplicationId, ParticipantId, IsUmbrella HAVING COUNT(*) > 1; -- none
+SELECT SourceId, COUNT(*) FROM CreditFacilities WHERE Track = 'Cpf' GROUP BY SourceId HAVING COUNT(*) > 1;                    -- none
+```
+
+## NAP. NAPEIFP energy financing on TEST: the ESP's booking, the subsidy treatment and the races (LR-019 NAP-006, NAP-007, NAP-008, NAP-010, ADP-013, ADP-014, ADP-023, ADP-029, SLICE-B, DOD-08, DOD-13)
+
+Before: the migration that adds `ProgrammeAssets`, `ProgrammeSubsidies` and `ProgrammeSubsidyEntries` (and the new policy and attribution
+columns) is applied, and on TEST only, two people switch on for programme NAPEIFP: NapeifpRepaymentAdapterEnabled, ApprovalEngineEnabled,
+FacilityBookingMakerChecker. The setting NapeifpInstallationEvidenceDays is seeded at 90. Nothing here touches production; no real
+disbursement or subsidy payment is authorised by this check (issue #23 section 19).
+
+1. **The ESP product and one booking (NAP-006, NAP-007, ADP-008).** In the core banking sandbox, set up (or confirm) an asset financing
+   product (for example 12 monthly repayments) and link it to a CRMS loan product. On NAPEIFP > Product policies propose a policy
+   (structure Esp, channels BANK_TRANSFER and VIRTUAL_ACCOUNT, subsidy cap 60, rule "Hold apart from the loan") as one risk manager and
+   approve it as another. On ESPs and farmers record a test ESP with an accreditation number and a sandbox BOA account; verify it by two
+   credit officers; record two farmers. Record the ESP's application, raise and approve the credit decision (credit officer, FC maker,
+   FC checker), record one solar kit by serial, raise the booking request (disbursement officer), approve it (GM Finance), **Book**.
+   Expect one sandbox loan for the ESP's client with externalId equal to the facility reference and no loan for any farmer. **Schedule**
+   must read "Indicative: core banking's calculation".
+2. **Timeout (ADP-023).** Repeat the booking with the sandbox slowed for the disburse step, then **Read back**: the same loan, never a second.
+3. **Virtual account (ADP-014, NAP-010).** Finance proposes and approves (two people) a virtual account under the test collection account,
+   programme NAPEIFP, naming the ESP's facility; link it to the kit on the application page. Import a statement line paid into that virtual
+   account (Cash > Statements). The line must match the ESP's facility by virtual account; **Attribute virtual-account collections** must
+   attribute it once to the kit and its farmer.
+4. **Subsidy held apart (NAP-008, ADP-012).** Record the kit's entitlement, KPI, installation, claim and a receipt, each confirmed by a second
+   person. The ESP's loan balance in the sandbox must not change; **Ask to apply to principal** must be refused under the "hold apart" rule.
+5. **Subsidy treatment (ADP-013, DOD-08), only if BOA has approved the rule for the pilot.** Approve a policy version with the rule "Confirmed
+   receipts may be applied to principal", have Finance approve an FT-008 account mapping for NAPEIFP with BOA's REA payment type, and ask to
+   apply part of a confirmed receipt. Four different people approve it (IC maker, IC checker, FC maker, FC checker; the requester none);
+   **Follow the treatment** must post one goodwill credit for exactly that amount, read back as Confirmed, and the subsidy ledger shows it
+   applied. Record the sandbox transaction in #23. Without BOA's approval of the rule this step is not run (DOD-08 stays BOA's).
+6. **The races (ADP-029, DOD-13).** With Docker available locally, run
+   `CRMS_REALDB_TESTS=1 dotnet test tests/CRMS.Infrastructure.Tests --filter "FullyQualifiedName~NapeifpRealDbTests"`; or on TEST record the
+   same serial in two tabs at once and confirm two receipts with one bank reference at once, then check:
+
+```sql
+SELECT ProgrammeCode, AssetType, SerialNumber, COUNT(*) FROM ProgrammeAssets GROUP BY ProgrammeCode, AssetType, SerialNumber HAVING COUNT(*) > 1; -- none
+SELECT VirtualAccountNumber, COUNT(*) FROM ProgrammeAssets WHERE VirtualAccountNumber IS NOT NULL GROUP BY VirtualAccountNumber HAVING COUNT(*) > 1; -- none
+SELECT AssetId, COUNT(*) FROM ProgrammeSubsidies GROUP BY AssetId HAVING COUNT(*) > 1;                                                        -- none
+SELECT ReceiptKey, COUNT(*) FROM ProgrammeSubsidyEntries WHERE ReceiptKey IS NOT NULL GROUP BY ReceiptKey HAVING COUNT(*) > 1;               -- none
+SELECT SourceId, COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' GROUP BY SourceId HAVING COUNT(*) > 1;                               -- none
+SELECT COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' AND BorrowerType <> 'Esp';                                                   -- 0
+```

@@ -58,6 +58,7 @@ public class GetFacilityBookingReadinessHandler
     private readonly ILoanProductRepository _products;
     private readonly ICreditFacilityRepository _facilities;
     private readonly IFinancialSwitches? _switches;
+    private readonly Programmes.IProgrammeAdapterRegistry? _programmes;
 
     // Per call: the handler is scoped and a Blazor circuit reuses it.
     private bool _extended;
@@ -66,8 +67,9 @@ public class GetFacilityBookingReadinessHandler
     public GetFacilityBookingReadinessHandler(
         IRhshfCreditProfileRepository rhshf, IRhshfOfferRepository rhshfOffers, INampApplicationRepository namp,
         ILoanApplicationRepository corporate, ILoanProductRepository products, ICreditFacilityRepository facilities,
-        IFinancialSwitches? switches = null)
+        IFinancialSwitches? switches = null, Programmes.IProgrammeAdapterRegistry? programmes = null)
     {
+        _programmes = programmes;
         _rhshf = rhshf;
         _rhshfOffers = rhshfOffers;
         _namp = namp;
@@ -86,8 +88,19 @@ public class GetFacilityBookingReadinessHandler
             FacilityTrack.Rhshf => await RhshfAsync(request.SourceId, ct),
             FacilityTrack.Namp => await NampAsync(request.SourceId, ct),
             FacilityTrack.Corporate => await CorporateAsync(request.SourceId, ct),
-            _ => ApplicationResult<FacilityBookingReadinessDto>.Failure("Unknown loan track."),
+            _ => await ProgrammeAsync(request.Track, request.SourceId, ct),
         };
+    }
+
+    /// <summary>A programme track (CRMS-LR-019): its adapter reports the same conditions from its programme mapping.</summary>
+    private async Task<ApplicationResult<FacilityBookingReadinessDto>> ProgrammeAsync(FacilityTrack track, Guid sourceId, CancellationToken ct)
+    {
+        if (_programmes?.ForTrack(track) is not { } adapter)
+            return ApplicationResult<FacilityBookingReadinessDto>.Failure("Unknown loan track.");
+        var r = await adapter.ReadinessAsync(sourceId, _amount, _extended, ct);
+        return r.IsSuccess
+            ? ApplicationResult<FacilityBookingReadinessDto>.Success(r.Value)
+            : ApplicationResult<FacilityBookingReadinessDto>.Failure(r.Error);
     }
 
     /// <summary>The amount checked against the authority: the one about to be booked, else the approved amount.</summary>

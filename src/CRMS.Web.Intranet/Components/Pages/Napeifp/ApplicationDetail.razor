@@ -1,0 +1,452 @@
+@page "/napeifp/applications/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = NapeifpPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>NAPEIFP application - CRMS</PageTitle>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading && app is null)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (app is null)
+{
+    <div class="alert alert-danger">@(error ?? "The application could not be loaded.")</div>
+}
+else
+{
+    var facility = app.Mappings.FirstOrDefault(m => !m.IsUmbrella);
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">@app.Reference</h1>
+            <p class="page-subtitle">
+                @app.ApplicantName (@app.ApplicantId) · @app.Programme · policy @app.PolicyCode v@(app.PolicyVersion) · @app.Commodity ·
+                the ESP's application @app.SourceApplicationId v@(app.SourceVersion) · <strong>@app.Status</strong>
+            </p>
+        </div>
+        <div style="display: flex; gap: 6px;">
+            <a class="btn btn-secondary btn-sm" href="/napeifp">Applications</a>
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="SyncAsync">Follow the decision</button>
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="ReconcileAsync">Reconcile</button>
+        </div>
+    </div>
+
+    @if (findings is not null)
+    {
+        <div class="alert alert-info mb-4">@(findings.Count == 0 ? "The facility, core banking, the subsidies and the installation evidence agree." : string.Join(" ", findings))</div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">The ESP's credit decision</h3></div>
+        <div class="card-body">
+            <p>Requested @app.Currency @NapeifpPages.Money(app.RequestedAmount)
+                @if (app.ProposedAmount is not null) { <span>· proposed @app.Currency @NapeifpPages.Money(app.ProposedAmount) by @app.CreditRaisedBy</span> }
+                @if (app.ApprovedAmount is not null) { <span>· approved @app.Currency @NapeifpPages.Money(app.ApprovedAmount) to the ESP</span> }
+                @if (app.CreditApprovalReference is not null) { <span>· approval <a href="/approvals">@app.CreditApprovalReference</a></span> }
+            </p>
+            <p class="nap-muted">The decision is the ESP's alone. Farmers' eligibility is their own record and never a sub-limit.</p>
+            @if (app.Status == "Received")
+            {
+                <div class="nap-form">
+                    <label>Approved amount <input type="number" step="0.01" class="form-control form-control-sm" @bind="approvedAmount" /></label>
+                    <label>CRMS credit application id whose assessment is reused (optional) <input class="form-control form-control-sm" @bind="creditApplicationId" /></label>
+                    <label>Assessment reference <input class="form-control form-control-sm" @bind="assessmentReference" /></label>
+                    <label>What the assessment found <input class="form-control form-control-sm" @bind="note" /></label>
+                    <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RaiseAsync">Raise for approval</button></div>
+                </div>
+            }
+            else if (app.Status == "CreditPendingApproval")
+            {
+                <div class="nap-form">
+                    <label>Reason (needed to return or reject) <input class="form-control form-control-sm" @bind="reason" /></label>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(true)">Recommend / approve my stage</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => DecideAsync(false)">Return / reject</button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">The ESP's facility</h3></div>
+        <div class="card-body">
+            @if (facility is null)
+            {
+                <div class="nap-muted">None until the credit decision is approved.</div>
+            }
+            else
+            {
+                <p><span class="nap-mono">@facility.FacilityReference</span> · @facility.BorrowerName (@facility.LegalBorrowerType) · @facility.Currency @NapeifpPages.Money(facility.Amount)
+                    · mapping @facility.Status · facility @(facility.FacilityStatus ?? "not recorded") · loan @facility.LoanAccountMasked
+                    · outstanding @(facility.FacilityId is null ? "" : NapeifpPages.Money(facility.Outstanding))</p>
+                <div style="display: flex; gap: 6px;">
+                    <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => PreviewAsync(facility.Id)">Schedule</button>
+                    @if (facility.Status == "Approved")
+                    {
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => RaiseBookingAsync(facility.Id)">Raise booking request</button>
+                    }
+                    @if (facility.Status == "BookingRequested")
+                    {
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => BookAsync(facility.Id)">Book</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ReadBackAsync(facility.Id)">Read back</button>
+                    }
+                    @if (facility.FacilityId is { } fid)
+                    {
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => AttributeVirtualAccountsAsync(fid)">Attribute virtual-account collections</button>
+                    }
+                </div>
+                <p class="nap-muted">A booking request is approved by a second person (GM Finance by default) before Book sends anything to core banking.</p>
+            }
+            @if (preview is not null)
+            {
+                <p>@preview.Label</p>
+                <table class="table">
+                    <thead><tr><th>#</th><th>Due</th><th class="text-right">Principal</th><th class="text-right">Interest</th><th class="text-right">Total</th></tr></thead>
+                    <tbody>
+                        @foreach (var l in preview.Lines)
+                        {
+                            <tr><td>@l.Period</td><td>@l.DueDate.ToString("dd MMM yyyy")</td><td class="text-right">@NapeifpPages.Money(l.Principal)</td>
+                                <td class="text-right">@NapeifpPages.Money(l.Interest)</td><td class="text-right">@NapeifpPages.Money(l.Total)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Energy assets</h3></div>
+        <div class="card-body">
+            @if (assets is { Count: > 0 })
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Asset</th><th>Deployed at</th><th class="text-right">Gross cost</th><th>Beneficiary / lease</th><th>Virtual account</th><th>Installation</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var a in assets)
+                            {
+                                <tr>
+                                    <td>@NapeifpPages.AssetLabel(a.AssetType) @a.OtherDescription<br /><span class="nap-mono">@a.SerialNumber</span> @a.Manufacturer @a.Model</td>
+                                    <td>@a.DeploymentLocation<br /><span class="nap-muted">@a.DeploymentLga, @a.DeploymentState @a.GpsCoordinates</span></td>
+                                    <td class="text-right">@a.Currency @NapeifpPages.Money(a.GrossCost)</td>
+                                    <td>@(a.BeneficiaryId ?? "none") · @a.LeaseStatus @(a.LeaseTermMonths is null ? "" : $"({a.LeaseTermMonths} months)")</td>
+                                    <td class="nap-mono">@a.VirtualAccountMasked</td>
+                                    <td>@a.Status @a.InstallationReference<br /><span class="nap-muted">@a.InstallationRecordedBy @(a.InstallationVerifiedBy is null ? "" : $"/ {a.InstallationVerifiedBy}")</span></td>
+                                    <td><button class="btn btn-secondary btn-sm" @onclick="() => selectedAsset = a.Id">Select</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else
+            {
+                <div class="nap-muted">No asset is recorded. Each financed unit is recorded once, by its serial number, before the ESP's facility can be booked.</div>
+            }
+            <h4 class="nap-h">Record an asset</h4>
+            <div class="nap-grid">
+                <label>Type
+                    <select class="form-control form-control-sm" @bind="asset.Type"><option value="SolarIrrigationKit">Solar irrigation kit</option>
+                        <option value="ElectricCargoTricycle">Electric cargo tricycle</option><option value="Other">Other approved asset</option></select>
+                </label>
+                <label>Description (other) <input class="form-control form-control-sm" @bind="asset.Other" /></label>
+                <label>Serial number <input class="form-control form-control-sm" @bind="asset.Serial" /></label>
+                <label>Manufacturer <input class="form-control form-control-sm" @bind="asset.Manufacturer" /></label>
+                <label>Model <input class="form-control form-control-sm" @bind="asset.Model" /></label>
+                <label>Gross cost <input type="number" step="0.01" class="form-control form-control-sm" @bind="asset.Cost" /></label>
+                <label>State <input class="form-control form-control-sm" @bind="asset.State" /></label>
+                <label>LGA <input class="form-control form-control-sm" @bind="asset.Lga" /></label>
+                <label>Deployment location <input class="form-control form-control-sm" @bind="asset.Location" /></label>
+                <label>GPS <input class="form-control form-control-sm" @bind="asset.Gps" /></label>
+                <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RecordAssetAsync">Record the asset</button></div>
+            </div>
+            @if (selectedAsset is { } sa)
+            {
+                <h4 class="nap-h">Selected asset</h4>
+                <div class="nap-grid">
+                    <label>Farmer
+                        <select class="form-control form-control-sm" @bind="farmerId">
+                            <option value="">Choose</option>
+                            @foreach (var m in app.Allocations) { <option value="@m.MemberParticipantId">@m.MemberId @m.MemberName (@m.Eligibility)</option> }
+                        </select>
+                    </label>
+                    <label>Lease term (months) <input type="number" class="form-control form-control-sm" @bind="leaseMonths" /></label>
+                    <label>Lease instalment to the ESP <input type="number" step="0.01" class="form-control form-control-sm" @bind="leaseInstalment" /></label>
+                    <div><button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => AssignAsync(sa)">Name the beneficiary</button></div>
+                    <label>Virtual account (bank code / number) <input class="form-control form-control-sm" @bind="vaBank" /><input class="form-control form-control-sm" @bind="vaNumber" /></label>
+                    <div><button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => LinkAsync(sa)">Link the virtual account</button></div>
+                    <label>Installation record reference <input class="form-control form-control-sm" @bind="installRef" /></label>
+                    <label>Installed on <input type="date" class="form-control form-control-sm" @bind="installedOn" /></label>
+                    <label>Evidence fingerprint <input class="form-control form-control-sm" @bind="installHash" /></label>
+                    <label>What the record shows (or why rejected) <input class="form-control form-control-sm" @bind="installNote" /></label>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => RecordInstallationAsync(sa)">Record installation</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => VerifyInstallationAsync(sa, true)">Verify</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => VerifyInstallationAsync(sa, false)">Reject</button>
+                    </div>
+                    <label>Subsidy % of gross cost <input type="number" step="0.01" class="form-control form-control-sm" @bind="subsidyPercent" /></label>
+                    <label>Subsidy conditions (KPIs) <input class="form-control form-control-sm" @bind="subsidyConditions" /></label>
+                    <label>REA approval reference <input class="form-control form-control-sm" @bind="reaReference" /></label>
+                    <div><button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => EntitlementAsync(sa)">Record the subsidy entitlement</button></div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">REA subsidy</h3></div>
+        <div class="card-body">
+            <p class="nap-muted">Each step is separate and needs two people: an approved entitlement is not cash, a claim is not cash, and a receipt is cash only once
+                a second person confirms it. Confirmed money is held apart from the loan; it reduces principal only under BOA's approved rule, through a
+                four-stage approval and a posting core banking confirms.</p>
+            @foreach (var s in subsidies ?? [])
+            {
+                <div class="nap-subsidy">
+                    <p><strong>@s.AssetReference</strong> · @s.Status · gross @s.Currency @NapeifpPages.Money(s.GrossCost) · entitled @NapeifpPages.Money(s.EntitlementAmount)
+                        (@s.EntitlementPercent.ToString("0.##")%) · claimed @NapeifpPages.Money(s.ClaimedAmount) · received @NapeifpPages.Money(s.ReceivedAmount)
+                        · held apart @NapeifpPages.Money(s.HeldSeparately) · applied to principal @NapeifpPages.Money(s.AppliedToPrincipal)
+                        @if (s.TreatmentPendingAmount > 0) { <span>· in progress @NapeifpPages.Money(s.TreatmentPendingAmount) (@s.TreatmentApprovalReference)</span> }</p>
+                    @if (s.LedgerProblems.Count > 0) { <div class="alert alert-danger">@string.Join(" ", s.LedgerProblems)</div> }
+                    <div class="nap-grid">
+                        <label>Reference <input class="form-control form-control-sm" @bind="stepReference" /></label>
+                        <label>Amount <input type="number" step="0.01" class="form-control form-control-sm" @bind="stepAmount" /></label>
+                        <label>Date <input type="date" class="form-control form-control-sm" @bind="stepDate" /></label>
+                        <label>Note or reason <input class="form-control form-control-sm" @bind="stepNote" /></label>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px;">
+                        @switch (s.Status)
+                        {
+                            case "EntitlementPending":
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.DecideNapeifpEntitlementAsync(s.Id, true, stepNote), "Entitlement approved.")'>Approve entitlement</button>
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.DecideNapeifpEntitlementAsync(s.Id, false, stepNote), "Entitlement rejected.")'>Reject</button>
+                                break;
+                            case "Entitled":
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.RecordNapeifpKpiAsync(s.Id, stepReference, stepDate, stepNote), "KPI completion recorded.")'>Record KPI completion</button>
+                                break;
+                            case "KpiPending":
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.VerifyNapeifpKpiAsync(s.Id, true, stepNote), "KPI verified.")'>Verify KPI</button>
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.VerifyNapeifpKpiAsync(s.Id, false, stepNote), "KPI rejected.")'>Reject</button>
+                                break;
+                            case "KpiVerified":
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.ClaimNapeifpSubsidyAsync(s.Id, stepReference, stepAmount, stepDate), "Claim lodged.")'>Lodge claim</button>
+                                break;
+                            case "Claimed" or "Received":
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.RecordNapeifpReceiptAsync(s.Id, stepAmount, stepReference, stepDate), "Receipt recorded; a second person must confirm it.")'>Record receipt</button>
+                                break;
+                            case "ReceiptPending":
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.ConfirmNapeifpReceiptAsync(s.Id, true, stepNote), "Receipt confirmed and held apart from the loan.")'>Confirm receipt</button>
+                                <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.ConfirmNapeifpReceiptAsync(s.Id, false, stepNote), "Receipt rejected.")'>Reject</button>
+                                break;
+                        }
+                        @if (s.HeldSeparately > 0 && s.TreatmentPendingAmount == 0)
+                        {
+                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.RequestNapeifpTreatmentAsync(s.Id, stepAmount, stepNote), "Treatment raised for approval.")'>Ask to apply to principal</button>
+                        }
+                        @if (s.TreatmentPendingAmount > 0)
+                        {
+                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.DecideNapeifpTreatmentAsync(s.Id, true, stepNote), "Your stage is recorded.")'>Approve my stage</button>
+                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.DecideNapeifpTreatmentAsync(s.Id, false, stepNote), "Returned or rejected.")'>Return / reject</button>
+                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick='() => Done(AppService.SyncNapeifpTreatmentAsync(s.Id), "Followed.")'>Follow the treatment</button>
+                        }
+                    </div>
+                    <ul class="nap-history">@foreach (var e in s.Ledger) { <li>@e.OccurredAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") · @e.EntryType · @e.Actor · @e.Reference @e.Note</li> }</ul>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (assetExceptions is { Count: > 0 } || app.Exceptions.Count > 0)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Open exceptions</h3></div>
+            <div class="card-body">
+                <ul>@foreach (var x in app.Exceptions.Concat(assetExceptions ?? [])) { <li><a href="@($"/servicing/exceptions/{x.Id}")">@x.Reference</a> @x.Type (@x.Severity): @x.Detail</li> }</ul>
+            </div>
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">History</h3></div>
+        <div class="card-body">
+            @if (audit is null)
+            {
+                <button class="btn btn-secondary btn-sm" @onclick="AuditAsync">Show the history</button>
+            }
+            else
+            {
+                <ul class="nap-history">@foreach (var a in audit) { <li>@a.OccurredAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") · @a.Action · @a.Status · @a.Actor @(a.Detail is null ? "" : $"· {a.Detail}")</li> }</ul>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .nap-form { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+    .nap-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .nap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .nap-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .nap-muted { color: var(--gray-500); font-size: 13px; }
+    .nap-mono { font-family: monospace; font-size: 12px; }
+    .nap-history { font-size: 12px; }
+    .nap-h { font-size: 14px; margin: 14px 0 6px; }
+    .nap-subsidy { border-top: 1px solid var(--gray-200); padding: 10px 0; }
+</style>
+
+@code {
+    private sealed class AssetForm
+    {
+        public string Type { get; set; } = "SolarIrrigationKit";
+        public string? Other { get; set; }
+        public string Serial { get; set; } = "";
+        public string? Manufacturer { get; set; }
+        public string? Model { get; set; }
+        public decimal Cost { get; set; }
+        public string? State { get; set; }
+        public string? Lga { get; set; }
+        public string? Location { get; set; }
+        public string? Gps { get; set; }
+    }
+
+    [Parameter] public Guid Id { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private ProgrammeApplicationDto? app;
+    private IReadOnlyList<NapeifpAssetDto>? assets;
+    private IReadOnlyList<NapeifpSubsidyDto>? subsidies;
+    private IReadOnlyList<ProgrammeExceptionDto>? assetExceptions;
+    private ProgrammeSchedulePreviewDto? preview;
+    private IReadOnlyList<ProgrammeAuditDto>? audit;
+    private IReadOnlyList<string>? findings;
+    private decimal approvedAmount;
+    private string creditApplicationId = "";
+    private string? assessmentReference;
+    private string note = "";
+    private string? reason;
+    private AssetForm asset = new();
+    private Guid? selectedAsset;
+    private string farmerId = "";
+    private int? leaseMonths;
+    private decimal? leaseInstalment;
+    private string vaBank = "BOA";
+    private string vaNumber = "";
+    private string installRef = "";
+    private DateOnly installedOn = DateOnly.FromDateTime(DateTime.UtcNow);
+    private string? installHash;
+    private string installNote = "";
+    private decimal subsidyPercent = 60m;
+    private string subsidyConditions = "";
+    private string reaReference = "";
+    private string stepReference = "";
+    private decimal stepAmount;
+    private DateOnly stepDate = DateOnly.FromDateTime(DateTime.UtcNow);
+    private string stepNote = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        // One after another: the calls share the circuit's scope.
+        var r = await AppService.GetProgrammeApplicationAsync(Id);
+        app = r.Success ? r.Data : null;
+        error = r.Error;
+        if (app is not null)
+        {
+            if (approvedAmount == 0) approvedAmount = app.RequestedAmount;
+            var a = await AppService.GetNapeifpAssetsAsync(Id);
+            assets = a.Success ? a.Data : [];
+            var s = await AppService.GetNapeifpSubsidiesAsync(Id);
+            subsidies = s.Success ? s.Data : [];
+            var x = await AppService.GetNapeifpAssetExceptionsAsync(Id);
+            assetExceptions = x.Success ? x.Data : [];
+        }
+        loading = false;
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task RaiseAsync() => Done(AppService.RaiseProgrammeCreditAsync(Id, new ProgrammeCreditProposalRequest(approvedAmount, null,
+            Guid.TryParse(creditApplicationId, out var c) ? c : null, assessmentReference, note)),
+        "Raised; Financial Control's maker and checker decide it. You are never one of them.");
+
+    private Task DecideAsync(bool approve) => Done(AppService.DecideProgrammeCreditAsync(Id, approve, reason), "Your decision is recorded.");
+    private Task SyncAsync() => Done(AppService.SyncProgrammeCreditAsync(Id), "The application follows the approval engine's decision.");
+    private Task RaiseBookingAsync(Guid mappingId) => Done(AppService.RaiseProgrammeBookingAsync(mappingId), "Booking request raised; a second person must approve it.");
+    private Task BookAsync(Guid mappingId) => Done(AppService.BookProgrammeFacilityAsync(mappingId), "Sent to core banking once; see the facility's status.");
+    private Task ReadBackAsync(Guid mappingId) => Done(AppService.ReadBackProgrammeFacilityAsync(mappingId), "Read back from core banking.");
+
+    private async Task ReconcileAsync()
+    {
+        busy = true;
+        var r = await AppService.ReconcileNapeifpApplicationAsync(Id);
+        findings = r.Success ? r.Data!.Findings : null;
+        (message, messageOk) = r.Success ? ($"{r.Data!.ExceptionsOpened} exception(s) opened.", true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private async Task PreviewAsync(Guid mappingId)
+    {
+        busy = true;
+        var r = await AppService.PreviewProgrammeScheduleAsync(mappingId);
+        preview = r.Success ? r.Data : null;
+        (message, messageOk) = r.Success ? ((string?)null, true) : (r.Error, false);
+        busy = false;
+    }
+
+    private async Task AttributeVirtualAccountsAsync(Guid facilityId)
+    {
+        busy = true;
+        var r = await AppService.AttributeNapeifpVirtualAccountsAsync(facilityId);
+        (message, messageOk) = r.Success
+            ? ($"{r.Data!.Attributed} attributed, {r.Data.AlreadyAttributed} already, {r.Data.NoAssetForAccount} without an asset, {r.Data.Mismatched} mismatched. {string.Join(" ", r.Data.Findings)}", true)
+            : (r.Error, false);
+        busy = false;
+    }
+
+    private Task RecordAssetAsync() => Done(AppService.RecordNapeifpAssetAsync(Id, new NapeifpAssetRequest(asset.Type, asset.Other, asset.Serial, asset.Manufacturer,
+        asset.Model, asset.Cost, "NGN", asset.State, asset.Lga, asset.Location, asset.Gps)), "Asset recorded.");
+
+    private Task AssignAsync(Guid assetId)
+    {
+        if (!Guid.TryParse(farmerId, out var farmer))
+        {
+            (message, messageOk) = ("Choose the farmer.", false);
+            return Task.CompletedTask;
+        }
+        return Done(AppService.AssignNapeifpBeneficiaryAsync(assetId, new NapeifpBeneficiaryRequest(farmer, leaseMonths, DateOnly.FromDateTime(DateTime.UtcNow),
+            leaseInstalment)), "Beneficiary named. The farmer's lease is with the ESP; the farmer never borrows from BOA.");
+    }
+
+    private Task LinkAsync(Guid assetId) => Done(AppService.LinkNapeifpVirtualAccountAsync(assetId, vaBank, vaNumber), "Virtual account linked.");
+    private Task RecordInstallationAsync(Guid assetId) => Done(AppService.RecordNapeifpInstallationAsync(assetId, installRef, installedOn, installHash, installNote),
+        "Installation recorded; a different person must verify it.");
+    private Task VerifyInstallationAsync(Guid assetId, bool confirm) => Done(AppService.VerifyNapeifpInstallationAsync(assetId, confirm, installNote),
+        confirm ? "Installation verified." : "Installation rejected.");
+    private Task EntitlementAsync(Guid assetId) => Done(AppService.RecordNapeifpEntitlementAsync(assetId, subsidyPercent, subsidyConditions, reaReference),
+        "Entitlement recorded; a different person must approve it. It is not cash.");
+
+    private async Task AuditAsync()
+    {
+        var r = await AppService.GetProgrammeAuditAsync(Id);
+        audit = r.Success ? r.Data : [];
+        if (!r.Success) (message, messageOk) = (r.Error, false);
+    }
+}

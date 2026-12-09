@@ -131,6 +131,16 @@ public class PortfolioRepository : IPortfolioRepository
         var namp = nampIds.Count == 0 ? [] : await _db.NampApplications.AsNoTracking().Where(a => nampIds.Contains(a.Id))
             .Select(a => new { a.Id, a.BranchId, a.StateOfResidence, a.CacState }).ToListAsync(ct);
 
+        // CRMS-LR-019 (PORT-020): a CPF facility's source is its programme mapping; where the borrower is and what the application grows.
+        // NAPEIFP (PORT-019) is read the same way: the ESP's state and LGA, and the asset class the application finances.
+        var cpfIds = facilities.Where(f => f.Track is FacilityTrack.Cpf or FacilityTrack.Napeifp).Select(f => f.SourceId).ToList();
+        var cpf = cpfIds.Count == 0 ? [] : await (
+            from m in _db.ProgrammeFacilityMappings.AsNoTracking()
+            join p in _db.ProgrammeParticipants.AsNoTracking() on m.ParticipantId equals p.Id
+            join a in _db.ProgrammeFinancingApplications.AsNoTracking() on m.ApplicationId equals a.Id
+            where cpfIds.Contains(m.Id)
+            select new { m.Id, p.State, p.Lga, a.Commodity, a.Season }).ToListAsync(ct);
+
         var locations = await _db.Locations.AsNoTracking().Select(l => new { l.Id, l.Name, l.Type, l.ParentLocationId }).ToListAsync(ct);
         var byId = locations.ToDictionary(l => l.Id);
         (string? Branch, string? Region) Place(Guid? branchId)
@@ -163,6 +173,9 @@ public class PortfolioRepository : IPortfolioRepository
                     result[f.Id] = new(Blank(a.CacState), null, a.BranchId, branch, region, f.Season, null);
                     break;
                 }
+                case FacilityTrack.Cpf or FacilityTrack.Napeifp when cpf.FirstOrDefault(m => m.Id == f.SourceId) is { } m:
+                    result[f.Id] = new(Blank(m.State), Blank(m.Lga), null, null, null, f.Season ?? Blank(m.Season), Blank(m.Commodity));
+                    break;
                 case FacilityTrack.Namp when namp.FirstOrDefault(a => a.Id == f.SourceId) is { } a:
                 {
                     var (branch, region) = Place(a.BranchId);

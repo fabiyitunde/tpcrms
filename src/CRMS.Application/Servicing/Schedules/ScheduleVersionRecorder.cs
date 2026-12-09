@@ -173,7 +173,7 @@ public class ScheduleVersionRecorder : IScheduleVersionRecorder
     private async Task RaisePortalEventsAsync(CreditFacility facility, ScheduleVersion version, ScheduleVersion? superseded, DateTime now,
         string? correlationId, CancellationToken ct)
     {
-        if (facility.Track != FacilityTrack.Rhshf
+        if (!Programmes.ServicingPortalTracks.Sends(facility.Track)
             || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return;
         var known = new HashSet<string>(StringComparer.Ordinal);

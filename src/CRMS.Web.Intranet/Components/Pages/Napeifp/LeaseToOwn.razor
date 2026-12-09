@@ -1,0 +1,86 @@
+@page "/napeifp/lease-to-own"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = NapeifpPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>NAPEIFP lease-to-own - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Lease-to-own report</h1>
+        <p class="page-subtitle">Every energy asset financed through an ESP, with its farmer beneficiary, lease, installation and REA subsidy, and per ESP its facility.</p>
+    </div>
+    <div><a class="btn btn-secondary btn-sm" href="/napeifp">Applications</a></div>
+</div>
+
+@if (report is null)
+{
+    <div class="alert @(error is null ? "alert-info" : "alert-danger")">@(error ?? "Loading...")</div>
+}
+else
+{
+    <div class="alert alert-info mb-4">@report.Note</div>
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">By ESP</h3></div>
+        <div class="card-body table-wrapper">
+            <table class="table">
+                <thead><tr><th>ESP</th><th>Facility</th><th class="text-right">Approved</th><th class="text-right">Outstanding</th><th>Assets (kits / tricycles / other)</th><th>Installed</th><th>Leases (active / transferred)</th><th class="text-right">Gross cost</th><th class="text-right">Subsidy entitled / received / applied</th></tr></thead>
+                <tbody>
+                    @foreach (var e in report.Esps)
+                    {
+                        <tr>
+                            <td>@e.EspName (@e.EspId)</td>
+                            <td class="nap-mono">@string.Join(", ", e.FacilityReferences)</td>
+                            <td class="text-right">@NapeifpPages.Money(e.ApprovedAmount)</td>
+                            <td class="text-right">@NapeifpPages.Money(e.OutstandingFromCoreBanking)</td>
+                            <td>@e.Assets (@e.SolarIrrigationKits / @e.ElectricCargoTricycles / @e.OtherAssets)</td>
+                            <td>@e.Installed</td>
+                            <td>@e.ActiveLeases / @e.OwnershipTransferred</td>
+                            <td class="text-right">@NapeifpPages.Money(e.GrossAssetCost)</td>
+                            <td class="text-right">@NapeifpPages.Money(e.SubsidyEntitled) / @NapeifpPages.Money(e.SubsidyReceived) / @NapeifpPages.Money(e.SubsidyAppliedToPrincipal)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">By asset</h3></div>
+        <div class="card-body table-wrapper">
+            <table class="table">
+                <thead><tr><th>Asset</th><th>ESP / facility</th><th>Farmer</th><th>Lease</th><th>Installed</th><th class="text-right">Gross cost</th><th>Subsidy</th><th class="text-right">Received / held apart / applied</th></tr></thead>
+                <tbody>
+                    @foreach (var l in report.Lines)
+                    {
+                        <tr>
+                            <td>@NapeifpPages.AssetLabel(l.AssetType)<br /><span class="nap-mono">@l.AssetReference</span></td>
+                            <td>@l.EspName<br /><span class="nap-mono">@l.FacilityReference</span></td>
+                            <td>@l.FarmerName @(l.FarmerId is null ? "" : $"({l.FarmerId})")</td>
+                            <td>@l.LeaseStatus @(l.LeaseTermMonths is null ? "" : $"{l.LeaseTermMonths} months, {NapeifpPages.Money(l.LeaseInstalment)} each")</td>
+                            <td>@(l.Installed ? "Yes" : "No")</td>
+                            <td class="text-right">@l.Currency @NapeifpPages.Money(l.GrossCost)</td>
+                            <td>@l.SubsidyStatus</td>
+                            <td class="text-right">@NapeifpPages.Money(l.SubsidyReceived) / @NapeifpPages.Money(l.SubsidyHeldSeparately) / @NapeifpPages.Money(l.SubsidyAppliedToPrincipal)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<style>
+    .nap-mono { font-family: monospace; font-size: 12px; }
+</style>
+
+@code {
+    private NapeifpLeaseToOwnReportDto? report;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var r = await AppService.GetNapeifpLeaseToOwnReportAsync();
+        report = r.Success ? r.Data : null;
+        error = r.Error;
+    }
+}

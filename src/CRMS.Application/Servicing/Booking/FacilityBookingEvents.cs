@@ -41,7 +41,7 @@ public class FacilityBookingEvents : IFacilityBookingEvents
     public async Task RaiseAsync(CreditFacility facility, RhshfCallbackEventType type, FacilityBookingRequest? request, string? reason = null,
         FacilityDrawdown? drawdown = null, CancellationToken ct = default)
     {
-        if (facility.Track != FacilityTrack.Rhshf)
+        if (!Programmes.ServicingPortalTracks.Sends(facility.Track))
             return;
         try
         {

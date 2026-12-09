@@ -1,0 +1,175 @@
+@page "/napeifp/policies"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = NapeifpPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>NAPEIFP product policies - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">NAPEIFP product policies</h1>
+        <p class="page-subtitle">
+            Which core banking product NAPEIFP lends on to an ESP, over what tenor and grace, with which repayment channels (bank transfer and
+            virtual account only), the most REA may subsidise and how a confirmed subsidy may treat the loan. Each version is proposed by one
+            person and approved by another and never edited. No interest rate is held here; the rate and the schedule are core banking's. Unless
+            BOA approves applying confirmed receipts to principal, the subsidy is held apart from the loan.
+        </p>
+    </div>
+    <div><a class="btn btn-secondary btn-sm" href="/napeifp">Applications</a></div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (items is null)
+{
+    <div class="alert alert-danger">@(error ?? "Loading...")</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Programme</th><th>Policy</th><th>Product</th><th>Tenor / grace</th><th>Channels</th><th>Subsidy cap</th><th>Subsidy rule</th><th>Effective</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in items)
+                        {
+                            <tr>
+                                <td>@p.Programme</td>
+                                <td>@p.PolicyCode v@(p.Version)<br /><span class="nap-muted">@p.Name</span></td>
+                                <td>@p.ProductCode (core banking @p.CbsProductId)</td>
+                                <td>@p.TenorMonths m / @p.PrincipalGraceMonths m principal, @p.InterestGraceMonths m interest</td>
+                                <td>@string.Join(", ", p.RepaymentChannels)</td>
+                                <td>@(p.SubsidyMaxPercent is null ? "none" : $"{p.SubsidyMaxPercent:0.##}%")</td>
+                                <td>@(p.SubsidyTreatment == "ApplyConfirmedReceiptToPrincipal" ? "Confirmed receipts may be applied to principal" : "Held apart from the loan")</td>
+                                <td>@p.EffectiveFrom.ToString("dd MMM yyyy") @(p.EffectiveTo is null ? "" : $"to {p.EffectiveTo:dd MMM yyyy}")</td>
+                                <td>@p.Status @(p.FirstUsedAt is null ? "" : "(in use)")<br /><span class="nap-muted">@p.MakerName @(p.CheckerName is null ? "" : $"/ {p.CheckerName}")</span></td>
+                                <td>
+                                    @if (p.Status == "PendingApproval")
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(p.Id, true)">Approve</button>
+                                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => DecideAsync(p.Id, false)">Reject</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <label class="nap-inline">Reason (to reject) <input class="form-control form-control-sm" @bind="reason" /></label>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Propose a version</h3></div>
+        <div class="card-body nap-grid">
+            <label>Programme code <input class="form-control form-control-sm" @bind="f.Programme" /></label>
+            <label>Policy code <input class="form-control form-control-sm" @bind="f.PolicyCode" /></label>
+            <label>Name <input class="form-control form-control-sm" @bind="f.Name" /></label>
+            <label>Loan product id <input class="form-control form-control-sm" @bind="productId" /></label>
+            <label>Asset class <input class="form-control form-control-sm" @bind="f.Commodity" /></label>
+            <label>Tenor (months) <input type="number" class="form-control form-control-sm" @bind="f.TenorMonths" /></label>
+            <label>Principal grace (months) <input type="number" class="form-control form-control-sm" @bind="f.PrincipalGraceMonths" /></label>
+            <label>Interest grace (months) <input type="number" class="form-control form-control-sm" @bind="f.InterestGraceMonths" /></label>
+            <label>Frequency
+                <select class="form-control form-control-sm" @bind="f.RepaymentFrequency"><option>Monthly</option><option>Quarterly</option><option>Bullet</option></select>
+            </label>
+            <label>Principal allocation
+                <select class="form-control form-control-sm" @bind="f.PrincipalAllocation"><option>EqualInstalments</option><option>Balloon</option></select>
+            </label>
+            <label>Approved charges <input class="form-control form-control-sm" @bind="f.ApprovedCharges" /></label>
+            <label>Channels (comma-separated) <input class="form-control form-control-sm" @bind="channels" /></label>
+            <label><span><input type="checkbox" @bind="f.GuaranteeReferencesRequired" /> Guarantee references required</span></label>
+            <label>REA subsidy cap (% of gross cost) <input type="number" step="0.01" class="form-control form-control-sm" @bind="f.SubsidyMaxPercent" /></label>
+            <label>Subsidy rule (BOA's accounting and financing rule)
+                <select class="form-control form-control-sm" @bind="f.SubsidyTreatment">
+                    <option value="HoldSeparately">Hold apart from the loan</option>
+                    <option value="ApplyConfirmedReceiptToPrincipal">Confirmed receipts may be applied to principal</option>
+                </select>
+            </label>
+            <label>Subsidy policy text <input class="form-control form-control-sm" @bind="f.SubsidyPolicy" /></label>
+            <label>Approval authority <input class="form-control form-control-sm" @bind="f.ApprovalAuthority" /></label>
+            <label>Effective from <input type="date" class="form-control form-control-sm" @bind="f.EffectiveFrom" /></label>
+            <label>Approval reference <input class="form-control form-control-sm" @bind="f.ApprovalReference" /></label>
+            <label>Reason <input class="form-control form-control-sm" @bind="f.Reason" /></label>
+            <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="ProposeAsync">Propose</button></div>
+        </div>
+    </div>
+}
+
+<style>
+    .nap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .nap-grid label, .nap-inline { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .nap-muted { color: var(--gray-500); font-size: 12px; }
+</style>
+
+@code {
+    private sealed class Form
+    {
+        public string Programme { get; set; } = "NAPEIFP";
+        public string PolicyCode { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? Commodity { get; set; }
+        public int TenorMonths { get; set; } = 12;
+        public int PrincipalGraceMonths { get; set; }
+        public int InterestGraceMonths { get; set; }
+        public string RepaymentFrequency { get; set; } = "Monthly";
+        public string PrincipalAllocation { get; set; } = "EqualInstalments";
+        public string? ApprovedCharges { get; set; }
+        public bool GuaranteeReferencesRequired { get; set; }
+        public decimal? SubsidyMaxPercent { get; set; } = 60m;
+        public string SubsidyTreatment { get; set; } = "HoldSeparately";
+        public string? SubsidyPolicy { get; set; }
+        public string ApprovalAuthority { get; set; } = "";
+        public DateOnly EffectiveFrom { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(1));
+        public string ApprovalReference { get; set; } = "";
+        public string Reason { get; set; } = "";
+    }
+
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private string? reason;
+    private string productId = "";
+    private string channels = "BANK_TRANSFER,VIRTUAL_ACCOUNT";
+    private IReadOnlyList<ProgrammePolicyDto>? items;
+    private Form f = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var r = await AppService.GetProgrammePoliciesAsync(NapeifpPages.Programme);
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task DecideAsync(Guid id, bool approve) => Done(AppService.DecideProgrammePolicyAsync(id, approve, reason), approve ? "Approved." : "Rejected.");
+
+    private Task ProposeAsync()
+    {
+        if (!Guid.TryParse(productId, out var product))
+        {
+            (message, messageOk) = ("Give the loan product's id.", false);
+            return Task.CompletedTask;
+        }
+        return Done(AppService.ProposeProgrammePolicyAsync(new ProgrammePolicyProposalRequest(f.Programme, f.PolicyCode, f.Name, product, "Esp",
+            f.Commodity, null, null, f.TenorMonths, f.PrincipalGraceMonths, f.InterestGraceMonths, f.RepaymentFrequency, null, null, f.PrincipalAllocation,
+            f.ApprovedCharges, channels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), false,
+            f.GuaranteeReferencesRequired, null, f.SubsidyPolicy, f.ApprovalAuthority, f.EffectiveFrom, null, f.ApprovalReference, f.Reason,
+            f.SubsidyMaxPercent, f.SubsidyTreatment)), "Proposed; a different person must approve it.");
+    }
+}
