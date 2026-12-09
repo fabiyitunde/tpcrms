@@ -1,0 +1,174 @@
+@page "/napeifp/participants"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = NapeifpPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>NAPEIFP ESPs and farmers - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">ESPs and farmers</h1>
+        <p class="page-subtitle">
+            Each Energy Service Provider is mapped to its REA accreditation record once, and two people verify it and resolve its BOA account to
+            its core banking client before it can borrow. Farmers are recorded under their ESP with the eligibility the programme gave them.
+            A farmer is never verified to core banking and never borrows from BOA: its lease-to-own arrangement is with the ESP.
+        </p>
+    </div>
+    <div><a class="btn btn-secondary btn-sm" href="/napeifp">Applications</a></div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (esps is null || farmers is null)
+{
+    <div class="alert alert-danger">@(error ?? "Loading...")</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">ESPs</h3></div>
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>ESP id</th><th>Name</th><th>Accreditation</th><th>State / LGA</th><th>BOA account</th><th>Verification</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in esps)
+                        {
+                            <tr>
+                                <td class="nap-mono">@p.ParticipantId v@(p.Version)</td>
+                                <td>@p.Name</td>
+                                <td>@p.RegistrationNumber (@p.RegistrationAuthority)</td>
+                                <td>@p.State / @p.Lga</td>
+                                <td class="nap-mono">@p.BoaAccountMasked @(p.HasCoreBankingClient ? "(core banking client)" : "")</td>
+                                <td>@p.VerificationStatus<br /><span class="nap-muted">@p.VerificationRecordedBy @(p.VerifiedBy is null ? "" : $"/ {p.VerifiedBy}")</span></td>
+                                <td style="white-space: nowrap;">
+                                    @if (p.VerificationStatus is "Unverified" or "Rejected")
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => RecordVerificationAsync(p.Id)">Record verification</button>
+                                    }
+                                    @if (p.VerificationStatus == "PendingConfirmation")
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ConfirmAsync(p.Id, true)">Confirm</button>
+                                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ConfirmAsync(p.Id, false)">Reject</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="nap-grid">
+                <label>What was checked (to record), or why (to reject) <input class="form-control form-control-sm" @bind="note" /></label>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Farmer beneficiaries</h3></div>
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Farmer id</th><th>Name</th><th>ESP</th><th>State / LGA</th><th>Eligibility</th></tr></thead>
+                    <tbody>
+                        @foreach (var f in farmers)
+                        {
+                            <tr>
+                                <td class="nap-mono">@f.ParticipantId v@(f.Version)</td>
+                                <td>@f.Name</td>
+                                <td>@(esps.FirstOrDefault(e => e.Id == f.ParentParticipantId)?.Name)</td>
+                                <td>@f.State / @f.Lga</td>
+                                <td>@f.Eligibility @(f.EligibilityReason is null ? "" : $"({f.EligibilityReason})")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Record an ESP</h3></div>
+        <div class="card-body nap-grid">
+            <label>ESP id <input class="form-control form-control-sm" @bind="esp.Id" /></label>
+            <label>Name <input class="form-control form-control-sm" @bind="esp.Name" /></label>
+            <label>REA accreditation number <input class="form-control form-control-sm" @bind="esp.Accreditation" /></label>
+            <label>State <input class="form-control form-control-sm" @bind="esp.State" /></label>
+            <label>LGA <input class="form-control form-control-sm" @bind="esp.Lga" /></label>
+            <label>BOA account <input class="form-control form-control-sm" @bind="esp.Account" /></label>
+            <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RecordEspAsync">Record the ESP</button></div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Record a farmer</h3></div>
+        <div class="card-body nap-grid">
+            <label>Farmer id <input class="form-control form-control-sm" @bind="farmer.Id" /></label>
+            <label>ESP id <input class="form-control form-control-sm" @bind="farmer.EspId" /></label>
+            <label>Name <input class="form-control form-control-sm" @bind="farmer.Name" /></label>
+            <label>State <input class="form-control form-control-sm" @bind="farmer.State" /></label>
+            <label>LGA <input class="form-control form-control-sm" @bind="farmer.Lga" /></label>
+            <label>Eligibility
+                <select class="form-control form-control-sm" @bind="farmer.Eligibility"><option>ELIGIBLE</option><option>NOT_ELIGIBLE</option><option>PENDING</option></select>
+            </label>
+            <label>Reason <input class="form-control form-control-sm" @bind="farmer.Reason" /></label>
+            <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RecordFarmerAsync">Record the farmer</button></div>
+        </div>
+    </div>
+}
+
+<style>
+    .nap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .nap-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .nap-muted { color: var(--gray-500); font-size: 12px; }
+    .nap-mono { font-family: monospace; font-size: 12px; }
+</style>
+
+@code {
+    private sealed class EspForm { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public string Accreditation { get; set; } = "";
+        public string? State { get; set; } public string? Lga { get; set; } public string? Account { get; set; } }
+    private sealed class FarmerForm { public string Id { get; set; } = ""; public string EspId { get; set; } = ""; public string Name { get; set; } = "";
+        public string? State { get; set; } public string? Lga { get; set; } public string Eligibility { get; set; } = "ELIGIBLE"; public string? Reason { get; set; } }
+
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private string note = "";
+    private IReadOnlyList<ProgrammeParticipantDto>? esps;
+    private IReadOnlyList<ProgrammeParticipantDto>? farmers;
+    private EspForm esp = new();
+    private FarmerForm farmer = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        // One after another: the calls share the circuit's scope.
+        var e = await AppService.GetProgrammeParticipantsAsync(NapeifpPages.Programme, "ESP");
+        var f = await AppService.GetProgrammeParticipantsAsync(NapeifpPages.Programme, "FARMER");
+        esps = e.Success ? e.Data : null;
+        farmers = f.Success ? f.Data : null;
+        error = e.Error ?? f.Error;
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task RecordVerificationAsync(Guid id) => Done(AppService.RecordProgrammeVerificationAsync(id, note), "Recorded; a different person must confirm it.");
+    private Task ConfirmAsync(Guid id, bool confirm) => Done(AppService.ConfirmProgrammeVerificationAsync(id, confirm, note), confirm ? "Verified." : "Rejected.");
+
+    private Task RecordEspAsync() => Done(AppService.RecordNapeifpEspAsync(new NapeifpEspRequest(esp.Id, esp.Name, esp.Accreditation, "REA", esp.State, esp.Lga,
+        esp.Account)), "ESP recorded. Recording an ESP creates no loan.");
+
+    private Task RecordFarmerAsync() => Done(AppService.RecordNapeifpFarmerAsync(new NapeifpFarmerRequest(farmer.Id, farmer.EspId, farmer.Name, farmer.State,
+        farmer.Lga, farmer.Eligibility, farmer.Reason)), "Farmer recorded as a beneficiary. A farmer never borrows from BOA.");
+}

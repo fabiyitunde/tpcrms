@@ -195,6 +195,32 @@
         </div>
     }
 
+    @if (CanViewNapeifp)
+    {
+        <div class="nav-section">
+            @if (!Collapsed)
+            {
+                <div class="nav-section-title">NAPEIFP</div>
+            }
+            <NavLink href="/napeifp" class="nav-item" Match="NavLinkMatch.All">
+                <span class="material-symbols-outlined nav-item-icon">solar_power</span>
+                @if (!Collapsed) { <span class="nav-item-text">NAPEIFP applications</span> }
+            </NavLink>
+            <NavLink href="/napeifp/participants" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">badge</span>
+                @if (!Collapsed) { <span class="nav-item-text">ESPs and farmers</span> }
+            </NavLink>
+            <NavLink href="/napeifp/policies" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">policy</span>
+                @if (!Collapsed) { <span class="nav-item-text">NAPEIFP product policies</span> }
+            </NavLink>
+            <NavLink href="/napeifp/lease-to-own" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">electric_rickshaw</span>
+                @if (!Collapsed) { <span class="nav-item-text">Lease-to-own report</span> }
+            </NavLink>
+        </div>
+    }
+
     @if (CanViewReports)
     {
         <div class="nav-section">
@@ -525,6 +551,8 @@
     private bool CanViewRhshf => User?.HasAnyRole("SystemAdmin", "CreditOfficer", "RiskManager", "CommitteeMember", "FinalApprover", "LegalOfficer", "DisbursementOfficer") ?? false;
     // Cooperative Production Financing (CRMS-LR-019 slice A): the roles that verify, decide, book, attribute and read programme financing.
     private bool CanViewCpf => User?.HasAnyRole(CRMS.Web.Intranet.Components.Pages.Cpf.CpfPages.Roles.Split(',')) ?? false;
+    // NAPEIFP energy financing (CRMS-LR-019 slice B): the roles that record, verify, decide, book, track the subsidy and read the programme.
+    private bool CanViewNapeifp => User?.HasAnyRole(CRMS.Web.Intranet.Components.Pages.Napeifp.NapeifpPages.Roles.Split(',')) ?? false;
 
     protected override async Task OnInitializedAsync()
     {
