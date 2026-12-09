@@ -1,3 +1,4 @@
+using CRMS.Application.Posting;
 using CRMS.Application.Certification;
 using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Approvals;
@@ -338,6 +339,55 @@ public class ActivationGateTests
         h.Clock.Now = h.Clock.Now.AddDays(1);
         var third = await h.Posting.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-D3");
         Assert.True((await h.Posting.SubmitAsync(h.Posting.Draft(FinancialTransactionType.CashRepayment, Pay, third, "BANK-D3"))).IsSuccess);
+    }
+
+    [Fact]
+    public async Task UAT_034_a_pilots_daily_limit_is_held_by_numbered_slots_one_per_posting_and_rechecked_at_send()
+    {
+        // The counter logic, in memory. The race itself (two raises at once both reading slot 1 free) is settled by the unique index on
+        // (switch, day, slot) in MySQL, which the in-memory provider does not enforce: see the TEST check in test-environment-checks.md.
+        var h = await CertificationHarness.StartAsync();
+        await h.CashPostingOnAsync(new ActivationSettings(ActivationPhase.Pilot, FacilityScope: h.Posting.FacilityReference, MaxPostingsPerDay: 2), "RHSHF");
+        var name = FinancialSwitchNames.CashRepaymentPostingEnabled;
+        var day = DateOnly.FromDateTime(h.Clock.Now);
+
+        var a = await h.Posting.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-S1");
+        var raisedA = await h.Posting.SubmitAsync(h.Posting.Draft(FinancialTransactionType.CashRepayment, Pay, a, "BANK-S1"));
+        Assert.True(raisedA.IsSuccess, raisedA.Error);
+        // The same posting submitted again holds its one slot; it never takes a second.
+        Assert.True((await h.Posting.SubmitAsync(h.Posting.Draft(FinancialTransactionType.CashRepayment, Pay, a, "BANK-S1"))).IsSuccess);
+        await using (var db = h.Ctx())
+        {
+            var slots = await db.PilotDailySlots.AsNoTracking().Where(s => s.SwitchName == name && s.Day == day).ToListAsync();
+            var only = Assert.Single(slots);
+            Assert.Equal(1, only.Slot);
+        }
+
+        // A slot taken by a raise that then lost its race (no instruction): it still counts, so the limit is never exceeded.
+        await using (var db = h.Ctx())
+            Assert.True(await h.Repo(db).TryClaimSlotAsync(Domain.Aggregates.Certification.PilotDailySlot.Claim(name, day, 2, "Crms:CashRepayment:ELSEWHERE",
+                "Other worker", h.Clock.Now)));
+        var b = await h.Posting.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, Pay, "BANK-S2");
+        var refused = await h.Posting.SubmitAsync(h.Posting.Draft(FinancialTransactionType.CashRepayment, Pay, b, "BANK-S2"));
+        Assert.False(refused.IsSuccess);
+        Assert.Contains("a day", refused.Error);
+
+        // At send: a posting holding a slot goes; one that holds none on a full day waits (raised past the limit, as a race could leave it).
+        Assert.True((await h.Posting.SendAsync(raisedA.Value.Id)).IsSuccess);
+        await using (var db = h.Ctx())
+        {
+            var scope = h.Scope(db);
+            var i = await db.FinancialPostingInstructions.AsNoTracking().SingleAsync(x => x.Id == raisedA.Value.Id);
+            var f = await db.CreditFacilities.AsNoTracking().SingleAsync(x => x.Id == i.FacilityId);
+            Assert.Equal(ActivationVerdictKind.Allowed, (await scope.CheckAsync(i, f, countToday: false)).Kind);
+            db.PilotDailySlots.RemoveRange(db.PilotDailySlots.Where(s => s.SourceKey == ActivationScope.SlotKey(i)));
+            await db.SaveChangesAsync();
+            db.PilotDailySlots.Add(Domain.Aggregates.Certification.PilotDailySlot.Claim(name, day, 1, "Crms:CashRepayment:RACER", "Racer", h.Clock.Now));
+            await db.SaveChangesAsync();
+            var verdict = await scope.CheckAsync(i, f, countToday: false);
+            Assert.Equal(ActivationVerdictKind.OutsidePilot, verdict.Kind);
+            Assert.Contains("taken by others", verdict.Reason);
+        }
     }
 
     [Fact]

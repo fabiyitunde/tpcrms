@@ -2477,6 +2477,57 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.ToTable("CashSuspenseItems", (string)null);
                 });
 
+            modelBuilder.Entity("CRMS.Domain.Aggregates.Certification.PilotDailySlot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("ClaimedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<int>("Slot")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("SwitchName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SwitchName", "Day", "Slot")
+                        .IsUnique();
+
+                    b.HasIndex("SwitchName", "Day", "SourceKey")
+                        .IsUnique();
+
+                    b.ToTable("PilotDailySlots", (string)null);
+                });
+
             modelBuilder.Entity("CRMS.Domain.Aggregates.Certification.ReleaseEvidenceRecord", b =>
                 {
                     b.Property<Guid>("Id")

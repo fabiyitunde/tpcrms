@@ -379,6 +379,7 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     public DbSet<Domain.Aggregates.Certification.ReleaseTestRun> ReleaseTestRuns => Set<Domain.Aggregates.Certification.ReleaseTestRun>();
     public DbSet<Domain.Aggregates.Certification.ReleaseEvidenceRecord> ReleaseEvidenceRecords => Set<Domain.Aggregates.Certification.ReleaseEvidenceRecord>();
     public DbSet<Domain.Aggregates.Certification.ShadowPostingRecord> ShadowPostingRecords => Set<Domain.Aggregates.Certification.ShadowPostingRecord>();
+    public DbSet<Domain.Aggregates.Certification.PilotDailySlot> PilotDailySlots => Set<Domain.Aggregates.Certification.PilotDailySlot>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

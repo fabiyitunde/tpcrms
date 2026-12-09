@@ -148,6 +148,11 @@ public class FinancialPostingOrchestrator
                 $"({recorded.Status}); nothing was sent to core banking. {shadow.Reason}");
         }
 
+        // CRMS-LR-020 §11: a pilot's daily limit is held by numbered slots the database lets only one raise take each, claimed here
+        // before anything else is saved, so two postings raised at once can never both take the last one.
+        if (_activation is not null && await _activation.ClaimDailySlotsAsync(i, facility!, userName, ct) is { } full)
+            return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised: {full}");
+
         var marked = i.MarkApproved(verdict.MatrixVersion ?? approval.MatrixVersion, verdict.FinalDecisionId, mapping!, facility!.CbsLoanId!.Value, userName, Now);
         if (marked.IsFailure) return Result.Failure<FinancialPostingInstruction>(marked.Error);
         i.Queue(userName, Now);

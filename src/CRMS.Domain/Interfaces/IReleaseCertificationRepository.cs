@@ -30,6 +30,12 @@ public interface IReleaseCertificationRepository
     // Shadow postings
     Task<ShadowPostingRecord?> FindShadowAsync(string sourceSystem, string sourceTransactionId, string transactionType, CancellationToken ct = default);
     Task AddShadowAsync(ShadowPostingRecord record, CancellationToken ct = default);
+
+    // Pilot daily limits (CRMS-LR-020 §11)
+    Task<int> CountSlotsAsync(string switchName, DateOnly day, CancellationToken ct = default);
+    Task<bool> HoldsSlotAsync(string switchName, DateOnly day, string sourceKey, CancellationToken ct = default);
+    /// <summary>Saves the claim on its own; false when the number (or this posting's slot) was taken a moment ago.</summary>
+    Task<bool> TryClaimSlotAsync(PilotDailySlot slot, CancellationToken ct = default);
     /// <summary>Shadow records still to compare, tracked, oldest first.</summary>
     Task<List<ShadowPostingRecord>> GetPendingShadowAsync(int take, CancellationToken ct = default);
     Task<List<ShadowPostingRecord>> ListShadowAsync(int take, CancellationToken ct = default);

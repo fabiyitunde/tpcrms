@@ -193,3 +193,19 @@ public class ShadowPostingRecordConfiguration : IEntityTypeConfiguration<ShadowP
         b.Ignore(x => x.IsFinal);
     }
 }
+
+public class PilotDailySlotConfiguration : IEntityTypeConfiguration<PilotDailySlot>
+{
+    public void Configure(EntityTypeBuilder<PilotDailySlot> b)
+    {
+        b.ToTable("PilotDailySlots");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SwitchName).IsRequired().HasMaxLength(100);
+        b.Property(x => x.SourceKey).IsRequired().HasMaxLength(200);
+        b.Property(x => x.CreatedBy).HasMaxLength(200);
+        b.Property(x => x.ModifiedBy).HasMaxLength(200);
+        // Each number of the day's limit is taken once, so concurrent raises cannot exceed it; one posting holds one slot.
+        b.HasIndex(x => new { x.SwitchName, x.Day, x.Slot }).IsUnique();
+        b.HasIndex(x => new { x.SwitchName, x.Day, x.SourceKey }).IsUnique();
+    }
+}

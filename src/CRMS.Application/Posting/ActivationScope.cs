@@ -31,6 +31,13 @@ public interface IActivationScope
     /// <param name="countToday">Whether to check the pilot's daily limit (when raising), or only its scope (when sending).</param>
     Task<ActivationVerdict> CheckAsync(FinancialPostingInstruction i, CreditFacility facility, bool countToday, CancellationToken ct = default);
 
+    /// <summary>
+    /// Claims, for each pilot switch with a daily limit, one of today's numbered slots for this posting (CRMS-LR-020 §11), before its
+    /// instruction is raised. The database lets each number be taken once, so concurrent raises cannot exceed the limit. Null when every
+    /// slot is held; otherwise why the posting cannot be raised.
+    /// </summary>
+    Task<string?> ClaimDailySlotsAsync(FinancialPostingInstruction i, CreditFacility facility, string actor, CancellationToken ct = default);
+
     /// <summary>Booking a programme facility under its adapter switch's phase, pilot scope and limits (CRMS-LR-019 with LR-020 §11).</summary>
     /// <param name="bookingsToday">Facilities of the programme booked today, for the pilot's daily limit; null not to check it.</param>
     Task<ActivationVerdict> CheckBookingAsync(CreditFacility facility, decimal principal, int? bookingsToday, CancellationToken ct = default);
@@ -142,10 +149,53 @@ public class ActivationScope : IActivationScope
                     today = await _postings.CountRaisedAsync(types, day, day.AddDays(1), ct);
                 }
             }
+            if (today is { } counted)
+                today = Math.Max(counted, await _certification.CountSlotsAsync(sw.Name, Today, ct));
             if (sw.PilotRefusal(branch, facility.FacilityReference, i.Amount, today) is { } why)
                 return new(ActivationVerdictKind.OutsidePilot, why);
+            // At send: a posting that holds none of its raise day's slots, on a day whose slots are all taken, was raised past the limit
+            // (a race the database did not see, or a limit set after it was raised): it waits.
+            if (!countToday && sw.MaxPostingsPerDay is { } perDay)
+            {
+                var raisedOn = DateOnly.FromDateTime(i.CreatedAt);
+                if (!await _certification.HoldsSlotAsync(sw.Name, raisedOn, SlotKey(i), ct)
+                    && await _certification.CountSlotsAsync(sw.Name, raisedOn, ct) >= perDay)
+                    return new(ActivationVerdictKind.OutsidePilot,
+                        $"The {FinancialSwitchNames.Find(sw.Name)?.Label ?? sw.Name} pilot's {perDay} posting(s) for {raisedOn:dd MMM yyyy} were taken by others.");
+            }
         }
         return new(ActivationVerdictKind.Allowed);
+    }
+
+    private DateOnly Today => DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime);
+
+    /// <summary>The posting a pilot slot is held by: its source system, source transaction and type.</summary>
+    public static string SlotKey(FinancialPostingInstruction i) => $"{i.SourceSystem}:{i.TransactionType}:{i.SourceTransactionId}";
+
+    public async Task<string?> ClaimDailySlotsAsync(FinancialPostingInstruction i, CreditFacility facility, string actor, CancellationToken ct = default)
+    {
+        var names = FinancialTransactionTypes.SwitchesFor(i.TransactionType, i.Component).ToList();
+        if (AdapterSwitchFor(facility) is { } adapter && !names.Contains(adapter)) names.Add(adapter);
+        var key = SlotKey(i);
+        foreach (var name in names)
+        {
+            var sw = await _switches.FindStateAsync(name, ct);
+            if (sw is not { HasPilotLimits: true, MaxPostingsPerDay: { } perDay }) continue;
+            var day = Today;
+            if (await _certification.HoldsSlotAsync(name, day, key, ct)) continue;
+            var label = FinancialSwitchNames.Find(name)?.Label ?? name;
+            var claimed = false;
+            // Each number is taken once (a unique index): losing a number to a concurrent raise means reading the count again.
+            for (var attempt = 0; attempt < 5 && !claimed; attempt++)
+            {
+                var next = await _certification.CountSlotsAsync(name, day, ct) + 1;
+                if (next > perDay) return $"The {label} pilot's limit of {perDay} posting(s) a day is reached.";
+                claimed = await _certification.TryClaimSlotAsync(PilotDailySlot.Claim(name, day, next, key, actor, _clock.GetUtcNow().UtcDateTime), ct)
+                          || await _certification.HoldsSlotAsync(name, day, key, ct);
+            }
+            if (!claimed) return $"The {label} pilot's postings for today were being taken at the same moment; try again.";
+        }
+        return null;
     }
 
     public async Task<ShadowPostingRecord> RecordShadowAsync(FinancialPostingInstruction i, CreditFacility facility, IReadOnlyList<string> shadowSwitches,

@@ -85,6 +85,27 @@ public class ReleaseCertificationRepository : IReleaseCertificationRepository
 
     public async Task AddShadowAsync(ShadowPostingRecord record, CancellationToken ct = default) => await _db.ShadowPostingRecords.AddAsync(record, ct);
 
+    public Task<int> CountSlotsAsync(string switchName, DateOnly day, CancellationToken ct = default) =>
+        _db.PilotDailySlots.CountAsync(s => s.SwitchName == switchName && s.Day == day, ct);
+
+    public Task<bool> HoldsSlotAsync(string switchName, DateOnly day, string sourceKey, CancellationToken ct = default) =>
+        _db.PilotDailySlots.AnyAsync(s => s.SwitchName == switchName && s.Day == day && s.SourceKey == sourceKey, ct);
+
+    public async Task<bool> TryClaimSlotAsync(PilotDailySlot slot, CancellationToken ct = default)
+    {
+        var entry = await _db.PilotDailySlots.AddAsync(slot, ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (IsDuplicate(ex))
+        {
+            entry.State = EntityState.Detached;
+            return false;
+        }
+    }
+
     public Task<List<ShadowPostingRecord>> GetPendingShadowAsync(int take, CancellationToken ct = default) =>
         _db.ShadowPostingRecords.Where(r => r.Status == ShadowComparisonStatus.Pending || r.Status == ShadowComparisonStatus.Differs)
             .OrderBy(r => r.RecordedAt).Take(Math.Clamp(take, 1, 500)).ToListAsync(ct);

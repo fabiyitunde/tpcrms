@@ -1385,11 +1385,51 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                 name: "IX_ProgrammeAssetBeneficiaryPeriods_AssetId_EffectiveFrom",
                 table: "ProgrammeAssetBeneficiaryPeriods",
                 columns: new[] { "AssetId", "EffectiveFrom" });
+
+            migrationBuilder.CreateTable(
+                name: "PilotDailySlots",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "char(36)", nullable: false, collation: "ascii_general_ci"),
+                    SwitchName = table.Column<string>(type: "varchar(100)", maxLength: 100, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    Day = table.Column<DateOnly>(type: "date", nullable: false),
+                    Slot = table.Column<int>(type: "int", nullable: false),
+                    SourceKey = table.Column<string>(type: "varchar(200)", maxLength: 200, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    ClaimedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                    CreatedBy = table.Column<string>(type: "varchar(200)", maxLength: 200, nullable: false)
+                        .Annotation("MySql:CharSet", "utf8mb4"),
+                    ModifiedAt = table.Column<DateTime>(type: "datetime(6)", nullable: true),
+                    ModifiedBy = table.Column<string>(type: "varchar(200)", maxLength: 200, nullable: true)
+                        .Annotation("MySql:CharSet", "utf8mb4")
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PilotDailySlots", x => x.Id);
+                })
+                .Annotation("MySql:CharSet", "utf8mb4");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PilotDailySlots_SwitchName_Day_Slot",
+                table: "PilotDailySlots",
+                columns: new[] { "SwitchName", "Day", "Slot" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PilotDailySlots_SwitchName_Day_SourceKey",
+                table: "PilotDailySlots",
+                columns: new[] { "SwitchName", "Day", "SourceKey" },
+                unique: true);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "PilotDailySlots");
+
             migrationBuilder.DropTable(
                 name: "ProgrammeAssetBeneficiaryPeriods");
 
