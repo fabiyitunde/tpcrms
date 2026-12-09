@@ -48,6 +48,10 @@ public enum ApprovalActionType
     /// checker on one immutable snapshot, by four different people, none of them the preparer. The amount is the opening
     /// total, which is zero for a settled loan (HFC-004). Nothing is posted: activation only links the loan.</summary>
     HistoricalOpeningCertification,
+    /// <summary>Approving a programme adapter's financing (CRMS-LR-019 CPF-004, NAP-005): the approved amount, the legal borrower structure
+    /// and any member sub-limits a programme application is booked on. Raised by a credit officer; never decided by them. The subject is
+    /// the programme application (no facility exists yet), so the request names the application's id and reference.</summary>
+    ProgrammeCreditApproval,
 }
 
 /// <summary>

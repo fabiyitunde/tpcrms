@@ -705,6 +705,13 @@ public static class FinancialExceptionCategories
         _ when ServicingExceptionScopes.QuantityScoped(type) || type.ToString().StartsWith("Receipt", StringComparison.Ordinal)
                || type.ToString().StartsWith("Commodity", StringComparison.Ordinal)
             => Corrections.FinancialExceptionCategory.GrainSettlementConflict,
+        // CRMS-LR-019 A19-EXC: the programme adapters' exceptions.
+        ServicingExceptionType.ProgrammeDuplicateMapping => Corrections.FinancialExceptionCategory.DuplicateSuspected,
+        ServicingExceptionType.ProgrammeWrongBorrowerType or ServicingExceptionType.ProgrammeParticipantMissing
+            => Corrections.FinancialExceptionCategory.BorrowerMismatch,
+        ServicingExceptionType.ProgrammeFacilityMismatch or ServicingExceptionType.ProgrammeWrongProgramme
+            => Corrections.FinancialExceptionCategory.FacilityMismatch,
+        ServicingExceptionType.ProgrammeCbsMismatch => Corrections.FinancialExceptionCategory.AmountMismatch,
         _ => Corrections.FinancialExceptionCategory.Other,
     };
 }

@@ -375,6 +375,14 @@ public enum RhshfCallbackEventType
     /// portal may show "opening balance certified on {date}". Raised only while both HistoricalFacilityOnboardingEnabled and
     /// ServicingPortalEventsEnabled are on. The portal sees FACILITY_OPENING_BALANCE_CERTIFIED.</summary>
     OpeningCertified,
+    /// <summary>Programme adapter updates (CRMS-LR-019 A19-EVT) to the portal that is a programme's source (CPF: the RH-SHF portal,
+    /// where cooperatives register and apply). Stored servicing updates at schemaVersion 1, each carrying programme and participantType,
+    /// so a cooperative's update can never touch a FAC record. Raised only while ServicingPortalEventsEnabled is on for the programme.
+    /// The portal sees PROGRAMME_APPLICATION_RECEIVED, PROGRAMME_CREDIT_DECIDED, PROGRAMME_FACILITY_BOOKED, PROGRAMME_EXCEPTION_RAISED.</summary>
+    ProgrammeApplication,
+    ProgrammeCredit,
+    ProgrammeBooked,
+    ProgrammeException,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

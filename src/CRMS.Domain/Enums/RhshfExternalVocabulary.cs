@@ -78,6 +78,10 @@ public static class RhshfExternalVocabulary
         RhshfCallbackEventType.RepaymentHeld => "REPAYMENT_HELD",
         RhshfCallbackEventType.RepaymentRejected => "REPAYMENT_REJECTED",
         RhshfCallbackEventType.OpeningCertified => "FACILITY_OPENING_BALANCE_CERTIFIED",
+        RhshfCallbackEventType.ProgrammeApplication => "PROGRAMME_APPLICATION_RECEIVED",
+        RhshfCallbackEventType.ProgrammeCredit => "PROGRAMME_CREDIT_DECIDED",
+        RhshfCallbackEventType.ProgrammeBooked => "PROGRAMME_FACILITY_BOOKED",
+        RhshfCallbackEventType.ProgrammeException => "PROGRAMME_EXCEPTION_RAISED",
         _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, "Unmapped RhshfCallbackEventType."),
     };
 

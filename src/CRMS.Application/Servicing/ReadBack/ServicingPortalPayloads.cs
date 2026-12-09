@@ -324,6 +324,7 @@ public static class ServicingPortalVocabulary
         ServicingPortalEventFamily.Schedule => "SCHEDULE",
         ServicingPortalEventFamily.Booking => "BOOKING",
         ServicingPortalEventFamily.Posting => "POSTING",
+        ServicingPortalEventFamily.Programme => "PROGRAMME",
         _ => family.ToString().ToUpperInvariant(),
     };
 

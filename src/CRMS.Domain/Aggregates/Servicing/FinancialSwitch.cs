@@ -313,6 +313,10 @@ public static class SwitchProgrammes
     public const string Rhshf = "RHSHF";
     public const string Namp = "NAMP";
     public const string Corporate = "CORPORATE";
+    /// <summary>Cooperative Production Financing (CRMS-LR-019 slice A). A specific CPF programme (CPF-ONION-2027) falls under it.</summary>
+    public const string Cpf = "CPF";
+    /// <summary>The NAPEIFP energy-asset programme (CRMS-LR-019 slice B), in the same way.</summary>
+    public const string Napeifp = "NAPEIFP";
 
     /// <summary>The canonical code for a programme as written anywhere; null for none.</summary>
     public static string? Canonical(string? programme)
@@ -323,6 +327,8 @@ public static class SwitchProgrammes
         if (compact.StartsWith(Rhshf, StringComparison.Ordinal)) return Rhshf;
         if (compact.StartsWith(Namp, StringComparison.Ordinal)) return Namp;
         if (compact == Corporate) return Corporate;
+        if (compact.StartsWith(Cpf, StringComparison.Ordinal)) return Cpf;
+        if (compact.StartsWith(Napeifp, StringComparison.Ordinal)) return Napeifp;
         return code;
     }
 
@@ -331,6 +337,7 @@ public static class SwitchProgrammes
     {
         FacilityTrack.Rhshf => Rhshf,
         FacilityTrack.Namp => Namp,
+        FacilityTrack.Cpf => Cpf,
         _ => Corporate,
     };
 
@@ -352,7 +359,7 @@ public static class SwitchProgrammes
         if (string.IsNullOrWhiteSpace(programme)) return null;
         var code = programme.Trim().ToUpperInvariant();
         var compact = new string(code.Where(char.IsLetterOrDigit).ToArray());
-        return compact is Rhshf or Namp or Corporate ? compact : code;
+        return compact is Rhshf or Namp or Corporate or Cpf or Napeifp ? compact : code;
     }
 
     /// <summary>

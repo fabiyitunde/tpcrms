@@ -348,6 +348,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     public DbSet<Domain.Aggregates.Portfolio.PortfolioFacilityAttribute> PortfolioFacilityAttributes => Set<Domain.Aggregates.Portfolio.PortfolioFacilityAttribute>();
     public DbSet<Domain.Aggregates.Portfolio.PortfolioExport> PortfolioExports => Set<Domain.Aggregates.Portfolio.PortfolioExport>();
     public DbSet<Domain.Aggregates.Portfolio.PortfolioAccessGrant> PortfolioAccessGrants => Set<Domain.Aggregates.Portfolio.PortfolioAccessGrant>();
+    // Programme financing adapters (CRMS-LR-019): participants, product policies, applications with their member allocations and
+    // guarantee references (both appended to a loaded application: in the flip below), facility mappings, the integration audit and
+    // repayment attributions (each added through its own set).
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeParticipant> ProgrammeParticipants => Set<Domain.Aggregates.Programmes.ProgrammeParticipant>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeProductPolicy> ProgrammeProductPolicies => Set<Domain.Aggregates.Programmes.ProgrammeProductPolicy>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeFinancingApplication> ProgrammeFinancingApplications => Set<Domain.Aggregates.Programmes.ProgrammeFinancingApplication>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeMemberAllocation> ProgrammeMemberAllocations => Set<Domain.Aggregates.Programmes.ProgrammeMemberAllocation>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeGuaranteeReference> ProgrammeGuaranteeReferences => Set<Domain.Aggregates.Programmes.ProgrammeGuaranteeReference>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeFacilityMapping> ProgrammeFacilityMappings => Set<Domain.Aggregates.Programmes.ProgrammeFacilityMapping>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeIntegrationAudit> ProgrammeIntegrationAudits => Set<Domain.Aggregates.Programmes.ProgrammeIntegrationAudit>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeRepaymentAttribution> ProgrammeRepaymentAttributions => Set<Domain.Aggregates.Programmes.ProgrammeRepaymentAttribution>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -764,6 +775,21 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;
+        }
+
+        // CRMS-LR-019: a programme application's guarantee references are appended to a loaded application and never edited. Its member
+        // allocations are appended too but then move on (sub-limit, approval), so only one not yet in the database is new.
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Programmes.ProgrammeGuaranteeReference>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Programmes.ProgrammeMemberAllocation>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            var existsInDb = await ProgrammeMemberAllocations.AnyAsync(a => a.Id == entry.Entity.Id, cancellationToken);
+            if (!existsInDb)
+                entry.State = EntityState.Added;
         }
 
         return await base.SaveChangesAsync(cancellationToken);

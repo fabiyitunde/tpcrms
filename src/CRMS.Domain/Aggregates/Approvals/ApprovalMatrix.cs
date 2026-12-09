@@ -91,6 +91,7 @@ public static class ApprovalRoles
         ApprovalActionType.ReversedGrainRelease => "Releasing a reversed grain offset's tonnes",
         ApprovalActionType.CorrectionCancellation => "Cancelling an unposted money instruction",
         ApprovalActionType.HistoricalOpeningCertification => "Certifying a historical opening balance",
+        ApprovalActionType.ProgrammeCreditApproval => "Approving programme financing (CPF, NAPEIFP)",
         _ => action.ToString(),
     };
 
@@ -205,6 +206,10 @@ public class ApprovalMatrixVersion : AggregateRoot
             // its attributions and its core banking and GL reconciliation are the evidence, sealed by the CRMS (default until BOA
             // confirms).
             new(ApprovalActionType.HistoricalOpeningCertification, null, 0m, null, all, EvidenceRequired: false),
+            // CRMS-LR-019 CPF-004, NAP-005: a programme application's financing (amount, legal borrower structure, member sub-limits).
+            // The credit officer who raises it is never one of the two; Financial Control's maker checks it against the product policy
+            // and the assessment, its checker approves. The adapter seals its own evidence on the request (default until BOA confirms).
+            new(ApprovalActionType.ProgrammeCreditApproval, null, 0m, null, fc, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

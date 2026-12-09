@@ -66,7 +66,13 @@ public static class ServicingReconciliationRules
         // read-back: they close only through the register's two-person resolution with evidence.
         && !IsCorrectionCheck(type)
         // The historical onboarding checks (CRMS-LR-015) are the reconstruction's: the nightly read never looks for them.
-        && !IsHistoricalCheck(type);
+        && !IsHistoricalCheck(type)
+        // The programme adapters' checks (CRMS-LR-019 A19-EXC) are the adapters' intake, mapping and reconciliation: never re-detected
+        // by the nightly read, so a read not finding one proves nothing.
+        && !IsProgrammeCheck(type);
+
+    public static bool IsProgrammeCheck(ServicingExceptionType type) =>
+        type.ToString().StartsWith("Programme", StringComparison.Ordinal);
 
     public static bool IsCorrectionCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Correction", StringComparison.Ordinal);
