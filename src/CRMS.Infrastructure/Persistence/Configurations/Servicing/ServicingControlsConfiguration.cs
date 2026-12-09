@@ -30,12 +30,15 @@ public class FinancialSwitchConfiguration : IEntityTypeConfiguration<FinancialSw
 
         // Activation phase, pilot scope and limits (CRMS-LR-020 §11); null on every switch before phases existed.
         builder.Property(x => x.Phase).HasConversion<string>().HasMaxLength(30);
-        builder.Property(x => x.BranchScope).HasMaxLength(1000);
-        builder.Property(x => x.FacilityScope).HasMaxLength(4000);
+        // Scope lists are longtext, not varchar: this table already declares ~10,600 utf8mb4 varchar
+        // characters, and four more long varchars would push its worst-case row past MySQL's
+        // 65,535-byte limit (error 1118). TEXT is stored off-row and counts only its pointer.
+        builder.Property(x => x.BranchScope).HasColumnType("longtext");
+        builder.Property(x => x.FacilityScope).HasColumnType("longtext");
         builder.Property(x => x.MaxAmountPerPosting).HasPrecision(18, 2);
         builder.Property(x => x.PendingPhase).HasConversion<string>().HasMaxLength(30);
-        builder.Property(x => x.PendingBranchScope).HasMaxLength(1000);
-        builder.Property(x => x.PendingFacilityScope).HasMaxLength(4000);
+        builder.Property(x => x.PendingBranchScope).HasColumnType("longtext");
+        builder.Property(x => x.PendingFacilityScope).HasColumnType("longtext");
         builder.Property(x => x.PendingMaxAmountPerPosting).HasPrecision(18, 2);
         builder.Ignore(x => x.EffectivePhase);
         builder.Ignore(x => x.HasPilotLimits);
@@ -77,8 +80,9 @@ public class FinancialSwitchChangeConfiguration : IEntityTypeConfiguration<Finan
         builder.Property(x => x.Reason).HasMaxLength(4000);
         builder.Property(x => x.ActorName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.Phase).HasConversion<string>().HasMaxLength(30);
-        builder.Property(x => x.BranchScope).HasMaxLength(1000);
-        builder.Property(x => x.FacilityScope).HasMaxLength(4000);
+        // Longtext like the switch's own scope columns, so this row also stays clear of the row limit.
+        builder.Property(x => x.BranchScope).HasColumnType("longtext");
+        builder.Property(x => x.FacilityScope).HasColumnType("longtext");
         builder.Property(x => x.MaxAmountPerPosting).HasPrecision(18, 2);
         builder.Property(x => x.CreatedBy).HasMaxLength(200);
         builder.Property(x => x.ModifiedBy).HasMaxLength(200);

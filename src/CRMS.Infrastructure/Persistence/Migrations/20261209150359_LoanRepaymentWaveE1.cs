@@ -14,16 +14,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "BranchScope",
                 table: "FinancialSwitches",
-                type: "varchar(1000)",
-                maxLength: 1000,
+                type: "longtext",
                 nullable: true)
                 .Annotation("MySql:CharSet", "utf8mb4");
 
             migrationBuilder.AddColumn<string>(
                 name: "FacilityScope",
                 table: "FinancialSwitches",
-                type: "varchar(4000)",
-                maxLength: 4000,
+                type: "longtext",
                 nullable: true)
                 .Annotation("MySql:CharSet", "utf8mb4");
 
@@ -44,16 +42,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "PendingBranchScope",
                 table: "FinancialSwitches",
-                type: "varchar(1000)",
-                maxLength: 1000,
+                type: "longtext",
                 nullable: true)
                 .Annotation("MySql:CharSet", "utf8mb4");
 
             migrationBuilder.AddColumn<string>(
                 name: "PendingFacilityScope",
                 table: "FinancialSwitches",
-                type: "varchar(4000)",
-                maxLength: 4000,
+                type: "longtext",
                 nullable: true)
                 .Annotation("MySql:CharSet", "utf8mb4");
 
@@ -90,16 +86,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "BranchScope",
                 table: "FinancialSwitchChanges",
-                type: "varchar(1000)",
-                maxLength: 1000,
+                type: "longtext",
                 nullable: true)
                 .Annotation("MySql:CharSet", "utf8mb4");
 
             migrationBuilder.AddColumn<string>(
                 name: "FacilityScope",
                 table: "FinancialSwitchChanges",
-                type: "varchar(4000)",
-                maxLength: 4000,
+                type: "longtext",
                 nullable: true)
                 .Annotation("MySql:CharSet", "utf8mb4");
 
