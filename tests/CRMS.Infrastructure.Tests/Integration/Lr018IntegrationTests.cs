@@ -515,6 +515,42 @@ public class Lr018IntegrationTests
     }
 
     [Fact]
+    public async Task INT_024_links_are_kept_per_source_system_the_same_participant_and_client_in_two_systems_are_two_links_never_crossed()
+    {
+        var h = new ServicingReadBackHarness(nameof(INT_024_links_are_kept_per_source_system_the_same_participant_and_client_in_two_systems_are_two_links_never_crossed));
+        var party = h.Facility.BorrowerPartyId!;
+        var client = h.Facility.CbsClientId!.Value;
+
+        // A corporate facility (core banking customer numbers) whose participant id and core banking client happen to be the RH-SHF FAC's.
+        var corporate = FacilityTestCases.CorporateDisbursed(9101, "LN-9101");
+        h.Db.LoanApplications.Add(corporate);
+        var other = CreditFacility.Create(FacilityOrigins.ForCorporate(corporate, null)).Value;
+        FacilityTestCases.Set(other, nameof(CreditFacility.BorrowerPartyId), party);
+        other.RecordAttempt(new FacilityBookingAttemptDetails(FacilityBookingOutcome.Disbursed, Guid.NewGuid(), null, CbsLoanId: 9101,
+            CbsLoanAccountNumber: "LN-9101", CbsClientId: client, Principal: 25_000_000m, DisbursedOn: new DateOnly(2026, 10, 1)));
+        h.Db.CreditFacilities.Add(other);
+        await h.Db.SaveChangesAsync();
+
+        var counts = await Linker(h.Db, new ProgrammeSwitches { On = { [FinancialSwitchNames.CanonicalBorrowerLinks] = null } }).LinkAllAsync();
+
+        // Each source system keeps its own link: two rows, no conflict raised, neither facility tied to the other system's link.
+        Assert.Equal((2, 0), (counts[BorrowerLinkOutcome.Linked], counts[BorrowerLinkOutcome.Conflict]));
+        var links = h.Db.BorrowerPartyLinks.AsNoTracking().ToList();
+        Assert.Equal(2, links.Count);
+        Assert.Equal([CanonicalSourceSystems.CoreBankingCustomer, CanonicalSourceSystems.RhshfPortal], links.Select(l => l.SourceSystem).Order().ToArray());
+        Assert.All(links, l => Assert.Equal(client, l.CbsClientId));
+        Assert.Equal(h.Facility.FacilityReference, links.Single(l => l.SourceSystem == CanonicalSourceSystems.RhshfPortal).FirstFacilityReference);
+        Assert.Equal(other.FacilityReference, links.Single(l => l.SourceSystem == CanonicalSourceSystems.CoreBankingCustomer).FirstFacilityReference);
+        Assert.DoesNotContain(h.Db.ServicingReconciliationExceptions.ToList(), x => x.ExceptionType == ServicingExceptionType.BorrowerIdentityConflict);
+
+        // Resolved by participant id, the two are reported as two borrowers, never merged into one.
+        var byParty = await new CanonicalReferenceResolver(h.Db).ResolveAsync(CanonicalIdentifierKind.ParticipantId, party);
+        Assert.Equal(2, byParty.Matches.Count);
+        Assert.True(byParty.SpansBorrowers);
+        Assert.Equal(2, byParty.Matches.Select(m => m.BorrowerKey).Distinct().Count());
+    }
+
+    [Fact]
     public async Task INT_024_a_canonical_reference_is_resolved_only_for_the_servicing_controls_and_answers_the_account_number_masked()
     {
         var r = new ServicingReadBackHarness(nameof(INT_024_a_canonical_reference_is_resolved_only_for_the_servicing_controls_and_answers_the_account_number_masked));
