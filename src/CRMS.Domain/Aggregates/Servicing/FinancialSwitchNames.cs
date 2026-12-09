@@ -156,7 +156,7 @@ public static class FinancialSwitchNames
             "Approved reversals of posted repayments may be sent to core banking.",
             StandardDeactivation + " Approved reversals not yet sent wait; none is sent twice."),
         new(CpfRepaymentAdapterEnabled, "CPF repayment adapter",
-            "Repayments for Cooperative Production Financing facilities go through the shared repayment engine.",
+            "Cooperative Production Financing (CRMS-LR-019 slice A): the portal's cooperatives, members and credit applications are taken in, credit decisions go to the approval engine, and facilities are booked through the shared two-person booking and repaid through the shared cash routes. Off, nothing CPF is taken in, decided or booked.",
             StandardDeactivation),
         new(NapeifpRepaymentAdapterEnabled, "NAPEIFP repayment adapter",
             "Repayments for NAPEIFP energy-service facilities go through the shared repayment engine.",

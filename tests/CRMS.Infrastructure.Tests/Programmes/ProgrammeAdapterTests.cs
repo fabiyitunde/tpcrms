@@ -637,4 +637,18 @@ public class ProgrammeAdapterTests
             return Task.FromResult(0);
         });
     }
+
+    [Fact]
+    public async Task PORT_020_P_ATTR_a_CPF_facility_is_reported_under_CPF_with_its_cooperatives_place_crop_and_legal_borrower()
+    {
+        var (h, _, _) = await BookedAsync(nameof(PORT_020_P_ATTR_a_CPF_facility_is_reported_under_CPF_with_its_cooperatives_place_crop_and_legal_borrower));
+        var facility = Assert.Single(await h.FacilitiesAsync());
+
+        var source = await h.Read(db => new Infrastructure.Persistence.Repositories.Servicing.PortfolioRepository(db).GetSourceAttributesAsync([facility]));
+
+        var s = source[facility.Id];
+        Assert.Equal(("Kano", "Bichi", "Onion", "2027-DRY"), (s.State, s.Lga, s.Commodity, s.Season));
+        Assert.Equal(SwitchProgrammes.Cpf, SwitchProgrammes.Of(facility));
+        Assert.Equal("Cooperative (CPF legal borrower)", CRMS.Application.Portfolio.PortfolioSnapshotService.LegalBorrowerBasis(facility.BorrowerType));
+    }
 }
