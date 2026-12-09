@@ -113,7 +113,9 @@ public record FinancialSwitchDto(
     bool EnvironmentWide = false,
     FinancialSwitchActivationDto? Activation = null);
 
-public record FinancialSwitchesView(string EnvironmentName, List<FinancialSwitchDto> Switches);
+/// <param name="ProductionControls">This host is configured as production: the G8 activation guard and the one-phase-at-a-time
+/// rule apply (CRMS-LR-020).</param>
+public record FinancialSwitchesView(string EnvironmentName, List<FinancialSwitchDto> Switches, bool ProductionControls = false);
 
 public record GetFinancialSwitchesQuery(int HistoryRows = 20) : IRequest<ApplicationResult<FinancialSwitchesView>>;
 
@@ -121,11 +123,14 @@ public class GetFinancialSwitchesHandler : IRequestHandler<GetFinancialSwitchesQ
 {
     private readonly IFinancialSwitchRepository _switches;
     private readonly IServicingEnvironment _environment;
+    private readonly Certification.IReleaseActivationGuard? _guard;
 
-    public GetFinancialSwitchesHandler(IFinancialSwitchRepository switches, IServicingEnvironment environment)
+    public GetFinancialSwitchesHandler(IFinancialSwitchRepository switches, IServicingEnvironment environment,
+        Certification.IReleaseActivationGuard? guard = null)
     {
         _switches = switches;
         _environment = environment;
+        _guard = guard;
     }
 
     public async Task<ApplicationResult<FinancialSwitchesView>> Handle(GetFinancialSwitchesQuery request, CancellationToken ct = default)
@@ -140,7 +145,7 @@ public class GetFinancialSwitchesHandler : IRequestHandler<GetFinancialSwitchesQ
             var history = await _switches.GetHistoryAsync(s.Id, request.HistoryRows, ct);
             list.Add(FinancialSwitchMapper.ToDto(s, env, history));
         }
-        return ApplicationResult<FinancialSwitchesView>.Success(new FinancialSwitchesView(env, list));
+        return ApplicationResult<FinancialSwitchesView>.Success(new FinancialSwitchesView(env, list, _guard?.ProductionControls ?? false));
     }
 }
 
@@ -231,7 +236,7 @@ public class RequestFinancialSwitchChangeHandler : IRequestHandler<RequestFinanc
         // Roles from the database, not from what the page says the user is.
         var roles = (await _roles.GetUserRolesAsync(request.UserId, ct)).Select(r => r.Name).ToList();
         var result = sw.RequestChange(request.TurnOn, _environment.Name, request.ProgrammeScope, request.ProductScope,
-            request.ApprovalReference, request.Reason, request.UserId, request.UserName, roles, request.Activation);
+            request.ApprovalReference, request.Reason, request.UserId, request.UserName, roles, request.Activation, _guard?.ProductionControls ?? false);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 

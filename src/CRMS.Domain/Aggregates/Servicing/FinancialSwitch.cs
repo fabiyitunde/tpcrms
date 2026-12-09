@@ -104,6 +104,8 @@ public class FinancialSwitch : AggregateRoot
     /// <summary>
     /// The maker step: asks for the switch to be on or off, in <paramref name="environment"/>, for the
     /// given programmes and products (blank for all). Turning on needs the bank's approval reference.
+    /// <paramref name="activation"/> asks for an activation phase (CRMS-LR-020 §11); <paramref name="productionControls"/> is true
+    /// on a host configured as production (Servicing:ReleaseControls:Production), where a phased switch moves one phase at a time.
     /// </summary>
     public Result RequestChange(
         bool turnOn,
@@ -115,7 +117,8 @@ public class FinancialSwitch : AggregateRoot
         Guid requestedByUserId,
         string requestedByName,
         IEnumerable<string> requesterRoles,
-        ActivationSettings? activation = null)
+        ActivationSettings? activation = null,
+        bool productionControls = false)
     {
         if (HasPendingChange)
             return Result.Failure("A change to this switch is already waiting for approval. Approve, reject or withdraw it first.");
@@ -134,7 +137,7 @@ public class FinancialSwitch : AggregateRoot
         var products = NormaliseScope(productScope);
         var env = environment.Trim();
 
-        var phaseCheck = CheckActivation(turnOn, env, programmes, products, activation);
+        var phaseCheck = CheckActivation(turnOn, env, programmes, products, activation, productionControls);
         if (phaseCheck.IsFailure)
             return phaseCheck;
         var phase = turnOn ? activation?.Phase : null;
@@ -329,14 +332,15 @@ public class FinancialSwitch : AggregateRoot
     /// facility and limits only in a pilot or controlled expansion; and in production a phased switch is turned on one phase
     /// forward at a time, never straight to general (no automatic or skipped expansion).
     /// </summary>
-    private Result CheckActivation(bool turnOn, string environment, string? programmes, string? products, ActivationSettings? activation)
+    private Result CheckActivation(bool turnOn, string environment, string? programmes, string? products, ActivationSettings? activation,
+        bool productionControls)
     {
         if (!turnOn)
             return Result.Success();
         var phased = FinancialSwitchNames.IsActivationPhased(Name);
         if (activation is null)
         {
-            if (phased && ReleaseEnvironments.IsProduction(environment))
+            if (phased && productionControls)
                 return Result.Failure("In production this switch is turned on one activation phase at a time. Choose the phase.");
             return Result.Success();
         }
@@ -357,7 +361,7 @@ public class FinancialSwitch : AggregateRoot
         if (activation.MaxPostingsPerDay is <= 0)
             return Result.Failure("The limit of postings a day must be at least one.");
 
-        if (ReleaseEnvironments.IsProduction(environment))
+        if (productionControls)
         {
             var current = string.Equals(Environment, environment, StringComparison.OrdinalIgnoreCase) ? EffectivePhase : ActivationPhase.Disabled;
             if ((int)activation.Phase > (int)current + 1)

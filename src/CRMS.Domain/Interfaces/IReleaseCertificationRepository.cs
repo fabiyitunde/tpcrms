@@ -33,6 +33,8 @@ public interface IReleaseCertificationRepository
     /// <summary>Shadow records still to compare, tracked, oldest first.</summary>
     Task<List<ShadowPostingRecord>> GetPendingShadowAsync(int take, CancellationToken ct = default);
     Task<List<ShadowPostingRecord>> ListShadowAsync(int take, CancellationToken ct = default);
+    /// <summary>The core banking transactions already matched to a shadow record on this loan: one transaction matches one record.</summary>
+    Task<List<long>> GetMatchedShadowTransactionsAsync(long cbsLoanId, CancellationToken ct = default);
 
     /// <summary>Saves; false with nothing written when another save changed the same row (its revision) or took the same
     /// unique key first.</summary>

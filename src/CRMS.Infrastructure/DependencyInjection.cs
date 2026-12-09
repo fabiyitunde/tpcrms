@@ -1420,6 +1420,8 @@ public static class DependencyInjection
         // activation scope the posting orchestrator reads (shadow and pilot phases; inert while no switch has a phase) and the
         // shadow comparison with its hourly worker.
         services.AddScoped<IReleaseCertificationRepository, Persistence.Repositories.Certification.ReleaseCertificationRepository>();
+        services.AddSingleton(configuration.GetSection(Application.Certification.ReleaseControlSettings.SectionName)
+            .Get<Application.Certification.ReleaseControlSettings>() ?? new Application.Certification.ReleaseControlSettings());
         services.AddScoped<Application.Certification.IReleaseActivationGuard, Application.Certification.ReleaseActivationGuard>();
         services.AddScoped<Application.Certification.ReleaseGateService>();
         services.AddScoped<Application.Certification.ReleaseEvidenceService>();

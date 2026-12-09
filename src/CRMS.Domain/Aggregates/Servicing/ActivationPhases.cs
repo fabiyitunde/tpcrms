@@ -38,15 +38,9 @@ public sealed record ActivationSettings(
     decimal? MaxAmountPerPosting = null,
     int? MaxPostingsPerDay = null);
 
-/// <summary>Which environment names count as production for the release controls (CRMS-LR-020 G8, DOD-16).</summary>
+/// <summary>Plain names for the activation phases.</summary>
 public static class ReleaseEnvironments
 {
-    private static readonly HashSet<string> ProductionNames = new(StringComparer.OrdinalIgnoreCase) { "Production", "Prod", "Live" };
-
-    /// <summary>True for "Production", "Prod" or "Live", in any case.</summary>
-    public static bool IsProduction(string? environment) =>
-        !string.IsNullOrWhiteSpace(environment) && ProductionNames.Contains(environment.Trim());
-
     public static string Label(ActivationPhase phase) => phase switch
     {
         ActivationPhase.Disabled => "0 Disabled",

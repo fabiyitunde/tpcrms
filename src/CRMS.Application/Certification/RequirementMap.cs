@@ -12,7 +12,8 @@ public sealed record RequirementRef(string Issue, string Id);
 /// prove it, as <c>Class.Method</c>, <c>Class.Prefix_*</c>, or further methods of the same class after a comma;</item>
 /// <item>the test's own name, where it is named after IDs: <c>UAT_033_...</c> proves UAT-033, <c>GATE_G8_...</c> GATE-G8,
 /// <c>RC_001_and_RC_007_...</c> RC-001 and RC-007. An ID found this way takes its issue from the register when exactly one
-/// issue has that ID; otherwise from the class's own register rows; otherwise LR-020 for the release IDs; else blank.</item>
+/// issue has that ID; otherwise from the class's own register rows (also for an ID the register does not list, when the class
+/// proves rows of one issue only); otherwise LR-020 for the release IDs; else blank.</item>
 /// </list>
 /// </summary>
 public sealed class RequirementMap
@@ -128,6 +129,7 @@ public sealed class RequirementMap
             string issue;
             if (_issuesById.TryGetValue(id, out var owners) && owners.Count == 1) issue = owners.First();
             else if (owners is not null && classIssues.Intersect(owners).Count() == 1) issue = classIssues.Intersect(owners).First();
+            else if (owners is null && classIssues.Count == 1) issue = classIssues[0];
             else if (ReleasePrefixes.Any(r => id.StartsWith(r + "-", StringComparison.Ordinal) || id == r)) issue = "LR-020";
             else issue = "";
             found.Add(new RequirementRef(issue, id));

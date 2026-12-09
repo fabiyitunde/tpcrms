@@ -48,7 +48,10 @@ public class ShadowComparisonService
         var now = _clock.GetUtcNow().UtcDateTime;
         var today = DateOnly.FromDateTime(now);
         int compared = 0, matched = 0, differs = 0, missing = 0, pending = 0;
-        var loans = new Dictionary<long, IReadOnlyList<Domain.Interfaces.FineractLoanTransaction>?>();
+        var loans = new Dictionary<long, IReadOnlyList<FineractLoanTransaction>?>();
+        // One core banking transaction answers one shadow record: those already matched, and those taken in this pass.
+        var used = new Dictionary<long, HashSet<long>>();
+        var work = new List<(ShadowPostingRecord Record, List<FineractLoanTransaction> InWindow, DateOnly Closes)>();
         foreach (var r in await _repo.GetPendingShadowAsync(take, ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -63,23 +66,34 @@ public class ShadowComparisonService
                 var read = await _cbs.GetLoanWithTransactionsAsync(loanId, ct);
                 txns = read.IsSuccess ? read.Value.Transactions : null;
                 loans[loanId] = txns;
+                used[loanId] = (await _repo.GetMatchedShadowTransactionsAsync(loanId, ct)).ToHashSet();
                 if (read.IsFailure) _logger?.LogWarning("Shadow comparison: loan {Loan} could not be read: {Error}", loanId, read.Error);
             }
             if (txns is null) { pending++; continue; }
-
             var closes = r.ValueDate.AddDays(WindowDays);
             var kind = KindsFor(r.TransactionType);
-            var inWindow = txns.Where(t => !t.ManuallyReversed && kind.Contains(t.TypeId) && t.Date >= r.ValueDate && t.Date <= closes).ToList();
-            var exact = inWindow.FirstOrDefault(t => t.Amount == r.Amount);
-            if (exact is not null)
+            work.Add((r, txns.Where(t => !t.ManuallyReversed && kind.Contains(t.TypeId) && t.Date >= r.ValueDate && t.Date <= closes).ToList(), closes));
+        }
+
+        // Exact matches first, across every record, so a near amount never takes the transaction another record matches exactly.
+        var left = new List<(ShadowPostingRecord Record, List<FineractLoanTransaction> InWindow, DateOnly Closes)>();
+        foreach (var w in work)
+        {
+            var taken = used[w.Record.CbsLoanId!.Value];
+            var exact = w.InWindow.FirstOrDefault(t => t.Amount == w.Record.Amount && !taken.Contains(t.Id));
+            if (exact is null) { left.Add(w); continue; }
+            taken.Add(exact.Id);
+            w.Record.Compared(ShadowComparisonStatus.Matched, exact.Id, exact.Amount,
+                $"Core banking holds transaction {exact.Id} for {exact.Amount:N2} on {exact.Date:yyyy-MM-dd}: what the CRMS would have posted.", now);
+            matched++; compared++;
+        }
+        foreach (var (r, inWindow, closes) in left)
+        {
+            var taken = used[r.CbsLoanId!.Value];
+            var nearest = inWindow.Where(t => !taken.Contains(t.Id)).OrderBy(t => Math.Abs(t.Amount - r.Amount)).FirstOrDefault();
+            if (nearest is not null)
             {
-                r.Compared(ShadowComparisonStatus.Matched, exact.Id, exact.Amount,
-                    $"Core banking holds transaction {exact.Id} for {exact.Amount:N2} on {exact.Date:yyyy-MM-dd}: what the CRMS would have posted.", now);
-                matched++;
-            }
-            else if (inWindow.Count > 0)
-            {
-                var nearest = inWindow.OrderBy(t => Math.Abs(t.Amount - r.Amount)).First();
+                taken.Add(nearest.Id);
                 r.Compared(ShadowComparisonStatus.Differs, nearest.Id, nearest.Amount,
                     $"Core banking holds {nearest.Amount:N2} on {nearest.Date:yyyy-MM-dd} (transaction {nearest.Id}); the CRMS would have posted {r.Amount:N2}.", now);
                 differs++;

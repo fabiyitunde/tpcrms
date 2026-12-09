@@ -92,6 +92,11 @@ public class ReleaseCertificationRepository : IReleaseCertificationRepository
     public Task<List<ShadowPostingRecord>> ListShadowAsync(int take, CancellationToken ct = default) =>
         _db.ShadowPostingRecords.AsNoTracking().OrderByDescending(r => r.RecordedAt).Take(Math.Clamp(take, 1, 1000)).ToListAsync(ct);
 
+    public Task<List<long>> GetMatchedShadowTransactionsAsync(long cbsLoanId, CancellationToken ct = default) =>
+        _db.ShadowPostingRecords.AsNoTracking()
+            .Where(r => r.CbsLoanId == cbsLoanId && r.Status == ShadowComparisonStatus.Matched && r.CbsTransactionId != null)
+            .Select(r => r.CbsTransactionId!.Value).ToListAsync(ct);
+
     public async Task<bool> TrySaveAsync(CancellationToken ct = default)
     {
         try

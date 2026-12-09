@@ -29,15 +29,23 @@ public sealed record ReleaseEvidenceBundle(
         {
             using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
             var runEntry = archive.Entries.FirstOrDefault(e => e.FullName.EndsWith("run.json", StringComparison.OrdinalIgnoreCase));
-            var trxEntry = archive.Entries.FirstOrDefault(e => e.FullName.EndsWith(".trx", StringComparison.OrdinalIgnoreCase));
-            if (runEntry is null || trxEntry is null)
+            // One TRX per test project the suite touched.
+            var trxEntries = archive.Entries.Where(e => e.FullName.EndsWith(".trx", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (runEntry is null || trxEntries.Count == 0)
                 return Domain.Common.Result.Failure<ReleaseEvidenceBundle>("The bundle must hold run.json and the suite's .trx file, as the release runner writes them.");
             var run = JsonSerializer.Deserialize<RunJson>(ReadText(runEntry), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                       ?? new RunJson(null, null, null, null, null, null);
             var regEntry = archive.Entries.FirstOrDefault(e => e.FullName.EndsWith("traceability.md", StringComparison.OrdinalIgnoreCase));
-            var trx = ParseTrx(ReadText(trxEntry));
+            int total = 0, passed = 0, failed = 0, skipped = 0;
+            var results = new List<TrxResult>();
+            foreach (var entry in trxEntries)
+            {
+                var trx = ParseTrx(ReadText(entry));
+                total += trx.Total; passed += trx.Passed; failed += trx.Failed; skipped += trx.Skipped;
+                results.AddRange(trx.Results);
+            }
             return Domain.Common.Result.Success(new ReleaseEvidenceBundle(run.Suite ?? "", run.Environment ?? "", run.Commit ?? "", run.MigrationVersion,
-                run.Command, run.RanAtUtc ?? DateTime.MinValue, trx.Total, trx.Passed, trx.Failed, trx.Skipped, trx.Results,
+                run.Command, run.RanAtUtc ?? DateTime.MinValue, total, passed, failed, skipped, results,
                 regEntry is null ? null : ReadText(regEntry)));
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or System.Xml.XmlException)

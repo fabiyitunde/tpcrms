@@ -38,24 +38,49 @@ public static class CertificationRoles
 /// The production activation guard (CRMS-LR-020 DOD-16, DOD-18, G8): in a production environment, a production financial
 /// switch (<see cref="FinancialSwitchNames.ProductionGuardedNames"/>) cannot be asked for, or approved, on in any phase
 /// that can post until gate G8 is signed for every programme it would cover. Shadow posts nothing and is allowed before
-/// G8. Turning a switch off is never refused. Outside production nothing is checked, so test environments behave as before.
+/// G8. Turning a switch off is never refused.
+/// <para>
+/// Which host is production is configuration, never guessed from the environment name: the TEST server runs with
+/// ASPNETCORE_ENVIRONMENT=Production too. Production's own settings carry Servicing:ReleaseControls:Production = true (the
+/// activation runbook's first step checks it, and Admin &gt; Financial Controls shows it). Elsewhere nothing is checked, so
+/// test environments behave as before.
+/// </para>
 /// </summary>
 public interface IReleaseActivationGuard
 {
+    /// <summary>Whether this host is configured as production for the release controls.</summary>
+    bool ProductionControls { get; }
+
     Task<Result> CheckAsync(string switchName, bool turnOn, ActivationPhase? phase, string? programmeScope, string environment,
         CancellationToken ct = default);
+}
+
+/// <summary>Configuration section Servicing:ReleaseControls.</summary>
+public sealed class ReleaseControlSettings
+{
+    public const string SectionName = "Servicing:ReleaseControls";
+
+    /// <summary>True only on the production host: turns on the G8 activation guard and the one-phase-at-a-time rule.</summary>
+    public bool Production { get; set; }
 }
 
 public class ReleaseActivationGuard : IReleaseActivationGuard
 {
     private readonly IReleaseCertificationRepository _repo;
+    private readonly ReleaseControlSettings _settings;
 
-    public ReleaseActivationGuard(IReleaseCertificationRepository repo) => _repo = repo;
+    public ReleaseActivationGuard(IReleaseCertificationRepository repo, ReleaseControlSettings settings)
+    {
+        _repo = repo;
+        _settings = settings;
+    }
+
+    public bool ProductionControls => _settings.Production;
 
     public async Task<Result> CheckAsync(string switchName, bool turnOn, ActivationPhase? phase, string? programmeScope, string environment,
         CancellationToken ct = default)
     {
-        if (!turnOn || !ReleaseEnvironments.IsProduction(environment) || !FinancialSwitchNames.IsProductionGuarded(switchName))
+        if (!turnOn || !_settings.Production || !FinancialSwitchNames.IsProductionGuarded(switchName))
             return Result.Success();
         if (phase == ActivationPhase.Shadow)
             return Result.Success();
