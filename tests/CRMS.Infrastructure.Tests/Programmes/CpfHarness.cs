@@ -137,12 +137,12 @@ internal sealed class CpfHarness
         return mock.Object;
     }
 
-    public async Task SeedAsync()
+    public async Task SeedAsync(string productCode = "CPF-ONION")
     {
         await using var db = Ctx();
         await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
         await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
-        var product = LoanProduct.Create("CPF-ONION", "CPF Onions Pilot", "Cooperative production financing, onions", LoanProductType.Corporate,
+        var product = LoanProduct.Create(productCode, "CPF Onions Pilot", "Cooperative production financing, onions", LoanProductType.Corporate,
             Money.Create(100_000), Money.Create(500_000_000), 6, 6, 18m).Value;
         product.Update("CPF Onions Pilot", "Cooperative production financing, onions", Money.Create(100_000), Money.Create(500_000_000), 6, 6, 18m, OnionProductId);
         product.Activate();
