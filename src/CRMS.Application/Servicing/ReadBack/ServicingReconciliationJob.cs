@@ -27,16 +27,18 @@ public class ServicingReconciliationJob
     private readonly Booking.ResolveFacilityBookingHandler? _bookings;
     private readonly Historical.CheckHistoricalFacilityAfterActivationHandler? _historical;
     private readonly IHistoricalOnboardingRepository? _historicalRepo;
+    private readonly CRMS.Application.Integration.IBorrowerPartyLinker? _linker;
 
     public ServicingReconciliationJob(
         ILoanServicingRepository repo, ICreditFacilityRepository facilities, ILoanServicingSync sync, IFinancialSwitches switches,
         IUnitOfWork uow, ILogger<ServicingReconciliationJob> logger, Posting.GlReconciliationService? gl = null,
         Posting.FinancialPostingOrchestrator? posting = null, Booking.FacilityDrawdownExecution? drawdowns = null,
         Booking.ResolveFacilityBookingHandler? bookings = null, Historical.CheckHistoricalFacilityAfterActivationHandler? historical = null,
-        IHistoricalOnboardingRepository? historicalRepo = null)
+        IHistoricalOnboardingRepository? historicalRepo = null, CRMS.Application.Integration.IBorrowerPartyLinker? linker = null)
     {
         _historical = historical;
         _historicalRepo = historicalRepo;
+        _linker = linker;
         _repo = repo;
         _facilities = facilities;
         _sync = sync;
@@ -57,6 +59,7 @@ public class ServicingReconciliationJob
         // Bookings and drawdowns waiting on core banking (its own approval queue included) are settled first, under
         // their own switches (FacilityBookingReconciliation, FacilityPartialDrawdowns), whatever the servicing switches say.
         await SettleCoreBankingHoldsAsync(ct);
+        await LinkBorrowersAsync(ct);
 
         var eligible = new List<Guid>();
         var skipped = 0;
@@ -167,6 +170,23 @@ public class ServicingReconciliationJob
     /// refused; still held, it stays waiting, with its age on the booking reconciliation dashboard. Sends nothing. One
     /// facility's failure never stops the others.
     /// </summary>
+    /// <summary>
+    /// The canonical borrower links (CRMS-LR-018), under CanonicalBorrowerLinks per programme and product. The linker reads the switch for
+    /// each facility, so with it off nothing is read or written beyond the facility list. A failure is logged and never stops the run.
+    /// </summary>
+    private async Task LinkBorrowersAsync(CancellationToken ct)
+    {
+        if (_linker is null) return;
+        try
+        {
+            await _linker.LinkAllAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Servicing reconciliation: linking borrowers failed; the run goes on.");
+        }
+    }
+
     public async Task<int> SettleCoreBankingHoldsAsync(CancellationToken ct = default)
     {
         if (_drawdowns is null && _bookings is null) return 0;

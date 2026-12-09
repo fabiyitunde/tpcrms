@@ -410,6 +410,11 @@ public enum ServicingExceptionType
     HistoricalGlDifference,
     /// <summary>Something in the certified snapshot changed: a new certification is needed (HIST-023).</summary>
     HistoricalSnapshotChanged,
+
+    // Canonical identity (CRMS-LR-018 §5, INT-006). A booking that would map one participant to a second core banking
+    // client, or one client to a second participant, in the same source system. Found by the borrower linker, never by the
+    // nightly read, so it never clears itself there: a person decides which mapping is right, and the link already held stays.
+    BorrowerIdentityConflict,
 }
 
 /// <summary>Which reconciliation exceptions hold only the subject they name, not the whole loan.</summary>

@@ -66,7 +66,11 @@ public static class ServicingReconciliationRules
         // read-back: they close only through the register's two-person resolution with evidence.
         && !IsCorrectionCheck(type)
         // The historical onboarding checks (CRMS-LR-015) are the reconstruction's: the nightly read never looks for them.
-        && !IsHistoricalCheck(type);
+        && !IsHistoricalCheck(type)
+        // The canonical identity check (CRMS-LR-018) is the borrower linker's: the nightly read never looks at borrower links.
+        && !IsIdentityCheck(type);
+
+    public static bool IsIdentityCheck(ServicingExceptionType type) => type == ServicingExceptionType.BorrowerIdentityConflict;
 
     public static bool IsCorrectionCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Correction", StringComparison.Ordinal);

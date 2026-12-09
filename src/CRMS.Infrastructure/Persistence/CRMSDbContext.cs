@@ -219,6 +219,8 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     // Loan servicing (CRMS-LR-003): the CRMS's record of each booked loan, one per case and cycle, and every booking attempt.
     public DbSet<SV.CreditFacility> CreditFacilities => Set<SV.CreditFacility>();
     public DbSet<SV.FacilityBookingAttempt> FacilityBookingAttempts => Set<SV.FacilityBookingAttempt>();
+    // Canonical borrower cross-reference (CRMS-LR-018): identifiers only, added through its own set and never changed.
+    public DbSet<SV.BorrowerPartyLink> BorrowerPartyLinks => Set<SV.BorrowerPartyLink>();
     // Booking requests and drawdowns (CRMS-LR-003): the maker-checker booking request with its append-only
     // history, and each drawdown on a facility's limit.
     public DbSet<SV.FacilityBookingRequest> FacilityBookingRequests => Set<SV.FacilityBookingRequest>();

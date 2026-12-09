@@ -2044,3 +2044,34 @@ SELECT Source, MessageId, COUNT(*) FROM PortfolioFacilityAttributes GROUP BY Sou
 Expected: every snapshot figure equal to the projection's (which is core banking's) and to the sandbox's own summary
 read in step 2; DPD within a day of `DaysInArrears` (a difference is the grace or business-day setting, recorded in #21);
 totals equal the sums; every snapshot check `Passed`, or a failed one names what it compared.
+
+## INT18. Canonical borrower links and the #1 to #4 contract on TEST (LR-018 INT-001 to INT-004, INT-006, INT-022, INT-025, INT-027, INT-028, L18-RISK4, L18-DB)
+
+The real-MySQL tests `IntegrationRealDbTests` (INT-027, INT-028) do not run without Docker; this is the same check by hand.
+
+1. **Migration.** After the combined migration, confirm the table and its two unique indexes:
+   `SHOW INDEX FROM BorrowerPartyLinks;` lists unique `(SourceSystem, ExternalPartyId)` and unique `(SourceSystem, CbsClientId)`.
+   `CanonicalBorrowerLinks` is listed under Admin > Financial Controls > Integration and canonical identifiers, **Off**.
+2. **Contract off (as production runs).** With every financial switch off, take an RH-SHF case through offer, acceptance and
+   booking on TEST, and record each update in Workflow > Portal updates: event id, type, state version, HTTP answer. Ask the
+   portal team to read their staging inbound log for the same event ids (body SHA-256, verdict). Expected: each update once,
+   the same event id on any retry, state versions rising, `verified` on every staging entry; DECIDED carries no `loanNumber`.
+3. **Contract on.** Turn on the repayment contract switches for RH-SHF only (two people), repeat step 2 on a fresh case.
+   Expected: the same updates with the same fields, plus `FACILITY_BOOKED` (schema version 1) and `decision.loanNumber` /
+   `decision.disbursementDate` on DECIDED. Party-exposure lookups for the case's FAC account give the same answer as in step 2.
+4. **Links.** Turn on `CanonicalBorrowerLinks` for RHSHF (two people). Run Admin > Servicing reconciliation, or
+   `POST /api/crms/canonical-references/link-borrowers` as a risk manager. Then, in two sessions at once, run the same call
+   twice. Expected: one `BorrowerPartyLinks` row per booked FAC, none twice.
+
+```sql
+SELECT SourceSystem, ExternalPartyId, COUNT(*) FROM BorrowerPartyLinks GROUP BY SourceSystem, ExternalPartyId HAVING COUNT(*) > 1; -- none
+SELECT SourceSystem, CbsClientId, COUNT(*) FROM BorrowerPartyLinks GROUP BY SourceSystem, CbsClientId HAVING COUNT(*) > 1;         -- none
+-- Facilities whose FAC and client disagree with the link: each must have an open BorrowerIdentityConflict.
+SELECT f.FacilityReference, f.BorrowerPartyId, f.CbsClientId, l.CbsClientId AS LinkedClient, x.Status
+FROM CreditFacilities f
+JOIN BorrowerPartyLinks l ON l.SourceSystem = 'RHSHF_PORTAL' AND l.ExternalPartyId = LOWER(f.BorrowerPartyId)
+LEFT JOIN ServicingReconciliationExceptions x ON x.FacilityId = f.Id AND x.ExceptionType = 'BorrowerIdentityConflict'
+WHERE f.Track = 'Rhshf' AND f.CbsClientId <> l.CbsClientId;
+```
+
+5. **Turn it off again** (two people) and run the reconciliation once more: no new link or exception is written.
