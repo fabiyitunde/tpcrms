@@ -9,6 +9,11 @@ namespace CRMS.Infrastructure.BackgroundServices;
 /// The shadow comparison (CRMS-LR-020 §11 phase 1), hourly: compares what the CRMS recorded it would have posted, while a
 /// posting switch was in shadow, with what core banking holds. It only reads core banking. With no switch in shadow there
 /// are no shadow records and a pass does nothing.
+/// <para>
+/// Like every loan repayment worker it runs in both hosts (API and intranet). Two passes at once never both write: each shadow
+/// record's revision is a concurrency token, so a pass that read a record before the other host saved its answer fails its save
+/// and the record keeps the first answer; the next hourly pass picks up anything left.
+/// </para>
 /// </summary>
 public class ShadowComparisonBackgroundService : BackgroundService
 {

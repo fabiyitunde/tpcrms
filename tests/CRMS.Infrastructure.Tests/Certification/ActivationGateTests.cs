@@ -492,4 +492,30 @@ public class ActivationGateTests
         Assert.Equal(-30_000m, missing.Difference);
         Assert.Equal(callsBefore, h.Posting.PostingCalls().Count);
     }
+
+    [Fact]
+    public async Task PHASES_the_shadow_comparison_run_by_both_hosts_at_once_never_overwrites_the_other_hosts_answer()
+    {
+        // The API and the intranet both run the hourly comparison, as every loan repayment worker runs in both hosts. A pass that read
+        // the records before the other host saved its answers loses: each record's revision is a concurrency token.
+        var h = await CertificationHarness.StartAsync();
+        await h.CashPostingOnAsync(new ActivationSettings(ActivationPhase.Shadow), "RHSHF");
+        h.Posting.Switches.On.Remove(FinancialSwitchNames.CashRepaymentPostingEnabled);
+        var approval = await h.Posting.ApprovedAsync(ApprovalActionType.ManualCollectionMatch, 100_000m, "BANK-2H");
+        await h.Posting.SubmitAsync(h.Posting.Draft(FinancialTransactionType.CashRepayment, 100_000m, approval, "BANK-2H"));
+        Assert.True(h.Posting.Sim.Repay(h.Posting.Loan.Id, h.Posting.Sim.Today, 100_000m, "TELLER-2H").IsSuccess);
+
+        await using var intranet = h.Ctx();
+        var stale = Assert.Single(await h.Repo(intranet).GetPendingShadowAsync(10));
+
+        await using (var api = h.Ctx())
+            Assert.Equal(1, (await new ShadowComparisonService(h.Repo(api), h.Posting.Sim.CreateFineractDirectService(), clock: h.Clock).RunAsync()).Matched);
+
+        stale.Compared(ShadowComparisonStatus.NotInCoreBanking, null, null, "A late pass from a stale read.", h.Clock.Now);
+        Assert.False(await h.Repo(intranet).TrySaveAsync());
+
+        await using var read = h.Ctx();
+        var row = Assert.Single(await read.ShadowPostingRecords.AsNoTracking().ToListAsync());
+        Assert.Equal(ShadowComparisonStatus.Matched, row.Status);
+    }
 }
