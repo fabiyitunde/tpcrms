@@ -80,11 +80,17 @@ public class ProgrammeRepository : IProgrammeRepository
     public Task<ProgrammeFinancingApplication?> GetApplicationAsync(Guid id, CancellationToken ct = default) =>
         Applications().FirstOrDefaultAsync(a => a.Id == id, ct);
 
-    public Task<ProgrammeFinancingApplication?> GetApplicationBySourceAsync(string programme, string sourceApplicationId, CancellationToken ct = default)
+    /// <summary>The application under the programme's own code; failing that, one of the same family under the same source id (sent
+    /// under the family's code, or another specific code of it), so a source can never create a second application by respelling its
+    /// programme. The caller refuses a programme that differs from the one the application holds.</summary>
+    public async Task<ProgrammeFinancingApplication?> GetApplicationBySourceAsync(string programme, string sourceApplicationId, CancellationToken ct = default)
     {
         var code = SwitchProgrammes.Specific(programme) ?? "";
+        var family = Family(programme);
         var id = sourceApplicationId.Trim();
-        return Applications().FirstOrDefaultAsync(a => a.ProgrammeCode == code && a.SourceApplicationId == id, ct);
+        var candidates = await Applications().Where(a => a.SourceApplicationId == id).ToListAsync(ct);
+        return candidates.FirstOrDefault(a => a.ProgrammeCode == code)
+               ?? candidates.FirstOrDefault(a => SwitchProgrammes.Canonical(a.ProgrammeCode) == family);
     }
 
     public Task<ProgrammeFinancingApplication?> GetApplicationByCreditApprovalAsync(Guid approvalRequestId, CancellationToken ct = default) =>

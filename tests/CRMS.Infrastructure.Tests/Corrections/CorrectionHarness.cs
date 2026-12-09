@@ -46,9 +46,10 @@ internal sealed class CorrectionHarness
 
     public CorrectionHarness(MixedHarness m) => M = m;
 
-    public static async Task<CorrectionHarness> StartAsync(bool reversalsOn = true, decimal principal = PostingHarness.Principal)
+    public static async Task<CorrectionHarness> StartAsync(bool reversalsOn = true, decimal principal = PostingHarness.Principal,
+        Domain.Enums.FacilityTrack track = Domain.Enums.FacilityTrack.Rhshf)
     {
-        var m = await MixedHarness.StartAsync(principal);
+        var m = await MixedHarness.StartAsync(principal, track: track);
         var h = new CorrectionHarness(m);
         if (reversalsOn) h.Switches.On[FinancialSwitchNames.FinancialReversalEnabled] = null;
         else h.Switches.On.Remove(FinancialSwitchNames.FinancialReversalEnabled);

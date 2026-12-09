@@ -39,9 +39,9 @@ internal sealed class MixedHarness
     private MixedHarness(PostingHarness p) => P = p;
 
     public static async Task<MixedHarness> StartAsync(decimal principal = PostingHarness.Principal, bool portalEvents = true,
-        Func<CRMSDbContext>? make = null)
+        Func<CRMSDbContext>? make = null, FacilityTrack track = FacilityTrack.Rhshf)
     {
-        var p = await PostingHarness.StartAsync(principal: principal, make: make);
+        var p = await PostingHarness.StartAsync(principal: principal, make: make, track: track);
         p.Switches.On[FinancialSwitchNames.MixedRepaymentEnabled] = null;
         p.Switches.On[FinancialSwitchNames.ServicingReadBackEnabled] = null;
         p.Switches.On[FinancialSwitchNames.ServicingReconciliationEnabled] = null;

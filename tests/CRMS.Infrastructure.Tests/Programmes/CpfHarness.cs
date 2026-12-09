@@ -233,7 +233,7 @@ internal sealed class CpfHarness
         new("CPF", "COOPERATIVE_MEMBER", id, version, id == Member1 ? "Amina Sule" : "Bala Musa", CoopId, null, null, "Kano", "Bichi", account, null,
             $"EOI-0042/{id}", eligibility, null);
 
-    public static ProgrammeApplicationMessage Application(int version = 1, decimal amount = 3_000_000m, string policy = "CPF-ONION",
+    public static ProgrammeApplicationMessage AppMessage(int version = 1, decimal amount = 3_000_000m, string policy = "CPF-ONION",
         IReadOnlyList<ProgrammeApplicationMemberMessage>? members = null, string id = "CPF-APP-0001", string participantType = "COOPERATIVE",
         string programme = "CPF-ONION-2027", IReadOnlyList<ProgrammeApplicationGuaranteeMessage>? guarantees = null) =>
         new(programme, participantType, CoopId, id, version, policy, amount, "NGN", "2027-DRY", "Onion",
@@ -285,7 +285,7 @@ internal sealed class CpfHarness
             await VerifyAsync(ProgrammeParticipantType.CooperativeMember, Member1);
             await VerifyAsync(ProgrammeParticipantType.CooperativeMember, Member2);
         }
-        var received = await Run(s => s.ReceiveApplicationAsync(Application()));
+        var received = await Run(s => s.ReceiveApplicationAsync(AppMessage()));
         Assert.True(received.IsSuccess, received.Error);
         return received.Data!.Id;
     }
