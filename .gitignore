@@ -69,3 +69,6 @@ Thumbs.db
 # Untracking the existing ones is deliberately left alone: if any environment serves documents from
 # local disk rather than S3, removing them from the repo would 404 real records on the next deploy.
 /src/CRMS.Web.Intranet/storage/
+
+# Release suite runs (scripts/run-release-suites.ps1); the evidence bundles are imported into the CRMS, not committed.
+artifacts/

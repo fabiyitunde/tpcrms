@@ -10,6 +10,40 @@ Sources: the issue bodies and comments on #5 to #24, the requirement inventories
 committed to). Where an issue left a list unnumbered (for example the 20 tests in LR-005 section 11 or the
 15 cash tests we proposed on LR-010), this register numbers it and says so.
 
+## Wave E: LR-020 release certification (branch lr/release, 2026-12-09)
+
+Built on `lr/release` from `loan-repayment` at f17f36c6: 794d83cf (gates, phases, evidence register, shadow), 6d258e22
+(production controls by setting, tests, suite manifest and runner), f21b2978 (certification pages), e47d62c3 (runbooks,
+UAT script, readiness, migration controls), and the register commit. No migration is written on the branch: the
+integrator generates the Wave E migration (new tables `ReleaseGates`, `ReleaseGateCriteria`, `ReleaseGateSignatories`,
+`ReleaseGateEvents`, `ReleaseTestRuns`, `ReleaseEvidenceRecords`, `ShadowPostingRecords`; nullable phase, scope and limit
+columns on `FinancialSwitches` and `FinancialSwitchChanges`). Checks AH and AI are the TEST steps.
+
+Run on the branch at f21b2978 (the later commits change documents only): `dotnet build CRMS.slnx` 0 errors; `dotnet test
+CRMS.slnx --filter "FullyQualifiedName!~LiveIntegration&FullyQualifiedName!~RealDb"`: Domain 555/555, Application 487/487,
+API 35/35, Infrastructure 1,645 passed, 2 failed (the known `ComprehensiveDataSeederTests`), 1 skipped of 1,648 (37 new
+tests in `tests/CRMS.Infrastructure.Tests/Certification`). No RealDb test ran and no test called the sandbox; the clock is
+fixed. The runner script itself was not executed on the development laptop (its PowerShell run was not permitted there);
+check AI step 4 runs it.
+
+- **Gates G1 to G8** are records per programme and environment with the issue's criteria; a criterion is Met only on
+  evidence; a gate is signed through the LR-012 engine (new actions `ReleaseGateSignOff`, IC checker + FC checker, and
+  `ProductionActivationSignOff`, all four stages, as seeded defaults), on the content fingerprint the signers saw.
+- **Production guard (DOD-16).** On a host with `Servicing:ReleaseControls:Production = true` no production financial switch
+  goes beyond shadow until G8 is signed for its programmes, checked at request and at approval, and a posting switch moves
+  one phase at a time. The TEST server runs as ASPNETCORE_ENVIRONMENT=Production, so production is never inferred from the
+  name; without the setting nothing changes anywhere.
+- **Phases.** Shadow reads off and the orchestrator records what it would post (compared hourly with core banking); a pilot
+  is enforced at the orchestrator by facility list, branch, largest posting and postings a day.
+- **Evidence register** with fingerprinted bundles from `scripts/run-release-suites.ps1`, second-person review, and the
+  13 suites TS-01 to TS-13 as `docs/loan-repayment/certification/test-suites.json`.
+- **Runbooks** in `docs/loan-repayment/runbooks/`, the UAT script (UAT-001 to 038, scenarios A to J) in
+  `docs/loan-repayment/certification/uat-script.md`.
+
+Rows of other issues that LR-020 owns (BOA's "staging UAT accepted" and "production activation separately authorised")
+moved from Not started to Partial: the UAT script and evidence register are ready, and the CRMS now enforces the
+production authorisation; BOA's acceptance and approval remain BOA's.
+
 ## Summary: Waves A, B, C and D
 
 **Review fixes (later on 2026-12-08).** Eleven confirmed review findings on Wave D were fixed on `loan-repayment`, one
@@ -1353,7 +1387,7 @@ Wave B (branch lr/products, 2026-12-07): product versions, programme mappings, r
 | AC-16 | Financial and GL reconciliation tests pass | CRMS | A | `ServicingReconciliationRules`, `ServicingReconciliationException`, `GetFacilityReconciliationHandler`, `GlReconciliationService` | LoanServicingSyncTests; ServicingReconciliationFixesTests; BookingDashboardTests; GlReadbackTests | 4d21518, 4343339, ca99c66, ce4f7ac4, 7979bee3 | Pass (test): core banking, booking and GL reconciliation tests pass; sandbox GL is TEST check O |
 | AC-17 | Production data unchanged until authorised | CRMS | A | `FinancialSwitch`; `CreditFacilityBackfill`; `ApprovalMatrixSeeder` (v1 only on an empty table; never writes a version afterwards), `ApprovalMatrixVersion.FindOrDefault` (an action the version in force does not name is routed by its seeded default, shown as a default) | ServicingControlsTests.Every_switch_reads_off_*; CreditFacilityBackfillTests.*; RegressionBeforeAfterTests.AC_17_*; BookingDashboardTests.BD_02_An_environment_approved_before_the_booking_actions_routes_them_by_their_default_and_writes_no_version | bb56e87, e8f0ad7, 19377f5, 7bc888f, d6d2784, 735ad50 | Partial: every behaviour change is behind a two-person switch, off (tests pass). Accepted deviation, awaiting the user's confirmation: the facility record and its startup back-fill run without a switch, and the approval matrix routes the three booking actions by their seeded defaults until a version names them |
 | AC-18 | BOA Finance and Credit approve the rules | BOA | — | `BOA` | Sign-off | — | Not started: BOA's sign-off (BD-01 to BD-10) |
-| AC-19 | Staging UAT and release evidence accepted | CRMS | E | `Certification` | UAT | — | Not started: LR-020 (Wave E) |
+| AC-19 | Staging UAT and release evidence accepted | CRMS | E | `Certification`, evidence register | UAT | e47d62c3 | Partial: the UAT script and evidence register are built (LR-020 EVREG); BOA's acceptance on staging waits |
 
 ## LR-004 (#8): amortisation and interest calculation
 
@@ -1450,8 +1484,8 @@ The issue's methods are numbered AM-001 to AM-007 and its tests AM-001 to AM-030
 | DOD-10 | Core banking authority preserved | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.BR_010_* | d9bbfeb | Pass (test): the CRMS never computes a booked schedule and writes to core banking only an approved reschedule |
 | DOD-11 | Cross-programme boundaries kept | CRMS | B | `ScheduleVersions` | ScheduleVersionTests.AM_028_* | d9bbfeb | Pass (test) |
 | DOD-12 | Mandatory tests pass | CRMS | B | `Certification` | All LR-004 suites | 3da15ce | Partial: every default-filter LR-004 test passes; RealDb (check J) and the sandbox run wait |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-005 (#9): loan subledger, allocation and balance projection
 
@@ -1532,8 +1566,8 @@ The PM's seven extra tests (comment of 18 Nov) are SL-X1 to SL-X7.
 | AC-10 | Maker-checker enforced | CRMS | B | `ApprovalRequest`, `FacilityBookingRequest`, `ScheduleAmendmentRequest`, `ProjectionRebuildRequest` | ApprovalEngineTests.SOD_001_*, SOD_002_*, ROLE_ICM_ICC_FCM_FCC_*; BookingMakerCheckerTests.BK_05_The_maker_cannot_approve_their_own_booking; ScheduleVersionTests.GOV_The_person_who_asks_cannot_approve_and_an_administrator_has_no_bypass | 21c60b24, ebceeef, d9bbfeb | Pass (test): two-person flows on TEST are check N |
 | AC-11 | RH-SHF, CPF and NAPEIFP isolated | CRMS | A | `RhshfServicingController`, `GetPortal*Handler`, programme adapters | PortalServicingReadTests.Another_FACs_case_is_answered_as_not_found, A_loan_on_another_track_is_never_served_to_the_portal; NapeifpAdapterTests.ADP_025_ADP_018_DOD_11_AC_11_* | 9ca871b, 254e071f, e3425700 | Pass (test): RH-SHF portal reads never serve another track; CPF reads are scoped to the cooperative that applied (ProgrammeAdapterTests.ADP_025_DOD_11_A19_SEC_*); NAPEIFP has no portal (N1) and a NAPEIFP application is not found under CPF |
 | AC-12 | Real-database tests pass | CRMS | A | `tests/CRMS.Infrastructure.Tests/RealDb` (`MySqlRealDbFixture`, `FinancialSwitchRealDbTests`) | RealDb (skips without CRMS_REALDB_TESTS=1; not run here) | db2624e, 68a1b71 | Built, needs TEST check: docs/loan-repayment/test-environment-checks.md A to G stand in for the RealDb suites; no read-back RealDb test was written |
-| AC-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| AC-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| AC-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| AC-14 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-006 (#10): RH-SHF facility, schedule, balance and repayment contracts
 
@@ -1621,8 +1655,8 @@ there is no separate `REPAYMENT_ALLOCATED`.
 | DOD-09 | Financial exceptions actionable | CRMS | A | `Request/Confirm/RejectServicingExceptionResolveHandler`, `ServicingReconciliation.razor` | ServicingReconciliationFixesTests.A_resolution_needs_a_second_person_and_then_the_next_read_is_clean, Only_a_risk_manager_or_GM_Finance_can_propose_and_a_note_is_needed | 4343339, c983957 | Pass (test). The screen needs a browser check on TEST |
 | DOD-10 | Existing credit, supplier and distribution gates intact | Both | A | `FinancialSwitch` (every correction off) | Off-switch tests, e.g. BookRhshfDisbursementHandlerTests.OfferTerms_Off_BooksOnTheProductsTermsAsBefore; full suite passes | bb56e87 | Partial: with every switch off the old behaviour runs (tests pass); no before/after regression run on TEST; portal half not evidenced |
 | DOD-11 | Real-database integration tests pass | CRMS | A | `tests/CRMS.Infrastructure.Tests/RealDb` | RealDb (not run, no Docker) | db2624e, 68a1b71 | Built, needs TEST check: checks C and D in docs/loan-repayment/test-environment-checks.md; no RepaymentEventRealDbTests written |
-| DOD-12 | BOA accepts staging UAT | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-12 | BOA accepts staging UAT | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-007 (#11): GMP batch classification and settlement exclusivity
 
@@ -1716,8 +1750,8 @@ the PM on 16 Nov. The PM's ten mandatory staging tests for that rule are ST-01 t
 | DOD-09 | Reversals keep immutable history | CRMS | C | `GrainAllocationAudit`, `GrainAllocationMessage` (append-only), reversal as a compensating posting | GrainOffsetTests.GMP_017_and_CL_E_an_approved_reversal_is_compensated_in_core_banking_and_the_grain_is_held_never_reallocated | 6096a7c3, c382bfdf, 9aba18b9 | Built, needs TEST check: the grain reversal keeps its history (simulator); LR-014 reversals of other kinds are built (ReversalTests) |
 | DOD-10 | Concurrent attempts cannot double-allocate | Both | C | `GrainQuantityLedger` (concurrency token), `FacilityReservationLedger` | GrainOffsetTests.GMP_021_and_DOD_10_two_claims_on_the_same_tonnes_saved_at_once_one_lands_and_the_other_writes_nothing, GrainOffsetRealDbTests.GMP_021_and_DOD_10_a_sale_and_an_offset_for_the_last_tonnes_sent_at_once_never_both_claim_them | 6096a7c3, c382bfdf, 9aba18b9, 9880d5e0 | Built, needs TEST check: in-memory test passes; real MySQL skipped without Docker (check GMP step 8) |
 | DOD-11 | Real-database tests pass | Both | C | `GrainOffsetRealDbTests` | GrainOffsetRealDbTests.* | 9880d5e0 | Built, needs TEST check: written, skipped here (no Docker on the development laptop); run with CRMS_REALDB_TESTS=1 after the integrator's migration |
-| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-008 (#12): exchange and e-WR verification and commodity valuation
 
@@ -1795,8 +1829,8 @@ a3c9e4cd, edc83072, a761d0bb.
 | DOD-10 | Maker-checker enforced | Both | C | `CommodityRoles` | see EWR-022, ReceiptVerificationTests.DOD_10_* | a3c9e4cd | Pass (test) |
 | DOD-11 | Verification evidence immutable | Both | C | `EvidenceSha256`, append-only history | ReceiptVerificationTests.EWR_024_and_DOD_11_* | a3c9e4cd | Pass (test) |
 | DOD-12 | Real-database tests pass | Both | C | `CommodityRealDbTests` | CommodityRealDbTests | a761d0bb | Built, needs TEST check: written, not run (no Docker here); check EWR repeats them on TEST |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-009 (#13): grain repayment approval and posting orchestration
 
@@ -1871,8 +1905,8 @@ and three GrainOffsetRealDbTests (MySQL, not run here). TEST check GRAINPOST.
 | DOD-10 | Cross-FAC access denied | CRMS | C | as GR-024 | GrainRepaymentTests.GR_003_and_GR_024_and_DOD_10_an_offset_whose_loan_is_found_to_be_another_FACs_before_posting_is_held_and_never_posted, ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24, 4b78bfa4 | Pass (test) for the CRMS; the portal half as GR-024 |
 | DOD-11 | Concurrency tests pass | CRMS | C | as GR-013 | GrainRepaymentTests.GR_013_and_DOD_11_two_workers_posting_the_same_approved_offset_at_once_give_one_effective_posting, GrainOffsetRealDbTests.GR_013_and_GR_IDEM_and_DOD_11_and_DOD_12_two_workers_posting_one_approved_offset_at_once_give_one_posting_and_one_audit | 4b78bfa4 | Built, needs TEST check: in-memory test passes; the RealDb test needs Docker (not run) |
 | DOD-12 | Real-database tests pass | CRMS | C | `GrainOffsetRealDbTests` (GR_013, GR_012, GR_019) | GrainOffsetRealDbTests.GR_013_and_GR_IDEM_and_DOD_11_and_DOD_12_two_workers_posting_one_approved_offset_at_once_give_one_posting_and_one_audit, GrainOffsetRealDbTests.GR_012_and_DOD_12_the_same_offset_sent_for_approval_by_two_people_at_once_is_one_approval, GrainOffsetRealDbTests.GR_019_and_DOD_12_an_instruction_raised_before_a_restart_is_picked_up_never_raised_again | 4b78bfa4 | Built, needs TEST check: written, not run (no Docker); check GRAINPOST |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-010 (#14): cash repayment and bank reconciliation
 
@@ -1932,8 +1966,8 @@ Section 19 of the issue had no tests; CT-01 to CT-15 are the list the CRMS propo
 | DOD-10 | Maker-checker enforced | CRMS | C | `ApprovalRequest`, `ApprovalMatrixVersion`, `CashCollectionAccount.Decide`, `CashSuspenseItem.DecideRelease` | ApprovalEngineTests.SOD_001_*, ApprovalEngineTests.MC_020_and_SOD_007_and_A3_super_admin_bypass_is_denied, ApprovalMatrixTests.MC_028_*, CollectionRouteTests.CS_SEC_and_DOD_10_*, CollectionRouteTests.CT_09_and_CS_SEC_*, CollectionRouteTests.CS_SUSP_a_release_* | 21c60b24, 8d9158a6, 2fabbe45, e1df0189 | Pass (test) |
 | DOD-11 | Cross-programme boundaries kept | CRMS | C | `LoanServicingSync`, `PostingReadiness`, `CashCollectionAccount.Programme` | as CS-XPROG | 4d21518, ce4f7ac4, 8d9158a6, 2fabbe45, e1df0189 | Partial: as CS-XPROG |
 | DOD-12 | Real-database concurrency tests pass | CRMS | C | `CashStatementLine`, `RepaymentReservation.StatementLineId`, `CashPaymentNotice` unique indexes | CollectionRouteRealDbTests | f866a0cc | Built, needs TEST check: five real-MySQL tests written; they skip without CRMS_REALDB_TESTS and Docker, which is not run here |
-| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-13 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-14 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-011 (#15): mixed cash and grain repayment
 
@@ -2087,8 +2121,8 @@ the orchestrator's own calling of it is LR-013's.
 | DOD-09 | Reversals and adjustments need authority | CRMS | B | `ApprovalMatrixVersion` | ApprovalMatrixTests.COVER_every_action_has_a_route_and_DOD_09_reversals_and_adjustments_need_all_four, ApprovalGateTests.MC_022_reversal_without_approval_is_denied | 21c60b24 | Pass (test) |
 | DOD-10 | Cross-programme isolation | CRMS | B | `ApprovalEngine` | ApprovalEngineTests.MC_021_and_DOD_10_cross_programme_access_is_denied | 21c60b24 | Pass (test) |
 | DOD-11 | Real-database concurrency tests pass | CRMS | B | `ApprovalEngine` | ApprovalEngineRealDbTests | 21c60b24 | Built, needs TEST check: written, skipped without Docker; check H on TEST |
-| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-12 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-13 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 | A1 | One matrix in the CRMS that the portal reads | Both | B | `GetPortalApprovalStagesHandler`, `GET v1/approval-policy/stages` | ApprovalMatrixTests.A1_the_portal_reads_the_stages_from_the_one_matrix | 04c2e17a | Partial: CRMS half passes; the portal's use not evidenced |
 | A2 | Starting matrix; escalation threshold set by BOA | BOA | B | `ApprovalMatrixSeeder`, policy `ApprovalEscalationThreshold` | ApprovalMatrixTests.A2_the_starting_matrix_is_seeded_once_as_version_1, A2_with_no_escalation_threshold_set_nothing_is_escalated_and_the_page_says_not_yet_set | 21c60b24 | Partial: built and tested; BOA to confirm the matrix and set the threshold and limits |
 | A3 | No administrator acting in an approval role they do not hold | CRMS | B | `ApprovalRequest.CheckAuthority` | ApprovalEngineTests.MC_020_and_SOD_007_and_A3_*... | 21c60b24 | Pass (test) |
@@ -2292,8 +2326,8 @@ REV-012 and its tests REV-001 to REV-030; the rules carry an `R` here.
 | DOD-11 | Exceptions need evidence to close | CRMS | D | `Corrections` | ExceptionRegisterTests.REV_022_and_DOD_11_* | 4ec97494 | Pass (test) |
 | DOD-12 | Cross-programme boundaries intact | CRMS | D | `Corrections` | ReversalTests.REV_025_and_DOD_12_* | a1e2e6b6 | Partial: as REV-025 |
 | DOD-13 | Real-database concurrency tests pass | CRMS | D | `Corrections` | ReversalRealDbTests | 55ec66ac | Built, needs TEST check: written; not run here (no Docker); the migration exists (`LoanRepaymentWaveD1`, 8a4c2536); check REV step 1 |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-015 (#19): historical FAC onboarding and opening-balance certification
 
@@ -2372,8 +2406,8 @@ core banking and the CRMS; the portal supplies an EOP and credit-case evidence p
 | DOD-11 | Duplicate activation prevented | CRMS | D | `ActivateHistoricalFacilityHandler`, `HistoricalLinkSteps.Link`, `CreditFacility.RecordCertifiedOpening` | HistoricalOnboardingLr015Tests.HIST_024_and_DOD_11_and_H_ACT_*; HistoricalOnboardingRealDbTests.HIST_028_DOD_11_DOD_13_H_ACT_* | c3b27e66, ff3f98a7, 7fa98e35, 12ad052e | Built, needs TEST check: the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
 | DOD-12 | Post-cutover repayments processed correctly | CRMS | D | `CreditFacility.InCertifiedOpening`, `LoanServicingSync`, `ServicingReconciliationJob` | HistoricalOnboardingLr015Tests.HIST_017_HIST_018_H_CUT_DOD_07_DOD_12_*; HistoricalOnboardingLr015Tests.H_EXC_and_DOD_12_* | c3b27e66, ff3f98a7, 7fa98e35, dae38789 | Built, needs TEST check: proven against the core banking simulator's ledger, summary and GL; check HIST on TEST |
 | DOD-13 | Real-database concurrency tests pass | CRMS | D | unique indexes and concurrency tokens | HistoricalOnboardingLr015Tests.H_TBL_and_H_DUP_and_DOD_13_*; HistoricalOnboardingRealDbTests.* | c3b27e66, ff3f98a7, 7fa98e35, 12ad052e | Built, needs TEST check: the race is held by a unique index or concurrency token, proven only on MySQL (RealDb tests skip without Docker); check HIST step 5 |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-016 (#20): FAC loan dashboard, schedules and statements
 
@@ -2474,7 +2508,7 @@ Components: `FacLoanFeedService` (portfolio, summary, balance, pending, schedule
 | DOD-10 | PDF and Excel correct | Both | D | `FacDocumentRenderer` | FAC_017_and_MOD_6_The_PDF_statement_is_rendered_from_the_issued_figures_and_logged, FAC_018_EXPORT_The_Excel_statement_carries_the_same_figures_as_numbers_with_masked_identifiers | 87158675 | Built, needs TEST check: the CRMS's files carry the issued figures (tests); a person opens them in TEST checks FAC step 4 and AF; the portal's own exports, if any, are not evidenced |
 | DOD-11 | Freshness visible | Both | A, D | `RhshfServicingController`, `GetPortal*Handler`; `FacBalanceDto` | Lr006ContractTests.INT_018_A_balance_older_than_the_freshness_limit_is_STALE_with_a_warning; PortalServicingReadTests.The_balance_carries_its_as_of_version_watermark_and_status; FAC_006_and_DOD_11_A_balance_older_than_the_freshness_limit_is_not_available_with_a_warning_and_no_figures | 9ca871b, f2a96c97, 87158675 | Partial: CRMS half passes (as-of time sent, stale read tested); portal half not evidenced |
 | DOD-12 | Automated and staging tests pass | Both | D | `StatementFeed` | StatementFeedTests (34), FacLoansApiTests (8); UAT | 49d531f2, 396f4915 | Partial: the automated tests pass; staging UAT (TEST check FAC and the portal's journeys on desktop and mobile) is not done yet |
-| DOD-13 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Not started |
+| DOD-13 | Production deployment separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-017 (#21): portfolio exposure, arrears and recovery dashboards
 
@@ -2641,8 +2675,8 @@ CRMSQA#6 to #9 corrections (`ContractSwitchRegister`).
 | DOD-11 | Historical FAC integrity preserved | CRMS | E | Historical onboarding | Lr018IntegrationTests.INT_017_* | 8a1a70a2 | Pass (test) |
 | DOD-12 | Cross-programme security tested | CRMS | E | `Lr018Integration` | Lr018IntegrationTests.INT_024_* | 8a1a70a2 | Pass (test) |
 | DOD-13 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests | 1b56e8e2 | Pass (test) |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not done: BOA's staging UAT |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not done: BOA's sign-off (G8) |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-019 (#23): CPF and NAPEIFP product adapters
 
@@ -2736,8 +2770,8 @@ Docker). Design: docs/loan-repayment/lr-019-adapters.md section 9; TEST checks: 
 | DOD-11 | Cross-programme isolation | CRMS | E | Scoped reads, switch programmes, approval gate | ProgrammeAdapterTests.ADP_025_DOD_11_A19_SEC_* | 254e071f | Pass (test) |
 | DOD-12 | RH-SHF functionality intact | CRMS | E | `RhshfFinancingAdapter`, unchanged RH-SHF paths | CpfRepaymentAndEventTests.ADP_026_DOD_12_*; full suite | 4c34847a | Pass (test) |
 | DOD-13 | Real-database concurrency tests pass | CRMS | E | `ProgrammeAdapterRealDbTests`, `NapeifpRealDbTests` | ProgrammeAdapterRealDbTests (all); NapeifpRealDbTests (all) | d57796e5, 2a8b0d1e | Built, needs TEST check: written and skipped without Docker; checked on TEST |
-| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Not started: BOA's staging UAT |
-| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Not started: BOA's sign-off (G8) |
+| DOD-14 | Staging UAT accepted | BOA | E | `Certification` | UAT | — | Partial: BOA's acceptance; the UAT script (certification/uat-script.md) and the evidence register (LR-020 EVREG) are ready, not yet run |
+| DOD-15 | Production activation separately authorised | BOA | E | `Certification` | Sign-off | — | Partial: BOA's approval (gate G8); since Wave E the CRMS refuses production posting switches beyond shadow until G8 is signed (LR-020 DOD-16) |
 
 ## LR-020 (#24): release certification and controlled activation
 
@@ -2746,26 +2780,26 @@ GATE-G1 to GATE-G8 here, so they are not confused with LR-013's decisions G1 to 
 
 | ID | Meaning | Owner | Wave | Component | Test | Commit | Status |
 |---|---|---|---|---|---|---|---|
-| L20-TRACE | Traceability register for LR-001 to LR-019 (this document) with branch, commit, migration, contract, test, result, evidence, defect, decision | CRMS | E | `Certification` | Review | — | Not started |
-| GATE-G1 | Architecture and traceability: every critical requirement maps to a component and a test; switches off by default | CRMS | E | `Certification` | Review | — | Not started |
-| GATE-G2 | Calculations: golden master within rounding policy; schedule, receipt and principal invariants | Both | E | `Certification`, `ScheduleVersions` | GoldenMasterLiveIntegration | — | Not started |
-| GATE-G3 | Real-MySQL concurrency: no duplicate booking, repayment, settlement, reversal or opening activation | CRMS | E | `Certification` | AllRealDbSuites | — | Not started |
-| GATE-G4 | CBS/GL chain programme txn → instruction → CBS → GL → mirror → borrower view; unknowns held | CRMS | E | `Certification`, `PostingOrchestrator` | PostingAuditTraceTests | — | Not started |
-| GATE-G5 | Security and maker-checker: IC/FC, limits, delegation, bypass, cross-borrower and cross-programme denials | CRMS | E | `Certification`, `ApprovalEngine` | MakerCheckerSecuritySuite | — | Not started |
-| GATE-G6 | End-to-end UAT scenarios A to J | Both | E | `Certification` | UAT | — | Not started |
-| GATE-G7 | Operational readiness: config inventory, secrets, monitoring, alerts, queues, backups, runbooks | CRMS | E | `Certification` | Review | — | Not started |
-| GATE-G8 | BOA sign-off: Technical Lead, Credit Risk, IC, FC, Programme Owner, Release Authority | BOA | — | `BOA` | Sign-off | — | Not started |
-| E2E-A | RH-SHF cash: facility → schedule → bank → CBS → GL → mirror → FAC dashboard | Both | E | `Certification` | UAT | — | Not started |
-| E2E-B | GMP grain: batch → e-WR → valuation → allocation → MC → CBS → GL → balance | Both | E | `Certification` | UAT | — | Not started |
-| E2E-C | Partial GMP: 30 MT, 20 MT to loan, 10 MT to cash | Both | E | `Certification` | UAT | — | Not started |
-| E2E-D | Mixed: ₦10m due, ₦7m cash, ₦6m grain, ₦3m excess per source, no negative balance | Both | E | `Certification` | UAT | — | Not started |
-| E2E-E | Historical: reconstruct → IC/FC → activate → new repayment | CRMS | E | `Certification` | UAT | — | Not started |
-| E2E-F | CPF | CRMS | E | `Certification` | UAT | — | Not started |
-| E2E-G | NAPEIFP (bank or virtual account) | CRMS | E | `Certification` | UAT | — | Not started (UAT). The CRMS side is built and passes against the simulator (NapeifpAdapterTests.ADP_014_*, NAP_010_*, commit e3425700); the staging run is test-environment-checks.md section NAP and BOA's UAT |
-| E2E-H | Reversal → compensation → restoration → notification | Both | E | `Certification` | UAT | — | Not started |
-| E2E-I | Timeout → Unknown → read-back → resolution | CRMS | E | `Certification` | UAT | — | Not started |
-| E2E-J | Security denials, audited | Both | E | `Certification` | UAT | — | Not started |
-| PHASES | Activation phases 0 disabled to 5 monitoring; read-only shadow first; no automatic expansion | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
+| L20-TRACE | Traceability register for LR-001 to LR-019 (this document) with branch, commit, migration, contract, test, result, evidence, defect, decision | CRMS | E | `Certification`, `RequirementMap` | Review; ReleaseEvidenceTests.EVREG_the_real_traceability_register_maps_its_named_tests_to_their_requirements | register commits, 794d83cf | Done (document). This register; the evidence register now joins each row to its test runs and evidence (EVREG), reading the Test column of this file |
+| GATE-G1 | Architecture and traceability: every critical requirement maps to a component and a test; switches off by default | CRMS | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff` | ReleaseGateTests.GATE_* | 794d83cf, f21b2978 | Partial: the gate is a record with its 11 criteria, evidence links and two-person sign-off through the approval engine (tested); assessing and signing it is for the release team on TEST |
+| GATE-G2 | Calculations: golden master within rounding policy; schedule, receipt and principal invariants | Both | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff` | ReleaseGateTests.GATE_* | 794d83cf, f21b2978 | Partial: gate record with the 17 calculation cases, 3 invariants and the golden-master sign-off as criteria (tested); the golden master is BOA Finance's to sign (T1) and the sandbox run is check-only |
+| GATE-G3 | Real-MySQL concurrency: no duplicate booking, repayment, settlement, reversal or opening activation | CRMS | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff` | ReleaseGateTests.GATE_* | 794d83cf, f21b2978 | Partial: gate record with the 18 concurrency cases (tested); their evidence is the RealDb suites, which need Docker or TEST |
+| GATE-G4 | CBS/GL chain programme txn → instruction → CBS → GL → mirror → borrower view; unknowns held | CRMS | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff` | ReleaseGateTests.GATE_* | 794d83cf, f21b2978 | Partial: gate record with the 16 core banking/GL cases (tested); evidence is TS-08, TS-09 and UAT-014 to 016, 037 on staging |
+| GATE-G5 | Security and maker-checker: IC/FC, limits, delegation, bypass, cross-borrower and cross-programme denials | CRMS | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff` | ReleaseGateTests.GATE_*; ReleaseGateTests.GATE_the_person_who_put_it_forward_an_administrator_or_one_person_twice_cannot_sign_it | 794d83cf, f21b2978 | Partial: gate record with the 15 security cases (tested; the gate's own sign-off refuses the raiser, an administrator and one person twice); evidence is TS-07 and UAT-017, 018, 028, 029 |
+| GATE-G6 | End-to-end UAT scenarios A to J | Both | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff` | ReleaseGateTests.GATE_*; UAT | 794d83cf, e47d62c3 | Partial: gate record with scenarios A to J (tested); the scenarios are written in certification/uat-script.md and not yet run on staging |
+| GATE-G7 | Operational readiness: config inventory, secrets, monitoring, alerts, queues, backups, runbooks | CRMS | E | `ReleaseGate`, `ReleaseGateCatalogue`, `ReleaseGateService`, action `ReleaseGateSignOff`, certification/readiness.md | ReleaseGateTests.GATE_*; Review | 794d83cf, e47d62c3 | Partial: gate record with the 17 readiness items (tested); readiness.md has the CRMS's side of each; BOA's operations column is to fill |
+| GATE-G8 | BOA sign-off: Technical Lead, Credit Risk, IC, FC, Programme Owner, Release Authority | BOA | E | `ReleaseGate` G8, `ReleaseActivationGuard`, action `ProductionActivationSignOff` | ReleaseGateTests.GATE_G8_comes_last_needs_the_six_BOA_stakeholders_and_is_signed_by_all_four_stages; ActivationGateTests.DOD_16_* | 794d83cf, 6d258e22, f21b2978 | Partial: the CRMS half passes: G8 needs G1 to G7 signed, the six BOA stakeholders recorded and all four IC/FC stages, and in production no posting switch goes beyond shadow without it. The sign-off itself is BOA's |
+| E2E-A | RH-SHF cash: facility → schedule → bank → CBS → GL → mirror → FAC dashboard | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-B | GMP grain: batch → e-WR → valuation → allocation → MC → CBS → GL → balance | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-C | Partial GMP: 30 MT, 20 MT to loan, 10 MT to cash | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-D | Mixed: ₦10m due, ₦7m cash, ₦6m grain, ₦3m excess per source, no negative balance | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-E | Historical: reconstruct → IC/FC → activate → new repayment | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-F | CPF | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-G | NAPEIFP (bank or virtual account) | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-H | Reversal → compensation → restoration → notification | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-I | Timeout → Unknown → read-back → resolution | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| E2E-J | Security denials, audited | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: scenario written with steps and expected results; not run on staging |
+| PHASES | Activation phases 0 disabled to 5 monitoring; read-only shadow first; no automatic expansion | CRMS | E | `FinancialSwitch` (Phase, BranchScope, FacilityScope, MaxAmountPerPosting, MaxPostingsPerDay), `ActivationScope`, `ShadowPostingRecord`, `ShadowComparisonService` | ActivationGateTests.PHASES_*; ActivationGateTests.UAT_034_* | 794d83cf, 6d258e22 | Pass (test). Phases 0 to 5 as switch states; shadow reads off and records what would be posted (compared hourly with core banking); a pilot is enforced at the orchestrator by programme, product, branch, facility list, largest posting and postings a day; in production one phase forward at a time. TEST check AH repeats it on MySQL |
 | SW-1 | LoanRepaymentEngineEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; every CRMS posting type needs it on, with PostingOrchestratorEnabled (FinancialTransactionTypes) |
 | SW-2 | CashRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; the cash repayment posting type needs it on (FinancialTransactionTypes) and the cash overview shows it (CashQueryService, LR-010) |
 | SW-3 | GrainRepaymentPostingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; grain intake, the check before an offset is posted and the GMP offset posting type need it on (LR-007, LR-009) |
@@ -2775,89 +2809,89 @@ GATE-G1 to GATE-G8 here, so they are not confused with LR-013's decisions G1 to 
 | SW-7 | CpfRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once | 651b97d, bb56e87 | Pass (test). Registered, off, two-person; nothing reads it yet because its feature is a later wave |
 | SW-8 | NapeifpRepaymentAdapterEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder`, `NapeifpFinancingAdapter`, `NapeifpProgrammeService` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once; NapeifpAdapterTests.SLICE_B_* | 651b97d, bb56e87, a94426b9, e3425700 | Pass (test). Registered, off, two-person; it now gates everything NAPEIFP (slice B), and CPF's switch never turns it on |
 | SW-9 | PortfolioFinancialReportingEnabled | CRMS | A | `FinancialSwitch`, `FinancialSwitchNames`, `ServicingControlsSeeder` | FinancialSwitchTests.All_fifty_switches_are_catalogued_with_a_label_description_and_deactivation_procedure; ServicingControlsTests.Seeder_registers_every_switch_off_and_every_policy_default_once, Two_people_turn_a_switch_on_and_it_takes_effect_at_once; PortfolioSnapshotTests.P_SNAP_the_scheduled_run_takes_one_snapshot_a_day_after_the_snapshot_hour_and_only_with_the_switch_on, PortfolioFeedTests.P_FEED_is_refused_while_the_switch_is_off_and_its_state_drives_geography_when_the_setting_says_so | 651b97d, bb56e87, fde9048a, 5d576227 | Pass (test). Registered, off, two-person; since Wave D it gates LR-017 portfolio reporting and the portal attribute feed, read for the whole environment |
-| SW-AUDIT | Each switch records environment, programme, product, scope, approval ref, activated at/by, deactivation and audit | CRMS | E | `Switches`, `Certification` | ActivationGateTests | — | Not started |
-| EVREG | Evidence register (issue, requirement, test, environment, commit, migration, expected, actual, result, reviewer, date), reproducible | CRMS | E | `Certification` | Review | — | Not started |
-| SEVERITY | P0 blockers (duplicate posting, wrong balance, unreconciled, MC bypass, ...); no open P0 at activation | BOA | E | `Certification` | Sign-off | — | Not started |
-| TS-01 | Suite FinancialCalculationGoldenMaster | CRMS | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
-| TS-02 | Suite FacilityBookingIntegration | CRMS | E | `Certification` | BookingRealDbTests | — | Not started |
-| TS-03 | Suite RepaymentAllocation | CRMS | E | `Certification` | TxnReadbackSimTests | — | Not started |
-| TS-04 | Suite GrainSettlementExclusivity | Both | E | `Certification` | GrainOffsetRealDbTests | — | Not started |
-| TS-05 | Suite CashRepaymentReconciliation | CRMS | E | `Certification` | CashRepaymentSimTests | — | Not started |
-| TS-06 | Suite MixedRepaymentConcurrency | CRMS | E | `Certification` | ReservationRealDbTests | — | Not started |
-| TS-07 | Suite MakerCheckerSecurity | CRMS | E | `Certification` | MakerCheckerSecuritySuite | — | Not started |
-| TS-08 | Suite CoreBankingPostingContract (simulator ignores Idempotency-Key like the sandbox) | CRMS | E | `Certification` | PostingOrchestratorSimTests | — | Not started |
-| TS-09 | Suite GeneralLedgerReconciliation | CRMS | E | `Certification` | GlReadbackTests | — | Not started |
-| TS-10 | Suite FinancialReversal | CRMS | E | `Certification` | ReversalRealDbTests | — | Not started |
-| TS-11 | Suite HistoricalOpeningBalance | CRMS | E | `Certification` | HistoricalOnboardingRealDbTests | — | Not started |
-| TS-12 | Suite CrossProgrammeIntegration | CRMS | E | `Certification` | IntegrationRegressionTests | — | Not started |
-| TS-13 | Suite FinancialActivationGate | CRMS | E | `Certification` | ActivationGateTests | — | Not started |
-| MIGCTL | Migration controls: inventory, order, staging test, uniques, no history rewrite, no auto-activation, rollback/forward-fix | CRMS | E | `Certification` | MigrationSafetyTests | — | Not started |
-| L20-INV | Invariants: principal; receipt = applied + unapplied; quantity = cash + offset + unallocated; mixed ≤ eligible; reversal ≤ reversible; debits = credits | Both | E | `Certification` | AllRealDbSuites | — | Not started |
-| UAT-001 | Offer without booking: no facility | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-002 | Booking: one facility | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-003 | Duplicate booking prevented | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-004 | Amortisation golden master | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-005 | Grace | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-006 | Cash: one posting | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-007 | Duplicate bank callback once | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-008 | Grain: one posting | Both | E | `Certification` | UAT | — | Not started |
-| UAT-009 | Duplicate e-WR quantity blocked | Portal | — | `Portal` | UAT | — | Not started |
-| UAT-010 | Partial GMP exclusive | Both | E | `Certification` | UAT | — | Not started |
-| UAT-011 | Mixed: no over-allocation | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-012 | Excess cash: approved treatment | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-013 | Excess grain: approved reclassification | Both | E | `Certification` | UAT | — | Not started |
-| UAT-014 | Timeout held | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-015 | Duplicate CBS callback once | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-016 | Missing GL: hold | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-017 | Self-approval denied | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-018 | Unauthorised posting denied | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-019 | Reversal: compensation | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-020 | Duplicate reversal prevented | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-021 | Historical opening certified and reconciled | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-022 | Duplicate activation prevented | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-023 | CPF borrower | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-024 | NAPEIFP ESP | CRMS | E | `Certification` | UAT | — | Not started (UAT). The CRMS side is built and tested (NapeifpAdapterTests, commit e3425700); BOA's staging UAT |
-| UAT-025 | RH-SHF sync status | Both | E | `Certification` | UAT | — | Not started |
-| UAT-026 | FAC statement | Both | E | `Certification` | UAT | — | Not started |
-| UAT-027 | PAR/arrears | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-028 | Cross-borrower denied | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-029 | Cross-programme denied | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-030 | Concurrent repayment: no over-settlement | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-031 | Restart | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-032 | Event replay | Both | E | `Certification` | UAT | — | Not started |
-| UAT-033 | Switch off: no activation | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-034 | Scoped pilot | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-035 | Deactivation blocks posting | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-036 | Historical replay | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-037 | CBS/GL: no differences | CRMS | E | `Certification` | UAT | — | Not started |
-| UAT-038 | Audit | CRMS | E | `Certification` | UAT | — | Not started |
-| DLV-A | Traceability matrix | CRMS | E | `Certification` | Review | — | Not started |
-| DLV-B | Golden-master workbook | Both | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
-| DLV-C | Real-MySQL concurrency evidence | CRMS | E | `Certification` | AllRealDbSuites | — | Not started |
-| DLV-D | CBS/GL contract evidence (simulator) | CRMS | E | `Certification` | PostingOrchestratorSimTests | — | Not started |
-| DLV-E | Security/MC evidence | CRMS | E | `Certification` | MakerCheckerSecuritySuite | — | Not started |
-| DLV-F | Staging UAT report | Both | E | `Certification` | UAT | — | Not started |
-| DLV-G | Production readiness assessment | CRMS | E | `Certification` | Review | — | Not started |
-| DLV-H | Activation plan | CRMS | E | `Certification` | Review | — | Not started |
-| DLV-I | Final financial certification (scope, evidence, residual risks) | BOA | — | `BOA` | Sign-off | — | Not started |
-| DOD-01 | Release-critical requirements traceable | CRMS | E | `Certification` | Review | — | Not started |
-| DOD-02 | #1 to #4 regression tests pass | CRMS | E | `Lr018Integration` | Lr018ContractRegressionTests | 1b56e8e2 | Pass (test) |
-| DOD-03 | Calculations independently certified | Both | E | `Certification` | GoldenMasterLiveIntegration | — | Not started |
-| DOD-04 | Balances reconcile to core banking | CRMS | E | `NightlyRecon` | NightlyReconTests | — | Not started |
-| DOD-05 | GL reconciliation passes | CRMS | E | `PostingOrchestrator` | GlReadbackTests | — | Not started |
-| DOD-06 | Duplicate posting prevented | CRMS | E | `PostingOrchestrator` | PostingOrchestratorRealDbTests | — | Not started |
-| DOD-07 | Cash, grain and mixed pass end-to-end UAT | Both | E | `Certification` | UAT | — | Not started |
-| DOD-08 | Partial GMP settlement enforced | Both | E | `GrainOffset` | GrainOffsetTests | — | Not started |
-| DOD-09 | Reversals and exception recovery pass | CRMS | E | `Corrections` | ReversalTests | — | Not started |
-| DOD-10 | Historical openings certified | CRMS | E | `HistOnboarding` | HistoricalOnboardingTests | — | Not started |
-| DOD-11 | Maker-checker and security pass | CRMS | E | `ApprovalEngine` | MakerCheckerSecuritySuite | — | Not started |
-| DOD-12 | Real-database concurrency tests pass | CRMS | E | `Certification` | AllRealDbSuites | — | Not started |
-| DOD-13 | Unknown outcomes handled safely | CRMS | E | `PostingOrchestrator` | PostingOrchestratorSimTests | — | Not started |
-| DOD-14 | Runbooks and monitoring ready | CRMS | E | `Certification` | Review | — | Not started |
-| DOD-15 | No open P0 in activation scope | CRMS | E | `Certification` | Review | — | Not started |
-| DOD-16 | Production switches stay off until authorised | CRMS | E | `Switches` | ServicingSwitchTests | — | Not started |
-| DOD-17 | BOA accepts staging UAT evidence | BOA | — | `BOA` | Sign-off | — | Not started |
-| DOD-18 | Final production activation separately approved | BOA | — | `BOA` | Sign-off | — | Not started |
+| SW-AUDIT | Each switch records environment, programme, product, scope, approval ref, activated at/by, deactivation and audit | CRMS | E | `FinancialSwitch`, `FinancialSwitchChange` (Phase, scopes, limits) | ActivationGateTests.SW_AUDIT_each_change_records_environment_programme_product_scope_phase_limits_reference_and_who | 794d83cf | Pass (test). Environment, programme, product, phase, pilot scope, limits, approval reference, activated at and by, deactivation procedure and the history row of every request and decision, with the audit log |
+| EVREG | Evidence register (issue, requirement, test, environment, commit, migration, expected, actual, result, reviewer, date), reproducible | CRMS | E | `ReleaseTestRun`, `ReleaseEvidenceRecord`, `ReleaseEvidenceService`, `RequirementMap`, Certification > Evidence register | ReleaseEvidenceTests.EVREG_* | 794d83cf, 6d258e22, f21b2978 | Pass (test). Bundles stored and fingerprinted (SHA-256), imported once, one line per requirement with issue, requirement, test, environment, commit, migration, expected, actual, difference, result, evidence reference, reviewer and date; second-person review; fingerprint re-check; UAT lines by hand. Reproducible from run.json. Browser pass is check AI |
+| SEVERITY | P0 blockers (duplicate posting, wrong balance, unreconciled, MC bypass, ...); no open P0 at activation | BOA | E | runbooks/incident.md, G8 criterion G8-P0 | Sign-off | e47d62c3 | Partial: P0 and P1 defined in runbooks/incident.md and certification/README.md; "no open P0" is G8's criterion G8-P0. BOA decides each defect's severity |
+| TS-01 | Suite FinancialCalculationGoldenMaster | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-02 | Suite FacilityBookingIntegration | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-03 | Suite RepaymentAllocation | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-04 | Suite GrainSettlementExclusivity | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-05 | Suite CashRepaymentReconciliation | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-06 | Suite MixedRepaymentConcurrency | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-07 | Suite MakerCheckerSecurity | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-08 | Suite CoreBankingPostingContract (simulator ignores Idempotency-Key like the sandbox) | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-09 | Suite GeneralLedgerReconciliation | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-10 | Suite FinancialReversal | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-11 | Suite HistoricalOpeningBalance | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-12 | Suite CrossProgrammeIntegration | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| TS-13 | Suite FinancialActivationGate | CRMS | E | certification/test-suites.json, scripts/run-release-suites.ps1 | ReleaseSuiteManifestTests.TS_* | 6d258e22 | Pass (test). A real grouping of existing test classes in test-suites.json, run on its own by the runner with a per-suite result and evidence bundle; the classes passed in the run below. Its RealDb classes need Docker (-IncludeRealDb) |
+| MIGCTL | Migration controls: inventory, order, staging test, uniques, no history rewrite, no auto-activation, rollback/forward-fix | CRMS | E | certification/migration-controls.md, scripts/check-destructive-migrations.sh | Review | e47d62c3 | Partial: inventory, order and each control written; the Wave E migration is generated at integration and its staging run is check AH |
+| L20-INV | Invariants: principal; receipt = applied + unapplied; quantity = cash + offset + unallocated; mixed ≤ eligible; reversal ≤ reversible; debits = credits | Both | E | certification/README.md (invariants table) | Suites TS-01, TS-03 to TS-06, TS-09, TS-10; AllRealDbSuites | e47d62c3 | Partial: each invariant mapped to the tests that hold it, all passing in the run below; the real-database halves need Docker or TEST; quantity is the portal's |
+| UAT-001 | Offer without booking: no facility | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-002 | Booking: one facility | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-003 | Duplicate booking prevented | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-004 | Amortisation golden master | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-005 | Grace | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-006 | Cash: one posting | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-007 | Duplicate bank callback once | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-008 | Grain: one posting | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-009 | Duplicate e-WR quantity blocked | Portal | — | `Portal` | UAT | e47d62c3 | Partial: portal's step; written in uat-script.md, the CRMS's receipt register pre-check named there |
+| UAT-010 | Partial GMP exclusive | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-011 | Mixed: no over-allocation | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-012 | Excess cash: approved treatment | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-013 | Excess grain: approved reclassification | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-014 | Timeout held | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-015 | Duplicate CBS callback once | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-016 | Missing GL: hold | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-017 | Self-approval denied | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-018 | Unauthorised posting denied | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-019 | Reversal: compensation | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-020 | Duplicate reversal prevented | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-021 | Historical opening certified and reconciled | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-022 | Duplicate activation prevented | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-023 | CPF borrower | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-024 | NAPEIFP ESP | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-025 | RH-SHF sync status | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-026 | FAC statement | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-027 | PAR/arrears | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-028 | Cross-borrower denied | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-029 | Cross-programme denied | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-030 | Concurrent repayment: no over-settlement | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-031 | Restart | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-032 | Event replay | Both | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-033 | Switch off: no activation | CRMS | E | `Certification`, certification/uat-script.md | ActivationGateTests.UAT_033_with_the_switch_off_nothing_is_raised_recorded_or_sent | 794d83cf, 6d258e22 | Pass (test); the staging run is in uat-script.md |
+| UAT-034 | Scoped pilot | CRMS | E | `Certification`, certification/uat-script.md | ActivationGateTests.UAT_034_* | 794d83cf, 6d258e22 | Pass (test): facility list, branch, amount and daily limits, and a narrowed pilot holding a queued posting; the staging run is in uat-script.md |
+| UAT-035 | Deactivation blocks posting | CRMS | E | `Certification`, certification/uat-script.md | ActivationGateTests.UAT_035_deactivation_blocks_new_postings_and_holds_queued_ones_without_sending | 794d83cf, 6d258e22 | Pass (test); the staging run is in uat-script.md |
+| UAT-036 | Historical replay | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-037 | CBS/GL: no differences | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| UAT-038 | Audit | CRMS | E | `Certification`, certification/uat-script.md | UAT | e47d62c3 | Partial: written in uat-script.md with the expected result, the staging steps and the automated pre-check; not run on staging |
+| DLV-A | Traceability matrix | CRMS | E | traceability.md | Review | register commits | Done (document) |
+| DLV-B | Golden-master workbook | Both | E | GoldenMasterCatalogue, AmortisationGoldenMasterTests | GoldenMasterLiveIntegration | — | Partial: the CRMS's golden-master cases pass; the workbook is BOA Finance's to sign (T1) |
+| DLV-C | Real-MySQL concurrency evidence | CRMS | E | RealDb suites in certification/test-suites.json | AllRealDbSuites | 6d258e22 | Built, needs TEST check: every RealDb class belongs to a suite (ReleaseSuiteManifestTests.TS_*); run with -IncludeRealDb on a Docker machine and import the bundles |
+| DLV-D | CBS/GL contract evidence (simulator) | CRMS | E | Suites TS-08, TS-09 | PostingOrchestratorSimTests | 6d258e22 | Partial: simulator contract suites pass; the sandbox and UAT halves wait |
+| DLV-E | Security/MC evidence | CRMS | E | Suite TS-07 | MakerCheckerSecuritySuite | 6d258e22 | Partial: TS-07 passes; UAT-017, 018, 028, 029 on staging wait |
+| DLV-F | Staging UAT report | Both | E | certification/uat-script.md, evidence register | UAT | e47d62c3 | Partial: script ready; no staging run yet |
+| DLV-G | Production readiness assessment | CRMS | E | certification/readiness.md | Review | e47d62c3 | Partial: the CRMS column is written; BOA's operations column is to fill |
+| DLV-H | Activation plan | CRMS | E | runbooks/activation.md | Review | e47d62c3 | Done (document) |
+| DLV-I | Final financial certification (scope, evidence, residual risks) | BOA | — | `BOA`, G8 criterion G8-RISK | Sign-off | — | Not done: BOA's final certification; G8 records it |
+| DOD-01 | Release-critical requirements traceable | CRMS | E | traceability.md, evidence register | Review | e47d62c3 | Done (document) |
+| DOD-02 | #1 to #4 regression tests pass | CRMS | E | Suite TS-12 | IntegrationRegressionTests | 6d258e22 | Partial: TS-12 maps the #1 to #4 regression tests that exist (RegressionBeforeAfterTests and the LR-006 contract tests) and passes; LR-018's own regression suite is added to TS-12 when it lands |
+| DOD-03 | Calculations independently certified | Both | E | Suite TS-01 | GoldenMasterLiveIntegration | — | Partial: TS-01 passes; independent certification is BOA Finance's (T1) |
+| DOD-04 | Balances reconcile to core banking | CRMS | E | Suite TS-03, TS-09 | NightlyReconTests | 6d258e22 | Partial: TS-03 and TS-09 pass; balances against real core banking is UAT-037 |
+| DOD-05 | GL reconciliation passes | CRMS | E | Suite TS-09 | GlReadbackTests | 6d258e22 | Partial: GlReadbackTests pass in the run below; against the sandbox's journal is UAT-016 and UAT-037 |
+| DOD-06 | Duplicate posting prevented | CRMS | E | Suite TS-08 | PostingOrchestratorRealDbTests | 6d258e22 | Built, needs TEST check: TS-08 passes; PostingOrchestratorRealDbTests need Docker |
+| DOD-07 | Cash, grain and mixed pass end-to-end UAT | Both | E | certification/uat-script.md | UAT | e47d62c3 | Partial: E2E-A, B, D written; not run on staging |
+| DOD-08 | Partial GMP settlement enforced | Both | E | Suite TS-04 | GrainOffsetTests | 6d258e22 | Partial: TS-04 passes (CRMS half); the portal's quantity half is the portal's |
+| DOD-09 | Reversals and exception recovery pass | CRMS | E | Suite TS-10 | ReversalTests | 6d258e22 | Partial: TS-10 passes; staging run is UAT-019, UAT-020 |
+| DOD-10 | Historical openings certified | CRMS | E | Suite TS-11 | HistoricalOnboardingTests | 6d258e22 | Partial: TS-11 passes; a real certification on TEST is check AE |
+| DOD-11 | Maker-checker and security pass | CRMS | E | Suite TS-07 | MakerCheckerSecuritySuite | 6d258e22 | Partial: TS-07 passes; staging run is UAT-017, 018, 028, 029 |
+| DOD-12 | Real-database concurrency tests pass | CRMS | E | RealDb suites | AllRealDbSuites | 6d258e22 | Built, needs TEST check: run with -IncludeRealDb on a Docker machine |
+| DOD-13 | Unknown outcomes handled safely | CRMS | E | Suite TS-08 | PostingOrchestratorSimTests | 6d258e22 | Partial: TS-08 passes (simulator); the sandbox timeout is UAT-014 |
+| DOD-14 | Runbooks and monitoring ready | CRMS | E | runbooks/, certification/readiness.md | Review | e47d62c3 | Partial: seven runbooks written, covering the issue's ten; monitoring and alerts are BOA operations' (readiness.md); each runbook is to be tried on TEST |
+| DOD-15 | No open P0 in activation scope | CRMS | E | G8 criterion G8-P0, runbooks/incident.md | Review | e47d62c3 | Partial: the rule is a G8 criterion; the defect list is BOA's |
+| DOD-16 | Production switches stay off until authorised | CRMS | E | `ReleaseActivationGuard`, `FinancialSwitch` phases, Servicing:ReleaseControls:Production | ActivationGateTests.DOD_16_* | 794d83cf, 6d258e22 | Pass (test). In production no production financial switch goes on beyond shadow until G8 is signed for each programme it names, checked at request and again at approval; turning off is never refused. Needs the production setting (activation runbook step 1) |
+| DOD-17 | BOA accepts staging UAT evidence | BOA | — | `BOA` | Sign-off | — | Not done: BOA's; G8 criterion G8-UAT records it |
+| DOD-18 | Final production activation separately approved | BOA | — | `BOA`, `ReleaseActivationGuard` | Sign-off; ActivationGateTests.DOD_16_* | 794d83cf, 6d258e22 | Partial: the approval is BOA's (G8); the CRMS enforces it in production |
 
 ---
 

@@ -133,6 +133,34 @@ public static class FinancialSwitchNames
 
     public static bool IsEnvironmentWide(string name) => EnvironmentWideNames.Contains(name);
 
+    /// <summary>
+    /// The switches that let money be posted to core banking through the posting orchestrator (CRMS-LR-020 §11, §12): the
+    /// only ones with activation phases (shadow, pilot, controlled expansion, general, monitoring). The orchestrator reads
+    /// their phase, pilot scope and limits for every posting.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ActivationPhasedNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        LoanRepaymentEngineEnabled, PostingOrchestratorEnabled, CashRepaymentPostingEnabled, GrainRepaymentPostingEnabled,
+        MixedRepaymentEnabled, FinancialReversalEnabled, CpfRepaymentAdapterEnabled, NapeifpRepaymentAdapterEnabled,
+    };
+
+    public static bool IsActivationPhased(string name) => ActivationPhasedNames.Contains(name);
+
+    /// <summary>
+    /// The production financial switches (CRMS-LR-020 §21, DOD-16, DOD-18): loan drawdowns, repayment posting, grain
+    /// settlement, historical opening-balance onboarding, reversals and the collection-account route. In a production
+    /// environment none of them can be asked for, or approved, on (beyond shadow) until gate G8, BOA's production activation
+    /// sign-off, is signed for every programme the switch would cover.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ProductionGuardedNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        LoanRepaymentEngineEnabled, PostingOrchestratorEnabled, CashRepaymentPostingEnabled, GrainRepaymentPostingEnabled,
+        MixedRepaymentEnabled, FinancialReversalEnabled, CpfRepaymentAdapterEnabled, NapeifpRepaymentAdapterEnabled,
+        HistoricalFacilityOnboardingEnabled, CashCollectionAccountRoute, FacilityPartialDrawdowns,
+    };
+
+    public static bool IsProductionGuarded(string name) => ProductionGuardedNames.Contains(name);
+
     private const string StandardDeactivation =
         "1. Request the switch off here and have a second person approve it. " +
         "2. Confirm in Admin > Financial Controls that it reads Off for this environment. " +

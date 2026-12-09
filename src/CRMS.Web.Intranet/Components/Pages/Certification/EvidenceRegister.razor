@@ -1,0 +1,259 @@
+@page "/certification/evidence"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CertificationPages.Roles)]
+@inject ApplicationService AppService
+@inject IJSRuntime JS
+@using CRMS.Application.Certification
+@using CRMS.Domain.Aggregates.Certification
+
+<PageTitle>Evidence register - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Release evidence register</h1>
+        <p class="page-subtitle">
+            Every requirement of CRMS-LR-001 to LR-020 to the test run or UAT step that proves it, to the stored evidence. A suite's
+            bundle comes from <code>scripts/run-release-suites.ps1</code>; importing it keeps the file with its SHA-256 fingerprint
+            and adds one line per requirement each test names. Each run and each line is reviewed by someone other than the person
+            who recorded it. A green test is never financial acceptance on its own: the gates decide that.
+        </p>
+    </div>
+</div>
+
+@if (message is { } m)
+{
+    <div class="alert @(m.Ok ? "alert-success" : "alert-danger")">@m.Text</div>
+}
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h3 class="card-title">Import a suite's evidence bundle</h3>
+        <InputFile OnChange="ImportAsync" disabled="@busy" accept=".zip" />
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h3 class="card-title">Test runs</h3>
+        @if (runs is null) { <div class="spinner"></div> }
+        else if (runs.Count == 0) { <div class="fx-muted">No run imported yet.</div> }
+        else
+        {
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Run</th><th>Suite</th><th>Environment</th><th>Commit</th><th>Migration</th><th>Result</th><th>SHA-256</th><th>Imported</th><th>Review</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var r in runs)
+                        {
+                            <tr>
+                                <td>@r.Reference</td><td>@r.Suite</td><td>@r.Environment</td><td><code>@r.Commit</code></td><td>@r.MigrationVersion</td>
+                                <td>@r.Passed/@r.Total passed, @r.Failed failed, @r.Skipped skipped</td>
+                                <td><code title="@r.ArtefactSha256">@r.ArtefactSha256[..12]...</code></td>
+                                <td>@r.ImportedBy<br />@CertificationPages.When(r.ImportedAt)</td>
+                                <td>@r.ReviewStatus @(r.ReviewedBy is null ? "" : $"by {r.ReviewedBy}, {CertificationPages.When(r.ReviewedAt)}")</td>
+                                <td class="fx-filters">
+                                    <button class="btn btn-secondary btn-sm" @onclick="() => VerifyAsync(r.Id, null)">Check fingerprint</button>
+                                    <button class="btn btn-secondary btn-sm" @onclick="() => DownloadAsync(r.Id, null)">Download</button>
+                                    @if (r.ReviewStatus == "AwaitingReview")
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ReviewRunAsync(r.Id, true)">Accept</button>
+                                        <button class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => ReviewRunAsync(r.Id, false)">Reject</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <input class="form-control form-control-sm" placeholder="Review note (needed to reject)" @bind="reviewNote" />
+        }
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h3 class="card-title">Evidence lines</h3>
+        <div class="fx-filters">
+            <label>Issue <input class="form-control form-control-sm" placeholder="LR-013" @bind="issue" /></label>
+            <label>Requirement <input class="form-control form-control-sm" placeholder="CBS-006" @bind="requirement" /></label>
+            <label>Test <input class="form-control form-control-sm" @bind="text" /></label>
+            <button class="btn btn-primary btn-sm" @onclick="SearchAsync">Show</button>
+        </div>
+        @if (lines is not null)
+        {
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Line</th><th>Issue</th><th>Requirement</th><th>Test</th><th>Environment / commit / migration</th><th>Expected</th><th>Actual</th><th>Difference</th><th>Result</th><th>Evidence</th><th>Reviewer / approved</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var l in lines)
+                        {
+                            <tr>
+                                <td>@l.Reference</td><td>@l.Issue</td><td>@l.RequirementId</td><td style="word-break: break-all;">@l.TestId</td>
+                                <td>@l.Environment<br /><code>@l.Commit</code><br />@l.MigrationVersion</td>
+                                <td>@l.Expected</td><td>@l.Actual</td><td>@l.Difference</td><td>@l.Outcome</td>
+                                <td>@l.EvidenceReference<br /><code title="@l.ArtefactSha256">@l.ArtefactSha256[..12]...</code></td>
+                                <td>@l.ReviewStatus @(l.ReviewedBy is null ? "" : $"{l.ReviewedBy}, {CertificationPages.When(l.ReviewedAt)}")</td>
+                                <td>
+                                    @if (l.TestRunId is null)
+                                    {
+                                        <button class="btn btn-secondary btn-sm" @onclick="() => VerifyAsync(null, l.Id)">Check fingerprint</button>
+                                        <button class="btn btn-secondary btn-sm" @onclick="() => DownloadAsync(null, l.Id)">Download</button>
+                                        @if (l.ReviewStatus == "AwaitingReview")
+                                        {
+                                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ReviewLineAsync(l.Id, true)">Accept</button>
+                                            <button class="btn btn-danger btn-sm" disabled="@busy" @onclick="() => ReviewLineAsync(l.Id, false)">Reject</button>
+                                        }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <h3 class="card-title">Record a UAT step by hand</h3>
+        <p class="fx-muted">For a staging UAT step (docs/loan-repayment/certification/uat-script.md): what was expected, what happened, the difference, and the screenshot or report as the evidence.</p>
+        <div class="fx-filters">
+            <label>Issue <input class="form-control form-control-sm" placeholder="LR-020" @bind="mIssue" /></label>
+            <label>Requirement <input class="form-control form-control-sm" placeholder="UAT-014" @bind="mRequirement" /></label>
+            <label>Test or step <input class="form-control form-control-sm" placeholder="UAT-014" @bind="mTest" /></label>
+            <label>Environment <input class="form-control form-control-sm" placeholder="UAT" @bind="mEnvironment" /></label>
+            <label>Build / commit <input class="form-control form-control-sm" @bind="mCommit" /></label>
+            <label>Migration <input class="form-control form-control-sm" @bind="mMigration" /></label>
+        </div>
+        <div class="fx-filters">
+            <label>Expected <input class="form-control form-control-sm" @bind="mExpected" /></label>
+            <label>Actual <input class="form-control form-control-sm" @bind="mActual" /></label>
+            <label>Difference <input class="form-control form-control-sm" @bind="mDifference" /></label>
+            <label>Result
+                <select class="form-control form-control-sm" @bind="mOutcome">
+                    @foreach (var o in Enum.GetValues<ReleaseEvidenceOutcome>()) { <option value="@o">@o</option> }
+                </select>
+            </label>
+            <label>Evidence file <InputFile OnChange="PickArtefactAsync" /></label>
+            <button class="btn btn-primary btn-sm" disabled="@(busy || artefact is null)" @onclick="RecordAsync">Record</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const long MaxBytes = ReleaseEvidenceService.MaxBytes;
+    private List<ReleaseTestRunDto>? runs;
+    private List<ReleaseEvidenceDto>? lines;
+    private string? issue, requirement, text, reviewNote;
+    private bool busy;
+    private (bool Ok, string Text)? message;
+    private string? mIssue = "LR-020", mRequirement, mTest, mEnvironment = "UAT", mCommit, mMigration, mExpected, mActual, mDifference;
+    private ReleaseEvidenceOutcome mOutcome = ReleaseEvidenceOutcome.Pass;
+    private (string Name, byte[] Content)? artefact;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRunsAsync();
+        await SearchAsync();
+    }
+
+    private async Task LoadRunsAsync()
+    {
+        var r = await AppService.GetReleaseRunsAsync();
+        runs = r.Data ?? [];
+        if (!r.Success) message = (false, r.Error ?? "The runs could not be loaded.");
+    }
+
+    private async Task SearchAsync()
+    {
+        var r = await AppService.SearchReleaseEvidenceAsync(issue, requirement, text);
+        lines = r.Data ?? [];
+    }
+
+    private static async Task<byte[]?> ReadAsync(IBrowserFile file)
+    {
+        if (file.Size > MaxBytes) return null;
+        using var stream = file.OpenReadStream(maxAllowedSize: MaxBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task ImportAsync(InputFileChangeEventArgs e)
+    {
+        busy = true;
+        try
+        {
+            var bytes = await ReadAsync(e.File);
+            if (bytes is null) { message = (false, "The file is larger than 50 MB."); return; }
+            var r = await AppService.ImportReleaseEvidenceAsync(e.File.Name, bytes);
+            message = !r.Success ? (false, r.Error ?? "Refused.")
+                : r.Data!.AlreadyImported ? (true, $"This bundle was already imported as {r.Data.Reference}.")
+                : (true, $"Imported as {r.Data.Reference}: {r.Data.Lines} evidence line(s); {r.Data.Unmapped} test(s) name no requirement.");
+            await LoadRunsAsync();
+            await SearchAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task PickArtefactAsync(InputFileChangeEventArgs e)
+    {
+        var bytes = await ReadAsync(e.File);
+        artefact = bytes is null ? null : (e.File.Name, bytes);
+        if (bytes is null) message = (false, "The file is larger than 50 MB.");
+    }
+
+    private async Task RecordAsync()
+    {
+        if (artefact is not { } a) return;
+        busy = true;
+        try
+        {
+            var r = await AppService.RecordReleaseEvidenceAsync(mIssue ?? "", mRequirement ?? "", mTest ?? mRequirement ?? "", mEnvironment ?? "", mCommit ?? "",
+                mMigration, mExpected ?? "", mActual ?? "", mDifference, mOutcome, a.Name, a.Content, null);
+            message = r.Success ? (true, $"Recorded as {r.Data!.Reference}. A second person reviews it.") : (false, r.Error ?? "Refused.");
+            if (r.Success) { artefact = null; await SearchAsync(); }
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ReviewRunAsync(Guid id, bool accept)
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.ReviewReleaseRunAsync(id, accept, reviewNote);
+            message = r.Success ? (true, accept ? "Accepted." : "Rejected.") : (false, r.Error ?? "Refused.");
+            await LoadRunsAsync();
+            await SearchAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ReviewLineAsync(Guid id, bool accept)
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.ReviewReleaseEvidenceAsync(id, accept, reviewNote);
+            message = r.Success ? (true, accept ? "Accepted." : "Rejected.") : (false, r.Error ?? "Refused.");
+            await SearchAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task VerifyAsync(Guid? runId, Guid? evidenceId)
+    {
+        var r = await AppService.VerifyReleaseArtefactAsync(runId, evidenceId);
+        message = !r.Success ? (false, r.Error ?? "Refused.")
+            : r.Data!.Matches ? (true, $"The stored file still has fingerprint {r.Data.Stored}.")
+            : (false, $"The stored file has changed: recorded {r.Data.Stored}, now {r.Data.Recomputed}.");
+    }
+
+    private async Task DownloadAsync(Guid? runId, Guid? evidenceId)
+    {
+        var r = await AppService.DownloadReleaseArtefactAsync(runId, evidenceId);
+        if (!r.Success) { message = (false, r.Error ?? "Refused."); return; }
+        await JS.InvokeVoidAsync("downloadFileFromBytes", r.Data.Name, "application/octet-stream", r.Data.Content);
+    }
+}

@@ -93,6 +93,8 @@ public static class ApprovalRoles
         ApprovalActionType.HistoricalOpeningCertification => "Certifying a historical opening balance",
         ApprovalActionType.ProgrammeCreditApproval => "Approving programme financing (CPF, NAPEIFP)",
         ApprovalActionType.ProgrammeSubsidyTreatment => "Applying a confirmed REA subsidy to loan principal (NAPEIFP)",
+        ApprovalActionType.ReleaseGateSignOff => "Signing off a release gate",
+        ApprovalActionType.ProductionActivationSignOff => "Signing off production activation (gate G8)",
         _ => action.ToString(),
     };
 
@@ -215,6 +217,12 @@ public class ApprovalMatrixVersion : AggregateRoot
             // it takes all four stages, as an adjustment does. The subsidy ledger (entitlement, KPI, claim, two-person receipt) is the evidence the
             // adapter seals on the request (default until BOA confirms).
             new(ApprovalActionType.ProgrammeSubsidyTreatment, null, 0m, null, all, EvidenceRequired: false),
+            // CRMS-LR-020: a release gate G1 to G7 is signed by the IC checker and the FC checker, two people neither of whom put
+            // the gate forward; G8, production activation, by all four. The gate's criteria, evidence links and BOA signatories are
+            // the evidence, sealed by the CRMS as the request's fingerprint (defaults until BOA confirms).
+            new(ApprovalActionType.ReleaseGateSignOff, null, 0m, null,
+                [ApprovalStage.InternalControlChecker, ApprovalStage.FinancialControlChecker], EvidenceRequired: false),
+            new(ApprovalActionType.ProductionActivationSignOff, null, 0m, null, all, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

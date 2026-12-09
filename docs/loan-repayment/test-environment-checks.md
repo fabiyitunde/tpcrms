@@ -2142,4 +2142,49 @@ SELECT AssetId, COUNT(*) FROM ProgrammeSubsidies GROUP BY AssetId HAVING COUNT(*
 SELECT ReceiptKey, COUNT(*) FROM ProgrammeSubsidyEntries WHERE ReceiptKey IS NOT NULL GROUP BY ReceiptKey HAVING COUNT(*) > 1;               -- none
 SELECT SourceId, COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' GROUP BY SourceId HAVING COUNT(*) > 1;                               -- none
 SELECT COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' AND BorrowerType <> 'Esp';                                                   -- 0
+
+## AH. Release controls: activation phases, shadow, pilot and the G8 guard (LR-020 PHASES, SW-AUDIT, DOD-16, UAT-033 to UAT-035, MIGCTL)
+
+**Before.** The Wave E migration applied (it adds `ReleaseGates`, `ReleaseGateCriteria`, `ReleaseGateSignatories`,
+`ReleaseGateEvents`, `ReleaseTestRuns`, `ReleaseEvidenceRecords`, `ShadowPostingRecords`, and the phase, scope and limit
+columns on `FinancialSwitches` and `FinancialSwitchChanges`, all nullable). TEST is **not** configured as production
+(`Servicing__ReleaseControls__Production` absent from `/opt/crms/.env`), so the G8 guard does not act there.
+
+1. **Nothing changed with no phase.** Admin > Financial Controls: every switch reads as before; the switches that were on
+   show phase General. `SELECT Name, IsOn, Phase FROM FinancialSwitches WHERE IsOn = 1;` gives `Phase` NULL for each.
+2. **Shadow.** Turn `CashRepaymentPostingEnabled` on in phase 1 Shadow for RHSHF (two people), with the other posting
+   switches on. Match and approve one collection-account receipt for a TEST loan. Expected: the posting is refused with
+   "Shadow mode"; nothing in the posting queue; one row in `ShadowPostingRecords`; no call in the core banking sandbox.
+   Post the same amount in the sandbox by teller, then Certification > Shadow comparison > Compare now: Matched.
+3. **Pilot.** Phase 2 Pilot for RHSHF limited to one TEST facility reference, largest posting N150,000, one a day. A posting
+   for another facility, one above the limit, and a second one the same day are each refused; the first one in scope posts.
+4. **Deactivation.** With a posting queued, turn cash posting off: the posting stays Queued, nothing is sent (UAT-035).
+5. **G8 guard on a production-like host.** On a developer machine pointed at a copy of the TEST database, set
+   `Servicing:ReleaseControls:Production=true`: asking for cash posting in phase 2 is refused until G8 is signed for the
+   programme; phase 1 is allowed; turning off is allowed.
+6. **History.** `SELECT SwitchName, Action, Phase, BranchScope, FacilityScope, MaxAmountPerPosting, MaxPostingsPerDay, ActorName,
+   RequestedByUserId FROM FinancialSwitchChanges ORDER BY OccurredAt DESC LIMIT 20;` shows each request and approval with its
+   phase and scope (SW-AUDIT).
+
+```sql
+SELECT SourceSystem, SourceTransactionId, TransactionType, COUNT(*) FROM ShadowPostingRecords
+GROUP BY SourceSystem, SourceTransactionId, TransactionType HAVING COUNT(*) > 1;     -- none
+SHOW INDEX FROM ShadowPostingRecords;                                                  -- the unique source index
+SHOW INDEX FROM ReleaseGates;                                                          -- unique Code, Programme, Environment
+```
+
+## AI. Certification pages: gates signed by two people, the evidence register (LR-020 GATE-G1 to G8, EVREG)
+
+1. Certification > Release gates: open the gates for RHSHF. Eight gates, each Open with its criteria.
+2. On G1, mark every criterion Met with an evidence reference (try one without: refused). Put it forward as a risk manager.
+   In Approvals the request needs the IC checker and the FC checker; try deciding it as the risk manager and as a system
+   administrator (both refused). Decide it as two other people, then press "Record the sign-off": Signed, with the signers.
+3. Change a criterion on a gate that is awaiting sign-off: it goes back to Open, and its old approval cannot be recorded.
+4. On a developer machine run `pwsh scripts/run-release-suites.ps1 -Suite FinancialActivationGate -Environment UAT`; import
+   the bundle on Certification > Evidence register. Import it again: "already imported". Review it as a second person.
+   "Check fingerprint" says the file still has its fingerprint.
+
+```sql
+SELECT ArtefactSha256, COUNT(*) FROM ReleaseTestRuns GROUP BY ArtefactSha256 HAVING COUNT(*) > 1;               -- none
+SELECT Code, Programme, Environment, Status, SignedBy, SignedFingerprint FROM ReleaseGates ORDER BY Programme, Code;
 ```

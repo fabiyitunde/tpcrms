@@ -367,6 +367,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     public DbSet<Domain.Aggregates.Programmes.ProgrammeSubsidy> ProgrammeSubsidies => Set<Domain.Aggregates.Programmes.ProgrammeSubsidy>();
     public DbSet<Domain.Aggregates.Programmes.ProgrammeSubsidyEntry> ProgrammeSubsidyEntries => Set<Domain.Aggregates.Programmes.ProgrammeSubsidyEntry>();
 
+    // Release certification (CRMS-LR-020): gates with their criteria (created with the gate, then edited in place), BOA
+    // signatories and history rows (appended to a loaded gate: in the flip below); imported test runs and evidence lines and
+    // shadow postings, each added through its own set.
+    public DbSet<Domain.Aggregates.Certification.ReleaseGate> ReleaseGates => Set<Domain.Aggregates.Certification.ReleaseGate>();
+    public DbSet<Domain.Aggregates.Certification.ReleaseGateCriterion> ReleaseGateCriteria => Set<Domain.Aggregates.Certification.ReleaseGateCriterion>();
+    public DbSet<Domain.Aggregates.Certification.ReleaseGateSignatory> ReleaseGateSignatories => Set<Domain.Aggregates.Certification.ReleaseGateSignatory>();
+    public DbSet<Domain.Aggregates.Certification.ReleaseGateEvent> ReleaseGateEvents => Set<Domain.Aggregates.Certification.ReleaseGateEvent>();
+    public DbSet<Domain.Aggregates.Certification.ReleaseTestRun> ReleaseTestRuns => Set<Domain.Aggregates.Certification.ReleaseTestRun>();
+    public DbSet<Domain.Aggregates.Certification.ReleaseEvidenceRecord> ReleaseEvidenceRecords => Set<Domain.Aggregates.Certification.ReleaseEvidenceRecord>();
+    public DbSet<Domain.Aggregates.Certification.ShadowPostingRecord> ShadowPostingRecords => Set<Domain.Aggregates.Certification.ShadowPostingRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -391,6 +402,17 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
                 entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Grain.GrainAllocationAudit>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        // A release gate's BOA signatories and history rows are appended to a loaded gate and never edited (CRMS-LR-020).
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Certification.ReleaseGateSignatory>()
+            .Where(e => e.State == EntityState.Modified))
+        {
+            entry.State = EntityState.Added;
+        }
+        foreach (var entry in ChangeTracker.Entries<Domain.Aggregates.Certification.ReleaseGateEvent>()
             .Where(e => e.State == EntityState.Modified))
         {
             entry.State = EntityState.Added;

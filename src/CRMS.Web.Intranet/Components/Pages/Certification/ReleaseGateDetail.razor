@@ -1,0 +1,234 @@
+@page "/certification/gates/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CertificationPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Certification
+@using CRMS.Domain.Aggregates.Certification
+
+<PageTitle>Release gate - CRMS</PageTitle>
+
+@if (gate is null)
+{
+    @if (error is not null) { <div class="alert alert-danger">@error</div> }
+    else { <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div> }
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">@gate.Code: @gate.Title</h1>
+            <p class="page-subtitle">
+                @gate.Reference. <span class="badge @ReleaseGates.Badge(gate.Status)">@gate.Status</span>
+                @gate.CriteriaMet of @gate.CriteriaTotal criteria met or not applicable. @gate.Acceptance
+            </p>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="/certification/gates">All gates</a>
+    </div>
+
+    @if (message is { } m)
+    {
+        <div class="alert @(m.Ok ? "alert-success" : "alert-danger")">@m.Text</div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h3 class="card-title">Sign-off</h3>
+            <p class="fx-muted">
+                Content fingerprint now: <code>@gate.CurrentFingerprint</code>.
+                @if (gate.ApprovalReference is not null)
+                {
+                    <span> Sign-off request <a href="/approvals/@gate.ApprovalRequestId">@gate.ApprovalReference</a>, put forward by @gate.SubmittedBy on @CertificationPages.When(gate.SubmittedAt).</span>
+                }
+                @if (gate.SignedAt is not null)
+                {
+                    <span> Signed @CertificationPages.When(gate.SignedAt) by @gate.SignedBy, on fingerprint <code>@gate.SignedFingerprint</code>.</span>
+                }
+            </p>
+            @if (gate.Status == "Open" && gate.ReadinessProblems.Count > 0)
+            {
+                <div class="fx-muted">Not ready to put forward: @string.Join(" ", gate.ReadinessProblems.Take(6))@(gate.ReadinessProblems.Count > 6 ? " ..." : "")</div>
+            }
+            <div class="fx-filters">
+                @if (gate.Status == "Open")
+                {
+                    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="PutForwardAsync">Put forward for sign-off</button>
+                }
+                @if (gate.Status == "AwaitingSignOff")
+                {
+                    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RecordSignOffAsync">Record the sign-off</button>
+                }
+                @if (gate.Status != "Open")
+                {
+                    <input class="form-control form-control-sm" placeholder="Why the sign-off is revoked" @bind="revokeReason" />
+                    <button class="btn btn-danger btn-sm" disabled="@busy" @onclick="RevokeAsync">Revoke</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <h3 class="card-title">Criteria</h3>
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Criterion</th><th>Status</th><th>Evidence</th><th>Note</th><th>Assessed</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var c in gate.Criteria)
+                        {
+                            var edit = drafts[c.Key];
+                            <tr>
+                                <td><strong>@c.Key</strong> @c.Text</td>
+                                <td>
+                                    <select class="form-control form-control-sm" @bind="edit.Status" disabled="@(gate.Status == "Signed")">
+                                        @foreach (var s in Enum.GetValues<ReleaseCriterionStatus>()) { <option value="@s">@s</option> }
+                                    </select>
+                                </td>
+                                <td><input class="form-control form-control-sm" placeholder="EV-..., RUN-..., docs/..." @bind="edit.Evidence" disabled="@(gate.Status == "Signed")" /></td>
+                                <td><input class="form-control form-control-sm" @bind="edit.Note" disabled="@(gate.Status == "Signed")" /></td>
+                                <td class="fx-muted">@(c.AssessedBy ?? "-")<br />@CertificationPages.When(c.AssessedAt)</td>
+                                <td>
+                                    @if (gate.Status != "Signed")
+                                    {
+                                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => AssessAsync(c.Key)">Save</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    @if (gate.Code == "G8")
+    {
+        <div class="card mb-4">
+            <div class="card-body">
+                <h3 class="card-title">BOA stakeholder sign-offs</h3>
+                <p class="fx-muted">Each of the six BOA stakeholders signs in BOA's own governance; record who signed, in which memo or minute, and when.</p>
+                <table class="table">
+                    <thead><tr><th>Role</th><th>Name</th><th>Memo or minute</th><th>Signed on</th><th>Recorded by</th></tr></thead>
+                    <tbody>
+                        @foreach (var role in ReleaseGateCatalogue.G8Signatories)
+                        {
+                            var s = gate.Signatories.FirstOrDefault(x => x.Role == role.ToString());
+                            <tr>
+                                <td>@ReleaseGateCatalogue.Label(role)</td>
+                                <td>@(s?.Name ?? "-")</td><td>@(s?.Reference ?? "-")</td><td>@(s?.SignedOn.ToString("yyyy-MM-dd") ?? "-")</td>
+                                <td>@(s is null ? "-" : $"{s.RecordedBy}, {CertificationPages.When(s.RecordedAt)}")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (gate.Status != "Signed")
+                {
+                    <div class="fx-filters">
+                        <select class="form-control form-control-sm" @bind="signRole">
+                            @foreach (var role in ReleaseGateCatalogue.G8Signatories) { <option value="@role">@role</option> }
+                        </select>
+                        <input class="form-control form-control-sm" placeholder="Signatory's name" @bind="signName" />
+                        <input class="form-control form-control-sm" placeholder="Memo or minute reference" @bind="signReference" />
+                        <input type="date" class="form-control form-control-sm" @bind="signedOn" />
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="RecordSignatoryAsync">Record</button>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="card-body">
+            <h3 class="card-title">History</h3>
+            <table class="table">
+                <thead><tr><th>#</th><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead>
+                <tbody>
+                    @foreach (var e in gate.Events)
+                    {
+                        <tr><td>@e.Sequence</td><td>@CertificationPages.When(e.OccurredAt)</td><td>@e.Actor</td><td>@e.Action</td><td>@e.Detail</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private sealed class Draft
+    {
+        public ReleaseCriterionStatus Status { get; set; }
+        public string? Evidence { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private ReleaseGateDto? gate;
+    private Dictionary<string, Draft> drafts = [];
+    private string? error;
+    private bool busy;
+    private (bool Ok, string Text)? message;
+    private string? revokeReason;
+    private ReleaseSignatoryRole signRole;
+    private string? signName;
+    private string? signReference;
+    private DateOnly signedOn = DateOnly.FromDateTime(DateTime.UtcNow);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var r = await AppService.GetReleaseGateAsync(Id);
+        if (!r.Success) { error = r.Error; return; }
+        gate = r.Data;
+        drafts = gate!.Criteria.ToDictionary(c => c.Key, c => new Draft
+        {
+            Status = Enum.Parse<ReleaseCriterionStatus>(c.Status), Evidence = c.EvidenceReferences, Note = c.Note,
+        });
+    }
+
+    private async Task RunAsync(Func<Task<ApiResponse>> act, string done)
+    {
+        busy = true;
+        try
+        {
+            var r = await act();
+            message = r.Success ? (true, done) : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private Task AssessAsync(string key)
+    {
+        var d = drafts[key];
+        return RunAsync(() => AppService.AssessReleaseCriterionAsync(Id, key, d.Status, d.Evidence, d.Note), $"{key} saved.");
+    }
+
+    private Task RecordSignatoryAsync() =>
+        RunAsync(() => AppService.RecordReleaseSignatoryAsync(Id, signRole, signName ?? "", signReference ?? "", signedOn), "Sign-off recorded.");
+
+    private async Task PutForwardAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.PutReleaseGateForwardAsync(Id);
+            message = r.Success ? (true, $"Put forward as approval {r.Data}. The IC and FC signers decide it under Approvals.") : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private async Task RecordSignOffAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.RecordReleaseGateSignOffAsync(Id);
+            message = r.Success ? (true, "The gate is signed.") : (false, r.Error ?? "Refused.");
+            await LoadAsync();
+        }
+        finally { busy = false; }
+    }
+
+    private Task RevokeAsync() => RunAsync(() => AppService.RevokeReleaseGateAsync(Id, revokeReason ?? ""), "Sign-off revoked; the gate is open again.");
+}

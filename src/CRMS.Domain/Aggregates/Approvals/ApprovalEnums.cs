@@ -56,6 +56,13 @@ public enum ApprovalActionType
     /// where the product policy carries the approved treatment rule, for at most what two people confirmed as received. Posted by the
     /// LR-013 orchestrator as FT-008, never written to a balance. The subject is the ESP's facility.</summary>
     ProgrammeSubsidyTreatment,
+    /// <summary>Signing off a release gate, G1 to G7 (CRMS-LR-020): two people other than the one who put the gate forward
+    /// confirm that its criteria are met on the evidence recorded. Nothing is posted; the amount is zero.</summary>
+    ReleaseGateSignOff,
+    /// <summary>Signing off gate G8, BOA's production activation for a programme (CRMS-LR-020 §10): the production posting
+    /// switches cannot be turned on for that programme until this is approved and recorded. Nothing is posted; the amount
+    /// is zero.</summary>
+    ProductionActivationSignOff,
 }
 
 /// <summary>

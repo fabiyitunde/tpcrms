@@ -40,6 +40,18 @@ public class FinancialSwitch : AggregateRoot
     public Guid? DeactivatedByUserId { get; private set; }
     public string? DeactivatedByName { get; private set; }
 
+    // ── Activation phase (CRMS-LR-020 §11): null on a switch turned on before phases existed, which reads as General ──
+    /// <summary>The phase the current state was approved as; null for a plain on or off.</summary>
+    public ActivationPhase? Phase { get; private set; }
+    /// <summary>Comma-separated branch ids or names a pilot is limited to; null for no branch limit.</summary>
+    public string? BranchScope { get; private set; }
+    /// <summary>Comma-separated facility references a pilot is limited to; null for no facility list.</summary>
+    public string? FacilityScope { get; private set; }
+    /// <summary>The largest single posting a pilot may send; null for no limit.</summary>
+    public decimal? MaxAmountPerPosting { get; private set; }
+    /// <summary>How many postings needing this switch may be raised in one day; null for no limit.</summary>
+    public int? MaxPostingsPerDay { get; private set; }
+
     // The change waiting for a second person.
     public bool? PendingIsOn { get; private set; }
     public string? PendingEnvironment { get; private set; }
@@ -50,6 +62,11 @@ public class FinancialSwitch : AggregateRoot
     public Guid? PendingRequestedByUserId { get; private set; }
     public string? PendingRequestedByName { get; private set; }
     public DateTime? PendingRequestedAt { get; private set; }
+    public ActivationPhase? PendingPhase { get; private set; }
+    public string? PendingBranchScope { get; private set; }
+    public string? PendingFacilityScope { get; private set; }
+    public decimal? PendingMaxAmountPerPosting { get; private set; }
+    public int? PendingMaxPostingsPerDay { get; private set; }
 
     /// <summary>
     /// Goes up by one on every change and is the row's concurrency token: two people approving the
@@ -87,6 +104,8 @@ public class FinancialSwitch : AggregateRoot
     /// <summary>
     /// The maker step: asks for the switch to be on or off, in <paramref name="environment"/>, for the
     /// given programmes and products (blank for all). Turning on needs the bank's approval reference.
+    /// <paramref name="activation"/> asks for an activation phase (CRMS-LR-020 §11); <paramref name="productionControls"/> is true
+    /// on a host configured as production (Servicing:ReleaseControls:Production), where a phased switch moves one phase at a time.
     /// </summary>
     public Result RequestChange(
         bool turnOn,
@@ -97,7 +116,9 @@ public class FinancialSwitch : AggregateRoot
         string reason,
         Guid requestedByUserId,
         string requestedByName,
-        IEnumerable<string> requesterRoles)
+        IEnumerable<string> requesterRoles,
+        ActivationSettings? activation = null,
+        bool productionControls = false)
     {
         if (HasPendingChange)
             return Result.Failure("A change to this switch is already waiting for approval. Approve, reject or withdraw it first.");
@@ -116,9 +137,20 @@ public class FinancialSwitch : AggregateRoot
         var products = NormaliseScope(productScope);
         var env = environment.Trim();
 
+        var phaseCheck = CheckActivation(turnOn, env, programmes, products, activation, productionControls);
+        if (phaseCheck.IsFailure)
+            return phaseCheck;
+        var phase = turnOn ? activation?.Phase : null;
+        var branches = turnOn ? NormaliseScope(activation?.BranchScope) : null;
+        var facilities = turnOn ? NormaliseScope(activation?.FacilityScope) : null;
+        var maxAmount = turnOn ? activation?.MaxAmountPerPosting : null;
+        var maxPerDay = turnOn ? activation?.MaxPostingsPerDay : null;
+
         var unchanged = turnOn == IsOn
             && (!turnOn || (string.Equals(env, Environment, StringComparison.OrdinalIgnoreCase)
-                && programmes == ProgrammeScope && products == ProductScope));
+                && programmes == ProgrammeScope && products == ProductScope
+                && phase == Phase && branches == BranchScope && facilities == FacilityScope
+                && maxAmount == MaxAmountPerPosting && maxPerDay == MaxPostingsPerDay));
         if (unchanged)
             return Result.Failure(IsOn ? "The switch is already on with that scope." : "The switch is already off.");
 
@@ -131,11 +163,16 @@ public class FinancialSwitch : AggregateRoot
         PendingRequestedByUserId = requestedByUserId;
         PendingRequestedByName = requestedByName;
         PendingRequestedAt = DateTime.UtcNow;
+        PendingPhase = phase;
+        PendingBranchScope = branches;
+        PendingFacilityScope = facilities;
+        PendingMaxAmountPerPosting = maxAmount;
+        PendingMaxPostingsPerDay = maxPerDay;
         Revision++;
 
         _changes.Add(FinancialSwitchChange.Record(this, FinancialSwitchChangeAction.Requested,
             IsOn, turnOn, PendingEnvironment, PendingProgrammeScope, PendingProductScope, PendingApprovalReference,
-            PendingReason, requestedByUserId, requestedByName, requestedByUserId));
+            PendingReason, requestedByUserId, requestedByName, requestedByUserId, PendingActivation()));
         return Result.Success();
     }
 
@@ -167,6 +204,11 @@ public class FinancialSwitch : AggregateRoot
         ProgrammeScope = PendingProgrammeScope;
         ProductScope = PendingProductScope;
         ApprovalReference = PendingApprovalReference;
+        Phase = turnOn ? PendingPhase : null;
+        BranchScope = turnOn ? PendingBranchScope : null;
+        FacilityScope = turnOn ? PendingFacilityScope : null;
+        MaxAmountPerPosting = turnOn ? PendingMaxAmountPerPosting : null;
+        MaxPostingsPerDay = turnOn ? PendingMaxPostingsPerDay : null;
         if (turnOn)
         {
             ActivatedAt = now;
@@ -187,7 +229,7 @@ public class FinancialSwitch : AggregateRoot
 
         _changes.Add(FinancialSwitchChange.Record(this, FinancialSwitchChangeAction.Approved,
             wasOn, IsOn, Environment, ProgrammeScope, ProductScope, ApprovalReference, reason,
-            approvedByUserId, approvedByName, requester));
+            approvedByUserId, approvedByName, requester, CurrentActivation()));
         return Result.Success();
     }
 
@@ -209,7 +251,7 @@ public class FinancialSwitch : AggregateRoot
         Revision++;
         _changes.Add(FinancialSwitchChange.Record(this, FinancialSwitchChangeAction.Rejected,
             IsOn, PendingIsOn!.Value, PendingEnvironment, PendingProgrammeScope, PendingProductScope, PendingApprovalReference,
-            reason.Trim(), rejectedByUserId, rejectedByName, PendingRequestedByUserId));
+            reason.Trim(), rejectedByUserId, rejectedByName, PendingRequestedByUserId, PendingActivation()));
         ClearPending();
         return Result.Success();
     }
@@ -225,7 +267,7 @@ public class FinancialSwitch : AggregateRoot
         Revision++;
         _changes.Add(FinancialSwitchChange.Record(this, FinancialSwitchChangeAction.Withdrawn,
             IsOn, PendingIsOn!.Value, PendingEnvironment, PendingProgrammeScope, PendingProductScope, PendingApprovalReference,
-            "Withdrawn by the requester.", userId, userName, userId));
+            "Withdrawn by the requester.", userId, userName, userId, PendingActivation()));
         ClearPending();
         return Result.Success();
     }
@@ -237,8 +279,104 @@ public class FinancialSwitch : AggregateRoot
     /// </summary>
     public bool AppliesTo(string environment, string? programme, string? product) =>
         IsOn
+        // A switch in shadow reads off everywhere: shadow posts nothing (CRMS-LR-020 §11 phase 1).
+        && Phase != ActivationPhase.Shadow
         && string.Equals(Environment, environment?.Trim(), StringComparison.OrdinalIgnoreCase)
         && ScopesAllow(ProgrammeScope, ProductScope, programme, product);
+
+    /// <summary>Whether the switch is in shadow for this environment, programme and product: it reads off, and the posting
+    /// orchestrator records what it would have posted instead.</summary>
+    public bool IsShadowFor(string environment, string? programme, string? product) =>
+        IsOn
+        && Phase == ActivationPhase.Shadow
+        && string.Equals(Environment, environment?.Trim(), StringComparison.OrdinalIgnoreCase)
+        && ScopesAllow(ProgrammeScope, ProductScope, programme, product);
+
+    /// <summary>The phase the switch is in now: Disabled when off, General for one turned on before phases existed.</summary>
+    public ActivationPhase EffectivePhase => !IsOn ? ActivationPhase.Disabled : Phase ?? ActivationPhase.General;
+
+    /// <summary>Whether the switch carries a pilot's facility list, branch list or limits that only the posting
+    /// orchestrator can check.</summary>
+    public bool HasPilotLimits =>
+        IsOn && Phase is ActivationPhase.Pilot or ActivationPhase.ControlledExpansion
+        && (BranchScope is not null || FacilityScope is not null || MaxAmountPerPosting is not null || MaxPostingsPerDay is not null);
+
+    /// <summary>
+    /// Why a posting falls outside this switch's pilot scope or limits, or null when it is inside (or the switch has no
+    /// pilot limits). <paramref name="branch"/> is matched against the branch scope by id or by name; the facility by its
+    /// reference; <paramref name="postingsToday"/> counts the postings already raised today that need this switch, or null
+    /// when the daily limit is not being checked (a send re-checks scope, not the count it was raised under).
+    /// </summary>
+    public string? PilotRefusal(IEnumerable<string?> branch, string facilityReference, decimal amount, int? postingsToday)
+    {
+        if (!IsOn || Phase is not (ActivationPhase.Pilot or ActivationPhase.ControlledExpansion))
+            return null;
+        var label = FinancialSwitchNames.Find(Name)?.Label ?? Name;
+        if (FacilityScope is not null && !SplitScope(FacilityScope).Contains(facilityReference.Trim().ToUpperInvariant()))
+            return $"{facilityReference} is not in the {label} pilot's facility list.";
+        if (BranchScope is not null)
+        {
+            var allowed = SplitScope(BranchScope);
+            if (!branch.Where(b => !string.IsNullOrWhiteSpace(b)).Any(b => allowed.Contains(b!.Trim().ToUpperInvariant())))
+                return $"{facilityReference}'s branch is not in the {label} pilot's branches.";
+        }
+        if (MaxAmountPerPosting is { } most && amount > most)
+            return $"{amount:N2} is above the {label} pilot's limit of {most:N2} for one posting.";
+        if (MaxPostingsPerDay is { } perDay && postingsToday is { } today && today >= perDay)
+            return $"The {label} pilot's limit of {perDay} posting(s) a day is reached.";
+        return null;
+    }
+
+    /// <summary>
+    /// The phase rules (CRMS-LR-020 §11): a phase only on a switch that posts money; a pilot only with a scope; branch,
+    /// facility and limits only in a pilot or controlled expansion; and in production a phased switch is turned on one phase
+    /// forward at a time, never straight to general (no automatic or skipped expansion).
+    /// </summary>
+    private Result CheckActivation(bool turnOn, string environment, string? programmes, string? products, ActivationSettings? activation,
+        bool productionControls)
+    {
+        if (!turnOn)
+            return Result.Success();
+        var phased = FinancialSwitchNames.IsActivationPhased(Name);
+        if (activation is null)
+        {
+            if (phased && productionControls)
+                return Result.Failure("In production this switch is turned on one activation phase at a time. Choose the phase.");
+            return Result.Success();
+        }
+        if (!phased)
+            return Result.Failure("Only a switch that lets money be posted has activation phases. Turn this one on without a phase.");
+        if (activation.Phase == ActivationPhase.Disabled)
+            return Result.Failure("Phase 0 is off. Ask for the switch to be turned off instead.");
+
+        var limited = activation.Phase is ActivationPhase.Pilot or ActivationPhase.ControlledExpansion;
+        var branches = NormaliseScope(activation.BranchScope);
+        var facilities = NormaliseScope(activation.FacilityScope);
+        if (!limited && (branches is not null || facilities is not null || activation.MaxAmountPerPosting is not null || activation.MaxPostingsPerDay is not null))
+            return Result.Failure("Branches, facilities and limits belong to a pilot or a controlled expansion only.");
+        if (activation.Phase == ActivationPhase.Pilot && programmes is null && products is null && branches is null && facilities is null)
+            return Result.Failure("A pilot must be limited: name at least one programme, product, branch or facility.");
+        if (activation.MaxAmountPerPosting is <= 0)
+            return Result.Failure("The limit for one posting must be more than zero.");
+        if (activation.MaxPostingsPerDay is <= 0)
+            return Result.Failure("The limit of postings a day must be at least one.");
+
+        if (productionControls)
+        {
+            var current = string.Equals(Environment, environment, StringComparison.OrdinalIgnoreCase) ? EffectivePhase : ActivationPhase.Disabled;
+            if ((int)activation.Phase > (int)current + 1)
+                return Result.Failure(
+                    $"In production a switch moves forward one phase at a time. It is at {ReleaseEnvironments.Label(current)}; " +
+                    $"the next step is {ReleaseEnvironments.Label(current + 1)}.");
+        }
+        return Result.Success();
+    }
+
+    private FinancialSwitchActivationRecord PendingActivation() =>
+        new(PendingPhase, PendingBranchScope, PendingFacilityScope, PendingMaxAmountPerPosting, PendingMaxPostingsPerDay);
+
+    private FinancialSwitchActivationRecord CurrentActivation() =>
+        new(Phase, BranchScope, FacilityScope, MaxAmountPerPosting, MaxPostingsPerDay);
 
     /// <summary>
     /// Whether a switch limited to <paramref name="programmeScope"/> and <paramref name="productScope"/> (null for no
@@ -271,6 +409,11 @@ public class FinancialSwitch : AggregateRoot
         PendingRequestedByUserId = null;
         PendingRequestedByName = null;
         PendingRequestedAt = null;
+        PendingPhase = null;
+        PendingBranchScope = null;
+        PendingFacilityScope = null;
+        PendingMaxAmountPerPosting = null;
+        PendingMaxPostingsPerDay = null;
     }
 
     private static bool ScopeAllows(string? scope, string? value)
@@ -422,11 +565,19 @@ public class FinancialSwitchChange : Entity
     /// <summary>The switch's revision once this change was applied.</summary>
     public int Revision { get; private set; }
 
+    // The activation phase, pilot scope and limits asked for or approved (CRMS-LR-020 SW-AUDIT); null before phases existed.
+    public ActivationPhase? Phase { get; private set; }
+    public string? BranchScope { get; private set; }
+    public string? FacilityScope { get; private set; }
+    public decimal? MaxAmountPerPosting { get; private set; }
+    public int? MaxPostingsPerDay { get; private set; }
+
     private FinancialSwitchChange() { }
 
     internal static FinancialSwitchChange Record(FinancialSwitch sw, FinancialSwitchChangeAction action,
         bool isOnBefore, bool isOnAfter, string? environment, string? programmeScope, string? productScope,
-        string? approvalReference, string? reason, Guid? actorUserId, string actorName, Guid? requestedByUserId)
+        string? approvalReference, string? reason, Guid? actorUserId, string actorName, Guid? requestedByUserId,
+        FinancialSwitchActivationRecord? activation = null)
     {
         var row = new FinancialSwitchChange
         {
@@ -446,11 +597,20 @@ public class FinancialSwitchChange : Entity
             OccurredAt = DateTime.UtcNow,
             // Always recorded after the switch's revision has moved on: the revision this change produced.
             Revision = sw.Revision,
+            Phase = activation?.Phase,
+            BranchScope = activation?.BranchScope,
+            FacilityScope = activation?.FacilityScope,
+            MaxAmountPerPosting = activation?.MaxAmountPerPosting,
+            MaxPostingsPerDay = activation?.MaxPostingsPerDay,
         };
         row.SetAuditInfo(actorName, isNew: true);
         return row;
     }
 }
+
+/// <summary>The phase, pilot scope and limits a history row records.</summary>
+internal sealed record FinancialSwitchActivationRecord(
+    ActivationPhase? Phase, string? BranchScope, string? FacilityScope, decimal? MaxAmountPerPosting, int? MaxPostingsPerDay);
 
 public enum FinancialSwitchChangeAction
 {

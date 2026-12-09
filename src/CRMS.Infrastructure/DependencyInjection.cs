@@ -1436,6 +1436,20 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.Statements.FacStatementService>();
         services.AddScoped<Application.Servicing.Statements.FacStatementStaffService>();
 
+        // Release certification (CRMS-LR-020, CRMSQA#24): gates G1 to G8 signed through the approval engine, the production
+        // activation guard the switch handlers consult (production environments only), the evidence register, the
+        // activation scope the posting orchestrator reads (shadow and pilot phases; inert while no switch has a phase) and the
+        // shadow comparison with its hourly worker.
+        services.AddScoped<IReleaseCertificationRepository, Persistence.Repositories.Certification.ReleaseCertificationRepository>();
+        services.AddSingleton(configuration.GetSection(Application.Certification.ReleaseControlSettings.SectionName)
+            .Get<Application.Certification.ReleaseControlSettings>() ?? new Application.Certification.ReleaseControlSettings());
+        services.AddScoped<Application.Certification.IReleaseActivationGuard, Application.Certification.ReleaseActivationGuard>();
+        services.AddScoped<Application.Certification.ReleaseGateService>();
+        services.AddScoped<Application.Certification.ReleaseEvidenceService>();
+        services.AddScoped<Application.Posting.IActivationScope, Application.Posting.ActivationScope>();
+        services.AddScoped<Application.Certification.ShadowComparisonService>();
+        services.AddHostedService<BackgroundServices.ShadowComparisonBackgroundService>();
+
         // Approval Gate
         services.Configure<WorkflowApprovalGateSettings>(configuration.GetSection(WorkflowApprovalGateSettings.SectionName));
         services.AddScoped<Application.Workflow.Interfaces.IApprovalGateConfig, Workflow.ApprovalGateConfig>();

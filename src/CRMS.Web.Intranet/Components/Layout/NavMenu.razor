@@ -93,6 +93,22 @@
                 @if (!Collapsed) { <span class="nav-item-text">Exception register</span> }
             </NavLink>
         }
+        @* Release certification (CRMS-LR-020): gates G1 to G8, the evidence register and shadow comparisons. *@
+        @if (CanViewCertification)
+        {
+            <NavLink href="/certification/gates" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">verified</span>
+                @if (!Collapsed) { <span class="nav-item-text">Release gates</span> }
+            </NavLink>
+            <NavLink href="/certification/evidence" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">fact_check</span>
+                @if (!Collapsed) { <span class="nav-item-text">Evidence register</span> }
+            </NavLink>
+            <NavLink href="/certification/shadow" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">compare_arrows</span>
+                @if (!Collapsed) { <span class="nav-item-text">Shadow comparison</span> }
+            </NavLink>
+        }
         @if (CanViewPostingMappings)
         {
             <NavLink href="/admin/posting-mappings" class="nav-item">
@@ -539,6 +555,7 @@
     private bool CanViewPostings => User?.HasAnyRole("FinancialControlMaker", "FinancialControlChecker", "InternalControlMaker", "InternalControlChecker",
         "GMFinance", "RiskManager", "Auditor", "DisbursementOfficer") ?? false;
     private bool CanViewPostingMappings => User?.HasAnyRole("FinancialControlMaker", "FinancialControlChecker", "GMFinance", "RiskManager", "Auditor", "SystemAdmin") ?? false;
+    private bool CanViewCertification => User?.HasAnyRole(CertificationPages.Roles.Split(',')) ?? false;
     private bool CanViewBilling => User?.HasAnyRole("SystemAdmin", "BillingManager") ?? false;
     private bool CanViewNamp => User?.HasAnyRole("SystemAdmin", "LoanOfficer", "CreditOfficer",
         "CommitteeMember", "BranchCommitteeMember", "ZonalCommitteeMember", "RegionalCommitteeMember", "HOCommitteeMember",

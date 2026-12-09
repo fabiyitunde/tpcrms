@@ -1,0 +1,80 @@
+@page "/certification/shadow"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CertificationPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Certification
+
+<PageTitle>Shadow comparison - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Shadow comparison</h1>
+        <p class="page-subtitle">
+            While a posting switch is in shadow (activation phase 1), the CRMS posts nothing. Where it would have sent a posting to
+            core banking it records what it would have posted, and this comparison reads the loan in core banking to see whether core
+            banking holds the same thing. Matched: core banking holds the same amount in the window. Differs: it holds a different
+            amount. Not in core banking: nothing matched within @ShadowComparisonService.WindowDays days of the value date. The loan
+            balances themselves are compared by the nightly reconciliation, as for every loan.
+        </p>
+    </div>
+    <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RunAsync">Compare now</button>
+</div>
+
+@if (message is not null) { <div class="alert alert-info">@message</div> }
+
+@if (rows is null)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (rows.Count == 0)
+{
+    <div class="card"><div class="card-body fx-muted">Nothing has been recorded in shadow. No posting switch is in shadow, or nothing would have been posted yet.</div></div>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Recorded</th><th>Facility</th><th>Programme</th><th>Type</th><th>Source</th><th class="text-right">Would post</th><th>Value date</th>
+                        <th>Status</th><th class="text-right">Core banking</th><th class="text-right">Difference</th><th>Note</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in rows)
+                        {
+                            <tr>
+                                <td>@CertificationPages.When(r.RecordedAt)</td><td>@r.FacilityReference</td><td>@r.Programme</td><td>@r.TypeCode</td>
+                                <td>@r.SourceSystem @r.SourceTransactionId</td>
+                                <td class="text-right">@r.Currency @r.Amount.ToString("N2")</td><td>@r.ValueDate.ToString("yyyy-MM-dd")</td>
+                                <td>@r.Status</td>
+                                <td class="text-right">@(r.CbsAmount?.ToString("N2") ?? "-")</td>
+                                <td class="text-right">@(r.Difference?.ToString("N2") ?? "-")</td>
+                                <td>@r.Note</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ShadowPostingDto>? rows;
+    private bool busy;
+    private string? message;
+
+    protected override async Task OnInitializedAsync() => rows = await AppService.GetShadowPostingsAsync();
+
+    private async Task RunAsync()
+    {
+        busy = true;
+        try
+        {
+            var r = await AppService.RunShadowComparisonAsync();
+            message = r.Success
+                ? $"{r.Data!.Compared} compared: {r.Data.Matched} matched, {r.Data.Differs} differ, {r.Data.NotInCoreBanking} not in core banking, {r.Data.StillPending} still waiting."
+                : r.Error;
+            rows = await AppService.GetShadowPostingsAsync();
+        }
+        finally { busy = false; }
+    }
+}

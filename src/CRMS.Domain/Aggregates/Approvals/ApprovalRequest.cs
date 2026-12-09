@@ -670,7 +670,8 @@ public class ApprovalRequest : AggregateRoot
         if (amount < 0)
             return Result.Failure("The amount cannot be negative.");
         // A settled historical loan certifies a zero opening position (CRMS-LR-015 HFC-004, HIST-025).
-        if (amount == 0 && action is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.HistoricalOpeningCertification))
+        if (amount == 0 && action is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.HistoricalOpeningCertification
+                or ApprovalActionType.ReleaseGateSignOff or ApprovalActionType.ProductionActivationSignOff))
             return Result.Failure("The amount must be more than zero.");
         if (decimal.Round(amount, 2) != amount)
             return Result.Failure("The amount can have at most two decimal places.");

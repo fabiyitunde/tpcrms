@@ -60,9 +60,10 @@ public partial class ApplicationService
     }
 
     public Task<ApiResponse> RequestFinancialSwitchChangeAsync(string name, bool turnOn, string? programmeScope, string? productScope,
-        string? approvalReference, string reason) =>
+        string? approvalReference, string reason, CRMS.Domain.Aggregates.Servicing.ActivationSettings? activation = null) =>
         RunControlAsync<RequestFinancialSwitchChangeHandler>("requesting a switch change", (handler, user) =>
-            handler.Handle(new RequestFinancialSwitchChangeCommand(name, turnOn, programmeScope, productScope, approvalReference, reason, user.Id, user.FullName)));
+            handler.Handle(new RequestFinancialSwitchChangeCommand(name, turnOn, programmeScope, productScope, approvalReference, reason, user.Id, user.FullName,
+                Activation: activation)));
 
     public Task<ApiResponse> ApproveFinancialSwitchChangeAsync(string name, int expectedRevision, string? notes) =>
         RunControlAsync<ApproveFinancialSwitchChangeHandler>("approving a switch change", (handler, user) =>

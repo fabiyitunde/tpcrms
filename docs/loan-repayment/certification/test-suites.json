@@ -1,0 +1,122 @@
+{
+  "description": "The 13 release test suites of CRMS-LR-020 (CRMSQA#24, TS-01 to TS-13), each mapped to the existing test classes that prove it. scripts/run-release-suites.ps1 runs each suite on its own and writes a per-suite result and evidence bundle. RealDb classes need Docker (real MySQL) and run only with -IncludeRealDb; LiveIntegration classes need the core banking sandbox and run only with -IncludeLive. ReleaseSuiteManifestTests checks every class named here exists.",
+  "suites": [
+    {
+      "id": "TS-01",
+      "name": "FinancialCalculationGoldenMaster",
+      "gate": "G2",
+      "proves": "Schedules and calculations against the golden master and the schedule invariants (LR-004, LR-005).",
+      "classes": ["AmortisationGoldenMasterTests", "ScheduleInvariantTests", "ScheduleVersionTests", "ScheduleVersionDomainTests", "ScheduleAmendmentSendOnceTests", "EstimateScheduleTests"],
+      "realDb": [],
+      "live": ["AmortisationGoldenMasterLiveIntegrationTests"]
+    },
+    {
+      "id": "TS-02",
+      "name": "FacilityBookingIntegration",
+      "gate": "G3",
+      "proves": "Product versions, offer to facility booking, one facility per booking, maker-checker, readiness, drawdowns and booking reconciliation (LR-002, LR-003).",
+      "classes": ["BookingLifecycleTests", "BookingMakerCheckerTests", "BookingReadinessTests", "BookingPendingReconciliationSimTests", "BookingDashboardTests", "DrawdownTests", "CreditFacilityRecordingTests", "CreditFacilityTests", "CreditFacilityBackfillTests", "FacilityBookingReadinessTests", "FacilityEventTests", "CoreBankingHoldTests", "RhshfDisbursementUniqueBookingIndexTests", "ProductVersionTests", "LoanProductVersionTests"],
+      "realDb": ["BookingRealDbTests", "ProductVersionRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-03",
+      "name": "RepaymentAllocation",
+      "gate": "G4",
+      "proves": "Core banking read-back, the transaction mirror, allocation and the balance projection (LR-005, LR-006).",
+      "classes": ["Lr005SubledgerTests", "LoanServicingSyncTests", "ProjectionRebuildTests", "RepaymentsViewTests", "CoreBankingReadBackMappingTests"],
+      "realDb": [],
+      "live": []
+    },
+    {
+      "id": "TS-04",
+      "name": "GrainSettlementExclusivity",
+      "gate": "G3",
+      "proves": "Grain offsets, e-WR verification, valuation and quantity exclusivity (LR-007, LR-008, LR-009).",
+      "classes": ["GrainOffsetTests", "GrainRepaymentTests", "CommodityValuationTests", "ReceiptVerificationTests", "ReceiptPledgeTests", "CommodityMathTests"],
+      "realDb": ["GrainOffsetRealDbTests", "CommodityRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-05",
+      "name": "CashRepaymentReconciliation",
+      "gate": "G4",
+      "proves": "Cash repayments through the borrower's account and the collection-account route, three-way reconciliation (LR-010).",
+      "classes": ["CashRepaymentSimTests", "CollectionRouteTests", "CashStatementTests", "CashPortalEventTests", "CashPortalAndMixedSourceTests"],
+      "realDb": ["CollectionRouteRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-06",
+      "name": "MixedRepaymentConcurrency",
+      "gate": "G3",
+      "proves": "Mixed cash and grain repayment, the per-loan reservation, excess value and final settlement (LR-011).",
+      "classes": ["MixedRepaymentTests", "MixedRepaymentRequestTests", "MixedReconciliationTests", "MixedHistoryTests", "MixedRepaymentDomainTests", "ReservationTests", "ReservationReleaseTests", "StaleReservationTests", "FinalSettlementTests"],
+      "realDb": ["ReservationRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-07",
+      "name": "MakerCheckerSecurity",
+      "gate": "G5",
+      "proves": "IC and FC maker-checker, self-approval, limits, delegation, version mismatch, evidence change, admin bypass, cross-borrower and cross-programme denials (LR-012).",
+      "classes": ["ApprovalEngineTests", "ApprovalGateTests", "ApprovalMatrixTests", "PortalInboundSecurityTests", "WebhookSecurityTests", "PortfolioAuthorisationTests", "PortalCannotChangePrincipalTests"],
+      "realDb": ["ApprovalEngineRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-08",
+      "name": "CoreBankingPostingContract",
+      "gate": "G4",
+      "proves": "The posting orchestrator against the core banking simulator, which ignores Idempotency-Key and refuses a repeated externalId as the sandbox does (LR-013).",
+      "classes": ["CoreBankingPostingContractTests", "PostingOrchestratorTests", "PostingControlsTests", "PostingTransactionTypeTests", "ProgrammeMappingTests", "PostingStateTests", "CoreBankingSimulatorTests", "DuplicateKeyRefusalTests"],
+      "realDb": ["PostingOrchestratorRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-09",
+      "name": "GeneralLedgerReconciliation",
+      "gate": "G4",
+      "proves": "GL journal read-back and the nightly reconciliation: missing, unbalanced, duplicated or wrong-amount journals held (LR-013 G1, LR-005).",
+      "classes": ["GlReadbackTests", "ServicingReconciliationFixesTests", "ServicingReconciliationRunTests"],
+      "realDb": [],
+      "live": []
+    },
+    {
+      "id": "TS-10",
+      "name": "FinancialReversal",
+      "gate": "G4",
+      "proves": "Cancellations, reversals, partial reversals and the exception register (LR-014).",
+      "classes": ["ReversalTests", "CancellationTests", "CorrectionChannelTests", "CorrectionHoldTests", "CorrectionRequestTests", "ExceptionRegisterTests", "PartialReversalReaderTests"],
+      "realDb": ["ReversalRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-11",
+      "name": "HistoricalOpeningBalance",
+      "gate": "G4",
+      "proves": "Historical facility discovery, reconstruction, IC/FC certification and one activation (LR-015).",
+      "classes": ["HistoricalOnboardingLr015Tests", "HistoricalOnboardingTests", "WaveBLinkedFacilityTests"],
+      "realDb": ["HistoricalOnboardingRealDbTests"],
+      "live": []
+    },
+    {
+      "id": "TS-12",
+      "name": "CrossProgrammeIntegration",
+      "gate": "G1",
+      "proves": "The RH-SHF contract, the portal reads and events, FAC statements, portfolio and the #1 to #4 regression before and after (LR-006, LR-016, LR-017, LR-018).",
+      "classes": ["RegressionBeforeAfterTests", "Lr006ContractTests", "Lr006OperationsTests", "PortalServicingReadTests", "PortalRefreshTests", "FacilityPortalEventTests", "ProgrammeLookupTests", "StatementFeedTests", "PortfolioExposureTests", "PortfolioArrearsTests", "PortfolioSnapshotTests", "FacLoansApiTests", "PortfolioApiTests", "HandlerWiringTests"],
+      "realDb": [],
+      "live": []
+    },
+    {
+      "id": "TS-13",
+      "name": "FinancialActivationGate",
+      "gate": "G8",
+      "proves": "Switches off by default and two-person, activation phases (shadow, pilot, expansion), the G8 production guard, release gates, the evidence register and this manifest (LR-020).",
+      "classes": ["ActivationGateTests", "ReleaseGateTests", "ReleaseEvidenceTests", "ReleaseSuiteManifestTests", "FinancialSwitchTests", "ServicingControlsTests", "ServicingPolicyVersionTests"],
+      "realDb": ["FinancialSwitchRealDbTests"],
+      "live": []
+    }
+  ]
+}

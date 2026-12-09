@@ -39,6 +39,8 @@ internal sealed class PostingHarness
     public TestClock Clock => Approvals.Clock;
     public ProgrammeSwitches Switches => Approvals.Switches;
     public PostingSettings Settings { get; } = new();
+    /// <summary>The activation phases' scope the orchestrator reads (CRMS-LR-020); none unless a test sets it.</summary>
+    public Func<CRMSDbContext, IActivationScope?>? Activation { get; set; }
     public SimLoan Loan { get; private set; } = null!;
     public SimSavingsAccount Savings { get; private set; } = null!;
     public long ClientId { get; private set; }
@@ -180,7 +182,7 @@ internal sealed class PostingHarness
             : null;
         return new FinancialPostingOrchestrator(postings, new CreditFacilityRepository(db), Approvals.Repo(db), Approvals.Gate(db), Switches, core,
             servicing, new GlReconciliationService(core, postings, servicing, Settings, Clock), Settings, NullLogger<FinancialPostingOrchestrator>.Instance,
-            Clock, sync, writer);
+            Clock, sync, writer, activation: Activation?.Invoke(db));
     }
 
     public PostingInstructionDraft Draft(FinancialTransactionType type, decimal amount, (Guid Id, int Version) approval, string source,
