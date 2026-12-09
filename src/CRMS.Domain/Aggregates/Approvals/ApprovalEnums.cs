@@ -48,6 +48,13 @@ public enum ApprovalActionType
     /// checker on one immutable snapshot, by four different people, none of them the preparer. The amount is the opening
     /// total, which is zero for a settled loan (HFC-004). Nothing is posted: activation only links the loan.</summary>
     HistoricalOpeningCertification,
+    /// <summary>Signing off a release gate, G1 to G7 (CRMS-LR-020): two people other than the one who put the gate forward
+    /// confirm that its criteria are met on the evidence recorded. Nothing is posted; the amount is zero.</summary>
+    ReleaseGateSignOff,
+    /// <summary>Signing off gate G8, BOA's production activation for a programme (CRMS-LR-020 §10): the production posting
+    /// switches cannot be turned on for that programme until this is approved and recorded. Nothing is posted; the amount
+    /// is zero.</summary>
+    ProductionActivationSignOff,
 }
 
 /// <summary>

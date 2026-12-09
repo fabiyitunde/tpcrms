@@ -42,6 +42,10 @@ public class FinancialPostingRepository : IFinancialPostingRepository
     public async Task<IReadOnlyList<FinancialPostingInstruction>> GetForFacilityAsync(Guid facilityId, CancellationToken ct = default) =>
         await _context.FinancialPostingInstructions.Where(i => i.FacilityId == facilityId).OrderByDescending(i => i.CreatedAt).ToListAsync(ct);
 
+    public Task<int> CountRaisedAsync(IReadOnlyCollection<FinancialTransactionType> types, DateTime fromUtc, DateTime toUtc, CancellationToken ct = default) =>
+        _context.FinancialPostingInstructions.CountAsync(i => types.Contains(i.TransactionType) && i.SourceSystem != PostingSourceSystem.CoreBanking
+                                                             && i.CreatedAt >= fromUtc && i.CreatedAt < toUtc, ct);
+
     public async Task<IReadOnlyList<FinancialPostingInstruction>> GetQueueAsync(IReadOnlyCollection<PostingStatus>? statuses, Guid? facilityId,
         int take, CancellationToken ct = default)
     {

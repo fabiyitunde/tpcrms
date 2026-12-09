@@ -28,6 +28,18 @@ public class FinancialSwitchConfiguration : IEntityTypeConfiguration<FinancialSw
         builder.Property(x => x.PendingReason).HasMaxLength(2000);
         builder.Property(x => x.PendingRequestedByName).HasMaxLength(200);
 
+        // Activation phase, pilot scope and limits (CRMS-LR-020 §11); null on every switch before phases existed.
+        builder.Property(x => x.Phase).HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.BranchScope).HasMaxLength(1000);
+        builder.Property(x => x.FacilityScope).HasMaxLength(4000);
+        builder.Property(x => x.MaxAmountPerPosting).HasPrecision(18, 2);
+        builder.Property(x => x.PendingPhase).HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.PendingBranchScope).HasMaxLength(1000);
+        builder.Property(x => x.PendingFacilityScope).HasMaxLength(4000);
+        builder.Property(x => x.PendingMaxAmountPerPosting).HasPrecision(18, 2);
+        builder.Ignore(x => x.EffectivePhase);
+        builder.Ignore(x => x.HasPilotLimits);
+
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.ModifiedBy).HasMaxLength(100);
 
@@ -64,6 +76,10 @@ public class FinancialSwitchChangeConfiguration : IEntityTypeConfiguration<Finan
         builder.Property(x => x.ApprovalReference).HasMaxLength(200);
         builder.Property(x => x.Reason).HasMaxLength(4000);
         builder.Property(x => x.ActorName).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.Phase).HasConversion<string>().HasMaxLength(30);
+        builder.Property(x => x.BranchScope).HasMaxLength(1000);
+        builder.Property(x => x.FacilityScope).HasMaxLength(4000);
+        builder.Property(x => x.MaxAmountPerPosting).HasPrecision(18, 2);
         builder.Property(x => x.CreatedBy).HasMaxLength(200);
         builder.Property(x => x.ModifiedBy).HasMaxLength(200);
 

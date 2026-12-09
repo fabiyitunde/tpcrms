@@ -61,7 +61,23 @@ public class FinancialSwitchService : IFinancialSwitches
 
 public record FinancialSwitchChangeDto(
     string Action, bool IsOnBefore, bool IsOnAfter, string? Environment, string? ProgrammeScope, string? ProductScope,
-    string? ApprovalReference, string? Reason, string ActorName, DateTime OccurredAt, int Revision);
+    string? ApprovalReference, string? Reason, string ActorName, DateTime OccurredAt, int Revision,
+    string? Phase = null, string? BranchScope = null, string? FacilityScope = null, decimal? MaxAmountPerPosting = null, int? MaxPostingsPerDay = null);
+
+/// <summary>A switch's activation phase, pilot scope and limits (CRMS-LR-020 §11), current and waiting for approval.</summary>
+public record FinancialSwitchActivationDto(
+    bool Phased,
+    bool ProductionGuarded,
+    string Phase,
+    string? BranchScope,
+    string? FacilityScope,
+    decimal? MaxAmountPerPosting,
+    int? MaxPostingsPerDay,
+    string? PendingPhase,
+    string? PendingBranchScope,
+    string? PendingFacilityScope,
+    decimal? PendingMaxAmountPerPosting,
+    int? PendingMaxPostingsPerDay);
 
 public record FinancialSwitchDto(
     string Name,
@@ -94,7 +110,8 @@ public record FinancialSwitchDto(
     /// <summary>The heading Admin > Financial Controls lists it under.</summary>
     string Group = FinancialSwitchNames.Groups.RepaymentModule,
     /// <summary>Read for the whole environment, never per programme or product, so it cannot be scoped.</summary>
-    bool EnvironmentWide = false);
+    bool EnvironmentWide = false,
+    FinancialSwitchActivationDto? Activation = null);
 
 public record FinancialSwitchesView(string EnvironmentName, List<FinancialSwitchDto> Switches);
 
@@ -142,9 +159,14 @@ internal static class FinancialSwitchMapper
             s.Revision,
             history.Select(h => new FinancialSwitchChangeDto(
                 h.Action.ToString(), h.IsOnBefore, h.IsOnAfter, h.Environment, h.ProgrammeScope, h.ProductScope,
-                h.ApprovalReference, h.Reason, h.ActorName, h.OccurredAt, h.Revision)).ToList(),
+                h.ApprovalReference, h.Reason, h.ActorName, h.OccurredAt, h.Revision,
+                h.Phase?.ToString(), h.BranchScope, h.FacilityScope, h.MaxAmountPerPosting, h.MaxPostingsPerDay)).ToList(),
             def?.Group ?? FinancialSwitchNames.Groups.RepaymentModule,
-            def?.EnvironmentWide ?? false);
+            def?.EnvironmentWide ?? false,
+            new FinancialSwitchActivationDto(
+                FinancialSwitchNames.IsActivationPhased(s.Name), FinancialSwitchNames.IsProductionGuarded(s.Name),
+                s.EffectivePhase.ToString(), s.BranchScope, s.FacilityScope, s.MaxAmountPerPosting, s.MaxPostingsPerDay,
+                s.PendingPhase?.ToString(), s.PendingBranchScope, s.PendingFacilityScope, s.PendingMaxAmountPerPosting, s.PendingMaxPostingsPerDay));
     }
 }
 
@@ -157,7 +179,9 @@ public record RequestFinancialSwitchChangeCommand(
     string Reason,
     Guid UserId,
     string UserName,
-    string? IpAddress = null) : IRequest<ApplicationResult>;
+    string? IpAddress = null,
+    /// <summary>The activation phase, pilot branches, facilities and limits (CRMS-LR-020 §11); null for a plain on or off.</summary>
+    ActivationSettings? Activation = null) : IRequest<ApplicationResult>;
 
 public class RequestFinancialSwitchChangeHandler : IRequestHandler<RequestFinancialSwitchChangeCommand, ApplicationResult>
 {
@@ -165,14 +189,16 @@ public class RequestFinancialSwitchChangeHandler : IRequestHandler<RequestFinanc
     private readonly IRoleRepository _roles;
     private readonly IServicingEnvironment _environment;
     private readonly AuditService _audit;
+    private readonly Certification.IReleaseActivationGuard? _guard;
 
     public RequestFinancialSwitchChangeHandler(IFinancialSwitchRepository switches, IRoleRepository roles,
-        IServicingEnvironment environment, AuditService audit)
+        IServicingEnvironment environment, AuditService audit, Certification.IReleaseActivationGuard? guard = null)
     {
         _switches = switches;
         _roles = roles;
         _environment = environment;
         _audit = audit;
+        _guard = guard;
     }
 
     public async Task<ApplicationResult> Handle(RequestFinancialSwitchChangeCommand request, CancellationToken ct = default)
@@ -188,10 +214,24 @@ public class RequestFinancialSwitchChangeHandler : IRequestHandler<RequestFinanc
             return ApplicationResult.Failure(
                 "This switch applies to the whole environment and cannot be limited to a programme or product. Leave those fields empty.");
 
+        // A pilot's facility list, branches and limits are checked where money moves, at the posting orchestrator, which
+        // never knows a switch read for the whole environment.
+        if (request.TurnOn && FinancialSwitchNames.IsEnvironmentWide(sw.Name) && request.Activation is { } a
+            && (!string.IsNullOrWhiteSpace(a.BranchScope) || !string.IsNullOrWhiteSpace(a.FacilityScope) || a.MaxAmountPerPosting is not null || a.MaxPostingsPerDay is not null))
+            return ApplicationResult.Failure("This switch applies to the whole environment and cannot be limited to branches, facilities or amounts.");
+
+        // CRMS-LR-020 G8: in production, no production financial switch is asked for on before BOA signed its activation.
+        if (_guard is not null)
+        {
+            var guarded = await _guard.CheckAsync(sw.Name, request.TurnOn, request.Activation?.Phase, request.ProgrammeScope, _environment.Name, ct);
+            if (guarded.IsFailure)
+                return ApplicationResult.Failure(guarded.Error);
+        }
+
         // Roles from the database, not from what the page says the user is.
         var roles = (await _roles.GetUserRolesAsync(request.UserId, ct)).Select(r => r.Name).ToList();
         var result = sw.RequestChange(request.TurnOn, _environment.Name, request.ProgrammeScope, request.ProductScope,
-            request.ApprovalReference, request.Reason, request.UserId, request.UserName, roles);
+            request.ApprovalReference, request.Reason, request.UserId, request.UserName, roles, request.Activation);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 
@@ -201,7 +241,8 @@ public class RequestFinancialSwitchChangeHandler : IRequestHandler<RequestFinanc
         await _audit.LogAsync(AuditAction.ConfigChange, AuditCategory.Configuration,
             $"Asked for financial switch {sw.Name} to be turned {(request.TurnOn ? "on" : "off")} in {_environment.Name}.",
             nameof(FinancialSwitch), sw.Id, sw.Name, request.UserId, request.UserName, string.Join(",", roles), request.IpAddress,
-            newValues: new { TurnOn = request.TurnOn, sw.PendingProgrammeScope, sw.PendingProductScope, sw.PendingApprovalReference, request.Reason },
+            newValues: new { TurnOn = request.TurnOn, sw.PendingProgrammeScope, sw.PendingProductScope, sw.PendingApprovalReference, request.Reason,
+                sw.PendingPhase, sw.PendingBranchScope, sw.PendingFacilityScope, sw.PendingMaxAmountPerPosting, sw.PendingMaxPostingsPerDay },
             ct: ct);
         return ApplicationResult.Success();
     }
@@ -220,12 +261,15 @@ public class ApproveFinancialSwitchChangeHandler : IRequestHandler<ApproveFinanc
     private readonly IFinancialSwitchRepository _switches;
     private readonly IRoleRepository _roles;
     private readonly AuditService _audit;
+    private readonly Certification.IReleaseActivationGuard? _guard;
 
-    public ApproveFinancialSwitchChangeHandler(IFinancialSwitchRepository switches, IRoleRepository roles, AuditService audit)
+    public ApproveFinancialSwitchChangeHandler(IFinancialSwitchRepository switches, IRoleRepository roles, AuditService audit,
+        Certification.IReleaseActivationGuard? guard = null)
     {
         _switches = switches;
         _roles = roles;
         _audit = audit;
+        _guard = guard;
     }
 
     public async Task<ApplicationResult> Handle(ApproveFinancialSwitchChangeCommand request, CancellationToken ct = default)
@@ -234,7 +278,15 @@ public class ApproveFinancialSwitchChangeHandler : IRequestHandler<ApproveFinanc
         if (sw is null)
             return ApplicationResult.Failure("Unknown financial switch.");
 
-        var before = new { sw.IsOn, sw.Environment, sw.ProgrammeScope, sw.ProductScope, sw.ApprovalReference };
+        // CRMS-LR-020 G8, checked again at approval: the sign-off may have been revoked since the request was made.
+        if (_guard is not null && sw.PendingIsOn is true)
+        {
+            var guarded = await _guard.CheckAsync(sw.Name, true, sw.PendingPhase, sw.PendingProgrammeScope, sw.PendingEnvironment ?? "", ct);
+            if (guarded.IsFailure)
+                return ApplicationResult.Failure(guarded.Error);
+        }
+
+        var before = new { sw.IsOn, sw.Environment, sw.ProgrammeScope, sw.ProductScope, sw.ApprovalReference, sw.Phase, sw.BranchScope, sw.FacilityScope };
         var roles = (await _roles.GetUserRolesAsync(request.UserId, ct)).Select(r => r.Name).ToList();
         var result = sw.Approve(request.UserId, request.UserName, roles, request.Notes, request.ExpectedRevision);
         if (result.IsFailure)
@@ -249,7 +301,7 @@ public class ApproveFinancialSwitchChangeHandler : IRequestHandler<ApproveFinanc
             $"Approved: financial switch {sw.Name} is now {(sw.IsOn ? "on" : "off")} in {sw.Environment}.",
             nameof(FinancialSwitch), sw.Id, sw.Name, request.UserId, request.UserName, string.Join(",", roles), request.IpAddress,
             oldValues: before,
-            newValues: new { sw.IsOn, sw.Environment, sw.ProgrammeScope, sw.ProductScope, sw.ApprovalReference },
+            newValues: new { sw.IsOn, sw.Environment, sw.ProgrammeScope, sw.ProductScope, sw.ApprovalReference, sw.Phase, sw.BranchScope, sw.FacilityScope, sw.MaxAmountPerPosting, sw.MaxPostingsPerDay },
             ct: ct);
         return ApplicationResult.Success();
     }

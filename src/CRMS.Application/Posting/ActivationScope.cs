@@ -1,0 +1,128 @@
+using CRMS.Application.Servicing;
+using CRMS.Domain.Aggregates.Certification;
+using CRMS.Domain.Aggregates.Posting;
+using CRMS.Domain.Aggregates.Servicing;
+using CRMS.Domain.Interfaces;
+using Microsoft.Extensions.Logging;
+
+namespace CRMS.Application.Posting;
+
+public enum ActivationVerdictKind
+{
+    /// <summary>Every switch the posting needs is on and the posting is inside any pilot scope and limits.</summary>
+    Allowed,
+    /// <summary>At least one switch is off (not in shadow): the orchestrator's own switch check answers.</summary>
+    Off,
+    /// <summary>Every switch is on or in shadow, and at least one is in shadow: record, never send.</summary>
+    Shadow,
+    /// <summary>On, but the posting is outside a pilot's facilities or branches, or above its limits.</summary>
+    OutsidePilot,
+}
+
+public sealed record ActivationVerdict(ActivationVerdictKind Kind, string? Reason = null, IReadOnlyList<string>? ShadowSwitches = null);
+
+/// <summary>
+/// The activation phases where money moves (CRMS-LR-020 §11): the posting orchestrator asks this, for each posting, what
+/// the switches it needs say in their phase, pilot scope and limits. Shadow switches read off everywhere else; a pilot's
+/// facility list, branches and limits are only known here, because only here are the facility and the amount known.
+/// </summary>
+public interface IActivationScope
+{
+    /// <param name="countToday">Whether to check the pilot's daily limit (when raising), or only its scope (when sending).</param>
+    Task<ActivationVerdict> CheckAsync(FinancialPostingInstruction i, CreditFacility facility, bool countToday, CancellationToken ct = default);
+
+    /// <summary>Records what would have been posted while in shadow, once per source transaction and type. Posts nothing.</summary>
+    Task<ShadowPostingRecord> RecordShadowAsync(FinancialPostingInstruction i, CreditFacility facility, IReadOnlyList<string> shadowSwitches,
+        string actor, CancellationToken ct = default);
+}
+
+public class ActivationScope : IActivationScope
+{
+    private readonly IFinancialSwitchRepository _switches;
+    private readonly IServicingEnvironment _environment;
+    private readonly IFinancialPostingRepository _postings;
+    private readonly IPortfolioRepository? _portfolio;
+    private readonly IReleaseCertificationRepository _certification;
+    private readonly ILogger<ActivationScope>? _logger;
+    private readonly TimeProvider _clock;
+
+    public ActivationScope(IFinancialSwitchRepository switches, IServicingEnvironment environment, IFinancialPostingRepository postings,
+        IReleaseCertificationRepository certification, IPortfolioRepository? portfolio = null, ILogger<ActivationScope>? logger = null,
+        TimeProvider? clock = null)
+    {
+        _switches = switches;
+        _environment = environment;
+        _postings = postings;
+        _certification = certification;
+        _portfolio = portfolio;
+        _logger = logger;
+        _clock = clock ?? TimeProvider.System;
+    }
+
+    public async Task<ActivationVerdict> CheckAsync(FinancialPostingInstruction i, CreditFacility facility, bool countToday, CancellationToken ct = default)
+    {
+        var env = _environment.Name;
+        var programme = SwitchProgrammes.Of(facility);
+        var names = FinancialTransactionTypes.SwitchesFor(i.TransactionType, i.Component);
+        var rows = new List<FinancialSwitch>();
+        // Sequential: one DbContext.
+        foreach (var name in names)
+        {
+            var sw = await _switches.FindStateAsync(name, ct);
+            if (sw is null) return new(ActivationVerdictKind.Off);
+            rows.Add(sw);
+        }
+
+        var shadow = rows.Where(s => s.IsShadowFor(env, programme, facility.ProductCode)).Select(s => s.Name).ToList();
+        if (rows.Any(s => !s.AppliesTo(env, programme, facility.ProductCode) && !shadow.Contains(s.Name)))
+            return new(ActivationVerdictKind.Off);
+        if (shadow.Count > 0)
+            return new(ActivationVerdictKind.Shadow, $"In shadow: {string.Join(", ", shadow.Select(n => FinancialSwitchNames.Find(n)?.Label ?? n))}.", shadow);
+
+        IReadOnlyList<string?>? branch = null;
+        foreach (var sw in rows.Where(s => s.HasPilotLimits))
+        {
+            if (branch is null)
+            {
+                branch = [];
+                if (sw.BranchScope is not null && _portfolio is not null
+                    && (await _portfolio.GetSourceAttributesAsync([facility], ct)).TryGetValue(facility.Id, out var source))
+                    branch = [source.BranchId?.ToString(), source.BranchName];
+            }
+            int? today = null;
+            if (countToday && sw.MaxPostingsPerDay is not null)
+            {
+                var day = _clock.GetUtcNow().UtcDateTime.Date;
+                var types = FinancialTransactionTypes.All.Where(r => r.Switches.Contains(sw.Name)
+                        || (r.Type == FinancialTransactionType.MixedRepayment
+                            && sw.Name is FinancialSwitchNames.CashRepaymentPostingEnabled or FinancialSwitchNames.GrainRepaymentPostingEnabled))
+                    .Select(r => r.Type).ToList();
+                today = await _postings.CountRaisedAsync(types, day, day.AddDays(1), ct);
+            }
+            if (sw.PilotRefusal(branch, facility.FacilityReference, i.Amount, today) is { } why)
+                return new(ActivationVerdictKind.OutsidePilot, why);
+        }
+        return new(ActivationVerdictKind.Allowed);
+    }
+
+    public async Task<ShadowPostingRecord> RecordShadowAsync(FinancialPostingInstruction i, CreditFacility facility, IReadOnlyList<string> shadowSwitches,
+        string actor, CancellationToken ct = default)
+    {
+        var type = i.TransactionType.ToString();
+        if (await _certification.FindShadowAsync(i.SourceSystem.ToString(), i.SourceTransactionId, type, ct) is { } existing)
+            return existing;
+        var record = ShadowPostingRecord.Record(i.SourceSystem.ToString(), i.SourceTransactionId, type, i.Rule.Code, facility.Id, facility.FacilityReference,
+            SwitchProgrammes.Of(facility), facility.ProductCode, facility.CbsLoanId, i.Amount, i.Currency, i.ValueDate, i.ApprovalRequestId,
+            shadowSwitches, _environment.Name, actor, _clock.GetUtcNow().UtcDateTime);
+        await _certification.AddShadowAsync(record, ct);
+        if (!await _certification.TrySaveAsync(ct))
+        {
+            // The unique key: the same source was recorded a moment ago.
+            var winner = await _certification.FindShadowAsync(i.SourceSystem.ToString(), i.SourceTransactionId, type, ct);
+            if (winner is not null) return winner;
+        }
+        _logger?.LogInformation("Shadow: {Code} {Amount} {Currency} on {Facility} recorded, not posted ({Switches})", i.Rule.Code, i.Amount,
+            i.Currency, facility.FacilityReference, string.Join(",", shadowSwitches));
+        return record;
+    }
+}

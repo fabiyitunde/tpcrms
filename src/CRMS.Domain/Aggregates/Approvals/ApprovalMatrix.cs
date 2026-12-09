@@ -91,6 +91,8 @@ public static class ApprovalRoles
         ApprovalActionType.ReversedGrainRelease => "Releasing a reversed grain offset's tonnes",
         ApprovalActionType.CorrectionCancellation => "Cancelling an unposted money instruction",
         ApprovalActionType.HistoricalOpeningCertification => "Certifying a historical opening balance",
+        ApprovalActionType.ReleaseGateSignOff => "Signing off a release gate",
+        ApprovalActionType.ProductionActivationSignOff => "Signing off production activation (gate G8)",
         _ => action.ToString(),
     };
 
@@ -205,6 +207,12 @@ public class ApprovalMatrixVersion : AggregateRoot
             // its attributions and its core banking and GL reconciliation are the evidence, sealed by the CRMS (default until BOA
             // confirms).
             new(ApprovalActionType.HistoricalOpeningCertification, null, 0m, null, all, EvidenceRequired: false),
+            // CRMS-LR-020: a release gate G1 to G7 is signed by the IC checker and the FC checker, two people neither of whom put
+            // the gate forward; G8, production activation, by all four. The gate's criteria, evidence links and BOA signatories are
+            // the evidence, sealed by the CRMS as the request's fingerprint (defaults until BOA confirms).
+            new(ApprovalActionType.ReleaseGateSignOff, null, 0m, null,
+                [ApprovalStage.InternalControlChecker, ApprovalStage.FinancialControlChecker], EvidenceRequired: false),
+            new(ApprovalActionType.ProductionActivationSignOff, null, 0m, null, all, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

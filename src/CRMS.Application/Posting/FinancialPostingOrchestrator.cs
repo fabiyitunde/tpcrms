@@ -52,14 +52,16 @@ public class FinancialPostingOrchestrator
     private readonly ServicingPortalEventWriter? _portal;
     private readonly IRepaymentCoordination? _coordination;
     private readonly IPostingHolds? _holds;
+    private readonly IActivationScope? _activation;
 
     public FinancialPostingOrchestrator(
         IFinancialPostingRepository postings, ICreditFacilityRepository facilities, IApprovalRepository approvals, IApprovalGate gate,
         IFinancialSwitches switches, IFineractDirectService cbs, ILoanServicingRepository servicing, GlReconciliationService gl,
         PostingSettings settings, ILogger<FinancialPostingOrchestrator> logger, TimeProvider? clock = null,
         ILoanServicingSync? sync = null, ServicingPortalEventWriter? portal = null, IRepaymentCoordination? coordination = null,
-        IPostingHolds? holds = null)
+        IPostingHolds? holds = null, IActivationScope? activation = null)
     {
+        _activation = activation;
         _coordination = coordination;
         _holds = holds;
         _postings = postings;
@@ -106,8 +108,20 @@ public class FinancialPostingOrchestrator
 
         var facility = await _facilities.GetByIdAsync(i.FacilityId, ct);
         var switchesOff = facility is null ? [] : await SwitchesOffAsync(i, facility, ct);
+        // CRMS-LR-020 phase 1: a switch in shadow reads off. A posting that would otherwise pass every check below is recorded
+        // as what the CRMS would post, and nothing is raised, claimed or sent.
+        ActivationVerdict? shadow = null;
         if (switchesOff.Count > 0)
-            return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised while {string.Join(", ", switchesOff)} is off.");
+        {
+            if (_activation is not null && await _activation.CheckAsync(i, facility!, countToday: false, ct) is { Kind: ActivationVerdictKind.Shadow } s)
+                shadow = s;
+            else
+                return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised while {string.Join(", ", switchesOff)} is off.");
+        }
+        // CRMS-LR-020 phase 2 and 3: a pilot's facilities, branches and limits.
+        if (shadow is null && _activation is not null && facility is not null
+            && await _activation.CheckAsync(i, facility, countToday: true, ct) is { Kind: ActivationVerdictKind.OutsidePilot } outside)
+            return Result.Failure<FinancialPostingInstruction>($"{i.Rule.Code} cannot be raised: {outside.Reason}");
 
         var approval = await _approvals.GetRequestAsync(i.ApprovalRequestId!.Value, ct);
         var mapping = facility is null ? null : await _postings.GetActiveMappingAsync(FinancialTransactionTypes.MappingTypeFor(i.TransactionType, i.Component), ApprovalProgrammes.Of(facility), ct);
@@ -119,6 +133,14 @@ public class FinancialPostingOrchestrator
         var verdict = await _gate.VerifyAsync(approval!.Id, i.ApprovalVersion!.Value, i.Amount, i.FacilityId, approval.ActionType, ct);
         if (!verdict.IsEligible)
             return Result.Failure<FinancialPostingInstruction>($"The approval does not allow this posting ({verdict.Outcome}): {string.Join(" ", verdict.Problems)}");
+
+        if (shadow is not null)
+        {
+            var recorded = await _activation!.RecordShadowAsync(i, facility!, shadow.ShadowSwitches ?? [], userName, ct);
+            return Result.Failure<FinancialPostingInstruction>(
+                $"Shadow mode: {i.Rule.Code} for {i.Amount:N2} {i.Currency} on {i.FacilityReference} was recorded as what the CRMS would post " +
+                $"({recorded.Status}); nothing was sent to core banking. {shadow.Reason}");
+        }
 
         var marked = i.MarkApproved(verdict.MatrixVersion ?? approval.MatrixVersion, verdict.FinalDecisionId, mapping!, facility!.CbsLoanId!.Value, userName, Now);
         if (marked.IsFailure) return Result.Failure<FinancialPostingInstruction>(marked.Error);
@@ -160,6 +182,10 @@ public class FinancialPostingOrchestrator
         var off = await SwitchesOffAsync(i, facility, ct);
         if (off.Count > 0)
             return Result.Failure<FinancialPostingInstruction>($"Waiting: {string.Join(", ", off)} is off.");
+        // A pilot narrowed after this was raised holds it, without failing it: it is sent if the scope covers it again.
+        if (_activation is not null
+            && await _activation.CheckAsync(i, facility, countToday: false, ct) is { Kind: ActivationVerdictKind.OutsidePilot } outside)
+            return Result.Failure<FinancialPostingInstruction>($"Waiting: {outside.Reason}");
 
         var held = await _postings.GetOrCreateLockAsync(facility.Id, ct);
         if (held.IsHeldByOther(i.Id))
