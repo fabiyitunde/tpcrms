@@ -550,6 +550,44 @@ public class Lr018IntegrationTests
         Assert.Equal(2, byParty.Matches.Select(m => m.BorrowerKey).Distinct().Count());
     }
 
+    private static CreditFacility CorporateFacility(CRMSDbContext db, long loanId, long clientId, bool retail = false)
+    {
+        var app = FacilityTestCases.CorporateDisbursed(loanId, $"LN-{loanId}");
+        if (retail) FacilityTestCases.Set(app, nameof(app.Type), LoanApplicationType.Retail);
+        db.LoanApplications.Add(app);
+        var f = CreditFacility.Create(FacilityOrigins.ForCorporate(app, null)).Value;
+        f.RecordAttempt(new FacilityBookingAttemptDetails(FacilityBookingOutcome.Disbursed, Guid.NewGuid(), null, CbsLoanId: loanId,
+            CbsLoanAccountNumber: $"LN-{loanId}", CbsClientId: clientId, Principal: 25_000_000m, DisbursedOn: new DateOnly(2026, 10, 1)));
+        db.CreditFacilities.Add(f);
+        db.SaveChanges();
+        return f;
+    }
+
+    [Fact]
+    public async Task INT_006_a_borrower_type_that_differs_for_the_same_borrower_and_client_is_raised_without_holding_money_and_a_real_conflict_holds()
+    {
+        var h = new ServicingReadBackHarness(nameof(INT_006_a_borrower_type_that_differs_for_the_same_borrower_and_client_is_raised_without_holding_money_and_a_real_conflict_holds));
+        var linker = Linker(h.Db, new ProgrammeSwitches { On = { [FinancialSwitchNames.CanonicalBorrowerLinks] = null } });
+        var corporate = CorporateFacility(h.Db, 9201, 9300);
+        Assert.Equal(BorrowerLinkOutcome.Linked, await linker.LinkAsync(corporate));
+
+        // The same customer number and client, on a retail application: one borrower labelled two ways.
+        var retail = CorporateFacility(h.Db, 9202, 9300, retail: true);
+        Assert.Equal(FacilityBorrowerType.Individual, retail.BorrowerType);
+        Assert.Equal(BorrowerLinkOutcome.Conflict, await linker.LinkAsync(retail));
+        var label = Assert.Single(h.Db.ServicingReconciliationExceptions.Where(x => x.FacilityId == retail.Id).ToList());
+        Assert.Equal(ServicingExceptionType.BorrowerTypeDiffers, label.ExceptionType);
+        Assert.False(ServicingReconciliationRules.HoldsMoney(label.ExceptionType));
+
+        // The same customer number on another client: two identities for one borrower, which does hold its money.
+        var otherClient = CorporateFacility(h.Db, 9203, 9301);
+        Assert.Equal(BorrowerLinkOutcome.Conflict, await linker.LinkAsync(otherClient));
+        var conflict = Assert.Single(h.Db.ServicingReconciliationExceptions.Where(x => x.FacilityId == otherClient.Id).ToList());
+        Assert.Equal(ServicingExceptionType.BorrowerIdentityConflict, conflict.ExceptionType);
+        Assert.True(ServicingReconciliationRules.HoldsMoney(conflict.ExceptionType));
+        Assert.Single(h.Db.BorrowerPartyLinks.AsNoTracking().ToList());
+    }
+
     [Fact]
     public async Task INT_024_a_canonical_reference_is_resolved_only_for_the_servicing_controls_and_answers_the_account_number_masked()
     {

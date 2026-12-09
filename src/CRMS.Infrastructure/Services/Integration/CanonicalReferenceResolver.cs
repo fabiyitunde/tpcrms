@@ -215,24 +215,32 @@ public class BorrowerPartyLinker : IBorrowerPartyLinker
             ? $"{source} participant {party} is core banking client {byParty.CbsClientId} as {byParty.LegalBorrowerType} (since {byParty.FirstFacilityReference})"
             : $"core banking client {client} belongs to {source} participant {byClient!.ExternalPartyId} (since {byClient.FirstFacilityReference})";
         var actual = $"{facility.FacilityReference} books {source} participant {party} as client {client} ({facility.BorrowerType})";
-        await RaiseAsync(facility, SubjectKey(source, party), expected, actual, ct);
+        // Same participant, same client, only the kind of borrower differs: one borrower, labelled two ways. Nobody else's money is at
+        // stake, so it is raised as a difference that holds nothing. Two borrowers on one identity (or one on two) do hold.
+        var typeOnly = byParty is not null && byParty.CbsClientId == client && (byClient is null || byClient.Id == byParty.Id);
+        await RaiseAsync(facility, SubjectKey(source, party), expected, actual,
+            typeOnly ? ServicingExceptionType.BorrowerTypeDiffers : ServicingExceptionType.BorrowerIdentityConflict, ct);
         return BorrowerLinkOutcome.Conflict;
     }
 
-    private async Task RaiseAsync(CreditFacility facility, string subjectKey, string expected, string actual, CancellationToken ct)
+    private async Task RaiseAsync(CreditFacility facility, string subjectKey, string expected, string actual, ServicingExceptionType type,
+        CancellationToken ct)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         var open = await _db.ServicingReconciliationExceptions
-            .FirstOrDefaultAsync(x => x.FacilityId == facility.Id && x.ExceptionType == ServicingExceptionType.BorrowerIdentityConflict
+            .FirstOrDefaultAsync(x => x.FacilityId == facility.Id && x.ExceptionType == type
                                       && x.SubjectKey == subjectKey && x.Status == ServicingExceptionStatus.Open, ct);
-        const string detail = "Two different legal borrowers would share one identity, or one borrower would have two. Nothing was linked or " +
-                              "merged; decide which mapping is right with the portal and core banking.";
+        var detail = type == ServicingExceptionType.BorrowerTypeDiffers
+            ? "The same borrower and core banking client are booked here as another kind of legal borrower. Nothing was changed; correct " +
+              "the borrower type on whichever record is wrong. Repayments are not held."
+            : "Two different legal borrowers would share one identity, or one borrower would have two. Nothing was linked or " +
+              "merged; decide which mapping is right with the portal and core banking.";
+        var severity = type == ServicingExceptionType.BorrowerTypeDiffers ? ServicingExceptionSeverity.Medium : ServicingExceptionSeverity.High;
         if (open is not null)
-            open.SeenAgain(expected, actual, detail, ServicingExceptionSeverity.High, null, now);
+            open.SeenAgain(expected, actual, detail, severity, null, now);
         else
             _db.ServicingReconciliationExceptions.Add(ServicingReconciliationException.Open(facility.Id, facility.FacilityReference,
-                ServicingExceptionType.BorrowerIdentityConflict, ServicingExceptionSeverity.High, expected, actual, detail, null, now,
-                "Operations", subjectKey));
+                type, severity, expected, actual, detail, null, now, "Operations", subjectKey));
         await _db.SaveChangesAsync(ct);
     }
 

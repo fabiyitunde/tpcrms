@@ -421,6 +421,10 @@ public enum ServicingExceptionType
     // client, or one client to a second participant, in the same source system. Found by the borrower linker, never by the
     // nightly read, so it never clears itself there: a person decides which mapping is right, and the link already held stays.
     BorrowerIdentityConflict,
+    // The same participant and the same core banking client, but booked as a different kind of legal borrower (a customer number on a
+    // retail application and then a corporate one, say). Nobody else's money is at risk: it is a classification for a person to settle,
+    // so it holds nothing (ServicingReconciliationRules.HoldsMoney), unlike a conflict between two borrowers.
+    BorrowerTypeDiffers,
 
     // Programme adapters (CRMS-LR-019 A19-EXC). Raised by the adapters' intake, mapping, booking and reconciliation, never by the
     // nightly read-back, so none clears itself: each closes only through the register's two-person resolution. An intake exception

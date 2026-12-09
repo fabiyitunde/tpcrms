@@ -73,7 +73,8 @@ public static class ServicingReconciliationRules
         // by the nightly read, so a read not finding one proves nothing.
         && !IsProgrammeCheck(type);
 
-    public static bool IsIdentityCheck(ServicingExceptionType type) => type == ServicingExceptionType.BorrowerIdentityConflict;
+    public static bool IsIdentityCheck(ServicingExceptionType type) =>
+        type is ServicingExceptionType.BorrowerIdentityConflict or ServicingExceptionType.BorrowerTypeDiffers;
 
     public static bool IsProgrammeCheck(ServicingExceptionType type) =>
         type.ToString().StartsWith("Programme", StringComparison.Ordinal);
@@ -119,7 +120,10 @@ public static class ServicingReconciliationRules
             // it would hold what keeps the loan current. A changed snapshot is cured by reconstructing and certifying again,
             // which the onboarding checks itself; it never holds the loan's other money.
             or ServicingExceptionType.HistoricalLateArrival or ServicingExceptionType.HistoricalReversalMismatch
-            or ServicingExceptionType.HistoricalSnapshotChanged);
+            or ServicingExceptionType.HistoricalSnapshotChanged
+            // The same borrower and client booked as another kind of legal borrower: a label for a person to settle, no one else's money
+            // (CRMS-LR-018). A participant tied to a second client, or a client to a second participant, does hold (BorrowerIdentityConflict).
+            or ServicingExceptionType.BorrowerTypeDiffers);
 
     public static bool IsMixedRepaymentCheck(ServicingExceptionType type) =>
         type is ServicingExceptionType.MixedReservationStale or ServicingExceptionType.MixedReservationMismatch
