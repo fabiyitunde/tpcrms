@@ -52,7 +52,7 @@ public class ReservePortalGrainHandler : IRequestHandler<ReservePortalGrainComma
     {
         var (f, refusal, message) = await _resolver.ResolveAsync(new PortalServicingRequest(c.Reference, c.Body.FacId, c.Body.Cycle), ct);
         if (f is null) return PortalServicingResult<ReservationOutcomeDto>.No(refusal!.Value, message!);
-        if (!await _resolver.SwitchOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
+        if (!await _resolver.SwitchOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
             return PortalServicingResult<ReservationOutcomeDto>.No(PortalServicingRefusal.NotEnabled, PortalFacilityResolver.NotEnabledMessage);
         var key = c.Body.AllocationId?.Trim() ?? "";
 

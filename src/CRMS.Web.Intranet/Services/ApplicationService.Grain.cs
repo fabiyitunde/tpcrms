@@ -26,7 +26,7 @@ public partial class ApplicationService
             if (user is null) return ApiResponse<GrainIntakeView>.Fail("Sign in again.");
             using var scope = _sp.CreateScope();
             var sp = scope.ServiceProvider;
-            var on = await sp.GetRequiredService<IFinancialSwitches>().IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf);
+            var on = await sp.GetRequiredService<IFinancialSwitches>().IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf);
             var queue = await sp.GetRequiredService<GetGrainIntakeQueueHandler>().Handle(new GetGrainIntakeQueueQuery(user.Id, statuses, search));
             return queue.IsSuccess
                 ? ApiResponse<GrainIntakeView>.Ok(new GrainIntakeView(on, queue.Data!))

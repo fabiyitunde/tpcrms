@@ -276,7 +276,7 @@ public class GetPortalMixedRepaymentHandler : IRequestHandler<GetPortalMixedRepa
     {
         var (f, refusal, message) = await _resolver.ResolveAsync(q.Request, ct);
         if (f is null) return PortalServicingResult<MixedRepaymentSummaryDto>.No(refusal!.Value, message!);
-        if (!await _resolver.SwitchOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
+        if (!await _resolver.SwitchOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
             return PortalServicingResult<MixedRepaymentSummaryDto>.No(PortalServicingRefusal.NotEnabled, PortalFacilityResolver.NotEnabledMessage);
         var s = await _builder.BuildAsync(f, ct);
         // The portal sees no staff names or approval ids.

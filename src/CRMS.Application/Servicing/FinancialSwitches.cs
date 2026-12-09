@@ -15,6 +15,14 @@ namespace CRMS.Application.Servicing;
 public interface IFinancialSwitches
 {
     Task<bool> IsOnAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether the switch is on or in shadow (CRMS-LR-020 §11 phase 1). Only a flow that ends at the posting orchestrator asks
+    /// this, so that in shadow it still reaches the orchestrator, which records what it would post and sends nothing. Anything
+    /// that tells the portal or a person that money moved keeps asking <see cref="IsOnAsync"/>, which reads shadow as off.
+    /// </summary>
+    Task<bool> IsOnOrShadowAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default) =>
+        IsOnAsync(name, programme, product, ct);
 }
 
 public static class FinancialSwitchesExtensions
@@ -54,6 +62,12 @@ public class FinancialSwitchService : IFinancialSwitches
             return false;
         }
         return sw.AppliesTo(_environment.Name, programme, product);
+    }
+
+    public async Task<bool> IsOnOrShadowAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default)
+    {
+        var sw = await _switches.FindStateAsync(name, ct);
+        return sw is not null && (sw.AppliesTo(_environment.Name, programme, product) || sw.IsShadowFor(_environment.Name, programme, product));
     }
 }
 

@@ -58,7 +58,7 @@ public class GetPortalGrainAllocationHandler : IRequestHandler<GetPortalGrainAll
 
     public async Task<PortalServicingResult<GrainAllocationAnswerDto>> Handle(GetPortalGrainAllocationQuery q, CancellationToken ct = default)
     {
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
+        if (!await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
             return PortalServicingResult<GrainAllocationAnswerDto>.No(PortalServicingRefusal.NotEnabled, "Grain repayments are not enabled yet.");
         if (string.IsNullOrWhiteSpace(q.AllocationId) || string.IsNullOrWhiteSpace(q.FacId))
             return PortalServicingResult<GrainAllocationAnswerDto>.No(PortalServicingRefusal.NotFound, NotFoundMessage);
@@ -86,7 +86,7 @@ public class GetPortalGrainBatchHandler : IRequestHandler<GetPortalGrainBatchQue
 
     public async Task<PortalServicingResult<GrainBatchReconciliationDto>> Handle(GetPortalGrainBatchQuery q, CancellationToken ct = default)
     {
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
+        if (!await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
             return PortalServicingResult<GrainBatchReconciliationDto>.No(PortalServicingRefusal.NotEnabled, "Grain repayments are not enabled yet.");
         if (string.IsNullOrWhiteSpace(q.BatchReference) || string.IsNullOrWhiteSpace(q.FacId))
             return PortalServicingResult<GrainBatchReconciliationDto>.No(PortalServicingRefusal.NotFound, NotFoundMessage);

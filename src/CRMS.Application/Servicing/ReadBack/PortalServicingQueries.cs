@@ -236,6 +236,11 @@ public class PortalFacilityResolver
     public Task<bool> SwitchOnAsync(string name, CreditFacility facility, CancellationToken ct) =>
         _switches.IsOnAsync(name, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
 
+    /// <summary>Whether the switch is on or in shadow for this facility (CRMS-LR-020 phase 1): only for a flow that ends at the posting
+    /// orchestrator, which in shadow records what it would post and sends nothing.</summary>
+    public Task<bool> SwitchOnOrShadowAsync(string name, CreditFacility facility, CancellationToken ct) =>
+        _switches.IsOnOrShadowAsync(name, SwitchProgrammes.Of(facility), facility.ProductCode, ct);
+
     public async Task<(CreditFacility? Facility, PortalServicingRefusal? Refusal, string? Message)> ResolveAsync(
         PortalServicingRequest request, CancellationToken ct)
     {

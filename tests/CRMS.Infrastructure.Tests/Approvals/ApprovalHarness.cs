@@ -71,6 +71,12 @@ internal sealed class ProgrammeSwitches : IFinancialSwitches
                 scope is null ? null : FinancialSwitch.NormaliseProgrammeScope(string.Join(",", scope)),
                 Products.TryGetValue(name, out var products) ? FinancialSwitch.NormaliseScope(string.Join(",", products)) : null,
                 programme, product));
+
+    /// <summary>Switches in shadow (CRMS-LR-020 phase 1): they read off, but a flow that ends at the posting orchestrator still runs.</summary>
+    public HashSet<string> Shadow { get; } = [];
+
+    public async Task<bool> IsOnOrShadowAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default) =>
+        Shadow.Contains(name) || await IsOnAsync(name, programme, product, ct);
 }
 
 /// <summary>

@@ -27,7 +27,9 @@ public class MixedRepaymentEvents
         _writer is not null && f.Track == FacilityTrack.Rhshf
         // Mixed repayment, or the collection-account route (CRMS-LR-010), whose receipts reserve through the same ledger: a cash
         // receipt's REPAYMENT_RESERVED carries what was received (requested), applied (reserved) and not applied (cut).
-        && await RepaymentReservationService.LedgerOnAsync(_switches, f, ct)
+        // Strictly on: a switch in shadow (CRMS-LR-020 phase 1) tells the portal nothing, since nothing will be posted.
+        && (await _switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct)
+            || await _switches.IsOnAsync(FinancialSwitchNames.CashCollectionAccountRoute, null, null, ct))
         && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     public async Task ReservedAsync(CreditFacility f, RepaymentReservation r, string? reason, DateTime at, CancellationToken ct)

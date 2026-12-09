@@ -163,7 +163,7 @@ public class GrainOffsetService
         string? product = null;
         if (!string.IsNullOrWhiteSpace(request.CaseReference))
             product = (await FindFacilityAsync(request.CaseReference, request.Cycle, ct))?.ProductCode;
-        return await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, programme, product, ct);
+        return await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, programme, product, ct);
     }
 
     private static GrainAllocationAnswerDto Replay(GrainAllocationMessage seen, GrainAllocation a)
@@ -609,7 +609,7 @@ public class GrainOffsetService
             || a.HoldReason is not (GrainHoldReason.None or GrainHoldReason.DebitWindow or GrainHoldReason.BalanceUnavailable or GrainHoldReason.LoanOnHold))
             return (false, $"Allocation {a.PortalAllocationId} is {a.Status} ({a.HoldReason}); only an offset held for the debit window, " +
                            "an unreadable balance or a hold on the loan is checked again here.");
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
+        if (!await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
             return (false, "Grain repayments are switched off.");
         var answer = await ReserveHeldAsync(allocationId, actor, null, ct);
         if (answer is null) return (false, "Someone else changed the allocation or the loan at the same moment; try again.");
@@ -841,7 +841,7 @@ public class GrainOffsetService
     public async Task<GrainWorkCounts> ProcessAsync(CancellationToken ct = default)
     {
         int reserved = 0, approved = 0, raised = 0, posted = 0, reconciled = 0, rejected = 0, unknown = 0, reversed = 0, alerts = 0;
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
+        if (!await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Rhshf, null, ct))
             return new(0, 0, 0, 0, 0, 0, 0, 0, 0);
         foreach (var id in await _repo.GetIdsToWorkAsync(100, ct))
         {

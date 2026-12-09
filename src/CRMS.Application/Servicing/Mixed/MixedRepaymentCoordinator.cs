@@ -67,7 +67,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
     private Task<bool> EnabledAsync(CreditFacility f, CancellationToken ct) =>
-        _switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
+        _switches.IsOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     /// <summary>The per-loan reservation ledger is in use on this loan: mixed repayment is on, the cash collection-account
     /// route is on (CRMS-LR-010), or GMP grain offsets (CRMS-LR-007) reserve through it while GrainRepaymentPostingEnabled
@@ -75,7 +75,7 @@ public class MixedRepaymentCoordinator : IRepaymentCoordination, IFacilitySettle
     /// in use.</summary>
     private async Task<bool> LedgerInUseAsync(CreditFacility f, CancellationToken ct) =>
         await RepaymentReservationService.LedgerOnAsync(_switches, f, ct)
-        || await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
+        || await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     // ── Stage E: the component goes to core banking through the orchestrator ──────────────────────
 

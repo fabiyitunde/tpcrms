@@ -55,14 +55,14 @@ public class RepaymentReservationService
 
     /// <summary>Whether mixed repayment is switched on for the facility's programme and product.</summary>
     public Task<bool> EnabledAsync(CreditFacility f, CancellationToken ct = default) =>
-        _switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
+        _switches.IsOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     /// <summary>
     /// Whether the loan's reservations are kept at all: mixed repayment is on for it, or the collection-account route
     /// (CRMS-LR-010) is on, whose matched bank credits reserve through this same ledger. The one ledger every channel shares.
     /// </summary>
     public static async Task<bool> LedgerOnAsync(IFinancialSwitches switches, CreditFacility f, CancellationToken ct = default) =>
-        await switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct)
+        await switches.IsOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct)
         || await switches.IsOnAsync(FinancialSwitchNames.CashCollectionAccountRoute, null, null, ct);
 
     /// <summary>
@@ -129,7 +129,7 @@ public class RepaymentReservationService
         // A grain offset names its own switch (GrainRepaymentPostingEnabled, CRMS-LR-007); a cash source matched on the
         // collection route reserves while that route is on (CRMS-LR-010); anything else needs mixed repayment on.
         if (req.EnablingSwitch is { } sw
-                ? !await _switches.IsOnAsync(sw, SwitchProgrammes.Of(facility), facility.ProductCode, ct)
+                ? !await _switches.IsOnOrShadowAsync(sw, SwitchProgrammes.Of(facility), facility.ProductCode, ct)
                 : !await MayReserveAsync(req, facility, ct))
             return (ReservationOutcome.No(ReservationDecision.Refused,
                 req.EnablingSwitch is null ? "Mixed cash and grain repayment is not switched on for this loan's programme."

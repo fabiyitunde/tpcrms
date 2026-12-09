@@ -33,6 +33,8 @@ internal sealed class MixedHarness
     public ProgrammeSwitches Switches => P.Switches;
     public ApprovalHarness Approvals => P.Approvals;
     public Guid FacilityId => P.FacilityId;
+    /// <summary>The activation phases the orchestrator reads (CRMS-LR-020); none unless a test sets it.</summary>
+    public Func<CRMSDbContext, CRMS.Application.Posting.IActivationScope?>? Activation { get; set; }
     public string FacilityReference => P.FacilityReference;
     public const string Borrower = "FAC-1";
 
@@ -122,7 +124,7 @@ internal sealed class MixedHarness
             () => Clock.Now);
         return new FinancialPostingOrchestrator(postings, new CreditFacilityRepository(db), Approvals.Repo(db), Approvals.Gate(db), Switches, core,
             servicing, new GlReconciliationService(core, postings, servicing, P.Settings, Clock), P.Settings,
-            NullLogger<FinancialPostingOrchestrator>.Instance, Clock, sync, writer, Coordinator(db, cbs));
+            NullLogger<FinancialPostingOrchestrator>.Instance, Clock, sync, writer, Coordinator(db, cbs), activation: Activation?.Invoke(db));
     }
 
     // ── Steps ────────────────────────────────────────────────────────────────────────────────────

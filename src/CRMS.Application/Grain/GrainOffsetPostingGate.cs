@@ -195,10 +195,10 @@ public class GrainOffsetPostingGate
             Hold(Codes.Facility, $"Allocation {a.PortalAllocationId} names no loan the CRMS holds.");
             return Verdict();
         }
-        if (!await _switches.IsOnAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
+        if (!await _switches.IsOnOrShadowAsync(FinancialSwitchNames.GrainRepaymentPostingEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             Wait(Codes.Switch, "Grain repayments are switched off for this loan's programme; nothing is posted.");
         else
-            Pass(Codes.Switch, "Grain repayments are on.");
+            Pass(Codes.Switch, "Grain repayments are on (in shadow the orchestrator only records what it would post).");
 
         if (a.Route != GmpSettlementRoute.DebtOffset || a.Status != GrainAllocationStatus.Approved)
             Hold(Codes.State, $"Allocation {a.PortalAllocationId} is {a.Status}; only an approved debt offset is posted.");

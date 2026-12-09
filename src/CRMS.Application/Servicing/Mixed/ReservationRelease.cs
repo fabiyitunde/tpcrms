@@ -244,7 +244,7 @@ public class CancelPortalGrainReservationHandler : IRequestHandler<CancelPortalG
     {
         var (f, refusal, message) = await _resolver.ResolveAsync(new PortalServicingRequest(c.Reference, c.Body.FacId, c.Body.Cycle), ct);
         if (f is null) return PortalServicingResult<ReservationCancelDto>.No(refusal!.Value, message!);
-        if (!await _resolver.SwitchOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
+        if (!await _resolver.SwitchOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, f, ct))
             return PortalServicingResult<ReservationCancelDto>.No(PortalServicingRefusal.NotEnabled, PortalFacilityResolver.NotEnabledMessage);
         return PortalServicingResult<ReservationCancelDto>.Ok(await _release.CancelForPortalAsync(f, c.AllocationId ?? "", c.Body.Reason, ct));
     }

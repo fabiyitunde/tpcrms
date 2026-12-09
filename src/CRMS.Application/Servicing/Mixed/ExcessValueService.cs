@@ -60,7 +60,7 @@ public class ExcessValueService
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
     private Task<bool> EnabledAsync(CreditFacility f, CancellationToken ct) =>
-        _switches.IsOnAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
+        _switches.IsOnOrShadowAsync(FinancialSwitchNames.MixedRepaymentEnabled, SwitchProgrammes.Of(f), f.ProductCode, ct);
 
     public static ApprovalActionType ActionFor(ExcessTreatment treatment) =>
         treatment == ExcessTreatment.Refund ? ApprovalActionType.Refund : ApprovalActionType.ExcessValueResolution;
