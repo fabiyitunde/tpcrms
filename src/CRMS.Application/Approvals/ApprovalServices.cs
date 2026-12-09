@@ -233,7 +233,13 @@ public class ApprovalGate : IApprovalGate
         if (r.ActionType is not (ApprovalActionType.NoMoneyExceptionResolution or ApprovalActionType.ReservationRelease
             or ApprovalActionType.ReversedGrainRelease or ApprovalActionType.CorrectionCancellation))
         {
-            var open = (await _servicing.GetExceptionsAsync(r.FacilityId, ct))
+            var exceptions = (await _servicing.GetExceptionsAsync(r.FacilityId, ct)).ToList();
+            // A NAPEIFP subsidy's own differences are filed on the subsidy, not the loan (they hold nothing else), but they do hold
+            // the treatment that would apply that subsidy to the loan (CRMS-LR-019 NAP-SUBSIDY).
+            if (r.ActionType == ApprovalActionType.ProgrammeSubsidyTreatment
+                && Domain.Aggregates.Programmes.ProgrammeSubsidy.SubsidyIdOfTreatmentSource(r.SourceTransactionId) is { } subsidyId)
+                exceptions.AddRange(await _servicing.GetExceptionsAsync(subsidyId, ct));
+            var open = exceptions
                 .Where(e => e.Status == ServicingExceptionStatus.Open && e.Id.ToString() != r.SubjectReference
                             && ServicingReconciliationRules.HoldsMoney(e.ExceptionType)
                             // A grain allocation's own differences hold its tonnes, not the loan (CRMS-LR-007).

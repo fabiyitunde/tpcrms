@@ -315,6 +315,33 @@ public class ProgrammeSubsidy : AggregateRoot
             nowUtc, applied: amount, pending: -amount));
     }
 
+    /// <summary>
+    /// An earlier treatment posting that was recorded as rejected or not posted turned out to be in core banking after all (a late
+    /// read-back, or its controlled retry landed): the read-back wins, so its amount is applied now. Only ever from what is held
+    /// separately, so the same money is never applied twice; one ledger row per posting (the caller checks the reference is new).
+    /// </summary>
+    public Result<ProgrammeSubsidyEntry> LateTreatmentApplied(string postingReference, decimal amount, DateTime nowUtc)
+    {
+        if (amount <= 0 || amount > HeldSeparately)
+            return Result.Failure<ProgrammeSubsidyEntry>(
+                $"Posting {postingReference} for {Currency} {amount:N2} was confirmed late, but only {Currency} {HeldSeparately:N2} is held apart from the loan.");
+        AppliedToPrincipal += amount;
+        return Result.Success(Entry(ProgrammeSubsidyEntryType.TreatmentApplied, postingReference,
+            $"{Currency} {amount:N2} applied to the loan principal by posting {postingReference}, found confirmed in core banking after it was recorded as not posted.",
+            null, "Posting orchestrator", nowUtc, applied: amount));
+    }
+
+    /// <summary>The source id every treatment posting of a subsidy starts with: <c>SUBSIDY:{id:N}:</c> then the ledger row number.</summary>
+    public static string TreatmentSourcePrefix(Guid subsidyId) => $"SUBSIDY:{subsidyId:N}:";
+
+    /// <summary>The subsidy a treatment posting's (or approval's) source id names, or null if it names none.</summary>
+    public static Guid? SubsidyIdOfTreatmentSource(string? source)
+    {
+        if (source is null || !source.StartsWith("SUBSIDY:", StringComparison.Ordinal)) return null;
+        var parts = source.Split(':');
+        return parts.Length >= 2 && Guid.TryParseExact(parts[1], "N", out var id) ? id : null;
+    }
+
     /// <summary>The treatment was refused, rejected or never posted: the amount is held separately again.</summary>
     public Result<ProgrammeSubsidyEntry> TreatmentFailed(string reason, DateTime nowUtc)
     {

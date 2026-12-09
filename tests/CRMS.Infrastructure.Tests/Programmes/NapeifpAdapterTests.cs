@@ -443,6 +443,69 @@ public class NapeifpAdapterTests
     }
 
     [Fact]
+    public async Task NAP_SUBSIDY_a_rejected_treatment_posting_that_later_lands_is_applied_once_and_never_netted_twice()
+    {
+        var h = new NapeifpHarness(nameof(NAP_SUBSIDY_a_rejected_treatment_posting_that_later_lands_is_applied_once_and_never_netted_twice));
+        var (app, _, facility, asset) = await h.BookedAsync(treatment: "ApplyConfirmedReceiptToPrincipal");
+        h.On(FinancialSwitchNames.PostingOrchestratorEnabled, FinancialSwitchNames.LoanRepaymentEngineEnabled, FinancialSwitchNames.ApprovalEngineEnabled,
+            FinancialSwitchNames.NapeifpRepaymentAdapterEnabled, FinancialSwitchNames.FacilityBookingMakerChecker);
+        await h.MapAdjustmentAsync();
+        var s = await ReceivedSubsidyAsync(h, asset.Id);
+        var loanId = facility.CbsLoanId!.Value;
+        var before = h.Sim.FindLoan(loanId)!.TotalOutstanding;
+
+        Assert.True((await h.Nap(x => x.RequestTreatmentAsync(s.Id, 1_000_000m, "REA paid; apply it.", FcMaker, Name(FcMaker)))).IsSuccess);
+        foreach (var who in new[] { IcMaker, IcChecker, FcMaker2 })
+            Assert.True((await h.Nap(x => x.DecideTreatmentAsync(s.Id, true, "checked", who, Name(who)))).IsSuccess);
+        // Core banking refuses the FT-008: the amount is held apart again, but the posting is not forgotten.
+        h.Sim.RejectNext("goodwillcredit", System.Net.HttpStatusCode.BadRequest, "The parameter `transactionAmount` is invalid.");
+        var refused = await h.Nap(x => x.DecideTreatmentAsync(s.Id, true, "approved", FcChecker, Name(FcChecker)));
+        Assert.True(refused.IsSuccess, refused.Error);
+        Assert.Equal((0m, 0m, 1_200_000m), (refused.Data!.AppliedToPrincipal, refused.Data.TreatmentPendingAmount, refused.Data.HeldSeparately));
+        var posting = await h.Read(db => db.FinancialPostingInstructions.AsNoTracking().SingleAsync(i => i.FacilityId == facility.Id));
+        Assert.Equal(PostingStatus.Rejected, posting.Status);
+        Assert.True(NapeifpProgrammeService.CouldStillConfirm(posting));
+        Assert.Equal(before, h.Sim.FindLoan(loanId)!.TotalOutstanding);
+
+        // A second treatment for the same money is refused while the first posting could still land.
+        var second = await h.Nap(x => x.RequestTreatmentAsync(s.Id, 1_000_000m, "try again", FcMaker, Name(FcMaker)));
+        Assert.Contains("could still reach core banking", second.Error);
+        Assert.Single(await h.Read(db => db.ApprovalRequests.AsNoTracking().Where(r => r.ActionType == ApprovalActionType.ProgrammeSubsidyTreatment).ToListAsync()));
+
+        // The controlled retry under the same reference lands: following the treatment applies it, once.
+        Assert.True((await h.Read(db => h.Orchestrator(db).RetryAsync(posting.Id, "Funmi", "Core banking's parameter issue was fixed."))).IsSuccess);
+        var sent = await h.Read(db => h.Orchestrator(db).SendAsync(posting.Id));
+        Assert.True(sent.IsSuccess, sent.Error);
+        await h.Read(db => h.Orchestrator(db).ResolveAsync(posting.Id));
+        Assert.Equal(PostingStatus.Confirmed, (await h.Read(db => db.FinancialPostingInstructions.AsNoTracking().SingleAsync(i => i.Id == posting.Id))).Status);
+        var late = await h.Nap(x => x.SyncTreatmentAsync(s.Id, FcMaker, Name(FcMaker)));
+        Assert.True(late.IsSuccess, late.Error);
+        Assert.Equal((1_000_000m, 0m, 200_000m), (late.Data!.AppliedToPrincipal, late.Data.TreatmentPendingAmount, late.Data.HeldSeparately));
+        Assert.Empty(late.Data.LedgerProblems);
+        Assert.Single(late.Data.Ledger, e => e.EntryType == "TreatmentApplied");
+        Assert.Single(h.Sim.TransactionsOf(loanId), t => t.Type == SimTransactionType.GoodwillCredit);
+        Assert.Equal(before - 1_000_000m, h.Sim.FindLoan(loanId)!.TotalOutstanding);
+        // Following it again counts nothing twice; nor can the applied money be asked for again.
+        Assert.Equal(1_000_000m, (await h.Nap(x => x.SyncTreatmentAsync(s.Id, FcMaker, Name(FcMaker)))).Data!.AppliedToPrincipal);
+        Assert.Contains("at most", (await h.Nap(x => x.RequestTreatmentAsync(s.Id, 1_000_000m, "again", FcMaker, Name(FcMaker)))).Error);
+
+        // A difference raised on the subsidy (not the loan) holds its treatment: refused up front, and the approval gate finds it too.
+        await h.Read(async db =>
+        {
+            db.ServicingReconciliationExceptions.Add(ServicingReconciliationException.Open(s.Id, s.AssetReference, ServicingExceptionType.ProgrammeUnverifiedSubsidy,
+                ServicingExceptionSeverity.High, "ledger agrees", "it does not", "REA subsidy does not reconcile.", null, h.Clock.Now,
+                "Programme Operations", $"NAP:SUB:{s.Id:N}"));
+            return await db.SaveChangesAsync();
+        });
+        var held = await h.Nap(x => x.RequestTreatmentAsync(s.Id, 100_000m, "the rest", FcMaker, Name(FcMaker)));
+        Assert.Contains("open difference", held.Error);
+        var approval = await h.Read(db => db.ApprovalRequests.AsNoTracking().SingleAsync(r => r.ActionType == ApprovalActionType.ProgrammeSubsidyTreatment));
+        var gate = await h.Read(db => h.ApprovalGate(db).VerifyAsync(approval.Id, approval.Version, approval.Amount, facility.Id,
+            ApprovalActionType.ProgrammeSubsidyTreatment, default, approval.ExecutionClaimKey));
+        Assert.Equal(CRMS.Application.Approvals.ApprovalGateOutcome.ReconciliationHold, gate.Outcome);
+    }
+
+    [Fact]
     public async Task NAP_009_an_asset_without_verified_installation_after_the_policy_days_is_raised_on_the_asset_only()
     {
         var h = new NapeifpHarness(nameof(NAP_009_an_asset_without_verified_installation_after_the_policy_days_is_raised_on_the_asset_only));

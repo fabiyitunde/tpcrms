@@ -403,6 +403,24 @@ public class NapeifpProgrammeService
             return Fail<NapeifpSubsidyDto>(s.TreatmentPendingAmount > 0
                 ? $"Treatment {s.TreatmentApprovalReference} is still in progress."
                 : $"Only confirmed receipts not yet applied can be applied: at most {s.Currency} {s.HeldSeparately:N2}.");
+        // An earlier treatment posting recorded as rejected or not posted can still land (a late read-back, or its retry under the
+        // same reference). Until it is settled, a new treatment could apply the same money twice.
+        var earlier = await TreatmentPostingsAsync(s, facility.Id, ct);
+        if (earlier.FirstOrDefault(CouldStillConfirm) is { } open)
+            return Fail<NapeifpSubsidyDto>(
+                $"Treatment posting {open.Reference} is {open.Status} and could still reach core banking, by a late read-back or its retry under the same reference. " +
+                "Retry or settle that posting; a new treatment would apply the same money twice.");
+        if (await UnappliedConfirmationsAsync(s, earlier, ct) is { Count: > 0 } late)
+            return Fail<NapeifpSubsidyDto>($"Treatment posting {late[0].Reference} was confirmed by core banking after it was recorded as not posted. " +
+                                           "Follow the treatment first so the ledger counts it.");
+        // A subsidy or loan with an open difference that holds money is held (MC-024): checked here, before an approval is raised.
+        var holds = (await _servicing.GetExceptionsAsync(s.Id, ct)).Concat(await _servicing.GetExceptionsAsync(facility.Id, ct))
+            .Where(x => x.Status == ServicingExceptionStatus.Open && ServicingReconciliationRules.HoldsMoney(x.ExceptionType)
+                        && !ServicingExceptionScopes.QuantityScoped(x.ExceptionType))
+            .ToList();
+        if (holds.Count > 0)
+            return Fail<NapeifpSubsidyDto>($"{(holds[0].FacilityId == s.Id ? $"Subsidy {s.AssetReference}" : facility.FacilityReference)} has an open difference " +
+                                           $"({holds[0].ExceptionType}: {holds[0].Detail}). It is resolved in the register before any subsidy is applied to the loan.");
 
         var source = $"SUBSIDY:{s.Id:N}:{s.EntryCount + 1}";
         var route = await _routing.RouteAsync(ApprovalActionType.ProgrammeSubsidyTreatment, ApprovalRoles.NormaliseProgramme(facility.Programme) ?? Programme,
@@ -461,7 +479,7 @@ public class NapeifpProgrammeService
         var s = await _repo.GetSubsidyAsync(subsidyId, ct);
         if (s is null) return Fail<NapeifpSubsidyDto>("Subsidy not found.");
         if (s.TreatmentPendingAmount <= 0 || s.TreatmentApprovalRequestId is not { } approvalId)
-            return await DescribeSubsidyAsync(s, ct);
+            return await FollowEarlierTreatmentsAsync(s, userId, userName, ct);
         var approval = await _approvals.ReadRequestAsync(approvalId, ct);
         var a = await _repo.GetApplicationAsync(s.ApplicationId, ct);
         ProgrammeSubsidyEntry? entry = null;
@@ -515,7 +533,10 @@ public class NapeifpProgrammeService
             }
             else if (instruction.Status is PostingStatus.Rejected or PostingStatus.Failed)
             {
-                var failed = s.TreatmentFailed($"Posting {instruction.Reference} was {instruction.Status}; the amount is held apart from the loan again.", Now);
+                // Held apart again, but the posting is still followed: if core banking later shows it (or its retry lands), following the
+                // treatment applies it then, and no new treatment can be asked for until it is settled.
+                var failed = s.TreatmentFailed($"Posting {instruction.Reference} was {instruction.Status}; the amount is held apart from the loan again. " +
+                                               "If core banking later shows the posting, or its retry lands, it is applied then.", Now);
                 if (failed.IsSuccess) entry = failed.Value;
             }
         }
@@ -529,6 +550,73 @@ public class NapeifpProgrammeService
                 await _events.SubsidyAsync(a, esp, s, entry, Now, ct);
             if (!await _repo.TrySaveAsync(ct)) return Fail<NapeifpSubsidyDto>("Someone else changed this subsidy a moment ago. Reload it.");
         }
+        return await DescribeSubsidyAsync(s, ct);
+    }
+
+    /// <summary>
+    /// Whether a treatment posting could still land in core banking. A confirmed or reversed one is settled. So is one stopped before it
+    /// was ever sent whose approval was refused: it cannot be retried and nothing reached core banking. Every other one (rejected, failed,
+    /// or in flight) can still be confirmed by a read-back or by its controlled retry under the same reference.
+    /// </summary>
+    public static bool CouldStillConfirm(FinancialPostingInstruction i) =>
+        i.Status is not (PostingStatus.Confirmed or PostingStatus.Reversed)
+        && !(i.Status == PostingStatus.Failed && i.AttemptCount == 0 && i.ApprovalStatus != PostingApprovalStatus.Verified);
+
+    private async Task<IReadOnlyList<FinancialPostingInstruction>> TreatmentPostingsAsync(ProgrammeSubsidy s, Guid facilityId, CancellationToken ct)
+    {
+        var prefix = ProgrammeSubsidy.TreatmentSourcePrefix(s.Id);
+        return (await _postings.GetForFacilityAsync(facilityId, ct))
+            .Where(i => i.TransactionType == FinancialTransactionType.FinancialAdjustment && i.SourceTransactionId.StartsWith(prefix, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    /// <summary>Confirmed treatment postings of the subsidy its ledger has not counted (other than the one in flight).</summary>
+    private async Task<List<FinancialPostingInstruction>> UnappliedConfirmationsAsync(ProgrammeSubsidy s, IReadOnlyList<FinancialPostingInstruction> postings,
+        CancellationToken ct)
+    {
+        var counted = (await _repo.GetSubsidyEntriesAsync([s.Id], ct))
+            .Where(e => e.SubsidyId == s.Id && e.EntryType == ProgrammeSubsidyEntryType.TreatmentApplied && e.Reference is not null)
+            .Select(e => e.Reference!)
+            .ToHashSet(StringComparer.Ordinal);
+        return postings.Where(i => i.Status == PostingStatus.Confirmed && i.Id != s.TreatmentInstructionId && !counted.Contains(i.Reference)).ToList();
+    }
+
+    /// <summary>
+    /// With no treatment in flight: earlier treatment postings recorded as rejected or not posted are followed until settled. One still awaiting
+    /// core banking is read back (never resent); one core banking turns out to hold is applied to the ledger from what is held separately.
+    /// </summary>
+    private async Task<ApplicationResult<NapeifpSubsidyDto>> FollowEarlierTreatmentsAsync(ProgrammeSubsidy s, Guid userId, string userName, CancellationToken ct)
+    {
+        if (s.TreatmentFacilityId is not { } facilityId) return await DescribeSubsidyAsync(s, ct);
+        var postings = await TreatmentPostingsAsync(s, facilityId, ct);
+        var awaiting = postings.Where(i => i.IsAwaitingReadBack).ToList();
+        foreach (var waiting in awaiting)
+            await _orchestrator.ResolveAsync(waiting.Id, ct);
+        if (awaiting.Count > 0)
+        {
+            postings = await TreatmentPostingsAsync(s, facilityId, ct);
+            s = await _repo.GetSubsidyAsync(s.Id, ct) ?? s;
+        }
+        var late = await UnappliedConfirmationsAsync(s, postings, ct);
+        if (late.Count == 0) return await DescribeSubsidyAsync(s, ct);
+        var a = await _repo.GetApplicationAsync(s.ApplicationId, ct);
+        foreach (var posting in late)
+        {
+            var applied = s.LateTreatmentApplied(posting.Reference, posting.Amount, Now);
+            if (applied.IsFailure)
+            {
+                await _exceptions.OpenAsync(s.Id, s.AssetReference, ServicingExceptionType.ProgrammeUnverifiedSubsidy, ServicingExceptionSeverity.High,
+                    "Each confirmed subsidy posting within what was held separately", $"{posting.Reference} {posting.Amount:N2}", applied.Error,
+                    $"NAP:SUBLATE:{posting.Id:N}", Now, ct);
+                continue;
+            }
+            await _repo.AddSubsidyEntryAsync(applied.Value, ct);
+            await AuditAsync(a?.Reference ?? s.AssetReference, "Subsidy", s.Id, s.ApplicationId, "TreatmentAppliedLate", userId, userName, a?.CorrelationId,
+                applied.Value.Note, ct);
+            if (a is not null && await _repo.GetParticipantAsync(a.ApplicantParticipantId, ct) is { } esp)
+                await _events.SubsidyAsync(a, esp, s, applied.Value, Now, ct);
+        }
+        if (!await _repo.TrySaveAsync(ct)) return Fail<NapeifpSubsidyDto>("Someone else changed this subsidy a moment ago. Reload it.");
         return await DescribeSubsidyAsync(s, ct);
     }
 
