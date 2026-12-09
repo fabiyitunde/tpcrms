@@ -62,6 +62,9 @@ public enum ProgrammeBorrowerModel
     Cooperative,
     Member,
     Both,
+    /// <summary>NAPEIFP (slice B, NAP-002): the Energy Service Provider is the one legal borrower for the whole approved amount. Its
+    /// farmer beneficiaries are never borrowers; any per-farmer figures are attribution only (NAP-003, ADP-009).</summary>
+    Esp,
 }
 
 /// <summary>How the principal is repaid over the tenor (CPF-CFG principal allocation). Core banking's product generates the schedule;
@@ -140,4 +143,88 @@ public enum ProgrammeAttributionMethod
     PayerAccount,
     PaymentReference,
     Manual,
+    /// <summary>NAPEIFP (NAP-010, ADP-014): the receipt came in on the virtual account the asset was given, so the asset, its beneficiary
+    /// and the ESP's facility follow from the account alone.</summary>
+    VirtualAccount,
+}
+
+// ── NAPEIFP (slice B): energy assets, installation evidence and the REA subsidy ─────────────────────────────
+
+/// <summary>What an energy asset financed through an ESP is (NAP-004, ADP-010, ADP-011).</summary>
+public enum ProgrammeAssetType
+{
+    SolarIrrigationKit,
+    ElectricCargoTricycle,
+    /// <summary>Another energy asset BOA approved; its description is required.</summary>
+    Other,
+}
+
+/// <summary>Where one asset stands. Recorded: the ESP's reference is held. InstallationRecorded: one person recorded the installation
+/// evidence. Installed: a different person verified it (NAP-009). Retired: no longer in service (kept, never deleted).</summary>
+public enum ProgrammeAssetStatus
+{
+    Recorded,
+    InstallationRecorded,
+    Installed,
+    InstallationRejected,
+    Retired,
+}
+
+/// <summary>The farmer's lease-to-own relationship with the ESP for one asset (NAP-003). The farmer owes the ESP, never BOA: this is a
+/// programme record for reporting, never a BOA facility.</summary>
+public enum ProgrammeLeaseStatus
+{
+    None,
+    Active,
+    OwnershipTransferred,
+    Terminated,
+}
+
+/// <summary>
+/// How a confirmed REA subsidy receipt may treat the ESP's loan principal (NAP-008, ADP-013, DOD-08): the approved accounting and
+/// financing rule a product policy carries. Hold separately is the default: the subsidy is tracked on its own ledger and never touches the
+/// core banking balance. Applying a confirmed receipt to principal needs this rule on the policy, then an approval and a posting.
+/// </summary>
+public enum ProgrammeSubsidyTreatment
+{
+    HoldSeparately,
+    ApplyConfirmedReceiptToPrincipal,
+}
+
+/// <summary>Where one asset's REA subsidy stands (NAP-SUBSIDY): each step separately, and approval is never cash.</summary>
+public enum ProgrammeSubsidyStatus
+{
+    /// <summary>The entitlement is recorded by one person and waits for a second.</summary>
+    EntitlementPending,
+    /// <summary>The entitlement is approved (REA's approval reference, confirmed by two people). No money: nothing is received yet.</summary>
+    Entitled,
+    /// <summary>The KPI completion was recorded and waits for a second person.</summary>
+    KpiPending,
+    /// <summary>The KPI completion is verified by two people.</summary>
+    KpiVerified,
+    /// <summary>The claim was lodged with REA. Still no money.</summary>
+    Claimed,
+    /// <summary>A receipt was recorded by one person and waits for a second (never cash until confirmed).</summary>
+    ReceiptPending,
+    /// <summary>Received in full or in part, confirmed by two people. Held on the subsidy ledger, apart from the loan.</summary>
+    Received,
+    Rejected,
+}
+
+/// <summary>One row of the subsidy's own ledger (NAP-SUBSIDY): its buckets move only by these rows, never by the loan.</summary>
+public enum ProgrammeSubsidyEntryType
+{
+    EntitlementRecorded,
+    EntitlementApproved,
+    EntitlementRejected,
+    KpiRecorded,
+    KpiVerified,
+    KpiRejected,
+    Claimed,
+    ReceiptRecorded,
+    ReceiptConfirmed,
+    ReceiptRejected,
+    TreatmentRequested,
+    TreatmentApplied,
+    TreatmentFailed,
 }

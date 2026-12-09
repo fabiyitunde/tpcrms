@@ -30,6 +30,7 @@ public static class BookingRoles
         FacilityTrack.Rhshf => "RH-SHF",
         FacilityTrack.Namp => "NAMP",
         FacilityTrack.Cpf => "CPF",
+        FacilityTrack.Napeifp => "NAPEIFP",
         _ => "corporate",
     };
 }

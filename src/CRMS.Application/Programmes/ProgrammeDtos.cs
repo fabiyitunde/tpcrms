@@ -22,7 +22,8 @@ public sealed record ProgrammeParticipantMessage(
     string? CallbackUrl = null,
     string? SourceReference = null,
     string? Eligibility = null,
-    string? EligibilityReason = null);
+    string? EligibilityReason = null,
+    string? EspId = null);
 
 public sealed record ProgrammeApplicationMemberMessage(string MemberId, decimal RequestedAmount);
 
@@ -69,7 +70,8 @@ public sealed record ProgrammePolicyDto(
     int InterestGraceMonths, string RepaymentFrequency, int? HarvestWindowFromMonth, int? HarvestWindowToMonth, string PrincipalAllocation,
     string? ApprovedCharges, IReadOnlyList<string> RepaymentChannels, bool GrainEnabled, bool GuaranteeReferencesRequired, decimal? MaxMemberSubLimit,
     string? SubsidyPolicy, string ApprovalAuthority, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string Status, string MakerName,
-    string? CheckerName, DateTime? DecidedAt, string? RejectionReason, DateTime? FirstUsedAt, string ApprovalReference, string Reason, int Revision)
+    string? CheckerName, DateTime? DecidedAt, string? RejectionReason, DateTime? FirstUsedAt, string ApprovalReference, string Reason, int Revision,
+    decimal? SubsidyMaxPercent = null, string? SubsidyTreatment = null)
 {
     public static ProgrammePolicyDto From(ProgrammeProductPolicy p) => new(
         p.Id, p.ProgrammeCode, p.AdapterType.ToString(), p.PolicyCode, p.VersionNumber, p.Name, p.LoanProductId, p.ProductCode, p.CbsProductId,
@@ -77,7 +79,7 @@ public sealed record ProgrammePolicyDto(
         p.RepaymentFrequency.ToString(), p.HarvestWindowFromMonth, p.HarvestWindowToMonth, p.PrincipalAllocation.ToString(), p.ApprovedCharges,
         p.Channels, p.GrainEnabled, p.GuaranteeReferencesRequired, p.MaxMemberSubLimit, p.SubsidyPolicy, p.ApprovalAuthority, p.EffectiveFrom,
         p.EffectiveTo, p.Status.ToString(), p.MakerName, p.CheckerName, p.DecidedAt, p.RejectionReason, p.FirstUsedAt, p.ApprovalReference, p.Reason,
-        p.Revision);
+        p.Revision, p.SubsidyMaxPercent, p.SubsidyTreatment.ToString());
 }
 
 public sealed record ProgrammeAllocationDto(Guid Id, Guid MemberParticipantId, string MemberId, string? MemberName, int Sequence, decimal Requested,
@@ -127,10 +129,10 @@ public sealed record ProgrammeSchedulePreviewDto(
     IReadOnlyList<ProgrammeScheduleLineDto> Lines, bool ShapeMatchesPolicy, IReadOnlyList<string> ShapeProblems);
 
 public sealed record ProgrammeAttributionDto(Guid Id, Guid FacilityId, string FacilityReference, string MemberId, string SourceKind, string SourceKey,
-    decimal Amount, string Currency, string Method, string? Note, string AttributedBy, DateTime AttributedAt)
+    decimal Amount, string Currency, string Method, string? Note, string AttributedBy, DateTime AttributedAt, string? AssetReference = null)
 {
     public static ProgrammeAttributionDto From(ProgrammeRepaymentAttribution a) => new(a.Id, a.FacilityId, a.FacilityReference, a.MemberSourceId,
-        a.SourceKind, a.SourceKey, a.Amount, a.Currency, a.Method.ToString(), a.Note, a.AttributedBy, a.AttributedAt);
+        a.SourceKind, a.SourceKey, a.Amount, a.Currency, a.Method.ToString(), a.Note, a.AttributedBy, a.AttributedAt, a.AssetReference);
 }
 
 /// <summary>What one programme reconciliation pass found (CPF-010).</summary>
@@ -148,4 +150,4 @@ public sealed record ProgrammePolicyProposalRequest(
     string? Season, int TenorMonths, int PrincipalGraceMonths, int InterestGraceMonths, string RepaymentFrequency, int? HarvestWindowFromMonth,
     int? HarvestWindowToMonth, string PrincipalAllocation, string? ApprovedCharges, IReadOnlyList<string> RepaymentChannels, bool GrainEnabled,
     bool GuaranteeReferencesRequired, decimal? MaxMemberSubLimit, string? SubsidyPolicy, string ApprovalAuthority, DateOnly EffectiveFrom,
-    DateOnly? EffectiveTo, string ApprovalReference, string Reason);
+    DateOnly? EffectiveTo, string ApprovalReference, string Reason, decimal? SubsidyMaxPercent = null, string? SubsidyTreatment = null);

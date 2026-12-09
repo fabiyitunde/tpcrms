@@ -383,6 +383,9 @@ public enum RhshfCallbackEventType
     ProgrammeCredit,
     ProgrammeBooked,
     ProgrammeException,
+    /// <summary>NAPEIFP (CRMS-LR-019 NAP-SUBSIDY, A19-EVT): a REA subsidy receipt two people confirmed, or its approved treatment of the
+    /// loan principal. PROGRAMME_SUBSIDY_CONFIRMED. The subsidy never changes the loan by being confirmed.</summary>
+    ProgrammeSubsidy,
 }
 
 /// <summary>Collateral instrument types named in the RH-SHF programme document (S/N 16) — a fixed,

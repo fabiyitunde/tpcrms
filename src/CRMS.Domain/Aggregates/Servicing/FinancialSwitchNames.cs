@@ -159,7 +159,7 @@ public static class FinancialSwitchNames
             "Cooperative Production Financing (CRMS-LR-019 slice A): the portal's cooperatives, members and credit applications are taken in, credit decisions go to the approval engine, and facilities are booked through the shared two-person booking and repaid through the shared cash routes. Off, nothing CPF is taken in, decided or booked.",
             StandardDeactivation),
         new(NapeifpRepaymentAdapterEnabled, "NAPEIFP repayment adapter",
-            "Repayments for NAPEIFP energy-service facilities go through the shared repayment engine.",
+            "NAPEIFP energy-asset financing (CRMS-LR-019 slice B): ESPs and their farmer beneficiaries are recorded and verified, credit decisions go to the approval engine, the ESP's facility is booked through the shared two-person booking, assets, installation evidence and the REA subsidy are tracked apart from the loan, and collections (bank transfer, virtual account) go through the shared cash routes. Off, nothing NAPEIFP is taken in, decided or booked.",
             StandardDeactivation),
         new(PortfolioFinancialReportingEnabled, "Portfolio financial reporting",
             "Portfolio dashboards and reports built from the repayment module's figures are shown.",

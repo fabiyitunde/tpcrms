@@ -58,7 +58,9 @@ public sealed record ProgrammePolicyTerms(
     DateOnly EffectiveFrom,
     DateOnly? EffectiveTo,
     string ApprovalReference,
-    string Reason);
+    string Reason,
+    decimal? SubsidyMaxPercent = null,
+    ProgrammeSubsidyTreatment SubsidyTreatment = ProgrammeSubsidyTreatment.HoldSeparately);
 
 /// <summary>
 /// One version of a programme product policy (CRMS-LR-019 A19-POLICY, CPF-CFG, A19-TBL ProgrammeProductAdapterConfiguration and
@@ -100,6 +102,12 @@ public class ProgrammeProductPolicy : AggregateRoot
     public bool GuaranteeReferencesRequired { get; private set; }
     public decimal? MaxMemberSubLimit { get; private set; }
     public string? SubsidyPolicy { get; private set; }
+    /// <summary>NAPEIFP (NAP-SUBSIDY): the most REA may subsidise, as a percentage of the gross asset cost (the framework contemplates up to
+    /// 60). Null: the policy has no subsidy rule and no entitlement can be recorded under it.</summary>
+    public decimal? SubsidyMaxPercent { get; private set; }
+    /// <summary>NAPEIFP (NAP-008, DOD-08): the approved accounting and financing rule for a confirmed subsidy receipt. Held separately unless
+    /// BOA approved applying it to principal.</summary>
+    public ProgrammeSubsidyTreatment SubsidyTreatment { get; private set; }
     public string ApprovalAuthority { get; private set; } = string.Empty;
     public DateOnly EffectiveFrom { get; private set; }
     public DateOnly? EffectiveTo { get; private set; }
@@ -168,6 +176,12 @@ public class ProgrammeProductPolicy : AggregateRoot
             return Result.Failure<ProgrammeProductPolicy>("Grain repayment is offered only when grain is enabled explicitly, and enabled only with the grain channel.");
         if (t.MaxMemberSubLimit is <= 0)
             return Result.Failure<ProgrammeProductPolicy>("A member sub-limit cap must be above zero.");
+        if (t.SubsidyMaxPercent is { } cap && (cap <= 0 || cap > 100))
+            return Result.Failure<ProgrammeProductPolicy>("The subsidy cap must be above 0% and at most 100% of the gross asset cost.");
+        if (t.SubsidyTreatment == ProgrammeSubsidyTreatment.ApplyConfirmedReceiptToPrincipal && t.SubsidyMaxPercent is null)
+            return Result.Failure<ProgrammeProductPolicy>("A subsidy treatment rule needs the subsidy cap it applies to.");
+        if (t.BorrowerModel == ProgrammeBorrowerModel.Esp != (t.AdapterType == ProgrammeAdapterType.Napeifp))
+            return Result.Failure<ProgrammeProductPolicy>("A NAPEIFP policy lends to the ESP (borrower structure Esp), and only NAPEIFP does.");
         if (string.IsNullOrWhiteSpace(t.ApprovalAuthority))
             return Result.Failure<ProgrammeProductPolicy>("Name the approval authority for the policy.");
         if (string.IsNullOrWhiteSpace(t.ApprovalReference) || string.IsNullOrWhiteSpace(t.Reason))
@@ -205,6 +219,8 @@ public class ProgrammeProductPolicy : AggregateRoot
             GuaranteeReferencesRequired = t.GuaranteeReferencesRequired,
             MaxMemberSubLimit = t.MaxMemberSubLimit,
             SubsidyPolicy = Blank(t.SubsidyPolicy),
+            SubsidyMaxPercent = t.SubsidyMaxPercent,
+            SubsidyTreatment = t.SubsidyTreatment,
             ApprovalAuthority = t.ApprovalAuthority.Trim(),
             EffectiveFrom = t.EffectiveFrom,
             EffectiveTo = t.EffectiveTo,

@@ -573,7 +573,7 @@ public class ServicingPortalEventWriter
         var key = FacilityBookedKey(facility.Id);
         if (knownKeys.Contains(key))
             return;
-        if (facility.Track == FacilityTrack.Cpf)
+        if (facility.Track is FacilityTrack.Cpf or FacilityTrack.Napeifp)
         {
             // A programme facility's first update is PROGRAMME_FACILITY_BOOKED, a stored update like the rest (CRMS-LR-019).
             await RaiseProgrammeAsync(facility.Id, facility.SourceId, facility.Programme ?? SwitchProgrammes.Of(facility.Track),

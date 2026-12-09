@@ -63,6 +63,8 @@ public class ProgrammeProductPolicyConfiguration : IEntityTypeConfiguration<Prog
         builder.Property(x => x.RepaymentChannels).IsRequired().HasMaxLength(300);
         builder.Property(x => x.MaxMemberSubLimit).HasPrecision(18, 2);
         builder.Property(x => x.SubsidyPolicy).HasMaxLength(1000);
+        builder.Property(x => x.SubsidyMaxPercent).HasPrecision(5, 2);
+        builder.Property(x => x.SubsidyTreatment).IsRequired().HasConversion<string>().HasMaxLength(40);
         builder.Property(x => x.ApprovalAuthority).IsRequired().HasMaxLength(200);
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.ApprovalReference).IsRequired().HasMaxLength(100);
@@ -221,6 +223,7 @@ public class ProgrammeRepaymentAttributionConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.Method).IsRequired().HasConversion<string>().HasMaxLength(30);
         builder.Property(x => x.Note).HasMaxLength(1000);
         builder.Property(x => x.AttributedBy).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.AssetReference).HasMaxLength(120);
         // One attribution per receipt or transaction.
         builder.HasIndex(x => new { x.SourceKind, x.SourceKey }).IsUnique();
         builder.HasIndex(x => x.FacilityId);

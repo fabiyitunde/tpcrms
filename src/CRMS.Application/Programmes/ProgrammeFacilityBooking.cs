@@ -89,11 +89,11 @@ public class ProgrammeFacilityBooking
     public async Task<ApplicationResult<ProgrammeBookingResultDto>> RaiseBookingRequestAsync(Guid mappingId, Guid userId, string userName,
         string? idempotencyKey = null, CancellationToken ct = default)
     {
-        var (mapping, _, error) = await ReadyAsync(mappingId, ct);
+        var (mapping, adapter, error) = await ReadyAsync(mappingId, ct);
         if (mapping is null) return Fail(error!);
         if (!mapping.IsBookable)
             return Fail($"Mapping {mapping.FacilityReference} is {mapping.Status}; it is not booked.");
-        var raised = await _raise.Handle(new RaiseFacilityBookingRequestCommand(FacilityTrack.Cpf, mapping.Id, userId, userName, mapping.Amount,
+        var raised = await _raise.Handle(new RaiseFacilityBookingRequestCommand(adapter!.Identity.Track, mapping.Id, userId, userName, mapping.Amount,
             IdempotencyKey: idempotencyKey, CorrelationId: mapping.CorrelationId), ct);
         if (!raised.IsSuccess)
             return Fail(raised.Error ?? "The booking request could not be raised.");
@@ -117,7 +117,7 @@ public class ProgrammeFacilityBooking
     public async Task<ApplicationResult<ProgrammeBookingResultDto>> DecideBookingRequestAsync(Guid mappingId, Guid requestId, bool approve, string? reason,
         Guid userId, string userName, CancellationToken ct = default)
     {
-        var (mapping, _, error) = await ReadyAsync(mappingId, ct);
+        var (mapping, adapter, error) = await ReadyAsync(mappingId, ct);
         if (mapping is null) return Fail(error!);
         var decided = await _decide.Handle(new DecideFacilityBookingRequestCommand(requestId, approve, reason, userId, userName), ct);
         if (!decided.IsSuccess)
@@ -159,7 +159,7 @@ public class ProgrammeFacilityBooking
             return Fail($"Core banking product {product.Value.Name} runs {productTenor} months, but the policy's tenor is {terms.Value.TenorMonths}. " +
                         "Configure the product to the approved policy, or approve a policy for the product. Nothing has been sent to Core Banking.");
 
-        var cleared = await _gate.CheckAsync(new FacilityBookingGateRequest(FacilityTrack.Cpf, mapping.Id, CreditFacility.SingleCycle, terms.Value.Principal,
+        var cleared = await _gate.CheckAsync(new FacilityBookingGateRequest(adapter.Identity.Track, mapping.Id, CreditFacility.SingleCycle, terms.Value.Principal,
             userId, userName), ct);
         if (!cleared.Allowed) return Fail(cleared.Refusal!);
 
@@ -212,7 +212,7 @@ public class ProgrammeFacilityBooking
     /// </summary>
     public async Task<ApplicationResult<ProgrammeBookingResultDto>> ReadBackAsync(Guid mappingId, Guid userId, string userName, CancellationToken ct = default)
     {
-        var (mapping, _, error) = await ReadyAsync(mappingId, ct);
+        var (mapping, adapter, error) = await ReadyAsync(mappingId, ct);
         if (mapping is null) return Fail(error!);
         if (mapping.FacilityId is not { } facilityId) return Fail("Nothing has been booked for this mapping.");
         if (_resolve is null) return Fail("Booking reconciliation is not available here.");

@@ -139,6 +139,67 @@ public class ProgrammeRepository : IProgrammeRepository
     public async Task AddAttributionAsync(ProgrammeRepaymentAttribution attribution, CancellationToken ct = default) =>
         await _db.ProgrammeRepaymentAttributions.AddAsync(attribution, ct);
 
+    // ── NAPEIFP (slice B) ──
+
+    public Task<ProgrammeParticipant?> GetParticipantByRegistrationAsync(string programme, ProgrammeParticipantType type, string registrationNumber,
+        CancellationToken ct = default)
+    {
+        var code = Family(programme);
+        var number = ProgrammeParticipant.NormaliseRegistration(registrationNumber);
+        return _db.ProgrammeParticipants.FirstOrDefaultAsync(p => p.ProgrammeCode == code && p.ParticipantType == type && p.RegistrationNumber == number, ct);
+    }
+
+    public Task<ProgrammeAsset?> GetAssetAsync(Guid id, CancellationToken ct = default) =>
+        _db.ProgrammeAssets.FirstOrDefaultAsync(a => a.Id == id, ct);
+
+    public Task<ProgrammeAsset?> GetAssetBySerialAsync(string programme, ProgrammeAssetType type, string serialNumber, CancellationToken ct = default)
+    {
+        var code = Family(programme);
+        var serial = ProgrammeAsset.NormaliseSerial(serialNumber);
+        return _db.ProgrammeAssets.FirstOrDefaultAsync(a => a.ProgrammeCode == code && a.AssetType == type && a.SerialNumber == serial, ct);
+    }
+
+    public Task<ProgrammeAsset?> GetAssetByVirtualAccountAsync(string virtualAccountNumber, CancellationToken ct = default)
+    {
+        var va = Domain.Aggregates.Cash.CashCollectionAccount.Norm(virtualAccountNumber);
+        return _db.ProgrammeAssets.FirstOrDefaultAsync(a => a.VirtualAccountNumber == va, ct);
+    }
+
+    public async Task<IReadOnlyList<ProgrammeAsset>> GetAssetsForApplicationAsync(Guid applicationId, CancellationToken ct = default) =>
+        await _db.ProgrammeAssets.Where(a => a.ApplicationId == applicationId).OrderBy(a => a.RecordedAt).ThenBy(a => a.SerialNumber).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ProgrammeAsset>> GetAssetsAsync(string programmeFamily, CancellationToken ct = default)
+    {
+        var code = Family(programmeFamily);
+        return await _db.ProgrammeAssets.Where(a => a.ProgrammeCode == code).OrderBy(a => a.RecordedAt).Take(5000).ToListAsync(ct);
+    }
+
+    public async Task AddAssetAsync(ProgrammeAsset asset, CancellationToken ct = default) => await _db.ProgrammeAssets.AddAsync(asset, ct);
+
+    public Task<ProgrammeSubsidy?> GetSubsidyAsync(Guid id, CancellationToken ct = default) =>
+        _db.ProgrammeSubsidies.FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    public Task<ProgrammeSubsidy?> GetSubsidyForAssetAsync(Guid assetId, CancellationToken ct = default) =>
+        _db.ProgrammeSubsidies.FirstOrDefaultAsync(s => s.AssetId == assetId, ct);
+
+    public async Task<IReadOnlyList<ProgrammeSubsidy>> GetSubsidiesForApplicationAsync(Guid applicationId, CancellationToken ct = default) =>
+        await _db.ProgrammeSubsidies.Where(s => s.ApplicationId == applicationId).OrderBy(s => s.AssetReference).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<ProgrammeSubsidyEntry>> GetSubsidyEntriesAsync(IEnumerable<Guid> subsidyIds, CancellationToken ct = default)
+    {
+        var ids = subsidyIds.Distinct().ToList();
+        return ids.Count == 0 ? [] : await _db.ProgrammeSubsidyEntries.AsNoTracking().Where(e => ids.Contains(e.SubsidyId))
+            .OrderBy(e => e.SubsidyId).ThenBy(e => e.Sequence).ToListAsync(ct);
+    }
+
+    public Task<bool> SubsidyReceiptKeyExistsAsync(string receiptKey, CancellationToken ct = default) =>
+        _db.ProgrammeSubsidyEntries.AnyAsync(e => e.ReceiptKey == receiptKey, ct);
+
+    public async Task AddSubsidyAsync(ProgrammeSubsidy subsidy, CancellationToken ct = default) => await _db.ProgrammeSubsidies.AddAsync(subsidy, ct);
+
+    public async Task AddSubsidyEntryAsync(ProgrammeSubsidyEntry entry, CancellationToken ct = default) =>
+        await _db.ProgrammeSubsidyEntries.AddAsync(entry, ct);
+
     public async Task<bool> TrySaveAsync(CancellationToken ct = default)
     {
         try
@@ -152,6 +213,7 @@ public class ProgrammeRepository : IProgrammeRepository
             foreach (var entry in _db.ChangeTracker.Entries()
                          .Where(e => e.Entity is ProgrammeParticipant or ProgrammeProductPolicy or ProgrammeFinancingApplication or ProgrammeMemberAllocation
                              or ProgrammeGuaranteeReference or ProgrammeFacilityMapping or ProgrammeRepaymentAttribution or ProgrammeIntegrationAudit
+                             or ProgrammeAsset or ProgrammeSubsidy or ProgrammeSubsidyEntry
                              && e.State != EntityState.Unchanged)
                          .ToList())
                 entry.State = EntityState.Detached;

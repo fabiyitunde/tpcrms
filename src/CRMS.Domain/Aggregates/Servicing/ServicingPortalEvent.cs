@@ -63,7 +63,7 @@ public class ServicingPortalEvent : AggregateRoot
             or RhshfCallbackEventType.FacilityReconciled => ServicingPortalEventFamily.Booking,
         RhshfCallbackEventType.PostingStatusChanged => ServicingPortalEventFamily.Posting,
         RhshfCallbackEventType.ProgrammeApplication or RhshfCallbackEventType.ProgrammeCredit or RhshfCallbackEventType.ProgrammeBooked
-            or RhshfCallbackEventType.ProgrammeException => ServicingPortalEventFamily.Programme,
+            or RhshfCallbackEventType.ProgrammeException or RhshfCallbackEventType.ProgrammeSubsidy => ServicingPortalEventFamily.Programme,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a servicing update."),
     };
 }

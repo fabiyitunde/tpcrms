@@ -192,6 +192,9 @@ public class ProgrammeRepaymentAttribution : Entity
     public Guid? AttributedByUserId { get; private set; }
     public string AttributedBy { get; private set; } = string.Empty;
     public DateTime AttributedAt { get; private set; }
+    /// <summary>NAPEIFP (NAP-010): the energy asset the collection was for, when it is known (its virtual account, or a person's choice).</summary>
+    public Guid? AssetId { get; private set; }
+    public string? AssetReference { get; private set; }
 
     public const string CashLine = "CASH_LINE";
     public const string CbsTransaction = "CBS_TRANSACTION";
@@ -200,11 +203,29 @@ public class ProgrammeRepaymentAttribution : Entity
 
     public static Result<ProgrammeRepaymentAttribution> Attribute(ProgrammeFacilityMapping mapping, CreditFacility facility, ProgrammeParticipant member,
         string sourceKind, string sourceKey, decimal amount, string currency, ProgrammeAttributionMethod method, string? note, Guid? userId, string userName,
-        DateTime nowUtc)
+        DateTime nowUtc, ProgrammeAsset? asset = null)
     {
         if (mapping.FacilityId != facility.Id)
             return Result.Failure<ProgrammeRepaymentAttribution>("The facility is not the mapping's.");
-        if (member.ParticipantType != ProgrammeParticipantType.CooperativeMember || member.ParentParticipantId != mapping.ApplicantParticipantId)
+        if (mapping.AdapterType == ProgrammeAdapterType.Napeifp)
+        {
+            // NAP-010, ADP-014: a collection on the ESP's facility is the ESP's repayment, attributed to the ESP itself or to one of its farmer
+            // beneficiaries, and to the asset it was for. The farmer owes the ESP, never BOA: the attribution moves no money (ADP-009).
+            var isEsp = member.Id == mapping.ParticipantId && member.ParticipantType == ProgrammeParticipantType.Esp;
+            var isFarmer = member.ParticipantType == ProgrammeParticipantType.Farmer && member.ParentParticipantId == mapping.ParticipantId;
+            if (!isEsp && !isFarmer)
+                return Result.Failure<ProgrammeRepaymentAttribution>("Only the facility's ESP or one of its farmer beneficiaries can be attributed a collection on it.");
+            if (asset is not null)
+            {
+                if (asset.ApplicationId != mapping.ApplicationId || asset.EspParticipantId != mapping.ParticipantId)
+                    return Result.Failure<ProgrammeRepaymentAttribution>($"Asset {asset.Reference} was not financed on this facility.");
+                if (isFarmer && asset.BeneficiaryParticipantId != member.Id)
+                    return Result.Failure<ProgrammeRepaymentAttribution>($"Asset {asset.Reference} is not this farmer's.");
+            }
+        }
+        else if (asset is not null)
+            return Result.Failure<ProgrammeRepaymentAttribution>("Only a NAPEIFP collection names an energy asset.");
+        else if (member.ParticipantType != ProgrammeParticipantType.CooperativeMember || member.ParentParticipantId != mapping.ApplicantParticipantId)
             return Result.Failure<ProgrammeRepaymentAttribution>("Only a member of the facility's cooperative can be attributed a repayment on it.");
         if (mapping.LegalBorrowerType == FacilityBorrowerType.CooperativeMember && mapping.ParticipantId != member.Id)
             return Result.Failure<ProgrammeRepaymentAttribution>("A member's own facility is repaid by that member only.");
@@ -230,6 +251,8 @@ public class ProgrammeRepaymentAttribution : Entity
             AttributedByUserId = userId,
             AttributedBy = userName,
             AttributedAt = nowUtc,
+            AssetId = asset?.Id,
+            AssetReference = asset?.Reference,
             CreatedAt = nowUtc,
             CreatedBy = userName,
         });

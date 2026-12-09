@@ -163,8 +163,9 @@ public class ProgrammeAdapterRegistry : IProgrammeAdapterRegistry
 }
 
 /// <summary>The tracks whose servicing updates go to a portal through the shared outbox: RH-SHF, and CPF, whose programme source is
-/// the same portal. Corporate and NAMP have none; NAPEIFP has none unless BOA decides otherwise (N1).</summary>
+/// the same portal. Corporate and NAMP have none. NAPEIFP's updates are raised (programme NAPEIFP) only while ServicingPortalEventsEnabled
+/// is on for NAPEIFP, and go only to a callback its ESP registered: under N1 (no portal) the switch stays off and nothing is sent.</summary>
 public static class ServicingPortalTracks
 {
-    public static bool Sends(FacilityTrack track) => track is FacilityTrack.Rhshf or FacilityTrack.Cpf;
+    public static bool Sends(FacilityTrack track) => track is FacilityTrack.Rhshf or FacilityTrack.Cpf or FacilityTrack.Napeifp;
 }

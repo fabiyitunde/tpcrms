@@ -33,10 +33,42 @@ public class ProgrammePortalEvents
         _registry.ForProgramme(programme) is { Identity.PortalEvents: true }
         && await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Canonical(programme), null, ct);
 
+    /// <summary>The applicant's participant type as every update carries it: COOPERATIVE for CPF, ESP for NAPEIFP.</summary>
+    public static string ApplicantType(ProgrammeParticipant applicant) => applicant.ParticipantType switch
+    {
+        ProgrammeParticipantType.Esp => ServicingPortalVocabulary.ParticipantType(FacilityBorrowerType.Esp),
+        _ => ServicingPortalVocabulary.ParticipantType(FacilityBorrowerType.Cooperative),
+    };
+
+    /// <summary>
+    /// PROGRAMME_SUBSIDY_CONFIRMED (NAPEIFP, NAP-SUBSIDY): a REA subsidy receipt two people confirmed, or its approved treatment of the loan
+    /// principal confirmed by core banking. Once per ledger row (dedup key). The payload says what was received, what is held apart from the
+    /// loan and what was applied, so a receiver never mistakes an approval for cash.
+    /// </summary>
+    public async Task SubsidyAsync(ProgrammeFinancingApplication a, ProgrammeParticipant applicant, ProgrammeSubsidy s, ProgrammeSubsidyEntry entry,
+        DateTime at, CancellationToken ct)
+    {
+        try
+        {
+            if (!await OnAsync(a.ProgrammeCode, ct))
+                return;
+            var payload = Describe(a, applicant, s.Status.ToString(),
+                $"{entry.EntryType}: asset {s.AssetReference}; received {s.Currency} {s.ReceivedAmount:N2}, held apart from the loan " +
+                $"{s.Currency} {s.HeldSeparately:N2}, applied to principal {s.Currency} {s.AppliedToPrincipal:N2}.");
+            await _writer.RaiseProgrammeAsync(a.Id, a.Id, a.ProgrammeCode, ApplicantType(applicant), a.SourceApplicationId, applicant.SourceParticipantId,
+                a.Reference, null, a.Currency, a.Season, RhshfCallbackEventType.ProgrammeSubsidy, $"PS:{s.Id:N}:{entry.Sequence}", at, a.CorrelationId,
+                payload, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Programme application {Reference}: PROGRAMME_SUBSIDY_CONFIRMED could not be raised.", a.Reference);
+        }
+    }
+
     public static PortalProgrammePayload Describe(ProgrammeFinancingApplication a, ProgrammeParticipant applicant, string status, string? reason = null,
         IReadOnlyList<ProgrammeFacilityMapping>? mappings = null, IReadOnlyDictionary<Guid, ProgrammeParticipant>? members = null) => new(
         ProgrammeId: a.ProgrammeCode,
-        ParticipantType: ServicingPortalVocabulary.ParticipantType(FacilityBorrowerType.Cooperative),
+        ParticipantType: ApplicantType(applicant),
         ParticipantId: applicant.SourceParticipantId,
         ApplicantId: applicant.SourceParticipantId,
         LegalBorrowerId: null,
@@ -71,7 +103,7 @@ public class ProgrammePortalEvents
         {
             if (!await OnAsync(a.ProgrammeCode, ct))
                 return;
-            await _writer.RaiseProgrammeAsync(a.Id, a.Id, a.ProgrammeCode, ServicingPortalVocabulary.ParticipantType(FacilityBorrowerType.Cooperative),
+            await _writer.RaiseProgrammeAsync(a.Id, a.Id, a.ProgrammeCode, ApplicantType(applicant),
                 a.SourceApplicationId, applicant.SourceParticipantId, a.Reference, null, a.Currency, a.Season, type,
                 $"PG:{type}:{a.Id:N}:{a.SourceVersion}:{status}:{a.Version}", at, a.CorrelationId, Describe(a, applicant, status, reason, mappings), ct);
         }
@@ -118,7 +150,7 @@ public class ProgrammePortalEvents
                 ExceptionType = x.ExceptionType.ToString(),
                 ExceptionReference = x.DisplayReference,
             };
-            await _writer.RaiseProgrammeAsync(a.Id, a.Id, a.ProgrammeCode, ServicingPortalVocabulary.ParticipantType(FacilityBorrowerType.Cooperative),
+            await _writer.RaiseProgrammeAsync(a.Id, a.Id, a.ProgrammeCode, ApplicantType(applicant),
                 a.SourceApplicationId, applicant.SourceParticipantId, a.Reference, null, a.Currency, a.Season, RhshfCallbackEventType.ProgrammeException,
                 $"PX:{x.Id:N}", at, a.CorrelationId, payload, ct);
         }

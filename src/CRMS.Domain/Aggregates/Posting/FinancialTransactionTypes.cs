@@ -65,7 +65,7 @@ public static class FinancialTransactionTypes
         new(FinancialTransactionType.RepaymentReversal, "FT-007", "Repayment reversal", CoreBankingPostingOperation.Undo,
             [ApprovalActionType.Reversal], [.. Writes, FinancialSwitchNames.FinancialReversalEnabled], ReducesObligation: false),
         new(FinancialTransactionType.FinancialAdjustment, "FT-008", "Financial adjustment", CoreBankingPostingOperation.GoodwillCredit,
-            [ApprovalActionType.Adjustment], Writes, ReducesObligation: true),
+            [ApprovalActionType.Adjustment, ApprovalActionType.ProgrammeSubsidyTreatment], Writes, ReducesObligation: true),
         new(FinancialTransactionType.RefundOrExcess, "FT-009", "Refund or excess settlement", CoreBankingPostingOperation.CreditBalanceRefund,
             [ApprovalActionType.Refund, ApprovalActionType.ExcessValueResolution], Writes, ReducesObligation: false),
         new(FinancialTransactionType.FinalSettlement, "FT-010", "Final loan settlement", CoreBankingPostingOperation.Repayment,

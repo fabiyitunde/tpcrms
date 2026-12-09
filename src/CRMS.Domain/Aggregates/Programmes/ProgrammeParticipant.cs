@@ -123,6 +123,13 @@ public class ProgrammeParticipant : AggregateRoot
             return Result.Failure("The participant's name is required.");
         if (d.ParticipantType == ProgrammeParticipantType.Cooperative && NormaliseRegistration(d.RegistrationNumber) is null)
             return Result.Failure("A cooperative is mapped to its registration record: its registration number is required.");
+        // NAP-001: an ESP is mapped to its authoritative accreditation record, by its accreditation number.
+        if (d.ParticipantType == ProgrammeParticipantType.Esp && NormaliseRegistration(d.RegistrationNumber) is null)
+            return Result.Failure("An ESP is mapped to its accreditation record: its accreditation number is required.");
+        if (d.ParticipantType == ProgrammeParticipantType.Farmer && parent is not null && parent.ParticipantType != ProgrammeParticipantType.Esp)
+            return Result.Failure("A farmer beneficiary is recorded under its ESP.");
+        if (d.ParticipantType == ProgrammeParticipantType.CooperativeMember && parent is not null && parent.ParticipantType != ProgrammeParticipantType.Cooperative)
+            return Result.Failure("A member is recorded under its cooperative.");
         if (d.ParticipantType is ProgrammeParticipantType.CooperativeMember or ProgrammeParticipantType.Farmer && parent is null)
             return Result.Failure("A member is recorded under its cooperative (or a farmer under its ESP): the parent is not known to the CRMS.");
         if (parent is not null && parent.ProgrammeCode != SwitchProgrammes.Canonical(d.ProgrammeCode))

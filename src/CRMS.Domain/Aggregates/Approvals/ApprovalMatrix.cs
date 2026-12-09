@@ -92,6 +92,7 @@ public static class ApprovalRoles
         ApprovalActionType.CorrectionCancellation => "Cancelling an unposted money instruction",
         ApprovalActionType.HistoricalOpeningCertification => "Certifying a historical opening balance",
         ApprovalActionType.ProgrammeCreditApproval => "Approving programme financing (CPF, NAPEIFP)",
+        ApprovalActionType.ProgrammeSubsidyTreatment => "Applying a confirmed REA subsidy to loan principal (NAPEIFP)",
         _ => action.ToString(),
     };
 
@@ -210,6 +211,10 @@ public class ApprovalMatrixVersion : AggregateRoot
             // The credit officer who raises it is never one of the two; Financial Control's maker checks it against the product policy
             // and the assessment, its checker approves. The adapter seals its own evidence on the request (default until BOA confirms).
             new(ApprovalActionType.ProgrammeCreditApproval, null, 0m, null, fc, EvidenceRequired: false),
+            // CRMS-LR-019 NAP-008, ADP-013: a confirmed REA subsidy receipt applied to an ESP loan's principal reduces what the borrower owes, so
+            // it takes all four stages, as an adjustment does. The subsidy ledger (entitlement, KPI, claim, two-person receipt) is the evidence the
+            // adapter seals on the request (default until BOA confirms).
+            new(ApprovalActionType.ProgrammeSubsidyTreatment, null, 0m, null, all, EvidenceRequired: false),
             .. BookingStartingRules(),
         ];
     }

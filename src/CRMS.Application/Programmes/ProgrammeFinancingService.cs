@@ -127,6 +127,14 @@ public class ProgrammeFinancingService
         _ => null,
     };
 
+    /// <summary>The participants an application lists under its applicant: a cooperative's members (CPF), an ESP's farmers (NAPEIFP).</summary>
+    public static ProgrammeParticipantType ChildTypeOf(IProgrammeFinancingAdapter adapter) =>
+        adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp ? ProgrammeParticipantType.Farmer : ProgrammeParticipantType.CooperativeMember;
+
+    /// <summary>The bank's legal borrower setting each programme is checked against (CPF: C19-1; NAPEIFP: Esp, NAP-002).</summary>
+    public static string BorrowerSettingOf(IProgrammeFinancingAdapter adapter) =>
+        adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp ? ServicingPolicyKeys.NapeifpBorrower : ServicingPolicyKeys.CpfBorrower;
+
     private static ProgrammeEligibilityStatus ParseEligibility(string? value) => (value ?? "").Trim().ToUpperInvariant() switch
     {
         "ELIGIBLE" => ProgrammeEligibilityStatus.Eligible,
@@ -167,6 +175,18 @@ public class ProgrammeFinancingService
                 return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Participant", "ReceiveParticipant",
                     $"Cooperative {m.CooperativeId} is not known to the CRMS. Send the cooperative first.", null, ct);
         }
+        else if (type == ProgrammeParticipantType.Farmer)
+        {
+            // NAP-003: a farmer beneficiary is recorded under its ESP, with its eligibility; it is never a borrower.
+            var espId = m.EspId ?? m.CooperativeId;
+            if (string.IsNullOrWhiteSpace(espId))
+                return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Participant", "ReceiveParticipant",
+                    "A farmer beneficiary names its ESP (espId).", null, ct);
+            parent = await _repo.GetParticipantBySourceAsync(programme, ProgrammeParticipantType.Esp, espId, ct);
+            if (parent is null)
+                return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Participant", "ReceiveParticipant",
+                    $"ESP {espId} is not known to the CRMS. Record the ESP first.", null, ct);
+        }
 
         var details = new ProgrammeParticipantDetails(programme, type, adapter.Identity.SourceSystem, m.ParticipantId, m.Version, m.Name,
             m.RegistrationNumber, m.RegistrationAuthority, m.State, m.Lga, m.BoaAccountNumber, m.CallbackUrl, m.SourceReference,
@@ -179,6 +199,11 @@ public class ProgrammeFinancingService
                 && await _repo.GetCooperativeByRegistrationAsync(programme, reg, ct) is { } same)
                 return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Participant", "ReceiveParticipant",
                     $"Registration number {reg} is already mapped to cooperative {same.SourceParticipantId}. A cooperative is mapped once (ADP-016).", null, ct);
+            // NAP-001: one ESP per accreditation record, whatever id it is recorded under.
+            if (type == ProgrammeParticipantType.Esp && ProgrammeParticipant.NormaliseRegistration(m.RegistrationNumber) is { } accreditation
+                && await _repo.GetParticipantByRegistrationAsync(programme, ProgrammeParticipantType.Esp, accreditation, ct) is { } sameEsp)
+                return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Participant", "ReceiveParticipant",
+                    $"Accreditation number {accreditation} is already mapped to ESP {sameEsp.SourceParticipantId}. An ESP is mapped once (ADP-016).", null, ct);
             var created = ProgrammeParticipant.Register(details, parent, Now);
             if (created.IsFailure)
                 return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Participant", "ReceiveParticipant", created.Error, null, ct);
@@ -240,9 +265,11 @@ public class ProgrammeFinancingService
 
         var memberMessages = m.Members ?? [];
         var members = new Dictionary<string, ProgrammeParticipant>(StringComparer.Ordinal);
+        // A CPF application lists its cooperative's members; a NAPEIFP application its ESP's farmer beneficiaries (never borrowers).
+        var childType = ChildTypeOf(adapter);
         foreach (var mm in memberMessages)
         {
-            var member = await _repo.GetParticipantBySourceAsync(programme, ProgrammeParticipantType.CooperativeMember, mm.MemberId, ct);
+            var member = await _repo.GetParticipantBySourceAsync(programme, childType, mm.MemberId, ct);
             if (member is null)
                 return await RefuseAsync<ProgrammeIntakeResultDto>(programme, source, "Application", "ReceiveApplication",
                     $"Member {mm.MemberId} is not known to the CRMS. Send the member first.", m.CorrelationId, ct);
@@ -363,6 +390,14 @@ public class ProgrammeFinancingService
             || !Enum.TryParse<ProgrammeRepaymentFrequency>(r.RepaymentFrequency, true, out var frequency)
             || !Enum.TryParse<ProgrammePrincipalAllocation>(r.PrincipalAllocation, true, out var allocation))
             return Fail<ProgrammePolicyDto>("The borrower structure, repayment frequency or principal allocation is not one the CRMS knows.");
+        var treatment = ProgrammeSubsidyTreatment.HoldSeparately;
+        if (!string.IsNullOrWhiteSpace(r.SubsidyTreatment) && !Enum.TryParse(r.SubsidyTreatment, true, out treatment))
+            return Fail<ProgrammePolicyDto>("The subsidy treatment rule is not one the CRMS knows.");
+        // A19-CHAN: a programme's policy offers only the channels its adapter supports (NAPEIFP: bank transfer and virtual account).
+        foreach (var channel in r.RepaymentChannels ?? [])
+            if (adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp
+                && !NapeifpFinancingAdapter.Channels.Contains((channel ?? "").Trim().ToUpperInvariant()))
+                return Fail<ProgrammePolicyDto>($"NAPEIFP collections come by bank transfer or virtual account, not {channel}.");
         var versions = await _repo.GetPolicyVersionsAsync(r.Programme, r.PolicyCode, ct);
         if (versions.Any(v => v.Status == ProgrammePolicyStatus.PendingApproval))
             return Fail<ProgrammePolicyDto>($"A version of policy {r.PolicyCode.Trim().ToUpperInvariant()} is already waiting for approval.");
@@ -370,7 +405,7 @@ public class ProgrammeFinancingService
                 product.Id, product.Code, product.FineractProductId ?? 0, null, model, r.Commodity, r.FarmingCycle, r.Season, r.TenorMonths,
                 r.PrincipalGraceMonths, r.InterestGraceMonths, frequency, r.HarvestWindowFromMonth, r.HarvestWindowToMonth, allocation, r.ApprovedCharges,
                 r.RepaymentChannels, r.GrainEnabled, r.GuaranteeReferencesRequired, r.MaxMemberSubLimit, r.SubsidyPolicy, r.ApprovalAuthority,
-                r.EffectiveFrom, r.EffectiveTo, r.ApprovalReference, r.Reason),
+                r.EffectiveFrom, r.EffectiveTo, r.ApprovalReference, r.Reason, r.SubsidyMaxPercent, treatment),
             (versions.Count == 0 ? 0 : versions.Max(v => v.VersionNumber)) + 1, userId, userName, await RolesOfAsync(userId, ct), Today);
         if (proposed.IsFailure) return Fail<ProgrammePolicyDto>(proposed.Error);
         await _repo.AddPolicyAsync(proposed.Value, ct);
@@ -423,27 +458,38 @@ public class ProgrammeFinancingService
             return Fail<ProgrammeApplicationDto>("Only a credit officer can raise a programme credit decision.");
         var applicant = await _repo.GetParticipantAsync(a.ApplicantParticipantId, ct);
         if (applicant is null || !applicant.IsVerified)
-            return Fail<ProgrammeApplicationDto>("The cooperative's registration and BOA account must be verified by two people first.");
+            return Fail<ProgrammeApplicationDto>(adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp
+                ? "The ESP's accreditation and BOA account must be verified by two people first."
+                : "The cooperative's registration and BOA account must be verified by two people first.");
         var policy = await _repo.GetPolicyAsync(a.PolicyId, ct);
         if (policy is null || policy.Status is not (ProgrammePolicyStatus.Active or ProgrammePolicyStatus.Superseded))
             return Fail<ProgrammeApplicationDto>($"The application's policy {a.PolicyCode} v{a.PolicyVersion} is not approved (ADP-020).");
-        var setting = await _policy.GetAsync<string>(ServicingPolicyKeys.CpfBorrower, ct);
+        var setting = await _policy.GetAsync<string>(BorrowerSettingOf(adapter), ct);
         if (!Enum.TryParse<ProgrammeBorrowerModel>(setting, true, out var bankModel) || bankModel != policy.BorrowerModel)
             return Fail<ProgrammeApplicationDto>(
-                $"The bank's CPF legal borrower setting is {setting}, but policy {policy.PolicyCode} books the {policy.BorrowerModel} structure. " +
-                "They must agree before any credit decision (C19-1).");
+                $"The bank's {adapter.Identity.Label} legal borrower setting is {setting}, but policy {policy.PolicyCode} books the {policy.BorrowerModel} structure. " +
+                (adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp ? "They must agree before any credit decision (NAP-002)." : "They must agree before any credit decision (C19-1)."));
+        // NAP-005: the ESP's credit is assessed on the ESP. Farmer eligibility is checked on its own and never gives a farmer a sub-limit.
+        if (adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp && r.SubLimits is { Count: > 0 })
+            return Fail<ProgrammeApplicationDto>(
+                "A NAPEIFP credit decision is the ESP's alone: farmers are beneficiaries with their own eligibility record, never sub-borrowers (NAP-005).");
 
         if (r.CreditApplicationId is { } creditId)
         {
             var credit = await _creditApplications.GetByIdAsync(creditId, ct);
             if (credit is null)
                 return Fail<ProgrammeApplicationDto>("The named CRMS credit application does not exist.");
-            if (ProgrammeParticipant.NormaliseRegistration(credit.RegistrationNumber) != applicant.RegistrationNumber)
+            // An ESP is held by its REA accreditation number, not its company registration: for NAPEIFP the same company is also recognised by
+            // the BOA account the ESP repays from (NAP-005 reuses the ESP's CRMS credit assessment).
+            var sameCompany = ProgrammeParticipant.NormaliseRegistration(credit.RegistrationNumber) == applicant.RegistrationNumber
+                || (adapter.Identity.AdapterType == ProgrammeAdapterType.Napeifp && !string.IsNullOrWhiteSpace(applicant.BoaAccountNumber)
+                    && string.Equals(credit.AccountNumber?.Trim(), applicant.BoaAccountNumber, StringComparison.Ordinal));
+            if (!sameCompany)
                 return Fail<ProgrammeApplicationDto>("The named credit application is for a different company (registration number).");
             if (credit.ApprovedAmount is not { Amount: > 0 } approvedCredit || approvedCredit.Amount < r.ApprovedAmount)
                 return Fail<ProgrammeApplicationDto>("The named credit application has no approved amount covering this decision.");
             if (await _facilities.GetBySourceAsync(FacilityTrack.Corporate, creditId, CreditFacility.SingleCycle, ct) is { } corporate && corporate.Status != CreditFacilityStatus.BookingFailed)
-                return Fail<ProgrammeApplicationDto>($"The named credit application already has facility {corporate.FacilityReference}. It cannot also be booked under CPF.");
+                return Fail<ProgrammeApplicationDto>($"The named credit application already has facility {corporate.FacilityReference}. It cannot also be booked under {adapter.Identity.Label}.");
         }
 
         var memberIds = a.Allocations.Select(x => x.MemberParticipantId).ToList();
@@ -613,7 +659,7 @@ public class ProgrammeFinancingService
     /// receipt or transaction (unique). Only a member of the facility's cooperative, and on a member's own facility only that member.
     /// </summary>
     public async Task<ApplicationResult<ProgrammeAttributionDto>> AttributeRepaymentAsync(Guid facilityId, string sourceKind, string sourceKey,
-        Guid memberParticipantId, string? note, Guid userId, string userName, CancellationToken ct = default)
+        Guid memberParticipantId, string? note, Guid userId, string userName, CancellationToken ct = default, Guid? assetId = null)
     {
         var facility = await _facilities.GetByIdAsync(facilityId, ct);
         var mapping = facility is null ? null : await _repo.GetMappingByFacilityAsync(facility.Id, ct);
@@ -628,6 +674,9 @@ public class ProgrammeFinancingService
                 : Fail<ProgrammeAttributionDto>($"That repayment is already attributed to member {done.MemberSourceId}.");
         var member = await _repo.GetParticipantAsync(memberParticipantId, ct);
         if (member is null) return Fail<ProgrammeAttributionDto>("Member not found.");
+        ProgrammeAsset? asset = null;
+        if (assetId is { } aid && (asset = await _repo.GetAssetAsync(aid, ct)) is null)
+            return Fail<ProgrammeAttributionDto>("Asset not found.");
 
         decimal amount;
         var method = ProgrammeAttributionMethod.Manual;
@@ -655,7 +704,7 @@ public class ProgrammeFinancingService
             return Fail<ProgrammeAttributionDto>("Attribute a receipt (CASH_LINE) or a core banking transaction (CBS_TRANSACTION).");
 
         var made = ProgrammeRepaymentAttribution.Attribute(mapping, facility, member, sourceKind, sourceKey, amount, facility.Currency, method, note,
-            userId, userName, Now);
+            userId, userName, Now, asset);
         if (made.IsFailure) return Fail<ProgrammeAttributionDto>(made.Error);
         await _repo.AddAttributionAsync(made.Value, ct);
         await AuditAsync(mapping.ProgrammeCode, facility.FacilityReference, "Attribution", made.Value.Id, mapping.ApplicationId, "AttributeRepayment",
@@ -788,7 +837,7 @@ public class ProgrammeFinancingService
         var p = type is null ? null : await _repo.GetParticipantBySourceAsync(adapter.Identity.ProgrammeCode, type.Value, participantId, ct);
         if (p is null) problems.Add($"Participant {participantId} is not known to the CRMS.");
         else if (!p.IsVerified) problems.Add("The participant's registration and BOA account are not yet verified by two people.");
-        var setting = await _policy.GetAsync<string>(ServicingPolicyKeys.CpfBorrower, ct);
+        var setting = await _policy.GetAsync<string>(BorrowerSettingOf(adapter), ct);
         Enum.TryParse<ProgrammeBorrowerModel>(setting, true, out var model);
         var borrower = p is null ? null : adapter.LegalBorrowerType(p, model);
         return ApplicationResult<ProgrammeApplicantValidationDto>.Success(new(adapter.Identity.ProgrammeCode, participantType, participantId, p is not null,

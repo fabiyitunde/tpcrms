@@ -13,6 +13,9 @@ public enum FacilityTrack
     /// <summary>Cooperative Production Financing (CRMS-LR-019 slice A): a facility booked through the CPF programme adapter, for the
     /// cooperative or for one of its members as the approved borrower structure says. Its source is the programme facility mapping.</summary>
     Cpf,
+    /// <summary>NAPEIFP energy-asset financing (CRMS-LR-019 slice B): a facility booked through the NAPEIFP programme adapter for the
+    /// Energy Service Provider, the legal borrower (NAP-002). Its source is the programme facility mapping. NAMP is not reused.</summary>
+    Napeifp,
 }
 
 /// <summary>Who is legally liable on the facility (CRMS-LR-003 FR-009), and the borrower types a product

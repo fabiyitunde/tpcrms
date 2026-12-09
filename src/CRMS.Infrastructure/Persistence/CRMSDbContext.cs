@@ -359,6 +359,11 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     public DbSet<Domain.Aggregates.Programmes.ProgrammeFacilityMapping> ProgrammeFacilityMappings => Set<Domain.Aggregates.Programmes.ProgrammeFacilityMapping>();
     public DbSet<Domain.Aggregates.Programmes.ProgrammeIntegrationAudit> ProgrammeIntegrationAudits => Set<Domain.Aggregates.Programmes.ProgrammeIntegrationAudit>();
     public DbSet<Domain.Aggregates.Programmes.ProgrammeRepaymentAttribution> ProgrammeRepaymentAttributions => Set<Domain.Aggregates.Programmes.ProgrammeRepaymentAttribution>();
+    // NAPEIFP (CRMS-LR-019 slice B): energy assets with their installation evidence, and the REA subsidy with its own ledger rows. The
+    // ledger rows are added through their own set (never a child collection of a loaded subsidy), so nothing here needs the flip below.
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeAsset> ProgrammeAssets => Set<Domain.Aggregates.Programmes.ProgrammeAsset>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeSubsidy> ProgrammeSubsidies => Set<Domain.Aggregates.Programmes.ProgrammeSubsidy>();
+    public DbSet<Domain.Aggregates.Programmes.ProgrammeSubsidyEntry> ProgrammeSubsidyEntries => Set<Domain.Aggregates.Programmes.ProgrammeSubsidyEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

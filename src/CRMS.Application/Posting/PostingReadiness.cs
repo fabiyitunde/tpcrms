@@ -48,6 +48,9 @@ public static class PostingReadiness
             // GMP controls, which slice A does not build; a CPF loan is repaid in cash through the shared routes.
             if (facility.Track == FacilityTrack.Cpf)
                 problems.Add("Grain repayment is not enabled for CPF facilities: it needs explicit product eligibility and the GMP controls.");
+            // CRMS-LR-019 slice B: NAPEIFP's ESP repays by bank transfer or virtual account (NAP-010); grain is never offset against it.
+            if (facility.Track == FacilityTrack.Napeifp)
+                problems.Add("Grain repayment is not enabled for NAPEIFP facilities: an ESP repays by bank transfer or virtual account.");
         }
 
         // CBS-004: the legal borrower.
