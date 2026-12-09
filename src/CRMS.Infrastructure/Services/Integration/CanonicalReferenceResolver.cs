@@ -166,6 +166,12 @@ public class BorrowerPartyLinker : IBorrowerPartyLinker
     {
         if (!await _switches.IsOnAsync(FinancialSwitchNames.CanonicalBorrowerLinks, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return BorrowerLinkOutcome.SwitchedOff;
+        return await LinkSwitchedOnAsync(facility, ct);
+    }
+
+    /// <summary>The link itself, for a facility whose programme and product the caller has found the switch on for.</summary>
+    private async Task<BorrowerLinkOutcome> LinkSwitchedOnAsync(CreditFacility facility, CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(facility.BorrowerPartyId) || facility.CbsClientId is not { } client || client <= 0)
             return BorrowerLinkOutcome.NothingToLink;
 
@@ -233,17 +239,31 @@ public class BorrowerPartyLinker : IBorrowerPartyLinker
     public async Task<IReadOnlyDictionary<BorrowerLinkOutcome, int>> LinkAllAsync(CancellationToken ct = default)
     {
         var counts = Enum.GetValues<BorrowerLinkOutcome>().ToDictionary(o => o, _ => 0);
-        var ids = await _db.CreditFacilities.AsNoTracking()
-            .Where(f => f.CbsClientId != null && f.BorrowerPartyId != null)
-            .OrderBy(f => f.CreatedAt).Select(f => f.Id).ToListAsync(ct);
-        foreach (var id in ids)
+        var linkable = _db.CreditFacilities.AsNoTracking().Where(f => f.CbsClientId != null && f.BorrowerPartyId != null);
+        // Every reconciliation run calls this: with the switch off for every programme, one count and nothing per facility.
+        if (!await _switches.IsOnAnywhereAsync(FinancialSwitchNames.CanonicalBorrowerLinks, ct))
+        {
+            counts[BorrowerLinkOutcome.SwitchedOff] = await linkable.CountAsync(ct);
+            return counts;
+        }
+        // One read of the facilities, and the switch read once per programme and product rather than once per facility.
+        var facilities = await linkable.OrderBy(f => f.CreatedAt).ToListAsync(ct);
+        var switchedOn = new Dictionary<(string? Programme, string? Product), bool>();
+        foreach (var facility in facilities)
         {
             ct.ThrowIfCancellationRequested();
-            var facility = await _db.CreditFacilities.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct);
-            if (facility is null) continue;
+            var id = facility.Id;
+            var scope = (SwitchProgrammes.Of(facility), facility.ProductCode);
+            if (!switchedOn.TryGetValue(scope, out var on))
+                switchedOn[scope] = on = await _switches.IsOnAsync(FinancialSwitchNames.CanonicalBorrowerLinks, scope.Item1, scope.Item2, ct);
+            if (!on)
+            {
+                counts[BorrowerLinkOutcome.SwitchedOff]++;
+                continue;
+            }
             try
             {
-                counts[await LinkAsync(facility, ct)]++;
+                counts[await LinkSwitchedOnAsync(facility, ct)]++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

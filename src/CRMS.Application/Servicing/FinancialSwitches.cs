@@ -23,6 +23,13 @@ public interface IFinancialSwitches
     /// </summary>
     Task<bool> IsOnOrShadowAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default) =>
         IsOnAsync(name, programme, product, ct);
+
+    /// <summary>
+    /// Whether the switch could be on for anything in this environment (on, not in shadow, for at least one programme or product). A
+    /// batch asks this once before reading item by item: false means every item reads off. True only means each item must still be
+    /// asked with <see cref="IsOnAsync"/>; a reader that cannot tell answers true.
+    /// </summary>
+    Task<bool> IsOnAnywhereAsync(string name, CancellationToken ct = default) => Task.FromResult(true);
 }
 
 public static class FinancialSwitchesExtensions
@@ -68,6 +75,13 @@ public class FinancialSwitchService : IFinancialSwitches
     {
         var sw = await _switches.FindStateAsync(name, ct);
         return sw is not null && (sw.AppliesTo(_environment.Name, programme, product) || sw.IsShadowFor(_environment.Name, programme, product));
+    }
+
+    public async Task<bool> IsOnAnywhereAsync(string name, CancellationToken ct = default)
+    {
+        var sw = await _switches.FindStateAsync(name, ct);
+        return sw is { IsOn: true } && sw.EffectivePhase != ActivationPhase.Shadow
+               && string.Equals(sw.Environment, _environment.Name?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }
 

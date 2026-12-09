@@ -563,6 +563,42 @@ public class Lr018IntegrationTests
         Assert.DoesNotContain(h.Db.ServicingReconciliationExceptions.ToList(), x => x.ExceptionType == ServicingExceptionType.BorrowerIdentityConflict);
     }
 
+    /// <summary>Counts how often a facility's own switch is read.</summary>
+    private sealed class CountingSwitches(bool onAnywhere) : IFinancialSwitches
+    {
+        public int PerFacilityReads { get; private set; }
+
+        public Task<bool> IsOnAsync(string name, string? programme = null, string? product = null, CancellationToken ct = default)
+        {
+            PerFacilityReads++;
+            return Task.FromResult(onAnywhere && name == FinancialSwitchNames.CanonicalBorrowerLinks);
+        }
+
+        public Task<bool> IsOnAnywhereAsync(string name, CancellationToken ct = default) => Task.FromResult(onAnywhere);
+    }
+
+    [Fact]
+    public async Task INT_025_the_link_run_reads_the_switch_once_up_front_and_the_facilities_in_one_read()
+    {
+        var h = new ServicingReadBackHarness(nameof(INT_025_the_link_run_reads_the_switch_once_up_front_and_the_facilities_in_one_read));
+        SecondFac(h.Db, 7001, 8001);
+        SecondFac(h.Db, 7002, 8002);
+
+        // Off for every programme (the usual state): one count, no facility read one by one, nothing written.
+        var off = new CountingSwitches(onAnywhere: false);
+        var counts = await Linker(h.Db, off).LinkAllAsync();
+        Assert.Equal(3, counts[BorrowerLinkOutcome.SwitchedOff]);
+        Assert.Equal(0, off.PerFacilityReads);
+        Assert.Empty(h.Db.BorrowerPartyLinks.ToList());
+
+        // On: the switch is read once per programme and product (all three are RH-SHF dry-season), and every borrower is linked.
+        var on = new CountingSwitches(onAnywhere: true);
+        counts = await Linker(h.Db, on).LinkAllAsync();
+        Assert.Equal(3, counts[BorrowerLinkOutcome.Linked]);
+        Assert.Equal(1, on.PerFacilityReads);
+        Assert.Equal(3, h.Db.BorrowerPartyLinks.Count());
+    }
+
     // ── INT-026, L18-SWITCH: a pilot is scoped and needs two people ────────────────────────────────
 
     [Fact]
