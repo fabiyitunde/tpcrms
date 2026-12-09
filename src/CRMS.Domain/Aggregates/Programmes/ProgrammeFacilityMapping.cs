@@ -29,6 +29,9 @@ public class ProgrammeFacilityMapping : AggregateRoot
     public string ParticipantSourceId { get; private set; } = string.Empty;
     public FacilityBorrowerType LegalBorrowerType { get; private set; }
     public Guid? ParentMappingId { get; private set; }
+    /// <summary>The cooperative's approved line under the member structure (never booked). One per application and participant, with at most
+    /// one booked mapping beside it (the cooperative's own share under the Both structure).</summary>
+    public bool IsUmbrella { get; private set; }
     public Guid? MemberAllocationId { get; private set; }
     public Guid? CreditApplicationId { get; private set; }
     /// <summary>The approved offer: the credit approval the mapping was made from.</summary>
@@ -66,6 +69,7 @@ public class ProgrammeFacilityMapping : AggregateRoot
             ParticipantSourceId = borrower.SourceParticipantId,
             LegalBorrowerType = type,
             ParentMappingId = parent?.Id,
+            IsUmbrella = umbrella,
             MemberAllocationId = member?.Id,
             CreditApplicationId = application.CreditApplicationId,
             ApprovedOfferId = application.CreditApprovalRequestId ?? Guid.Empty,

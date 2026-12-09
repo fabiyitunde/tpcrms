@@ -550,7 +550,7 @@ public class FinancialPostingOrchestrator
     /// </summary>
     private async Task TellPortalAsync(FinancialPostingInstruction i, CreditFacility facility, CancellationToken ct)
     {
-        if (_portal is null || facility.Track != FacilityTrack.Rhshf
+        if (_portal is null || !Programmes.ServicingPortalTracks.Sends(facility.Track)
             || !await _switches.IsOnAsync(FinancialSwitchNames.ServicingPortalEventsEnabled, SwitchProgrammes.Of(facility), facility.ProductCode, ct))
             return;
         var stage = i.LifecycleStage();

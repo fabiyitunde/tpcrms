@@ -29,6 +29,7 @@ public static class BookingRoles
     {
         FacilityTrack.Rhshf => "RH-SHF",
         FacilityTrack.Namp => "NAMP",
+        FacilityTrack.Cpf => "CPF",
         _ => "corporate",
     };
 }
@@ -54,10 +55,13 @@ public class FacilityCaseOrigins : IFacilityCaseOrigins
     private readonly ILoanApplicationRepository _corporate;
     private readonly ILoanProductRepository _products;
     private readonly IOfferLetterRepository? _offerLetters;
+    private readonly Programmes.IProgrammeAdapterRegistry? _programmes;
 
     public FacilityCaseOrigins(IRhshfCreditProfileRepository rhshf, IRhshfOfferRepository offers, INampApplicationRepository namp,
-        ILoanApplicationRepository corporate, ILoanProductRepository products, IOfferLetterRepository? offerLetters = null)
+        ILoanApplicationRepository corporate, ILoanProductRepository products, IOfferLetterRepository? offerLetters = null,
+        Programmes.IProgrammeAdapterRegistry? programmes = null)
     {
+        _programmes = programmes;
         _rhshf = rhshf;
         _offers = offers;
         _namp = namp;
@@ -114,7 +118,10 @@ public class FacilityCaseOrigins : IFacilityCaseOrigins
                 return origin.ApprovedAmount > 0 ? Result.Success(origin) : Result.Failure<CreditFacilityOrigin>("The application has no approved amount.");
             }
             default:
-                return Result.Failure<CreditFacilityOrigin>("Unknown loan track.");
+                // A programme track (CRMS-LR-019): its adapter builds the origin from the programme mapping the facility is sourced from.
+                return _programmes?.ForTrack(track) is { } adapter
+                    ? await adapter.BuildOriginAsync(sourceId, ct)
+                    : Result.Failure<CreditFacilityOrigin>("Unknown loan track.");
         }
     }
 
@@ -123,6 +130,6 @@ public class FacilityCaseOrigins : IFacilityCaseOrigins
         FacilityTrack.Rhshf => (await _rhshf.GetByIdAsync(sourceId, ct))?.BoaAccountNumber,
         FacilityTrack.Namp => (await _namp.GetByIdAsync(sourceId, ct))?.BoaAccountNumber,
         FacilityTrack.Corporate => (await _corporate.GetByIdAsync(sourceId, ct))?.AccountNumber,
-        _ => null,
+        _ => _programmes?.ForTrack(track) is { } adapter ? await adapter.RepaymentAccountAsync(sourceId, ct) : null,
     };
 }

@@ -178,7 +178,7 @@ public class ProgrammeFacilityMappingConfiguration : IEntityTypeConfiguration<Pr
         builder.Property(x => x.Version).IsConcurrencyToken();
 
         // ADP-016, DOD-04: one mapping per legal borrower on an application, one per facility reference, one per facility.
-        builder.HasIndex(x => new { x.ApplicationId, x.ParticipantId }).IsUnique();
+        builder.HasIndex(x => new { x.ApplicationId, x.ParticipantId, x.IsUmbrella }).IsUnique();
         builder.HasIndex(x => x.FacilityReference).IsUnique();
         builder.HasIndex(x => x.FacilityId).IsUnique();
         builder.HasIndex(x => x.ParentMappingId);

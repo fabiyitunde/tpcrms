@@ -58,7 +58,47 @@ public record ServicingPortalEnvelope(
     /// shows a reversal as its own line linked to the original and never as an edited repayment. Optional; schemaVersion 1.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Corrections.PortalCorrectionPayload? Correction = null,
     /// <summary>FACILITY_OPENING_BALANCE_CERTIFIED (CRMS-LR-015 H-PANEL): a historical facility's certified opening position.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalOpeningBalancePayload? OpeningBalance = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalOpeningBalancePayload? OpeningBalance = null,
+    /// <summary>The PROGRAMME_* updates (CRMS-LR-019 A19-EVT): the canonical programme contract the update is about. Optional; schemaVersion 1.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortalProgrammePayload? ProgrammeDetail = null);
+
+/// <summary>
+/// The canonical programme contract on a PROGRAMME_* update (CRMS-LR-019 §8, A19-CANON): every identifier by id, never by name. The
+/// participant is the programme source's own id; the legal borrower is the CRMS's resolution of it (A19-COOP); the approved offer is the
+/// credit approval; the facility and core banking reference are present once booked. <c>status</c> is the subject's own status.
+/// </summary>
+public record PortalProgrammePayload(
+    string ProgrammeId,
+    string ParticipantType,
+    string? ParticipantId,
+    string? ApplicantId,
+    string? LegalBorrowerId,
+    string? LegalBorrowerType,
+    string? SourceApplicationId,
+    int? SourceApplicationVersion,
+    Guid? ApplicationId,
+    string? ApplicationReference,
+    string Status,
+    decimal? RequestedAmount,
+    decimal? ApprovedAmount,
+    string? BorrowerStructure,
+    string? PolicyCode,
+    int? PolicyVersion,
+    Guid? CreditApplicationId,
+    Guid? ApprovedOfferId,
+    string? ApprovedOfferReference,
+    Guid? MappingId,
+    Guid? FacilityId,
+    string? FacilityReference,
+    string? CbsReference,
+    string? ExceptionType,
+    string? ExceptionReference,
+    string? Reason,
+    IReadOnlyList<PortalProgrammeMember>? Members = null);
+
+/// <summary>A member on a PROGRAMME_* update: the source's member id, what was asked, the sub-limit approved, and the member's own
+/// facility when the structure books members. A member with no facility owes nothing.</summary>
+public record PortalProgrammeMember(string MemberId, decimal Requested, decimal? SubLimit, string Status, string? FacilityReference);
 
 /// <summary>
 /// A historical facility's opening position, certified by IC and FC on the hashed snapshot and activated (CRMS-LR-015). Every
@@ -442,7 +482,7 @@ public class ServicingPortalEventWriter
         CreditFacility facility, RhshfCallbackEventType type, string dedupKey, DateTime occurredAt, string? correlationId,
         ISet<string> knownKeys, Func<ServicingPortalEnvelope, ServicingPortalEnvelope> detail, CancellationToken ct)
     {
-        if (facility.Track != FacilityTrack.Rhshf || knownKeys.Contains(dedupKey) || await _repo.PortalEventExistsAsync(dedupKey, ct))
+        if (!Programmes.ServicingPortalTracks.Sends(facility.Track) || knownKeys.Contains(dedupKey) || await _repo.PortalEventExistsAsync(dedupKey, ct))
             return null;
 
         // L6-ORDER: the portal hears that a facility exists before anything about its repayments.
@@ -490,7 +530,7 @@ public class ServicingPortalEventWriter
         CreditFacility facility, RhshfCallbackEventType type, string dedupKey, DateTime occurredAt, string? correlationId,
         PortalBookingPayload payload, CancellationToken ct)
     {
-        if (facility.Track != FacilityTrack.Rhshf || await _repo.PortalEventExistsAsync(dedupKey, ct))
+        if (!Programmes.ServicingPortalTracks.Sends(facility.Track) || await _repo.PortalEventExistsAsync(dedupKey, ct))
             return null;
         var family = ServicingPortalEvent.FamilyOf(type);
         var version = await _repo.GetLatestPortalFamilyVersionAsync(facility.Id, family, ct) + 1;
@@ -531,7 +571,20 @@ public class ServicingPortalEventWriter
     public async Task EnsureFacilityBookedAsync(CreditFacility facility, DateTime occurredAt, ISet<string> knownKeys, CancellationToken ct)
     {
         var key = FacilityBookedKey(facility.Id);
-        if (facility.Track != FacilityTrack.Rhshf || knownKeys.Contains(key))
+        if (knownKeys.Contains(key))
+            return;
+        if (facility.Track == FacilityTrack.Cpf)
+        {
+            // A programme facility's first update is PROGRAMME_FACILITY_BOOKED, a stored update like the rest (CRMS-LR-019).
+            await RaiseProgrammeAsync(facility.Id, facility.SourceId, facility.Programme ?? SwitchProgrammes.Of(facility.Track),
+                ServicingPortalVocabulary.ParticipantType(facility.BorrowerType), facility.SourceReference, facility.BorrowerPartyId,
+                facility.FacilityReference, facility.CbsLoanAccountNumber, facility.Currency, facility.Season,
+                RhshfCallbackEventType.ProgrammeBooked, ProgrammeBookedKey(facility.Id), occurredAt, null,
+                ProgrammeBookedPayload(facility, null), ct);
+            knownKeys.Add(key);
+            return;
+        }
+        if (facility.Track != FacilityTrack.Rhshf)
             return;
 
         // Before the event id named the facility, a FACILITY_BOOKED is recognised as this facility's by
@@ -541,6 +594,64 @@ public class ServicingPortalEventWriter
         if (!await _outbox.FacilityBookedRaisedAsync(facility.SourceId, facility.Id, since, ct))
             await _outbox.AddAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt.CreateFacilityBooked(facility.SourceId, facility.Id, occurredAt), ct);
         knownKeys.Add(key);
+    }
+
+    /// <summary>PROGRAMME_FACILITY_BOOKED for a facility: once per facility.</summary>
+    public static string ProgrammeBookedKey(Guid facilityId) => $"PB:{facilityId:N}";
+
+    /// <summary>The booked facility as the programme contract tells it, with the mapping's ids when the caller has them.</summary>
+    public static PortalProgrammePayload ProgrammeBookedPayload(CreditFacility facility, PortalProgrammePayload? mapping) =>
+        (mapping ?? new PortalProgrammePayload(SwitchProgrammes.Specific(facility.Programme) ?? SwitchProgrammes.Of(facility.Track),
+            ServicingPortalVocabulary.ParticipantType(facility.BorrowerType), facility.BorrowerPartyId, null, facility.BorrowerPartyId,
+            facility.BorrowerType.ToString(), null, null, null, facility.SourceReference, "", facility.RequestedAmount, facility.ApprovedAmount,
+            null, null, null, null, facility.OfferId, null, facility.SourceId, null, null, null, null, null, null))
+        with
+        {
+            Status = facility.Status.ToString(),
+            FacilityId = facility.Id,
+            FacilityReference = facility.FacilityReference,
+            CbsReference = facility.CbsLoanAccountNumber,
+        };
+
+    /// <summary>
+    /// Raises a PROGRAMME_* update (CRMS-LR-019 A19-EVT) unless one with the same key exists: stored with its family version like every
+    /// servicing update, at schemaVersion 1, carrying the programme and participant type, and queued on the same outbox. The subject is
+    /// the application before a facility exists (its id stands in the facility id slot, which no facility ever has), or the facility.
+    /// The caller checks ServicingPortalEventsEnabled for the programme and saves.
+    /// </summary>
+    public async Task<ServicingPortalEvent?> RaiseProgrammeAsync(Guid subjectId, Guid sourceId, string programme, string participantType,
+        string caseReference, string? participantId, string reference, string? loanAccountNumber, string currency, string? season,
+        RhshfCallbackEventType type, string dedupKey, DateTime occurredAt, string? correlationId, PortalProgrammePayload payload, CancellationToken ct)
+    {
+        if (await _repo.PortalEventExistsAsync(dedupKey, ct))
+            return null;
+        var family = ServicingPortalEvent.FamilyOf(type);
+        var version = await _repo.GetLatestPortalFamilyVersionAsync(subjectId, family, ct) + 1;
+        var eventId = ServicingPortalEvent.NewEventId();
+        var envelope = new ServicingPortalEnvelope(
+            EventId: eventId,
+            EventType: type.ToExternalEventType(),
+            SchemaVersion: ServicingPortalEvent.SchemaVersion,
+            Family: ServicingPortalVocabulary.Family(family),
+            FamilyVersion: version,
+            OccurredAt: occurredAt,
+            Programme: programme,
+            ParticipantType: participantType,
+            Season: season,
+            CaseReference: caseReference,
+            Cycle: CreditFacility.SingleCycle,
+            FacId: participantId,
+            FacilityId: subjectId,
+            FacilityReference: reference,
+            LoanAccountNumber: loanAccountNumber,
+            Currency: currency,
+            CorrelationId: correlationId,
+            ProgrammeDetail: payload);
+        var stored = ServicingPortalEvent.Raise(subjectId, sourceId, family, version, type, dedupKey, eventId,
+            JsonSerializer.Serialize(envelope, ServicingPortalVocabulary.Json), occurredAt);
+        await _repo.AddPortalEventAsync(stored, ct);
+        await _outbox.AddAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt.CreateForServicingEvent(sourceId, type, occurredAt, stored.Id, eventId), ct);
+        return stored;
     }
 }
 
