@@ -2044,3 +2044,31 @@ SELECT Source, MessageId, COUNT(*) FROM PortfolioFacilityAttributes GROUP BY Sou
 Expected: every snapshot figure equal to the projection's (which is core banking's) and to the sandbox's own summary
 read in step 2; DPD within a day of `DaysInArrears` (a difference is the grace or business-day setting, recorded in #21);
 totals equal the sums; every snapshot check `Passed`, or a failed one names what it compared.
+
+## CPF. Cooperative Production Financing on TEST: the onion product, one booking, the races (LR-019 CPF-005, CPF-006, CPF-007, CPF-ONION, ADP-004, ADP-005, ADP-015, ADP-016, ADP-023, ADP-028, ADP-029, A19-TBL, DOD-04, DOD-06, DOD-13)
+
+Before: the migration that adds the `Programme*` tables is applied, and on TEST only, two people switch on for programme CPF:
+CpfRepaymentAdapterEnabled, ApprovalEngineEnabled, FacilityBookingMakerChecker (and ServicingPortalEventsEnabled to see the updates).
+Nothing here touches production; no real disbursement is authorised by this check.
+
+1. **The onion product (CPF-ONION, ADP-004, ADP-005, CPF-006, CPF-007).** In the core banking sandbox, set up (or confirm) a loan product
+   with 6 monthly repayments, grace on principal 4 and grace on interest 4. Link it to a CRMS loan product; propose policy `CPF-ONION`
+   (tenor 6, grace 4/4, harvest months 4 to 6, balloon, CASH_OWN_ACCOUNT and CASH_COLLECTION_ACCOUNT) as one risk manager, approve as
+   another. On an approved application, **Schedule** on the facility row must read "Indicative: core banking's calculation", show nothing
+   due in months 1 to 4 and all principal in months 5 and 6, and say the product gives the policy's shape. Record the schedule in #23.
+2. **One booking (CPF-005, DOD-04).** Send a test cooperative and application through `v1/programmes/cpf` (Scalar), verify the
+   cooperative by two credit officers, raise and approve the credit decision (credit officer, FC maker, FC checker), raise the booking
+   request (disbursement officer), approve it (GM Finance), **Book**. Expect one sandbox loan with externalId equal to the facility
+   reference, the mapping Booked, and PROGRAMME_FACILITY_BOOKED queued for the test callback.
+3. **Timeout (ADP-023, ADP-028).** Repeat 2 with the sandbox made slow for the disburse step (or the network cut after the call), then
+   **Read back**: the same loan, never a second.
+4. **The races (ADP-015, ADP-016, ADP-029, DOD-13).** With Docker available locally, run
+   `CRMS_REALDB_TESTS=1 dotnet test tests/CRMS.Infrastructure.Tests --filter "FullyQualifiedName~ProgrammeAdapterRealDbTests"`; or on TEST
+   send the same application twice at once (two Scalar tabs) and check:
+
+```sql
+SELECT ProgrammeCode, SourceApplicationId, COUNT(*) FROM ProgrammeFinancingApplications GROUP BY ProgrammeCode, SourceApplicationId HAVING COUNT(*) > 1; -- none
+SELECT ProgrammeCode, RegistrationNumber, COUNT(*) FROM ProgrammeParticipants WHERE ParticipantType = 'Cooperative' GROUP BY ProgrammeCode, RegistrationNumber HAVING COUNT(*) > 1; -- none
+SELECT ApplicationId, ParticipantId, IsUmbrella, COUNT(*) FROM ProgrammeFacilityMappings GROUP BY ApplicationId, ParticipantId, IsUmbrella HAVING COUNT(*) > 1; -- none
+SELECT SourceId, COUNT(*) FROM CreditFacilities WHERE Track = 'Cpf' GROUP BY SourceId HAVING COUNT(*) > 1;                    -- none
+```
