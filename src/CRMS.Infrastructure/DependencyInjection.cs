@@ -471,6 +471,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Servicing.RejectFinancialSwitchChangeHandler>();
         services.AddScoped<Application.Servicing.WithdrawFinancialSwitchChangeHandler>();
         services.AddScoped<Application.Servicing.GetServicingPoliciesHandler>();
+
+        // Integration with CRMSQA #1 to #4 (CRMS-LR-018): canonical identifiers and the borrower cross-reference.
+        services.AddScoped<Application.Integration.ICanonicalReferenceResolver, Services.Integration.CanonicalReferenceResolver>();
+        services.AddScoped<Application.Integration.IBorrowerPartyLinker, Services.Integration.BorrowerPartyLinker>();
+        services.AddScoped<Application.Integration.ResolveCanonicalReferenceHandler>();
+        services.AddScoped<Application.Integration.LinkBorrowerPartiesHandler>();
         services.AddScoped<Application.Servicing.ProposeServicingPolicyChangeHandler>();
         services.AddScoped<Application.Servicing.SubmitServicingPolicyVersionHandler>();
         services.AddScoped<Application.Servicing.ApproveServicingPolicyVersionHandler>();

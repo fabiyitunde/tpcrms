@@ -80,6 +80,9 @@ public static class FinancialSwitchNames
     // FAC loan dashboard, schedules and statements (CRMS-LR-016, CRMSQA#20).
     public const string FacLoanStatementsEnabled = nameof(FacLoanStatementsEnabled);
 
+    // Integration with CRMSQA #1 to #4 and canonical identifiers (CRMS-LR-018, CRMSQA#22).
+    public const string CanonicalBorrowerLinks = nameof(CanonicalBorrowerLinks);
+
     /// <summary>The headings Admin > Financial Controls lists the switches under.</summary>
     public static class Groups
     {
@@ -97,6 +100,7 @@ public static class FinancialSwitchNames
         public const string Commodity = "Warehouse receipts and commodity valuation";
         public const string CashRepayments = "Cash repayments";
         public const string FacStatements = "FAC dashboard and statements";
+        public const string Integration = "Integration and canonical identifiers";
     }
 
     public sealed record Definition(string Name, string Label, string Description, string DeactivationProcedure,
@@ -398,6 +402,15 @@ public static class FinancialSwitchNames
             "changes a figure. Needs Core banking read-back on. Off, the portal's dashboard reads answer not_enabled and the staff panel is hidden.",
             StandardDeactivation + " Statements already issued keep their record; nothing is deleted.",
             Groups.FacStatements),
+
+        new(CanonicalBorrowerLinks, "Canonical borrower links",
+            "When a facility's core banking client is known, the CRMS records which participant in which system (the portal's FAC, the " +
+            "corporate customer number) that client belongs to. Identifiers only: no name or phone is kept, and nothing is ever matched on a " +
+            "name or a phone number. A facility that would tie one participant to a second core banking client, or one client to a second " +
+            "participant, is not linked: it is raised in the exception register for a person, and the link already held stays. Off, nothing " +
+            "is recorded and every borrower is read as before.",
+            StandardDeactivation + " Links already recorded stay; they are identifiers only and change no figure.",
+            Groups.Integration),
     ];
 
     public static Definition? Find(string name) =>

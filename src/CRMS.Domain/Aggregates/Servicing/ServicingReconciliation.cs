@@ -692,6 +692,7 @@ public static class FinancialExceptionCategories
             => Corrections.FinancialExceptionCategory.FacilityMismatch,
         ServicingExceptionType.PostingWrongBorrower or ServicingExceptionType.FacilityBorrowerMismatch or ServicingExceptionType.GmpWrongBorrower
             or ServicingExceptionType.GmpWrongFac or ServicingExceptionType.ReceiptWrongOwner
+            or ServicingExceptionType.BorrowerIdentityConflict
             => Corrections.FinancialExceptionCategory.BorrowerMismatch,
         ServicingExceptionType.PostingReversalMismatch or ServicingExceptionType.CashReversalMismatch or ServicingExceptionType.ReversalWithdrawn
             or ServicingExceptionType.GmpReversalPending

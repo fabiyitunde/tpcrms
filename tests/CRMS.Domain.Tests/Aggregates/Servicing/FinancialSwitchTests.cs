@@ -216,8 +216,8 @@ public class FinancialSwitchTests
         // the six loan-booking switches (CRMSQA#7, CRMS-LR-003), the two posting switches (CRMSQA#17), the three
         // warehouse receipt and commodity valuation switches (CRMSQA#12), the three cash repayment switches (CRMSQA#14)
         // and the FAC dashboard and statements switch (CRMSQA#20).
-        Assert.Equal(50, FinancialSwitchNames.All.Count);
-        Assert.Equal(50, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
+        Assert.Equal(51, FinancialSwitchNames.All.Count);
+        Assert.Equal(51, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
         Assert.All(FinancialSwitchNames.All, d =>
         {
             Assert.False(string.IsNullOrWhiteSpace(d.Label));
