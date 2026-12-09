@@ -40,28 +40,58 @@ public static class CertificationRoles
 /// that can post until gate G8 is signed for every programme it would cover. Shadow posts nothing and is allowed before
 /// G8. Turning a switch off is never refused.
 /// <para>
-/// Which host is production is configuration, never guessed from the environment name: the TEST server runs with
-/// ASPNETCORE_ENVIRONMENT=Production too. Production's own settings carry Servicing:ReleaseControls:Production = true (the
-/// activation runbook's first step checks it, and Admin &gt; Financial Controls shows it). Elsewhere nothing is checked, so
-/// test environments behave as before.
+/// It fails safe (<see cref="ReleaseControlSettings.Active"/>): on unless configuration explicitly turns it off, and never off on a
+/// production host. The TEST server runs with ASPNETCORE_ENVIRONMENT=Production too, so it names itself with
+/// Servicing:EnvironmentName=TEST and turns the guard off with Servicing:ReleaseControls:Production=false. Each host logs at startup
+/// whether the guard is active, and Admin &gt; Financial Controls and the API's connectivity probe show it.
 /// </para>
 /// </summary>
 public interface IReleaseActivationGuard
 {
-    /// <summary>Whether this host is configured as production for the release controls.</summary>
+    /// <summary>Whether the release controls apply on this host.</summary>
     bool ProductionControls { get; }
 
     Task<Result> CheckAsync(string switchName, bool turnOn, ActivationPhase? phase, string? programmeScope, string environment,
         CancellationToken ct = default);
 }
 
-/// <summary>Configuration section Servicing:ReleaseControls.</summary>
+/// <summary>
+/// Configuration section Servicing:ReleaseControls, and whether the release guard is active on this host. The guard fails safe: it is
+/// on unless explicitly turned off, and a production host cannot turn it off at all. Production is published by hand with a git-ignored
+/// settings file, so a missing key must never be what disables the guard.
+/// </summary>
 public sealed class ReleaseControlSettings
 {
     public const string SectionName = "Servicing:ReleaseControls";
 
-    /// <summary>True only on the production host: turns on the G8 activation guard and the one-phase-at-a-time rule.</summary>
-    public bool Production { get; set; }
+    /// <summary>
+    /// Servicing:ReleaseControls:Production. Not set, or true: the G8 activation guard and the one-phase-at-a-time rule are on. False
+    /// turns them off, but only on a host that is not production (<see cref="HostIsProduction"/>).
+    /// </summary>
+    public bool? Production { get; set; }
+
+    /// <summary>Set at startup: this host is production, so the guard is on whatever the configuration says.</summary>
+    public bool HostIsProduction { get; set; }
+
+    /// <summary>Whether the G8 activation guard and the one-phase-at-a-time rule apply on this host.</summary>
+    public bool Active => HostIsProduction || Production != false;
+
+    /// <summary>Servicing environment names that mark a host running as ASP.NET Production as a non-production environment.</summary>
+    public static readonly string[] NonProductionNames = ["TEST", "UAT", "QA", "SIT", "STAGING", "DEV", "DEVELOPMENT", "LOCAL"];
+
+    /// <summary>
+    /// Whether a host is production for the release guard: ASP.NET says Production, and its servicing environment name
+    /// (Servicing:EnvironmentName) does not say it is a test environment. TEST runs as ASP.NET Production too, so it names itself TEST.
+    /// </summary>
+    public static bool IsProductionHost(bool aspNetProduction, string servicingEnvironment) =>
+        aspNetProduction && !NonProductionNames.Contains((servicingEnvironment ?? "").Trim().ToUpperInvariant());
+
+    /// <summary>The startup line and the health output.</summary>
+    public string Describe() => Active
+        ? HostIsProduction
+            ? "Release guard ACTIVE: this is a production host, so no production posting switch goes beyond shadow until gate G8 is signed, and a switch moves one phase at a time."
+            : "Release guard ACTIVE (Servicing:ReleaseControls:Production is not set to false): no production posting switch goes beyond shadow until gate G8 is signed, and a switch moves one phase at a time."
+        : "Release guard OFF: this host is not production and Servicing:ReleaseControls:Production is false. Switches may go beyond shadow without gate G8.";
 }
 
 public class ReleaseActivationGuard : IReleaseActivationGuard
@@ -75,12 +105,12 @@ public class ReleaseActivationGuard : IReleaseActivationGuard
         _settings = settings;
     }
 
-    public bool ProductionControls => _settings.Production;
+    public bool ProductionControls => _settings.Active;
 
     public async Task<Result> CheckAsync(string switchName, bool turnOn, ActivationPhase? phase, string? programmeScope, string environment,
         CancellationToken ct = default)
     {
-        if (!turnOn || !_settings.Production || !FinancialSwitchNames.IsProductionGuarded(switchName))
+        if (!turnOn || !_settings.Active || !FinancialSwitchNames.IsProductionGuarded(switchName))
             return Result.Success();
         if (phase == ActivationPhase.Shadow)
             return Result.Success();

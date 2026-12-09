@@ -81,6 +81,8 @@ jobs:
           SMARTCOMPLY_API_KEY: ${{ secrets.SMARTCOMPLY_API_KEY }}
         run: |
           # One shared connection string for BOTH apps (CRMS.API + CRMS.Web.Intranet).
+          # TEST runs as ASP.NET Production too: it names itself TEST (the environment financial switches are approved for) and turns
+          # the release guard off. Both are needed: the guard cannot be turned off on a host that counts as production (CRMS-LR-020).
           cat > crms.env << EOF
           ConnectionStrings__DefaultConnection=$DEFAULTDB_CONNECTION
           Rhshf__PublicBaseUrl=$RHSHF_PUBLIC_BASE_URL
@@ -89,6 +91,8 @@ jobs:
           Rhshf__PortalUrl=http://18.132.3.119:8982
           Email__UseMock=false
           Email__Region=eu-central-1
+          Servicing__EnvironmentName=TEST
+          Servicing__ReleaseControls__Production=false
           EOF
           if [ -n "$EMAIL_SES_ACCESS_KEY" ] && [ -n "$EMAIL_SES_SECRET_KEY" ]; then
             echo "Email__AccessKey=$EMAIL_SES_ACCESS_KEY" >> crms.env

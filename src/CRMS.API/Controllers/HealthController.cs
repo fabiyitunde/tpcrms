@@ -24,6 +24,7 @@ public class HealthController : ControllerBase
     private readonly CRMSDbContext _db;
     private readonly NampSettings _nampSettings;
     private readonly ILogger<HealthController> _logger;
+    private readonly CRMS.Application.Certification.ReleaseControlSettings _releaseControls;
 
     public HealthController(
         IFileStorageService storage,
@@ -32,7 +33,8 @@ public class HealthController : ControllerBase
         ISmartComplyProvider smartComply,
         CRMSDbContext db,
         IOptions<NampSettings> nampSettings,
-        ILogger<HealthController> logger)
+        ILogger<HealthController> logger,
+        CRMS.Application.Certification.ReleaseControlSettings releaseControls)
     {
         _storage = storage;
         _coreBanking = coreBanking;
@@ -41,6 +43,7 @@ public class HealthController : ControllerBase
         _db = db;
         _nampSettings = nampSettings.Value;
         _logger = logger;
+        _releaseControls = releaseControls;
     }
 
     /// <summary>
@@ -87,7 +90,8 @@ public class HealthController : ControllerBase
         {
             timestamp = DateTime.UtcNow,
             overall = allOk ? "ok" : "degraded",
-            probes
+            probes,
+            releaseGuard = _releaseControls.Describe(),
         });
     }
 

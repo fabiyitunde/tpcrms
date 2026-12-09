@@ -29,7 +29,8 @@ public record NampWebhookValidationProblem(string Message, IReadOnlyList<string>
 /// <param name="Timestamp">When the probes ran (UTC).</param>
 /// <param name="Overall"><c>ok</c> when every probe passed, otherwise <c>degraded</c>.</param>
 /// <param name="Probes">One entry per dependency probed.</param>
-public record ConnectivityReport(DateTime Timestamp, string Overall, IReadOnlyList<ConnectivityProbe> Probes);
+/// <param name="ReleaseGuard">Whether the release guard (no production posting switch beyond shadow before gate G8) is active on this host, and why.</param>
+public record ConnectivityReport(DateTime Timestamp, string Overall, IReadOnlyList<ConnectivityProbe> Probes, string ReleaseGuard);
 
 /// <summary>One dependency's probe.</summary>
 /// <param name="Service">Database, S3, CoreBanking, Fineract or SmartComply.</param>

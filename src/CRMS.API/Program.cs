@@ -117,6 +117,12 @@ builder.Services.AddHostedService<CRMS.Infrastructure.BackgroundServices.Custome
 
 var app = builder.Build();
 
+// CRMS-LR-020: whether the release guard (no production posting switch beyond shadow before gate G8) is active on this host, said
+// plainly at startup. It fails safe: on unless explicitly turned off, and never off on a production host.
+var releaseControls = app.Services.GetRequiredService<CRMS.Application.Certification.ReleaseControlSettings>();
+if (releaseControls.Active) app.Logger.LogInformation("{ReleaseGuard}", releaseControls.Describe());
+else app.Logger.LogWarning("{ReleaseGuard}", releaseControls.Describe());
+
 // Apply database migrations and seed data automatically on startup
 using (var scope = app.Services.CreateScope())
 {

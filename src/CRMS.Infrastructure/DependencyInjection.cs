@@ -1441,8 +1441,10 @@ public static class DependencyInjection
         // activation scope the posting orchestrator reads (shadow and pilot phases; inert while no switch has a phase) and the
         // shadow comparison with its hourly worker.
         services.AddScoped<IReleaseCertificationRepository, Persistence.Repositories.Certification.ReleaseCertificationRepository>();
-        services.AddSingleton(configuration.GetSection(Application.Certification.ReleaseControlSettings.SectionName)
-            .Get<Application.Certification.ReleaseControlSettings>() ?? new Application.Certification.ReleaseControlSettings());
+        // Fails safe: on unless Servicing:ReleaseControls:Production is explicitly false, and never off on a production host (ASP.NET
+        // Production whose Servicing:EnvironmentName does not name a test environment). A host without IHostEnvironment counts as production.
+        services.AddSingleton(sp => ReleaseControlSetup.Build(configuration, sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>(),
+            sp.GetRequiredService<Application.Servicing.IServicingEnvironment>().Name));
         services.AddScoped<Application.Certification.IReleaseActivationGuard, Application.Certification.ReleaseActivationGuard>();
         services.AddScoped<Application.Certification.ReleaseGateService>();
         services.AddScoped<Application.Certification.ReleaseEvidenceService>();
