@@ -173,6 +173,28 @@
         </div>
     }
 
+    @if (CanViewCpf)
+    {
+        <div class="nav-section">
+            @if (!Collapsed)
+            {
+                <div class="nav-section-title">CPF</div>
+            }
+            <NavLink href="/cpf" class="nav-item" Match="NavLinkMatch.All">
+                <span class="material-symbols-outlined nav-item-icon">groups</span>
+                @if (!Collapsed) { <span class="nav-item-text">CPF applications</span> }
+            </NavLink>
+            <NavLink href="/cpf/participants" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">badge</span>
+                @if (!Collapsed) { <span class="nav-item-text">Cooperatives and members</span> }
+            </NavLink>
+            <NavLink href="/cpf/policies" class="nav-item">
+                <span class="material-symbols-outlined nav-item-icon">policy</span>
+                @if (!Collapsed) { <span class="nav-item-text">CPF product policies</span> }
+            </NavLink>
+        </div>
+    }
+
     @if (CanViewReports)
     {
         <div class="nav-section">
@@ -501,6 +523,8 @@
     // RH-SHF is its own loan track — reuses the same generic CreditOfficer/RiskManager roles NAMP
     // and Corporate already use, but is otherwise independent (own queue, own domain).
     private bool CanViewRhshf => User?.HasAnyRole("SystemAdmin", "CreditOfficer", "RiskManager", "CommitteeMember", "FinalApprover", "LegalOfficer", "DisbursementOfficer") ?? false;
+    // Cooperative Production Financing (CRMS-LR-019 slice A): the roles that verify, decide, book, attribute and read programme financing.
+    private bool CanViewCpf => User?.HasAnyRole(CRMS.Web.Intranet.Components.Pages.Cpf.CpfPages.Roles.Split(',')) ?? false;
 
     protected override async Task OnInitializedAsync()
     {

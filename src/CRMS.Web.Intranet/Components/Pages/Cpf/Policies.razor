@@ -1,0 +1,182 @@
+@page "/cpf/policies"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CpfPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>CPF product policies - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">CPF product policies</h1>
+        <p class="page-subtitle">
+            Which core banking product CPF lends on, for which borrower structure, crop, season, tenor, grace, harvest window, principal
+            allocation and repayment channels. Each version is proposed by one person and approved by another, takes effect on its date and
+            is never edited: a change is a new version. No interest rate is held here; the rate and the schedule are core banking's product's.
+            Grain repayment is off unless a version enables it explicitly.
+        </p>
+    </div>
+    <div><a class="btn btn-secondary btn-sm" href="/cpf">Applications</a></div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (items is null)
+{
+    <div class="alert alert-danger">@(error ?? "Loading...")</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead><tr><th>Programme</th><th>Policy</th><th>Product</th><th>Structure</th><th>Crop / season</th><th>Tenor / grace</th><th>Harvest</th><th>Allocation</th><th>Channels</th><th>Effective</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in items)
+                        {
+                            <tr>
+                                <td>@p.Programme</td>
+                                <td>@p.PolicyCode v@(p.Version)<br /><span class="cpf-muted">@p.Name</span></td>
+                                <td>@p.ProductCode (core banking @p.CbsProductId)</td>
+                                <td>@p.BorrowerModel</td>
+                                <td>@p.Commodity / @p.Season</td>
+                                <td>@p.TenorMonths m / @p.PrincipalGraceMonths m principal, @p.InterestGraceMonths m interest</td>
+                                <td>@(p.HarvestWindowFromMonth is null ? "" : $"months {p.HarvestWindowFromMonth}-{p.HarvestWindowToMonth}")</td>
+                                <td>@p.PrincipalAllocation</td>
+                                <td>@string.Join(", ", p.RepaymentChannels)</td>
+                                <td>@p.EffectiveFrom.ToString("dd MMM yyyy") @(p.EffectiveTo is null ? "" : $"to {p.EffectiveTo:dd MMM yyyy}")</td>
+                                <td>@p.Status @(p.FirstUsedAt is null ? "" : "(in use)")<br /><span class="cpf-muted">@p.MakerName @(p.CheckerName is null ? "" : $"/ {p.CheckerName}")</span></td>
+                                <td>
+                                    @if (p.Status == "PendingApproval")
+                                    {
+                                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(p.Id, true)">Approve</button>
+                                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => DecideAsync(p.Id, false)">Reject</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <label class="cpf-inline">Reason (to reject) <input class="form-control form-control-sm" @bind="reason" /></label>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Propose a version</h3></div>
+        <div class="card-body cpf-grid">
+            <label>Programme code <input class="form-control form-control-sm" @bind="f.Programme" /></label>
+            <label>Policy code <input class="form-control form-control-sm" @bind="f.PolicyCode" /></label>
+            <label>Name <input class="form-control form-control-sm" @bind="f.Name" /></label>
+            <label>Loan product id <input class="form-control form-control-sm" @bind="productId" /></label>
+            <label>Borrower structure
+                <select class="form-control form-control-sm" @bind="f.BorrowerModel"><option>Cooperative</option><option>Member</option><option>Both</option></select>
+            </label>
+            <label>Crop <input class="form-control form-control-sm" @bind="f.Commodity" /></label>
+            <label>Farming cycle <input class="form-control form-control-sm" @bind="f.FarmingCycle" /></label>
+            <label>Season <input class="form-control form-control-sm" @bind="f.Season" /></label>
+            <label>Tenor (months) <input type="number" class="form-control form-control-sm" @bind="f.TenorMonths" /></label>
+            <label>Principal grace (months) <input type="number" class="form-control form-control-sm" @bind="f.PrincipalGraceMonths" /></label>
+            <label>Interest grace (months) <input type="number" class="form-control form-control-sm" @bind="f.InterestGraceMonths" /></label>
+            <label>Frequency
+                <select class="form-control form-control-sm" @bind="f.RepaymentFrequency"><option>Monthly</option><option>Quarterly</option><option>Seasonal</option><option>Bullet</option></select>
+            </label>
+            <label>Harvest window from month <input type="number" class="form-control form-control-sm" @bind="f.HarvestWindowFromMonth" /></label>
+            <label>Harvest window to month <input type="number" class="form-control form-control-sm" @bind="f.HarvestWindowToMonth" /></label>
+            <label>Principal allocation
+                <select class="form-control form-control-sm" @bind="f.PrincipalAllocation"><option>Balloon</option><option>Seasonal</option><option>EqualInstalments</option></select>
+            </label>
+            <label>Approved charges <input class="form-control form-control-sm" @bind="f.ApprovedCharges" /></label>
+            <label>Channels (comma-separated) <input class="form-control form-control-sm" @bind="channels" /></label>
+            <label><span><input type="checkbox" @bind="f.GrainEnabled" /> Grain enabled (with GMP controls)</span></label>
+            <label><span><input type="checkbox" @bind="f.GuaranteeReferencesRequired" /> Guarantee references required</span></label>
+            <label>Member sub-limit cap <input type="number" step="0.01" class="form-control form-control-sm" @bind="f.MaxMemberSubLimit" /></label>
+            <label>Approval authority <input class="form-control form-control-sm" @bind="f.ApprovalAuthority" /></label>
+            <label>Effective from <input type="date" class="form-control form-control-sm" @bind="f.EffectiveFrom" /></label>
+            <label>Approval reference <input class="form-control form-control-sm" @bind="f.ApprovalReference" /></label>
+            <label>Reason <input class="form-control form-control-sm" @bind="f.Reason" /></label>
+            <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="ProposeAsync">Propose</button></div>
+        </div>
+    </div>
+}
+
+<style>
+    .cpf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .cpf-grid label, .cpf-inline { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .cpf-muted { color: var(--gray-500); font-size: 12px; }
+</style>
+
+@code {
+    private sealed class Form
+    {
+        public string Programme { get; set; } = "CPF";
+        public string PolicyCode { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string BorrowerModel { get; set; } = "Cooperative";
+        public string? Commodity { get; set; }
+        public string? FarmingCycle { get; set; }
+        public string? Season { get; set; }
+        public int TenorMonths { get; set; } = 6;
+        public int PrincipalGraceMonths { get; set; } = 4;
+        public int InterestGraceMonths { get; set; } = 4;
+        public string RepaymentFrequency { get; set; } = "Monthly";
+        public int? HarvestWindowFromMonth { get; set; }
+        public int? HarvestWindowToMonth { get; set; }
+        public string PrincipalAllocation { get; set; } = "Balloon";
+        public string? ApprovedCharges { get; set; }
+        public bool GrainEnabled { get; set; }
+        public bool GuaranteeReferencesRequired { get; set; }
+        public decimal? MaxMemberSubLimit { get; set; }
+        public string ApprovalAuthority { get; set; } = "";
+        public DateOnly EffectiveFrom { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(1));
+        public string ApprovalReference { get; set; } = "";
+        public string Reason { get; set; } = "";
+    }
+
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private string? reason;
+    private string productId = "";
+    private string channels = "CASH_OWN_ACCOUNT,CASH_COLLECTION_ACCOUNT";
+    private IReadOnlyList<ProgrammePolicyDto>? items;
+    private Form f = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var r = await AppService.GetProgrammePoliciesAsync(CpfPages.Programme);
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task DecideAsync(Guid id, bool approve) => Done(AppService.DecideProgrammePolicyAsync(id, approve, reason), approve ? "Approved." : "Rejected.");
+
+    private Task ProposeAsync()
+    {
+        if (!Guid.TryParse(productId, out var product))
+        {
+            (message, messageOk) = ("Give the loan product's id.", false);
+            return Task.CompletedTask;
+        }
+        return Done(AppService.ProposeProgrammePolicyAsync(new ProgrammePolicyProposalRequest(f.Programme, f.PolicyCode, f.Name, product, f.BorrowerModel,
+            f.Commodity, f.FarmingCycle, f.Season, f.TenorMonths, f.PrincipalGraceMonths, f.InterestGraceMonths, f.RepaymentFrequency, f.HarvestWindowFromMonth,
+            f.HarvestWindowToMonth, f.PrincipalAllocation, f.ApprovedCharges, channels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            f.GrainEnabled, f.GuaranteeReferencesRequired, f.MaxMemberSubLimit, null, f.ApprovalAuthority, f.EffectiveFrom, null, f.ApprovalReference, f.Reason)),
+            "Proposed; a different person must approve it.");
+    }
+}

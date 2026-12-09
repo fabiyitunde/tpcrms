@@ -1,0 +1,310 @@
+@page "/cpf/applications/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CpfPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>CPF application - CRMS</PageTitle>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading && app is null)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (app is null)
+{
+    <div class="alert alert-danger">@(error ?? "The application could not be loaded.")</div>
+}
+else
+{
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">@app.Reference</h1>
+            <p class="page-subtitle">
+                @app.ApplicantName (@app.ApplicantId) · @app.Programme · policy @app.PolicyCode v@(app.PolicyVersion) · @app.Season @app.Commodity ·
+                portal application @app.SourceApplicationId v@(app.SourceVersion) · <strong>@app.Status</strong>
+            </p>
+        </div>
+        <div style="display: flex; gap: 6px;">
+            <a class="btn btn-secondary btn-sm" href="/cpf">Applications</a>
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="SyncAsync">Follow the decision</button>
+            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="ReconcileAsync">Reconcile with core banking</button>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Credit decision</h3></div>
+        <div class="card-body">
+            <p>Requested @app.Currency @CpfPages.Money(app.RequestedAmount)
+                @if (app.ProposedAmount is not null) { <span>· proposed @app.Currency @CpfPages.Money(app.ProposedAmount) by @app.CreditRaisedBy</span> }
+                @if (app.ApprovedAmount is not null) { <span>· approved @app.Currency @CpfPages.Money(app.ApprovedAmount) (@app.BorrowerModel structure)</span> }
+                @if (app.CreditApprovalReference is not null) { <span>· approval <a href="/approvals">@app.CreditApprovalReference</a></span> }
+            </p>
+            @if (app.CreditNote is not null) { <p class="cpf-muted">@app.CreditNote</p> }
+            @if (app.Status == "Received")
+            {
+                <div class="cpf-form">
+                    <label>Approved amount <input type="number" step="0.01" class="form-control form-control-sm" @bind="approvedAmount" /></label>
+                    @foreach (var m in app.Allocations)
+                    {
+                        <label>@m.MemberId @m.MemberName (asked @CpfPages.Money(m.Requested), @m.Eligibility) sub-limit
+                            <input type="number" step="0.01" class="form-control form-control-sm" @bind="subLimits[m.MemberParticipantId]" />
+                        </label>
+                    }
+                    <label>CRMS credit application id whose assessment is reused (optional) <input class="form-control form-control-sm" @bind="creditApplicationId" /></label>
+                    <label>Assessment reference (bureau, appraisal) <input class="form-control form-control-sm" @bind="assessmentReference" /></label>
+                    <label>What the assessment found <input class="form-control form-control-sm" @bind="note" /></label>
+                    <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RaiseAsync">Raise for approval</button></div>
+                </div>
+            }
+            else if (app.Status == "CreditPendingApproval")
+            {
+                <div class="cpf-form">
+                    <label>Reason (needed to return or reject) <input class="form-control form-control-sm" @bind="reason" /></label>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => DecideAsync(true)">Recommend / approve my stage</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => DecideAsync(false)">Return / reject</button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Members and guarantees</h3></div>
+        <div class="card-body">
+            <table class="table">
+                <thead><tr><th>#</th><th>Member</th><th>Eligibility</th><th class="text-right">Asked</th><th class="text-right">Sub-limit</th><th>Status</th></tr></thead>
+                <tbody>
+                    @foreach (var m in app.Allocations)
+                    {
+                        <tr><td>@m.Sequence</td><td>@m.MemberId @m.MemberName</td><td>@m.Eligibility</td><td class="text-right">@CpfPages.Money(m.Requested)</td>
+                            <td class="text-right">@(m.SubLimit is null ? "" : CpfPages.Money(m.SubLimit))</td><td>@m.Status</td></tr>
+                    }
+                </tbody>
+            </table>
+            <p class="cpf-muted">Guarantees are credit evidence only; none is ever a loan:
+                @string.Join("; ", app.Guarantees.Select(g => $"{g.Kind} {g.Reference}" + (g.Amount is null ? "" : $" ({CpfPages.Money(g.Amount)})")))</p>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">Facilities</h3></div>
+        <div class="card-body">
+            @if (app.Mappings.Count == 0)
+            {
+                <div class="cpf-muted">None until the credit decision is approved.</div>
+            }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Facility</th><th>Legal borrower</th><th class="text-right">Amount</th><th>Mapping</th><th>Facility</th><th>Loan</th><th class="text-right">Outstanding</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var m in app.Mappings)
+                        {
+                            <tr>
+                                <td class="cpf-mono">@m.FacilityReference</td>
+                                <td>@m.BorrowerName (@m.LegalBorrowerType)</td>
+                                <td class="text-right">@m.Currency @CpfPages.Money(m.Amount)</td>
+                                <td>@m.Status</td>
+                                <td>@m.FacilityStatus</td>
+                                <td class="cpf-mono">@m.LoanAccountMasked</td>
+                                <td class="text-right">@(m.FacilityId is null ? "" : CpfPages.Money(m.Outstanding)) @(m.BalanceAsOf is null ? "" : $"({m.BalanceAsOf:dd MMM})")</td>
+                                <td style="white-space: nowrap;">
+                                    @if (!m.IsUmbrella)
+                                    {
+                                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => PreviewAsync(m.Id)">Schedule</button>
+                                        @if (m.Status == "Approved")
+                                        {
+                                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => RaiseBookingAsync(m.Id)">Raise booking request</button>
+                                        }
+                                        @if (m.Status == "BookingRequested")
+                                        {
+                                            <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => BookAsync(m.Id)">Book</button>
+                                            <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ReadBackAsync(m.Id)">Read back</button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="cpf-muted">The cooperative's line (never booked)</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="cpf-muted">A booking request is approved by a second person (GM Finance by default) on My Approvals or the booking dashboard before Book sends anything to core banking.</p>
+            }
+        </div>
+    </div>
+
+    @if (preview is not null)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">@preview.FacilityReference: @preview.Label</h3></div>
+            <div class="card-body">
+                <p>@(preview.ShapeMatchesPolicy ? "Core banking's product gives the policy's harvest-aligned shape." : "Core banking's product does not match the policy: " + string.Join(" ", preview.ShapeProblems))</p>
+                <table class="table">
+                    <thead><tr><th>#</th><th>Due</th><th class="text-right">Principal</th><th class="text-right">Interest</th><th class="text-right">Total</th><th class="text-right">Balance after</th></tr></thead>
+                    <tbody>
+                        @foreach (var l in preview.Lines)
+                        {
+                            <tr><td>@l.Period</td><td>@l.DueDate.ToString("dd MMM yyyy")</td><td class="text-right">@CpfPages.Money(l.Principal)</td>
+                                <td class="text-right">@CpfPages.Money(l.Interest)</td><td class="text-right">@CpfPages.Money(l.Total)</td><td class="text-right">@CpfPages.Money(l.BalanceAfter)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (app.Mappings.Any(m => m.FacilityId is not null && m.LegalBorrowerType == "Cooperative"))
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Attribute a repayment to a member</h3></div>
+            <div class="card-body cpf-form">
+                <p class="cpf-muted">Records whose money a repayment on the cooperative's loan was. It moves no money and changes no balance; each receipt or transaction is attributed once.</p>
+                <label>Receipt (CASH_LINE, its id) or core banking transaction (CBS_TRANSACTION, its id)
+                    <select class="form-control form-control-sm" @bind="sourceKind"><option>CBS_TRANSACTION</option><option>CASH_LINE</option></select>
+                </label>
+                <label>Id <input class="form-control form-control-sm" @bind="sourceKey" /></label>
+                <label>Member
+                    <select class="form-control form-control-sm" @bind="memberId">
+                        <option value="">Choose</option>
+                        @foreach (var m in app.Allocations) { <option value="@m.MemberParticipantId">@m.MemberId @m.MemberName</option> }
+                    </select>
+                </label>
+                <label>Why <input class="form-control form-control-sm" @bind="attributionNote" /></label>
+                <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="AttributeAsync">Attribute</button></div>
+            </div>
+        </div>
+    }
+
+    @if (app.Exceptions.Count > 0)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">Open exceptions</h3></div>
+            <div class="card-body">
+                <ul>@foreach (var x in app.Exceptions) { <li><a href="@($"/servicing/exceptions/{x.Id}")">@x.Reference</a> @x.Type (@x.Severity): @x.Detail</li> }</ul>
+            </div>
+        </div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header"><h3 class="card-title" style="margin: 0;">History</h3></div>
+        <div class="card-body">
+            @if (audit is null)
+            {
+                <button class="btn btn-secondary btn-sm" @onclick="AuditAsync">Show the history</button>
+            }
+            else
+            {
+                <ul class="cpf-history">
+                    @foreach (var a in audit)
+                    {
+                        <li>@a.OccurredAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") · @a.Action · @a.Status · @a.Actor @(a.Detail is null ? "" : $"· {a.Detail}")</li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .cpf-form { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+    .cpf-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .cpf-muted { color: var(--gray-500); font-size: 13px; }
+    .cpf-mono { font-family: monospace; font-size: 12px; }
+    .cpf-history { font-size: 12px; }
+</style>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private ProgrammeApplicationDto? app;
+    private ProgrammeSchedulePreviewDto? preview;
+    private IReadOnlyList<ProgrammeAuditDto>? audit;
+    private decimal approvedAmount;
+    private Dictionary<Guid, decimal> subLimits = [];
+    private string creditApplicationId = "";
+    private string? assessmentReference;
+    private string note = "";
+    private string? reason;
+    private string sourceKind = "CBS_TRANSACTION";
+    private string sourceKey = "";
+    private string memberId = "";
+    private string? attributionNote;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetProgrammeApplicationAsync(Id);
+        app = r.Success ? r.Data : null;
+        error = r.Error;
+        if (app is not null)
+        {
+            if (approvedAmount == 0) approvedAmount = app.RequestedAmount;
+            foreach (var m in app.Allocations)
+                subLimits.TryAdd(m.MemberParticipantId, m.SubLimit ?? m.Requested);
+        }
+        loading = false;
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task RaiseAsync() => Done(AppService.RaiseProgrammeCreditAsync(Id, new ProgrammeCreditProposalRequest(approvedAmount,
+            subLimits.Where(s => s.Value > 0).Select(s => new ProgrammeSubLimitRequest(s.Key, s.Value)).ToList(),
+            Guid.TryParse(creditApplicationId, out var c) ? c : null, assessmentReference, note)),
+        "Raised; Financial Control's maker and checker decide it. You are never one of them.");
+
+    private Task DecideAsync(bool approve) => Done(AppService.DecideProgrammeCreditAsync(Id, approve, reason), "Your decision is recorded.");
+    private Task SyncAsync() => Done(AppService.SyncProgrammeCreditAsync(Id), "The application follows the approval engine's decision.");
+    private Task ReconcileAsync() => Done(AppService.ReconcileProgrammeApplicationAsync(Id), "Reconciled; any difference is in the exception register.");
+    private Task RaiseBookingAsync(Guid mappingId) => Done(AppService.RaiseProgrammeBookingAsync(mappingId), "Booking request raised; a second person must approve it.");
+    private Task BookAsync(Guid mappingId) => Done(AppService.BookProgrammeFacilityAsync(mappingId), "Sent to core banking once; see the facility's status.");
+    private Task ReadBackAsync(Guid mappingId) => Done(AppService.ReadBackProgrammeFacilityAsync(mappingId), "Read back from core banking.");
+
+    private async Task PreviewAsync(Guid mappingId)
+    {
+        busy = true;
+        var r = await AppService.PreviewProgrammeScheduleAsync(mappingId);
+        preview = r.Success ? r.Data : null;
+        (message, messageOk) = r.Success ? ((string?)null, true) : (r.Error, false);
+        busy = false;
+    }
+
+    private async Task AttributeAsync()
+    {
+        var facility = app!.Mappings.First(m => m.FacilityId is not null && m.LegalBorrowerType == "Cooperative").FacilityId!.Value;
+        if (!Guid.TryParse(memberId, out var member))
+        {
+            (message, messageOk) = ("Choose the member.", false);
+            return;
+        }
+        await Done(AppService.AttributeProgrammeRepaymentAsync(facility, sourceKind, sourceKey, member, attributionNote), "Attributed.");
+    }
+
+    private async Task AuditAsync()
+    {
+        var r = await AppService.GetProgrammeAuditAsync(Id);
+        audit = r.Success ? r.Data : [];
+        if (!r.Success) (message, messageOk) = (r.Error, false);
+    }
+}

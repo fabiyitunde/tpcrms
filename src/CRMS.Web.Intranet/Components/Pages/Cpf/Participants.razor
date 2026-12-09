@@ -1,0 +1,149 @@
+@page "/cpf/participants"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = CpfPages.Roles)]
+@inject ApplicationService AppService
+@using CRMS.Application.Programmes
+
+<PageTitle>Cooperatives and members - CRMS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Cooperatives and members</h1>
+        <p class="page-subtitle">
+            The CPF participants the Farmers Portal sent: each cooperative mapped to its registration record, and its members with the
+            eligibility the portal recorded. None owes anything by being here. Before a cooperative or member can borrow, one person checks
+            its registration record and BOA account (the core banking client is read from the account) and a different person confirms it.
+        </p>
+    </div>
+    <div style="display: flex; gap: 6px;">
+        <a class="btn btn-secondary btn-sm" href="/cpf">Applications</a>
+        <button class="btn btn-sm @(type == "COOPERATIVE" ? "btn-primary" : "btn-secondary")" @onclick="@(() => FilterAsync("COOPERATIVE"))">Cooperatives</button>
+        <button class="btn btn-sm @(type == "COOPERATIVE_MEMBER" ? "btn-primary" : "btn-secondary")" @onclick="@(() => FilterAsync("COOPERATIVE_MEMBER"))">Members</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageOk ? "alert-info" : "alert-danger") mb-4">@message</div>
+}
+
+@if (loading)
+{
+    <div class="p-6 text-center"><div class="spinner" style="margin: 0 auto;"></div></div>
+}
+else if (items is null)
+{
+    <div class="alert alert-danger">@(error ?? "The participants could not be loaded.")</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            @if (items.Count == 0)
+            {
+                <div class="cpf-muted">None received.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="table">
+                        <thead><tr><th>Portal id</th><th>Name</th><th>Registration</th><th>State / LGA</th><th>BOA account</th><th>Eligibility</th><th>Verification</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var p in items)
+                            {
+                                <tr>
+                                    <td class="cpf-mono">@p.ParticipantId v@(p.Version)</td>
+                                    <td>@p.Name</td>
+                                    <td>@p.RegistrationNumber @p.RegistrationAuthority</td>
+                                    <td>@p.State @p.Lga</td>
+                                    <td class="cpf-mono">@p.BoaAccountMasked</td>
+                                    <td title="@p.EligibilityReason">@p.Eligibility</td>
+                                    <td title="@p.VerificationNote">@p.VerificationStatus @(p.VerifiedBy is null ? "" : $"({p.VerificationRecordedBy}, {p.VerifiedBy})")</td>
+                                    <td><button class="btn btn-secondary btn-sm" @onclick="() => chosen = p">Open</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (chosen is not null)
+    {
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title" style="margin: 0;">@chosen.Name (@chosen.ParticipantId)</h3></div>
+            <div class="card-body cpf-form">
+                @if (chosen.VerificationStatus is "Unverified" or "Rejected")
+                {
+                    <label>What you checked against the registration record <input class="form-control form-control-sm" @bind="note" /></label>
+                    <div><button class="btn btn-primary btn-sm" disabled="@busy" @onclick="RecordAsync">Record the verification</button></div>
+                }
+                else if (chosen.VerificationStatus == "PendingConfirmation")
+                {
+                    <p>Recorded by @chosen.VerificationRecordedBy: @chosen.VerificationNote</p>
+                    <label>Reason (to reject) <input class="form-control form-control-sm" @bind="reason" /></label>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="btn btn-primary btn-sm" disabled="@busy" @onclick="() => ConfirmAsync(true)">Confirm</button>
+                        <button class="btn btn-secondary btn-sm" disabled="@busy" @onclick="() => ConfirmAsync(false)">Reject</button>
+                    </div>
+                }
+                else
+                {
+                    <p>Verified by @chosen.VerificationRecordedBy and confirmed by @chosen.VerifiedBy on @chosen.VerifiedAt?.ToLocalTime().ToString("dd MMM yyyy").</p>
+                }
+            </div>
+        </div>
+    }
+}
+
+<style>
+    .cpf-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+    .cpf-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .cpf-muted { color: var(--gray-500); font-size: 13px; }
+    .cpf-mono { font-family: monospace; font-size: 12px; }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private string type = "COOPERATIVE";
+    private string? message;
+    private bool messageOk;
+    private string? error;
+    private IReadOnlyList<ProgrammeParticipantDto>? items;
+    private ProgrammeParticipantDto? chosen;
+    private string note = "";
+    private string? reason;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var r = await AppService.GetProgrammeParticipantsAsync(CpfPages.Programme, type);
+        items = r.Success ? r.Data : null;
+        error = r.Error;
+        chosen = chosen is null ? null : items?.FirstOrDefault(i => i.Id == chosen.Id);
+        loading = false;
+    }
+
+    private async Task FilterAsync(string t)
+    {
+        type = t;
+        chosen = null;
+        await LoadAsync();
+    }
+
+    private async Task Done<T>(Task<ApiResponse<T>> call, string ok)
+    {
+        busy = true;
+        var r = await call;
+        (message, messageOk) = r.Success ? (ok, true) : (r.Error, false);
+        busy = false;
+        await LoadAsync();
+    }
+
+    private Task RecordAsync() => Done(AppService.RecordProgrammeVerificationAsync(chosen!.Id, note), "Recorded; a different person must confirm it.");
+    private Task ConfirmAsync(bool confirm) => Done(AppService.ConfirmProgrammeVerificationAsync(chosen!.Id, confirm, reason),
+        confirm ? "Verification confirmed." : "Verification rejected.");
+}
