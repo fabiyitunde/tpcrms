@@ -124,12 +124,12 @@ internal sealed class NapeifpHarness
         return mock.Object;
     }
 
-    public async Task SeedAsync()
+    public async Task SeedAsync(string productCode = "NAP-SOLAR")
     {
         await using var db = Ctx();
         await ServicingControlsSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
         await ApprovalMatrixSeeder.SeedAsync(db, NullLogger.Instance, clock: Clock);
-        var product = LoanProduct.Create("NAP-SOLAR", "NAPEIFP Solar Kits", "Solar irrigation kits through ESPs", LoanProductType.Corporate,
+        var product = LoanProduct.Create(productCode, "NAPEIFP Solar Kits", "Solar irrigation kits through ESPs", LoanProductType.Corporate,
             Money.Create(100_000), Money.Create(900_000_000), 12, 12, 15m).Value;
         product.Update("NAPEIFP Solar Kits", "Solar irrigation kits through ESPs", Money.Create(100_000), Money.Create(900_000_000), 12, 12, 15m, SolarProductId);
         product.Activate();
