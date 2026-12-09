@@ -31,15 +31,23 @@ public class CanonicalReferencesController : ControllerBase
     /// customer number), the portal's submission id, a mirrored transaction, a schedule version, or a repayment transaction
     /// reference. The answer lists every facility it names with all of its identifiers: programme, legal borrower type and key,
     /// offer, product, core banking references, active schedule and lifecycle stage. A borrower is never looked up by name, phone or
-    /// contact, and two borrowers found by one identifier are listed separately, never merged.
+    /// contact, and two borrowers found by one identifier are listed separately, never merged. Only a system administrator, a risk
+    /// manager, an Internal or Financial Control maker or checker, or an auditor may look one up (roles read from the database); the
+    /// loan account number is answered masked.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType(typeof(CanonicalResolution), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Resolve([FromQuery] CanonicalIdentifierKind kind, [FromQuery] string? value, CancellationToken ct)
     {
-        var r = await _resolve.Handle(new ResolveCanonicalReferenceQuery(kind, value ?? string.Empty), ct);
-        return r.IsSuccess ? Ok(r.Data) : BadRequest(new ApiError("refused", r.Error, null));
+        var id = User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(id, out var userId)) return Unauthorized(new ApiError("refused", "Sign in again.", null));
+        var r = await _resolve.Handle(new ResolveCanonicalReferenceQuery(kind, value ?? string.Empty, userId), ct);
+        if (r.IsSuccess) return Ok(r.Data);
+        return r.Error == ResolveCanonicalReferenceHandler.NotPermitted
+            ? StatusCode(StatusCodes.Status403Forbidden, new ApiError("refused", r.Error, null))
+            : BadRequest(new ApiError("refused", r.Error, null));
     }
 
     /// <summary>Record the canonical borrower link for every booked facility now.</summary>

@@ -116,19 +116,48 @@ public interface IBorrowerPartyLinker
 
 // ── Staff: resolve an identifier ─────────────────────────────────────────────────────────────────
 
-public record ResolveCanonicalReferenceQuery(CanonicalIdentifierKind Kind, string Value) : IRequest<ApplicationResult<CanonicalResolution>>;
+/// <summary>
+/// Who may resolve an identifier to its facilities, borrower keys and core banking references (CRMS-LR-018 §5, INT-024): the people who
+/// run the switches and the borrower links (system administrator, risk manager), the servicing controls that work the money (Internal
+/// and Financial Control makers and checkers) and the auditor. Roles are read from the database at the moment of the call.
+/// </summary>
+public static class CanonicalReferenceRoles
+{
+    public static readonly string[] Readers =
+    [
+        Roles.SystemAdmin, Roles.RiskManager, Roles.InternalControlMaker, Roles.InternalControlChecker, Roles.FinancialControlMaker,
+        Roles.FinancialControlChecker, Roles.Auditor,
+    ];
+}
+
+public record ResolveCanonicalReferenceQuery(CanonicalIdentifierKind Kind, string Value, Guid UserId) : IRequest<ApplicationResult<CanonicalResolution>>;
 
 public class ResolveCanonicalReferenceHandler : IRequestHandler<ResolveCanonicalReferenceQuery, ApplicationResult<CanonicalResolution>>
 {
-    private readonly ICanonicalReferenceResolver _resolver;
+    public const string NotPermitted = "Only a system administrator, a risk manager, Internal or Financial Control, or an auditor can look up canonical references.";
 
-    public ResolveCanonicalReferenceHandler(ICanonicalReferenceResolver resolver) => _resolver = resolver;
+    private readonly ICanonicalReferenceResolver _resolver;
+    private readonly IRoleRepository _roles;
+
+    public ResolveCanonicalReferenceHandler(ICanonicalReferenceResolver resolver, IRoleRepository roles)
+    {
+        _resolver = resolver;
+        _roles = roles;
+    }
 
     public async Task<ApplicationResult<CanonicalResolution>> Handle(ResolveCanonicalReferenceQuery request, CancellationToken ct = default)
     {
+        var roles = (await _roles.GetUserRolesAsync(request.UserId, ct)).Select(r => r.Name).ToList();
+        if (!roles.Any(r => CanonicalReferenceRoles.Readers.Contains(r, StringComparer.Ordinal)))
+            return ApplicationResult<CanonicalResolution>.Failure(NotPermitted);
         if (string.IsNullOrWhiteSpace(request.Value))
             return ApplicationResult<CanonicalResolution>.Failure("Give the identifier to look up.");
-        return ApplicationResult<CanonicalResolution>.Success(await _resolver.ResolveAsync(request.Kind, request.Value.Trim(), ct));
+        var found = await _resolver.ResolveAsync(request.Kind, request.Value.Trim(), ct);
+        // Account numbers are shown masked, as everywhere else on staff screens; the lookup itself still takes a full number.
+        return ApplicationResult<CanonicalResolution>.Success(found with
+        {
+            Matches = found.Matches.Select(m => m with { CbsLoanAccountNumber = CreditFacility.Mask(m.CbsLoanAccountNumber) }).ToList(),
+        });
     }
 }
 

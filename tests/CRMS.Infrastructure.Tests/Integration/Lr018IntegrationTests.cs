@@ -506,12 +506,41 @@ public class Lr018IntegrationTests
         Assert.False(FinancialSwitch.ScopesAllow("RHSHF", null, "NAMP", null));
         Assert.False(FinancialSwitch.ScopesAllow("RHSHF", null, null, null));
 
-        // Links are kept per source system: the same participant id in another programme's system is another borrower.
+        // A switch scoped to another programme links nothing on this one.
         var r = new ServicingReadBackHarness(nameof(INT_024_and_DOD_12_nothing_crosses_programmes_a_posting_a_switch_or_a_link));
         var namp = new ProgrammeSwitches();
         namp.On[FinancialSwitchNames.CanonicalBorrowerLinks] = ["NAMP"];
         Assert.Equal(BorrowerLinkOutcome.SwitchedOff, await Linker(r.Db, namp).LinkAsync(r.Facility));
         Assert.Empty(r.Db.BorrowerPartyLinks.ToList());
+    }
+
+    [Fact]
+    public async Task INT_024_a_canonical_reference_is_resolved_only_for_the_servicing_controls_and_answers_the_account_number_masked()
+    {
+        var r = new ServicingReadBackHarness(nameof(INT_024_a_canonical_reference_is_resolved_only_for_the_servicing_controls_and_answers_the_account_number_masked));
+        var approvals = new ApprovalHarness(nameof(INT_024_a_canonical_reference_is_resolved_only_for_the_servicing_controls_and_answers_the_account_number_masked) + "-roles");
+        var billing = Guid.NewGuid();
+        approvals.Roles[billing] = [Roles.BillingManager];
+        var handler = new ResolveCanonicalReferenceHandler(new CanonicalReferenceResolver(r.Db), approvals.RoleRepo());
+        var query = (Guid who) => new ResolveCanonicalReferenceQuery(CanonicalIdentifierKind.CbsLoanId, r.Loan.Id.ToString(), who);
+
+        // Someone signed in but outside servicing (a NAMP loan officer, the vendor's billing manager, a user with no role) is refused.
+        foreach (var who in new[] { ApprovalHarness.Outsider, billing, Guid.NewGuid() })
+        {
+            var refused = await handler.Handle(query(who));
+            Assert.False(refused.IsSuccess);
+            Assert.Equal(ResolveCanonicalReferenceHandler.NotPermitted, refused.Error);
+        }
+
+        // Internal Control, Financial Control, the risk manager and the auditor resolve it; the loan account number comes back masked.
+        foreach (var who in new[] { ApprovalHarness.IcMaker, ApprovalHarness.FcChecker, ApprovalHarness.RiskManager, ApprovalHarness.Auditor })
+        {
+            var found = await handler.Handle(query(who));
+            Assert.True(found.IsSuccess, found.Error);
+            var m = Assert.Single(found.Data!.Matches);
+            Assert.Equal(CreditFacility.Mask(r.Loan.AccountNo), m.CbsLoanAccountNumber);
+            Assert.NotEqual(r.Loan.AccountNo, m.CbsLoanAccountNumber);
+        }
     }
 
     // ── INT-025 (CRMS half beyond the contract tests): the new switch off is the legacy behaviour ──
