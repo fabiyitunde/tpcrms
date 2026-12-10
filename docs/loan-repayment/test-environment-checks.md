@@ -2155,8 +2155,9 @@ SELECT COUNT(*) FROM CreditFacilities WHERE Track = 'Napeifp' AND BorrowerType <
 
 **Before.** The Wave E migration applied (it adds `ReleaseGates`, `ReleaseGateCriteria`, `ReleaseGateSignatories`,
 `ReleaseGateEvents`, `ReleaseTestRuns`, `ReleaseEvidenceRecords`, `ShadowPostingRecords`, and the phase, scope and limit
-columns on `FinancialSwitches` and `FinancialSwitchChanges`, all nullable). TEST is **not** configured as production
-(`Servicing__ReleaseControls__Production` absent from `/opt/crms/.env`), so the G8 guard does not act there.
+columns on `FinancialSwitches` and `FinancialSwitchChanges`, all nullable). TEST names itself TEST and turns the release guard
+off (`Servicing__EnvironmentName=TEST` and `Servicing__ReleaseControls__Production=false` in `/opt/crms/.env`, written by the
+deploy), so the G8 guard does not act there; each app logs "Release guard OFF" at startup (check AQ).
 
 1. **Nothing changed with no phase.** Admin > Financial Controls: every switch reads as before; the switches that were on
    show phase General. `SELECT Name, IsOn, Phase FROM FinancialSwitches WHERE IsOn = 1;` gives `Phase` NULL for each.
@@ -2167,9 +2168,9 @@ columns on `FinancialSwitches` and `FinancialSwitchChanges`, all nullable). TEST
 3. **Pilot.** Phase 2 Pilot for RHSHF limited to one TEST facility reference, largest posting N150,000, one a day. A posting
    for another facility, one above the limit, and a second one the same day are each refused; the first one in scope posts.
 4. **Deactivation.** With a posting queued, turn cash posting off: the posting stays Queued, nothing is sent (UAT-035).
-5. **G8 guard on a production-like host.** On a developer machine pointed at a copy of the TEST database, set
-   `Servicing:ReleaseControls:Production=true`: asking for cash posting in phase 2 is refused until G8 is signed for the
-   programme; phase 1 is allowed; turning off is allowed.
+5. **G8 guard on a production-like host.** On a developer machine pointed at a copy of the TEST database, leave
+   `Servicing:ReleaseControls:Production` unset (the guard is on unless it is set to false): asking for cash posting in
+   phase 2 is refused until G8 is signed for the programme; phase 1 is allowed; turning off is allowed.
 6. **History.** `SELECT SwitchName, Action, Phase, BranchScope, FacilityScope, MaxAmountPerPosting, MaxPostingsPerDay, ActorName,
    RequestedByUserId FROM FinancialSwitchChanges ORDER BY OccurredAt DESC LIMIT 20;` shows each request and approval with its
    phase and scope (SW-AUDIT).
@@ -2227,9 +2228,9 @@ SELECT COUNT(*) FROM ServicingPortalEvents;
 4. The menu shows the **CPF** section (CPF applications, Cooperatives and members, CPF product policies), the **NAPEIFP**
    section (NAPEIFP applications, ESPs and farmers, NAPEIFP product policies, Lease-to-own report) and **Release gates**,
    **Evidence register** and **Shadow comparison** to their roles. Each page opens and shows an empty list.
-5. Admin > Financial Controls shows whether this host is a production host (`Servicing:ReleaseControls:Production`). TEST
-   must say it is **not**: the TEST server runs as ASPNETCORE_ENVIRONMENT=Production, and the guard must not be inferred
-   from that name.
+5. Admin > Financial Controls says whether the release guard is active on this host. TEST must show **no** "The release guard
+   is active" note: the TEST server runs as ASPNETCORE_ENVIRONMENT=Production, so the deploy names it TEST and turns the guard
+   off (check AQ step 2 reads the startup line).
 
 ```sql
 -- The migration ran (and "Applying migration '20261209150359_LoanRepaymentWaveE1'" is in the API log).
@@ -2491,9 +2492,9 @@ gates are signed in production by BOA's people.
    different people, none of them the person who put it forward.
 3. **A change after signing.** Change one criterion's evidence on G3: the gate goes back to Open and G8's sign-off can no
    longer be recorded on the old fingerprint.
-4. **The guard (DOD-16), on a production-configured host.** On a developer machine pointed at a copy of the TEST database,
-   set `Servicing:ReleaseControls:Production=true` (environment variable `Servicing__ReleaseControls__Production=true`) and
-   start the intranet. Admin > Financial Controls says this is a production host.
+4. **The guard (DOD-16), on a host where it is active.** On a developer machine pointed at a copy of the TEST database,
+   leave `Servicing:ReleaseControls:Production` unset (the guard is on unless set to false) and start the intranet. Its
+   startup line says "Release guard ACTIVE" and Admin > Financial Controls says the release guard is active on this host.
    - For a programme with no signed G8 (for example CPF): ask to turn **Cash repayment posting** on in phase 2 Pilot for
      CPF. Refused: "Production activation is not signed for CPF: gate G8 must be signed in ... before this switch can be
      turned on beyond shadow (Certification > Release gates)."
@@ -2565,6 +2566,66 @@ SELECT SwitchName, Action, Phase, ProgrammeScope, IsOnBefore, IsOnAfter, ActorNa
 FROM FinancialSwitchChanges WHERE Phase = 'Shadow' ORDER BY OccurredAt;              -- RequestedByUserId <> ActorUserId on approvals
 ```
 
-Known limit (recorded on LR-020 PHASES): shadow records only postings that reach the posting orchestrator. A channel that
-checks its own switch earlier (grain intake checks GrainRepaymentPostingEnabled at intake) shows up in shadow only through the
-nightly reconciliation; if the grain offset in step 3 is refused at intake rather than recorded, note it and move on.
+Since the Wave E review fixes (14629121) grain offsets and mixed repayments reach the orchestrator in shadow too: with
+GrainRepaymentPostingEnabled or MixedRepaymentEnabled in shadow, the portal's allocation is taken in, reserved and approved as
+usual, the orchestrator records it in `ShadowPostingRecords` and sends nothing, and the allocation waits approved (its room on
+the loan and its tonnes reserved, not consumed). No REPAYMENT_* portal event is raised for it while the switch is in shadow. If
+the grain offset in step 3 is refused at intake instead, that is a failure of this check.
+
+---
+
+## AQ. Wave E review fixes on TEST: the migration's switch columns, the release guard line, the canonical-reference lookup, the pilot's daily slots (LR-020 MIGCTL, DOD-16, PHASES, UAT-034; LR-018 INT-024; LR-019 NAP-010, NAP-SUBSIDY)
+
+**Before.** The Wave E deploy with the review fixes (ecbd24b6 to 6ecc3148). `/opt/crms/.env` holds
+`Servicing__EnvironmentName=TEST` and `Servicing__ReleaseControls__Production=false` (the deploy writes both).
+
+1. **The migration applied cleanly (MIGCTL).** `LoanRepaymentWaveE1` adds four pilot scope columns to `FinancialSwitches` and two
+   to `FinancialSwitchChanges`. As `varchar(1000)`/`varchar(4000)` they would have taken `FinancialSwitches` past MySQL's
+   65,535-byte row limit (error 1118), and MySQL DDL is not transactional, so a half-applied migration would have stopped every
+   later startup. They are `longtext`. Expected: the deploy log shows "Applying migration '20261209150359_LoanRepaymentWaveE1'"
+   and no error 1118; both containers come up healthy.
+
+   ```sql
+   SELECT MigrationId FROM __EFMigrationsHistory WHERE MigrationId LIKE '%LoanRepaymentWaveE1';        -- one row
+   SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('FinancialSwitches','FinancialSwitchChanges')
+     AND COLUMN_NAME IN ('BranchScope','FacilityScope','PendingBranchScope','PendingFacilityScope','Phase','PendingPhase')
+   ORDER BY TABLE_NAME, COLUMN_NAME;            -- the four scope columns longtext on FinancialSwitches, two on Changes; Phase varchar
+   SHOW TABLES LIKE 'ProgrammeAssetBeneficiaryPeriods';                                                  -- present
+   SHOW INDEX FROM PilotDailySlots;            -- unique (SwitchName, Day, Slot) and unique (SwitchName, Day, SourceKey)
+   ```
+
+2. **The release guard says what it is at startup (DOD-16).** `docker logs crms-api 2>&1 | grep "Release guard"` and the same for
+   `crms-intranet`. Expected on TEST: one warning line each, "Release guard OFF: this host is not production and
+   Servicing:ReleaseControls:Production is false." `GET /api/health/connectivity` (with the NAMP API key) answers the same
+   sentence in `releaseGuard`. Admin > Financial Controls shows no "The release guard is active" note. On production the line
+   must read "Release guard ACTIVE: this is a production host" (activation runbook, step 1); remove the
+   `Servicing__ReleaseControls__Production=false` line from a copy of TEST's `.env` on a developer machine and the line reads
+   "Release guard ACTIVE (... is not set to false)".
+
+3. **The canonical-reference lookup refuses an unrelated role (INT-024).** Sign in to the API as a user who holds only
+   **LoanOfficer** (a NAMP loan officer) and call `GET /api/crms/canonical-references?kind=CbsLoanId&value=<a TEST loan id>` with
+   that user's bearer token. Expected: 403 with "Only a system administrator, a risk manager, Internal or Financial Control, or
+   an auditor can look up canonical references." The same for a **BillingManager**. As an **InternalControlMaker** (or
+   RiskManager, Auditor): 200, the facility with its identifiers, and `cbsLoanAccountNumber` masked (only the last digits shown).
+
+4. **The pilot's daily limit holds under a race (UAT-034, PHASES).** Put `CashRepaymentPostingEnabled` in phase 2 Pilot for one
+   TEST facility with one posting a day. Approve two collection-account receipts for that facility, then let two posting
+   workers raise them at the same moment (the API and the intranet both run the cash worker; or press **Raise posting** on both
+   from two browsers). Expected: one instruction raised, the other refused "limit of 1 posting(s) a day is reached";
+   `SELECT SwitchName, Day, Slot, SourceKey FROM PilotDailySlots;` shows one row. The race itself is settled by the unique
+   index on (SwitchName, Day, Slot), which the in-memory tests cannot exercise.
+
+5. **NAPEIFP collections by value date (NAP-010).** On a NAPEIFP ESP facility with a linked virtual account: name farmer A from
+   one date, end the lease, name farmer B from a later date, then import a statement with one virtual-account receipt dated in
+   each period and one after B's lease is ended. Run **Attribute collections**: the first receipt is A's, the second B's, the
+   third is listed "had no beneficiary that day; attribute it by hand" and is not attributed.
+
+   ```sql
+   SELECT AssetId, ParticipantSourceId, EffectiveFrom, `Change` FROM ProgrammeAssetBeneficiaryPeriods ORDER BY AssetId, EffectiveFrom;
+   ```
+
+6. **A refused subsidy treatment is never netted twice (NAP-SUBSIDY).** On a NAPEIFP subsidy under the apply-to-principal rule,
+   ask for a treatment, approve it in four stages, and have the sandbox refuse the FT-008 (or let the orchestrator refuse it).
+   Expected: the amount is held apart again, and asking for a second treatment is refused "could still reach core banking";
+   retrying the original posting and following the treatment applies it once.

@@ -5,7 +5,7 @@ line, a document, a ticket). "Today" is what the CRMS has as built; the BOA colu
 
 | G7 item | Today in the CRMS | To confirm for production |
 |---|---|---|
-| G7-01 Configuration inventory | Settings live in `appsettings*.json` and environment variables; the loan repayment settings are `Servicing:*` (environment name, read-back, posting, release controls), `CoreBanking:*`, `Fineract*`, `Rhshf:*` | The production `appsettings.Production.json` (local, git-ignored) lists every one; `Servicing:ReleaseControls:Production` is `true` |
+| G7-01 Configuration inventory | Settings live in `appsettings*.json` and environment variables; the loan repayment settings are `Servicing:*` (environment name, read-back, posting, release controls), `CoreBanking:*`, `Fineract*`, `Rhshf:*` | The production `appsettings.Production.json` (local, git-ignored) lists every one; `Servicing:EnvironmentName` names no test environment, so the release guard is active whatever `Servicing:ReleaseControls:Production` says (each app logs "Release guard ACTIVE: this is a production host" at startup) |
 | G7-02 Secrets and credentials | Connection strings and API keys come from configuration, never the repository; portal keys and webhook signing keys rotate under their own switches | Who holds each secret, where it is stored, how it is rotated |
 | G7-03 Integration endpoints | Core banking base URLs split between `/core/*` and `/core_banking/api/*`; RH-SHF callback URL | Production URLs and the TLS certificates |
 | G7-04 Core banking and GL connectivity | `GET /api/health/connectivity` on the API; Admin > Diagnostics | A green run from the production host, recorded |

@@ -5,10 +5,13 @@ step is a request by one person and an approval by another, and the CRMS never m
 
 ## Before you start
 
-1. Check the production host is marked as production. Open **Admin > Financial Controls**. The blue note at the top must say
-   "This host is configured as production". If it does not, stop: the production setting
-   `Servicing:ReleaseControls:Production` is missing from the production configuration, and without it the G8 guard does
-   not protect production. Ask the technical lead to add it and restart both apps.
+1. Check the release guard is active on the production host. Each app writes a line at startup beginning "Release guard ACTIVE:
+   this is a production host" (CloudWatch, or the app's log); **Admin > Financial Controls** says "The release guard is active
+   on this host", and the API's `GET /api/health/connectivity` answers `releaseGuard` with the same sentence. The guard is on
+   unless configuration turns it off, and nothing in configuration can turn it off on a production host (ASP.NET Production
+   with no `Servicing:EnvironmentName` of TEST, UAT, QA, SIT, STAGING, DEV, DEVELOPMENT or LOCAL). If the line does not say "this
+   is a production host", stop: the production settings name the host as a test environment. Ask the technical lead to correct
+   `Servicing:EnvironmentName` and restart both apps.
 2. Check every posting switch reads **Off** for production (phase 0, Disabled).
 3. Check the migrations went in (see [rollback.md](rollback.md), "Check the migrations").
 

@@ -62,8 +62,9 @@ sign-offs recorded (Technical Lead, Credit Risk, Internal Control, Financial Con
 
 ## Production guard and activation phases
 
-On the production host (configuration `Servicing:ReleaseControls:Production = true`; the TEST server also runs as
-ASPNETCORE_ENVIRONMENT=Production, so the name alone is never trusted):
+On every host unless explicitly turned off, and always on a production host: ASP.NET Production whose `Servicing:EnvironmentName`
+is not a test name. `Servicing:ReleaseControls:Production = false` turns it off only on a host that is not production; TEST, which
+also runs as ASPNETCORE_ENVIRONMENT=Production, names itself TEST and turns it off. Each app logs at startup whether it is active:
 
 - A production financial switch (posting, grain settlement, reversals, historical onboarding, drawdowns, the
   collection-account route, the CPF and NAPEIFP adapters) cannot be asked for, or approved, on beyond shadow until G8 is
