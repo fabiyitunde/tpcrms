@@ -127,12 +127,13 @@ else
                             <th>Crop / State</th>
                             <th style="text-align: right;">Farmers</th>
                             <th style="text-align: right;">Inputs</th>
-                            <th style="text-align: right;">Packaging Excess</th>
-                            <th style="text-align: right;">Insurance</th>
-                            <th style="text-align: right;">Working Capital</th>
-                            <th style="text-align: right;">Tech Fee</th>
+                            <th style="text-align: right;">Pkg Excess</th>
+                            <th style="text-align: right;">Charges</th>
                             <th style="text-align: right;">Approved Total</th>
-                            <th style="text-align: right;">Loan Amount</th>
+                            @if (LoanDiffers)
+                            {
+                                <th style="text-align: right;">Loan Amount</th>
+                            }
                         </tr>
                     </thead>
                     <tbody>
@@ -149,12 +150,16 @@ else
                                 <td>@JoinNonBlank(e.Crop, e.State)</td>
                                 <td style="text-align: right;">@(e.Farmers?.ToString("N0") ?? "—")</td>
                                 <td style="text-align: right;">@e.Inputs.ToString("N2")</td>
-                                <td style="text-align: right;">@e.PackagingExcess.ToString("N2")</td>
-                                <td style="text-align: right;">@e.Insurance.ToString("N2")</td>
-                                <td style="text-align: right;">@e.WorkingCapital.ToString("N2")</td>
-                                <td style="text-align: right;">@e.TechServicesFee.ToString("N2")</td>
+                                <td style="text-align: right;">@(e.PackagingExcess == 0m ? "—" : e.PackagingExcess.ToString("N2"))</td>
+                                <td style="text-align: right;">
+                                    @((e.Insurance + e.WorkingCapital + e.TechServicesFee).ToString("N2"))
+                                    <div style="font-size: var(--text-xs); color: var(--gray-500); line-height: 1.3;">insurance @e.Insurance.ToString("N0")<br />working capital @e.WorkingCapital.ToString("N0")<br />tech fee @e.TechServicesFee.ToString("N0")</div>
+                                </td>
                                 <td style="text-align: right; font-weight: 600;">@e.ApprovedTotal.ToString("N2")</td>
-                                <td style="text-align: right; font-weight: 600;">@e.LoanAmount.ToString("N2")</td>
+                                @if (LoanDiffers)
+                                {
+                                    <td style="text-align: right; font-weight: 600;">@e.LoanAmount.ToString("N2")</td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -166,11 +171,12 @@ else
                                 <td style="text-align: right;">@Financing.Eops.Sum(e => e.Farmers ?? 0).ToString("N0")</td>
                                 <td style="text-align: right;">@Financing.Eops.Sum(e => e.Inputs).ToString("N2")</td>
                                 <td style="text-align: right;">@Financing.Eops.Sum(e => e.PackagingExcess).ToString("N2")</td>
-                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.Insurance).ToString("N2")</td>
-                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.WorkingCapital).ToString("N2")</td>
-                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.TechServicesFee).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.Insurance + e.WorkingCapital + e.TechServicesFee).ToString("N2")</td>
                                 <td style="text-align: right;">@Financing.Eops.Sum(e => e.ApprovedTotal).ToString("N2")</td>
-                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.LoanAmount).ToString("N2")</td>
+                                @if (LoanDiffers)
+                                {
+                                    <td style="text-align: right;">@Financing.Eops.Sum(e => e.LoanAmount).ToString("N2")</td>
+                                }
                             </tr>
                         </tfoot>
                     }
@@ -342,11 +348,15 @@ else
             _expanded.Add(line);
     }
 
-    // "2 × 1 Kg Bag": the unit can itself start with a number, so the two are kept apart.
+    // "10 Litre", but "2 × 1 Kg Bag": a unit that starts with a number is kept apart from the count.
     private static string QuantityText(RhshfFinancingLineViewDto l) =>
         l.QuantityPerFarmer is not { } q ? "—"
         : string.IsNullOrWhiteSpace(l.Unit) ? $"{q:#,0.###}"
-        : $"{q:#,0.###} × {l.Unit}";
+        : char.IsDigit(l.Unit.Trim()[0]) ? $"{q:#,0.###} × {l.Unit.Trim()}"
+        : $"{q:#,0.###} {l.Unit.Trim()}";
+
+    // The loan amount column only earns its place when some EOP finances less than it approved.
+    private bool LoanDiffers => Financing!.Eops.Any(e => e.LoanAmount != e.ApprovedTotal);
 
     private RenderFragment LinesTable(List<RhshfFinancingLineViewDto> lines) => __builder =>
     {
