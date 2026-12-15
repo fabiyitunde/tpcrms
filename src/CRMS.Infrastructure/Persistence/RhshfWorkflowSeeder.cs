@@ -21,6 +21,7 @@ public static class RhshfWorkflowSeeder
         await BackfillDocumentFormatRulesAsync(context, logger);
         await SeedProfilingFieldRequirementsAsync(context, logger);
         await BackfillGuarantorRelationshipsAsync(context, logger);
+        await BackfillStoredFinancingAsync(context, logger);
         await BackfillFinancingEopsAsync(context, logger);
         await BackfillFinancingPortalDetailAsync(context, logger);
         await SeedReasonCodesAsync(context, logger);
@@ -169,6 +170,86 @@ public static class RhshfWorkflowSeeder
 
         await context.SaveChangesAsync();
         logger.LogInformation("Back-filled the per-EOP financing summary on {Count} RH-SHF case(s).", filled);
+    }
+
+    /// <summary>
+    /// Idempotent: gives a case the itemised breakdown its own submission carried but the CRMS never
+    /// stored — two cases on TEST, received the day the portal started sending it, showed only the
+    /// crop summary and had no itemised plan for their offer letter. Taken exactly as the portal sent
+    /// it, through the same door as a breakdown the portal sends late: only while the case could take
+    /// one (no breakdown held, offer not accepted, case open), only if it reconciles, and never when
+    /// an EOP in it is already on another live case. Anything refused is logged and left as it is.
+    /// </summary>
+    private static async Task BackfillStoredFinancingAsync(CRMSDbContext context, ILogger logger)
+    {
+        var profiles = await context.RhshfCreditProfiles
+            .Where(p => !p.FinancingLines.Any() && !p.FinancingCharges.Any()
+                        && p.Status != RhshfCaseStatus.Approved && p.Status != RhshfCaseStatus.Declined
+                        && p.Status != RhshfCaseStatus.Cancelled && p.Status != RhshfCaseStatus.Expired
+                        && (p.RawSubmissionPayload.Contains("\"inputLines\"") || p.Amendments.Any()))
+            .Include(p => p.FinancingLines)
+            .Include(p => p.FinancingCharges)
+            .Include(p => p.FinancingEops)
+            .Include(p => p.Amendments)
+            .AsSplitQuery()
+            .ToListAsync();
+
+        if (profiles.Count == 0)
+            return;
+
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var holders = new CRMS.Infrastructure.Persistence.Repositories.Rhshf.RhshfEopHolderLookup(context);
+        var attached = 0;
+        foreach (var profile in profiles)
+        {
+            if (!profile.CanTakeLateFinancing)
+                continue;
+
+            var raw = profile.Amendments.MaxBy(a => a.AmendedAt)?.RawPayload is { Length: > 0 } amended
+                ? amended
+                : profile.RawSubmissionPayload;
+            CRMS.Application.Rhshf.DTOs.SubmitConsolidatedEopRequest? payload;
+            try
+            {
+                payload = System.Text.Json.JsonSerializer.Deserialize<CRMS.Application.Rhshf.DTOs.SubmitConsolidatedEopRequest>(raw, json);
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                logger.LogWarning(ex, "RH-SHF {Reference}: stored submission could not be read for the breakdown back-fill.", profile.Reference);
+                continue;
+            }
+
+            if (payload?.Financing is not { InputLines.Count: > 0 } financing)
+                continue;
+
+            var eopIds = (financing.Eops ?? []).Select(e => e?.EopId)
+                .Concat(financing.InputLines.Select(l => l?.EopId))
+                .OfType<Guid>().Distinct().ToList();
+            var elsewhere = (await holders.GetLiveHoldersAsync(eopIds))
+                .Where(h => h.CaseReference != profile.Reference).ToList();
+            if (elsewhere.Count > 0)
+            {
+                logger.LogWarning("RH-SHF {Reference}: stored breakdown not back-filled, its EOPs are on {Others}.",
+                    profile.Reference, string.Join(", ", elsewhere.Select(h => h.CaseReference).Distinct()));
+                continue;
+            }
+
+            var result = profile.AttachStoredFinancing(
+                CRMS.Application.Rhshf.Commands.SubmitConsolidatedEopHandler.MapFinancing(financing, payload.FarmerCounts)!);
+            if (result.IsSuccess)
+            {
+                attached++;
+                logger.LogInformation("RH-SHF {Reference}: itemised breakdown taken from its stored submission.", profile.Reference);
+            }
+            else
+                logger.LogWarning("RH-SHF {Reference}: stored breakdown not back-filled — {Reason}", profile.Reference, result.Error);
+        }
+
+        if (attached == 0)
+            return;
+
+        await context.SaveChangesAsync();
+        logger.LogInformation("Back-filled the itemised breakdown on {Count} RH-SHF case(s) from their stored submissions.", attached);
     }
 
     /// <summary>
