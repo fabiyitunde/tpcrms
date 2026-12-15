@@ -118,7 +118,7 @@ public class SubmitConsolidatedEopHandler
             // would be on a first submission.
             if (req.Financing is not null && existing.CanTakeLateFinancing)
             {
-                var attached = existing.AttachLateFinancing(MapFinancing(req.Financing)!);
+                var attached = existing.AttachLateFinancing(MapFinancing(req.Financing, req.FarmerCounts)!);
                 if (attached.IsFailure)
                     return ApplicationResult<SubmitConsolidatedEopResultDto>.Failure(attached.Error);
             }
@@ -174,7 +174,7 @@ public class SubmitConsolidatedEopHandler
             eopLines: eopLines,
             resolvedBranchId: null,
             resolvedOfficeId: null,
-            financing: MapFinancing(req.Financing));
+            financing: MapFinancing(req.Financing, req.FarmerCounts));
 
         if (result.IsFailure)
             return ApplicationResult<SubmitConsolidatedEopResultDto>.Failure(result.Error);
@@ -261,7 +261,7 @@ public class SubmitConsolidatedEopHandler
             l.Commodity, l.QuantityKg, l.UnitPricePerKg, l.LineValue,
             l.Supplier, l.Product, l.UnitOfMeasurement)).ToList();
         var amended = profile.AmendEops(
-            req.SubmissionId, MapFinancing(req.Financing)!, req.TotalEopValue, req.FarmerCount,
+            req.SubmissionId, MapFinancing(req.Financing, req.FarmerCounts)!, req.TotalEopValue, req.FarmerCount,
             eopLines, restartAt, request.RawPayload);
         if (amended.IsFailure)
             return Refused(amended.Error);
@@ -327,7 +327,8 @@ public class SubmitConsolidatedEopHandler
     /// recomputation lands a few kobo away from the figure the borrower signs against.
     /// </para>
     /// </summary>
-    public static RhshfFinancingInput? MapFinancing(RhshfFinancingDto? financing)
+    /// <param name="farmerCounts">The portal's own farmer counts, sent beside the breakdown.</param>
+    public static RhshfFinancingInput? MapFinancing(RhshfFinancingDto? financing, RhshfPortalFarmerCounts? farmerCounts = null)
     {
         if (financing is null)
             return null;
@@ -352,7 +353,10 @@ public class SubmitConsolidatedEopHandler
                     l.ServiceProvider?.RateVersion,
                     l.ServiceProvider?.Quantity ?? l.ServiceProvider?.BillableQuantity,
                     l.ServiceProvider?.AssignmentReference ?? l.ServiceProvider?.AssignmentId,
-                    l.PriceVersion)))
+                    l.PriceVersion,
+                    l.LineId, l.SupplierCatalogueReference, l.ProviderStatus, l.ServiceInputReference,
+                    l.ServiceProvider?.RegistrationReference, l.ServiceProvider?.RateId,
+                    l.ServiceProvider?.AssignmentStatus)))
             .ToList();
 
         var charges = (financing.Charges ?? [])
@@ -364,7 +368,8 @@ public class SubmitConsolidatedEopHandler
         return new RhshfFinancingInput(
             lines, charges, financing.InputsTotal, financing.PackagingExcessTotal,
             financing.ChargesTotal, financing.ApprovedEopTotal, financing.LoanAmount,
-            financing.ExcludedFromLoan, MapEops(financing.Eops, financing));
+            financing.ExcludedFromLoan, MapEops(financing.Eops, financing),
+            farmerCounts is { IsEmpty: false } ? farmerCounts : null);
     }
 
     /// <summary>The per-EOP summary. Sent from the start but not read until CRMSQA#2 — it is the only

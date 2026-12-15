@@ -22,6 +22,7 @@ public static class RhshfWorkflowSeeder
         await SeedProfilingFieldRequirementsAsync(context, logger);
         await BackfillGuarantorRelationshipsAsync(context, logger);
         await BackfillFinancingEopsAsync(context, logger);
+        await BackfillFinancingPortalDetailAsync(context, logger);
         await SeedReasonCodesAsync(context, logger);
         await BackfillCollateralCarryForwardAsync(context, logger);
     }
@@ -168,6 +169,62 @@ public static class RhshfWorkflowSeeder
 
         await context.SaveChangesAsync();
         logger.LogInformation("Back-filled the per-EOP financing summary on {Count} RH-SHF case(s).", filled);
+    }
+
+    /// <summary>
+    /// Idempotent: gives cases whose breakdown arrived before these were stored the portal's farmer
+    /// counts and each line's read-only detail (line id, provider status, catalogue and registration
+    /// references). Read from the submission the case's current breakdown came in — the latest
+    /// amendment's where there is one — exactly as the portal sent it. Only cases holding none of it
+    /// are read, only empty fields are filled, and a line that cannot be paired with a sent line is
+    /// left as it is.
+    /// </summary>
+    private static async Task BackfillFinancingPortalDetailAsync(CRMSDbContext context, ILogger logger)
+    {
+        var profiles = await context.RhshfCreditProfiles
+            .Where(p => p.FinancingLines.Any()
+                        && p.PortalFinancedFarmerCount == null && p.PortalFinancedFarmerCountBasis == null
+                        && p.PortalDistinctFinancedFarmerCount == null
+                        && !p.FinancingLines.Any(l => l.LineId != null || l.ProviderStatus != null
+                            || l.SupplierCatalogueReference != null || l.ProviderRegistrationReference != null))
+            .Include(p => p.FinancingLines)
+            .Include(p => p.Amendments)
+            .AsSplitQuery()
+            .ToListAsync();
+
+        if (profiles.Count == 0)
+            return;
+
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var filled = 0;
+        foreach (var profile in profiles)
+        {
+            var raw = profile.Amendments.MaxBy(a => a.AmendedAt)?.RawPayload is { Length: > 0 } amended
+                ? amended
+                : profile.RawSubmissionPayload;
+            RhshfFinancingInput? sent;
+            try
+            {
+                var payload = System.Text.Json.JsonSerializer.Deserialize<CRMS.Application.Rhshf.DTOs.SubmitConsolidatedEopRequest>(raw, json);
+                sent = payload?.Financing is null
+                    ? null
+                    : CRMS.Application.Rhshf.Commands.SubmitConsolidatedEopHandler.MapFinancing(payload.Financing, payload.FarmerCounts);
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                logger.LogWarning(ex, "RH-SHF {Reference}: stored submission could not be read for the portal-detail back-fill.", profile.Reference);
+                continue;
+            }
+
+            if (sent is not null && profile.BackfillPortalDetail(sent))
+                filled++;
+        }
+
+        if (filled == 0)
+            return;
+
+        await context.SaveChangesAsync();
+        logger.LogInformation("Back-filled the portal's farmer counts and line detail on {Count} RH-SHF case(s).", filled);
     }
 
     /// <summary>

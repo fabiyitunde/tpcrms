@@ -1,74 +1,485 @@
 @using CRMS.Application.Rhshf.DTOs
 @using CRMS.Application.Rhshf.Queries
+@using CRMS.Domain.Enums
 
 @* EOP (Enterprise Operating Plan) breakdown — a genuine RH-SHF peculiarity with no Corporate
-   equivalent, so it gets its own tab rather than riding along inside Overview. It is the commodity /
-   input composition of the requested facility, and the input to the crop-economics Financial
-   Appraisal. Informational, always present. *@
+   equivalent, so it gets its own tab rather than riding along inside Overview. It shows the portal's
+   itemised breakdown exactly as received: the totals, each approved EOP, every input and service line
+   under it, and the charges financed inside the loan. Cases the portal sent without a breakdown keep
+   the crop-level summary, which is all they have. Nothing here is recomputed. *@
 
-<div class="card">
-    <div class="card-header">
-        <h3 class="card-title">EOP Breakdown</h3>
-        <span class="badge badge-primary">@Workspace.EopLines.Count line@(Workspace.EopLines.Count == 1 ? "" : "s")</span>
-    </div>
-    @if (Workspace.EopLines.Count == 0)
-    {
-        <div class="empty-state">
-            <div class="empty-state-icon"><span class="material-symbols-outlined">agriculture</span></div>
-            <div class="empty-state-title">No EOP lines</div>
-            <div class="empty-state-text">No commodity lines were submitted for this cycle.</div>
+@if (Financing is null)
+{
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">EOP Breakdown</h3>
+            <span class="badge badge-primary">@Workspace.EopLines.Count line@(Workspace.EopLines.Count == 1 ? "" : "s")</span>
         </div>
-    }
-    else
-    {
-        <div class="table-wrapper">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Commodity</th>
-                        @if (ShowEopQuantities)
-                        {
-                            <th style="text-align: right;">Qty (kg)</th>
-                            <th style="text-align: right;">Unit Price</th>
-                        }
-                        <th style="text-align: right;">Line Value</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var line in Workspace.EopLines)
-                    {
-                        <tr>
-                            <td>@line.Commodity</td>
-                            @if (ShowEopQuantities)
-                            {
-                                <td style="text-align: right;">@(line.QuantityKg > 0 ? line.QuantityKg.ToString("N0") : "—")</td>
-                                <td style="text-align: right;">@(line.UnitPricePerKg > 0 ? line.UnitPricePerKg.ToString("N2") : "—")</td>
-                            }
-                            <td style="text-align: right; font-weight: 600;">@line.LineValue.ToString("N2")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-        @if (!ShowEopQuantities)
+        @if (Workspace.EopLines.Count == 0)
         {
-            <div style="padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--gray-500);">
-                The portal records input quantities per item (bags, litres), not a tonnage of the
-                commodity grown, so no per-commodity quantity is available. Values are exact.
+            <div class="empty-state">
+                <div class="empty-state-icon"><span class="material-symbols-outlined">agriculture</span></div>
+                <div class="empty-state-title">No EOP lines</div>
+                <div class="empty-state-text">No commodity lines were submitted for this cycle.</div>
             </div>
         }
-        <div class="card-footer" style="display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-weight: 600; color: var(--gray-700);">Total EOP Value</span>
-            <span style="font-weight: 700; font-size: 1.05rem; color: var(--primary-700);">@Workspace.Currency @Workspace.TotalEopValue.ToString("N2")</span>
+        else
+        {
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Commodity</th>
+                            @if (ShowEopQuantities)
+                            {
+                                <th style="text-align: right;">Qty (kg)</th>
+                                <th style="text-align: right;">Unit Price</th>
+                            }
+                            <th style="text-align: right;">Line Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in Workspace.EopLines)
+                        {
+                            <tr>
+                                <td>@line.Commodity</td>
+                                @if (ShowEopQuantities)
+                                {
+                                    <td style="text-align: right;">@(line.QuantityKg > 0 ? line.QuantityKg.ToString("N0") : "—")</td>
+                                    <td style="text-align: right;">@(line.UnitPricePerKg > 0 ? line.UnitPricePerKg.ToString("N2") : "—")</td>
+                                }
+                                <td style="text-align: right; font-weight: 600;">@line.LineValue.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div style="padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--gray-500);">
+                The portal sent no item-by-item breakdown for this case, only this crop-level summary.
+            </div>
+            <div class="card-footer" style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: 600; color: var(--gray-700);">Total EOP Value</span>
+                <span style="font-weight: 700; font-size: 1.05rem; color: var(--primary-700);">@Ccy @Workspace.TotalEopValue.ToString("N2")</span>
+            </div>
+        }
+    </div>
+}
+else
+{
+    @* ── Totals ─────────────────────────────────────────────────────────── *@
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">EOP Breakdown</h3>
+            <span class="badge badge-primary">@Financing.Eops.Count EOP@(Financing.Eops.Count == 1 ? "" : "s") · @Financing.Lines.Count line@(Financing.Lines.Count == 1 ? "" : "s")</span>
+        </div>
+        <div class="card-body">
+            <div class="eop-totals">
+                @Total("Inputs", Financing.InputsTotal ?? Financing.Lines.Sum(l => l.Amount))
+                @Total("Packaging excess", Financing.PackagingExcessTotal ?? Financing.Lines.Sum(l => l.PackagingExcess))
+                @Total("Financed charges", Financing.ChargesTotal ?? Financing.Charges.Sum(c => c.Amount))
+                @Total("Approved EOP total", Financing.ApprovedEopTotal ?? Workspace.TotalEopValue)
+                @Total("Loan amount", Financing.LoanAmount ?? Workspace.TotalEopValue, strong: true)
+                @Total("Excluded from loan", Financing.ExcludedFromLoan ?? 0m)
+            </div>
+            @if (Reconciles)
+            {
+                <div class="eop-note eop-note-ok">
+                    <span class="material-symbols-outlined">check_circle</span>
+                    Inputs, packaging excess and charges add up to the approved EOP total, and the loan amount equals the amount requested (@Ccy @Workspace.TotalEopValue.ToString("N2")).
+                </div>
+            }
+            else
+            {
+                <div class="eop-note eop-note-warn">
+                    <span class="material-symbols-outlined">warning</span>
+                    The breakdown does not add up: inputs, packaging excess and charges come to @Ccy @BreakdownSum.ToString("N2") against an approved EOP total of @Ccy @((Financing.ApprovedEopTotal ?? Workspace.TotalEopValue).ToString("N2")), and the loan amount is @Ccy @((Financing.LoanAmount ?? Workspace.TotalEopValue).ToString("N2")) against @Ccy @Workspace.TotalEopValue.ToString("N2") requested.
+                </div>
+            }
+            @if (Workspace.FarmerCountsDiffer)
+            {
+                <div class="eop-note eop-note-warn">
+                    <span class="material-symbols-outlined">groups</span>
+                    The portal declared @Workspace.FarmerCount!.Value.ToString("N0") farmers for this FAC, but its EOPs finance @Workspace.FinancedFarmerCount!.Value.ToString("N0").
+                </div>
+            }
+            @if (Financing.PortalFinancedFarmerCount is not null || Financing.PortalDistinctFinancedFarmerCount is not null)
+            {
+                <div style="margin-top: var(--space-2); font-size: var(--text-xs); color: var(--gray-500);">
+                    Portal's count of farmers financed: @(Financing.PortalFinancedFarmerCount?.ToString("N0") ?? "not sent")@(string.IsNullOrWhiteSpace(Financing.PortalFinancedFarmerCountBasis) ? "" : $" ({BasisText(Financing.PortalFinancedFarmerCountBasis)})").
+                    Counted once each: @(Financing.PortalDistinctFinancedFarmerCount?.ToString("N0") ?? "not sent").
+                </div>
+            }
+        </div>
+    </div>
+
+    @* ── EOPs ───────────────────────────────────────────────────────────── *@
+    @if (Financing.Eops.Count > 0)
+    {
+        <div class="card" style="margin-top: var(--space-6);">
+            <div class="card-header">
+                <h3 class="card-title">Approved EOPs</h3>
+            </div>
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>EOP</th>
+                            <th>Crop / State</th>
+                            <th style="text-align: right;">Farmers</th>
+                            <th style="text-align: right;">Inputs</th>
+                            <th style="text-align: right;">Packaging Excess</th>
+                            <th style="text-align: right;">Insurance</th>
+                            <th style="text-align: right;">Working Capital</th>
+                            <th style="text-align: right;">Tech Fee</th>
+                            <th style="text-align: right;">Approved Total</th>
+                            <th style="text-align: right;">Loan Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var e in Financing.Eops)
+                        {
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 600;">@(e.DisplayReference ?? "—")</div>
+                                    <div style="font-size: var(--text-xs); color: var(--gray-500);">
+                                        @(e.ApprovedAt is { } at ? $"Approved by BOA {at.ToLocalTime():dd MMM yyyy}" : "Approval date not sent")@(e.Revision is { } rev ? $" · revision {rev}" : "")
+                                    </div>
+                                    @HashBadge(e.SnapshotHashCheck)
+                                </td>
+                                <td>@JoinNonBlank(e.Crop, e.State)</td>
+                                <td style="text-align: right;">@(e.Farmers?.ToString("N0") ?? "—")</td>
+                                <td style="text-align: right;">@e.Inputs.ToString("N2")</td>
+                                <td style="text-align: right;">@e.PackagingExcess.ToString("N2")</td>
+                                <td style="text-align: right;">@e.Insurance.ToString("N2")</td>
+                                <td style="text-align: right;">@e.WorkingCapital.ToString("N2")</td>
+                                <td style="text-align: right;">@e.TechServicesFee.ToString("N2")</td>
+                                <td style="text-align: right; font-weight: 600;">@e.ApprovedTotal.ToString("N2")</td>
+                                <td style="text-align: right; font-weight: 600;">@e.LoanAmount.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    @if (Financing.Eops.Count > 1)
+                    {
+                        <tfoot>
+                            <tr style="font-weight: 700; background: var(--gray-50);">
+                                <td colspan="2">Total</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.Farmers ?? 0).ToString("N0")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.Inputs).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.PackagingExcess).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.Insurance).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.WorkingCapital).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.TechServicesFee).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.ApprovedTotal).ToString("N2")</td>
+                                <td style="text-align: right;">@Financing.Eops.Sum(e => e.LoanAmount).ToString("N2")</td>
+                            </tr>
+                        </tfoot>
+                    }
+                </table>
+            </div>
+            @if (Financing.Eops.Count > 1)
+            {
+                <div style="padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--gray-500);">
+                    The farmer total adds each EOP's farmers, so a farmer on two EOPs is counted twice.
+                </div>
+            }
         </div>
     }
-</div>
+
+    @* ── Input and service lines, grouped by EOP ─────────────────────────── *@
+    <div class="card" style="margin-top: var(--space-6);">
+        <div class="card-header">
+            <h3 class="card-title">Inputs and Services</h3>
+            <span style="font-size: var(--text-xs); color: var(--gray-500);">Amounts are for the whole EOP. Click a line with ▸ for pack and provider detail.</span>
+        </div>
+        <div class="card-body" style="display: flex; flex-direction: column; gap: var(--space-4);">
+            @foreach (var e in Financing.Eops)
+            {
+                var lines = Financing.LinesFor(e.EopId);
+                <details class="eop-group" open="@(Financing.Eops.Count == 1)">
+                    <summary>
+                        <span style="font-weight: 600;">@(e.DisplayReference ?? "EOP")</span>
+                        <span style="color: var(--gray-500);"> · @JoinNonBlank(e.Crop, e.State) · @(e.Farmers?.ToString("N0") ?? "—") farmers · @lines.Count line@(lines.Count == 1 ? "" : "s")</span>
+                        <span style="float: right; font-weight: 600;">@Ccy @((lines.Sum(l => l.Amount + l.PackagingExcess)).ToString("N2"))</span>
+                    </summary>
+                    @LinesTable(lines)
+                </details>
+            }
+            @if (Financing.UngroupedLines is { Count: > 0 } loose)
+            {
+                <details class="eop-group" open="@(Financing.Eops.Count == 0)">
+                    <summary>
+                        <span style="font-weight: 600;">@(Financing.Eops.Count == 0 ? "All lines" : "Lines not tied to an EOP above")</span>
+                        <span style="color: var(--gray-500);"> · @loose.Count line@(loose.Count == 1 ? "" : "s")</span>
+                        <span style="float: right; font-weight: 600;">@Ccy @((loose.Sum(l => l.Amount + l.PackagingExcess)).ToString("N2"))</span>
+                    </summary>
+                    @LinesTable(loose)
+                </details>
+            }
+        </div>
+    </div>
+
+    @* ── Charges ────────────────────────────────────────────────────────── *@
+    <div class="card" style="margin-top: var(--space-6);">
+        <div class="card-header">
+            <h3 class="card-title">Charges Financed in the Loan</h3>
+        </div>
+        @if (Financing.Charges.Count == 0)
+        {
+            <div class="card-body" style="font-size: var(--text-sm); color: var(--gray-500);">The portal sent no charges for this case.</div>
+        }
+        else
+        {
+            <div class="table-wrapper">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Charge</th>
+                            <th style="text-align: right;">Rate</th>
+                            <th>How it is worked out</th>
+                            <th style="text-align: right;">Amount</th>
+                            <th>In Loan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in Financing.Charges)
+                        {
+                            <tr>
+                                <td style="font-weight: 600;">@c.Label</td>
+                                <td style="text-align: right;">@RateText(c)</td>
+                                <td style="font-size: var(--text-xs); color: var(--gray-600);">@(c.RateBasis ?? "—")</td>
+                                <td style="text-align: right; font-weight: 600;">@c.Amount.ToString("N2")</td>
+                                <td>@(c.InLoan ? "Yes" : "No")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr style="font-weight: 700; background: var(--gray-50);">
+                            <td colspan="3">Total</td>
+                            <td style="text-align: right;">@Financing.Charges.Sum(c => c.Amount).ToString("N2")</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div style="padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--gray-500);">
+                Appraisal and monitoring fees are not financed. They sit on the core banking loan product and are deducted at booking.
+            </div>
+        }
+    </div>
+}
+
+<style>
+    .eop-totals { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--space-3); }
+    .eop-total { padding: var(--space-3); background: var(--gray-50); border-radius: var(--radius-lg); }
+    .eop-total-label { font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em; }
+    .eop-total-value { font-size: var(--text-sm); font-weight: 600; color: var(--gray-800); margin-top: var(--space-1); }
+    .eop-total.strong .eop-total-value { color: var(--primary-700); font-size: var(--text-base); }
+    .eop-note { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); font-size: var(--text-sm); }
+    .eop-note .material-symbols-outlined { font-size: 18px; }
+    .eop-note-ok { background: var(--success-50); color: var(--success-600); }
+    .eop-note-warn { background: var(--warning-50); color: var(--warning-600); }
+    .eop-group { border: 1px solid var(--gray-200); border-radius: var(--radius-lg); }
+    .eop-group > summary { cursor: pointer; padding: var(--space-3) var(--space-4); background: var(--gray-50); border-radius: var(--radius-lg); }
+    .eop-group[open] > summary { border-bottom: 1px solid var(--gray-200); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+    .eop-line-detail > summary { cursor: pointer; list-style: none; }
+    .eop-line-detail > summary::-webkit-details-marker { display: none; }
+    .eop-detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2) var(--space-4); padding: var(--space-2) 0; font-size: var(--text-xs); }
+    .eop-detail-grid .k { color: var(--gray-500); }
+    @@media (max-width: 1100px) { .eop-totals { grid-template-columns: repeat(3, 1fr); } }
+</style>
 
 @code {
     [Parameter, EditorRequired] public RhshfCaseWorkspaceDto Workspace { get; set; } = null!;
+
+    private RhshfFinancingViewDto? Financing => Workspace.Financing;
+    private string Ccy => string.IsNullOrWhiteSpace(Workspace.Currency) ? "NGN" : Workspace.Currency;
 
     // The portal sends quantityKg/unitPricePerKg as 0 by design — it holds quantities per input
     // (bags, litres), never a tonnage of the commodity grown. Rendering a "0 kg" measurement invites
     // a credit officer to treat the whole EOP as nonsense, so the columns drop when none carry one.
     private bool ShowEopQuantities => Workspace.EopLines.Any(l => l.QuantityKg > 0 || l.UnitPricePerKg > 0);
+
+    private decimal BreakdownSum =>
+        Financing!.Lines.Sum(l => l.Amount + l.PackagingExcess) + Financing.Charges.Sum(c => c.Amount);
+
+    // The same one-kobo tolerance the CRMS checked the breakdown against when it arrived.
+    private bool Reconciles =>
+        Math.Abs(BreakdownSum - (Financing!.ApprovedEopTotal ?? Workspace.TotalEopValue)) <= 0.01m
+        && Math.Abs((Financing.LoanAmount ?? Workspace.TotalEopValue) - Workspace.TotalEopValue) <= 0.01m;
+
+    private RenderFragment Total(string label, decimal value, bool strong = false) => __builder =>
+    {
+        <div class="eop-total @(strong ? "strong" : "")">
+            <div class="eop-total-label">@label</div>
+            <div class="eop-total-value">@Ccy @value.ToString("N2")</div>
+        </div>
+    };
+
+    private RenderFragment HashBadge(RhshfSnapshotHashCheck check) => __builder =>
+    {
+        switch (check)
+        {
+            case RhshfSnapshotHashCheck.Verified:
+                <span class="badge badge-success" title="The portal's fingerprint of this EOP matches the lines received.">Content verified</span>
+                break;
+            case RhshfSnapshotHashCheck.Mismatch:
+                <span class="badge badge-danger" title="The portal's fingerprint of this EOP does not match the lines received.">Content does not match the portal's fingerprint</span>
+                break;
+            case RhshfSnapshotHashCheck.UnsupportedScheme:
+                <span class="badge badge-gray" title="The portal used a fingerprint the CRMS cannot check.">Fingerprint not checked</span>
+                break;
+        }
+    };
+
+    private RenderFragment LinesTable(List<RhshfFinancingLineViewDto> lines) => __builder =>
+    {
+        <div class="table-wrapper">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th>Input</th>
+                        <th>Supplier / Provider</th>
+                        <th style="text-align: right;">Qty per Farmer</th>
+                        <th style="text-align: right;">Unit Price</th>
+                        <th style="text-align: right;">Farmers</th>
+                        <th style="text-align: right;">Amount</th>
+                        <th style="text-align: right;">Packaging Excess</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in lines)
+                    {
+                        <tr>
+                            <td><span class="badge @CategoryBadge(l.Category)">@(l.Category ?? "—")</span></td>
+                            <td>
+                                @if (l.HasDetail)
+                                {
+                                    <details class="eop-line-detail">
+                                        <summary>
+                                            <span style="color: var(--gray-400);">▸</span>
+                                            <span style="font-weight: 600;">@l.Description</span>
+                                            @if (!string.Equals(l.Description, l.Item, StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <div style="font-size: var(--text-xs); color: var(--gray-500); padding-left: 0.9rem;">@l.Item</div>
+                                            }
+                                        </summary>
+                                        @LineDetail(l)
+                                    </details>
+                                }
+                                else
+                                {
+                                    <span style="font-weight: 600;">@l.Description</span>
+                                    @if (!string.Equals(l.Description, l.Item, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <div style="font-size: var(--text-xs); color: var(--gray-500);">@l.Item</div>
+                                    }
+                                }
+                                @if (!l.InLoan)
+                                {
+                                    <span class="badge badge-gray">Not financed</span>
+                                }
+                            </td>
+                            <td>
+                                @if (l.IsService)
+                                {
+                                    @(l.ProviderName ?? l.Supplier ?? "No provider sent")
+                                    @if (l.ProviderUnassigned)
+                                    {
+                                        <div><span class="badge badge-warning">Provider not assigned</span></div>
+                                    }
+                                    else if (string.Equals(l.ProviderStatus, "ASSIGNED", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <div><span class="badge badge-success">Assigned</span></div>
+                                    }
+                                }
+                                else
+                                {
+                                    @(l.Supplier ?? "No supplier sent")
+                                }
+                            </td>
+                            <td style="text-align: right;">@(l.QuantityPerFarmer is { } q ? $"{q:#,0.###} {l.Unit}".Trim() : "—")</td>
+                            <td style="text-align: right;">@(l.UnitPrice?.ToString("N2") ?? "—")</td>
+                            <td style="text-align: right;">
+                                @(l.Farmers?.ToString("N0") ?? "—")
+                                @if (string.Equals(l.Basis, "wholeEop", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <div style="font-size: var(--text-xs); color: var(--gray-500);">priced for the whole EOP</div>
+                                }
+                            </td>
+                            <td style="text-align: right; font-weight: 600;">@l.Amount.ToString("N2")</td>
+                            <td style="text-align: right;">@(l.PackagingExcess == 0m ? "—" : l.PackagingExcess.ToString("N2"))</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="font-weight: 700; background: var(--gray-50);">
+                        <td colspan="6">Total</td>
+                        <td style="text-align: right;">@lines.Sum(l => l.Amount).ToString("N2")</td>
+                        <td style="text-align: right;">@lines.Sum(l => l.PackagingExcess).ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    };
+
+    private RenderFragment LineDetail(RhshfFinancingLineViewDto l) => __builder =>
+    {
+        <div class="eop-detail-grid">
+            @Fact("Packs bought", l.PackDisplay)
+            @Fact("Quantity bought", l.ProcurementQuantity is { } pq ? $"{pq:#,0.###} {l.BaseUnit}".Trim() : null)
+            @Fact("Bought beyond need", l.PackagingExcessQuantity is { } ex && ex != 0m ? $"{ex:#,0.###} {l.BaseUnit}".Trim() : null)
+            @Fact("Price version", l.PriceVersion?.ToString() ?? l.PriceVersionId)
+            @Fact("Supplier product", l.SupplierProductId)
+            @Fact("Supplier catalogue ref", l.SupplierCatalogueReference)
+            @Fact("Provider", l.ProviderName)
+            @Fact("Provider registration", l.ProviderRegistrationReference)
+            @Fact("Service type", l.ProviderServiceType)
+            @Fact("Provider rate", l.ProviderRate is { } r ? $"{Ccy} {r:N2}{(string.IsNullOrWhiteSpace(l.ProviderRateBasis) ? "" : $" {l.ProviderRateBasis}")}" : null)
+            @Fact("Rate version", l.ProviderRateVersion)
+            @Fact("Billable quantity", l.ProviderBillableQuantity?.ToString("#,0.###"))
+            @Fact("Provider status", l.ProviderStatus ?? l.ProviderAssignmentStatus)
+            @Fact("Assignment", l.ProviderAssignmentId)
+            @Fact("Service input", l.ServiceInputReference)
+            @Fact("Portal line id", l.LineId)
+        </div>
+    };
+
+    private static RenderFragment Fact(string label, string? value) => __builder =>
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            <div><div class="k">@label</div><div>@value</div></div>
+        }
+    };
+
+    private static string CategoryBadge(string? category) => category?.ToLowerInvariant() switch
+    {
+        "seeds" => "badge-success",
+        "fertilizer" => "badge-primary",
+        "agrochemical" => "badge-warning",
+        "services" => "badge-info",
+        _ => "badge-gray",
+    };
+
+    private string RateText(RhshfFinancingChargeViewDto c)
+    {
+        if (c.Rate is not { } rate)
+            return "Varies by EOP";
+        return c.RateBasis?.Contains("percent", StringComparison.OrdinalIgnoreCase) == true
+            ? $"{rate:0.##}%"
+            : $"{Ccy} {rate:N2}";
+    }
+
+    private static string BasisText(string basis) => basis switch
+    {
+        "aggregate-sum" => "each EOP's farmers added together",
+        _ => basis,
+    };
+
+    private static string JoinNonBlank(params string?[] parts)
+    {
+        var text = string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+        return string.IsNullOrWhiteSpace(text) ? "—" : text;
+    }
 }

@@ -91,6 +91,13 @@ public class RhshfCreditProfile : AggregateRoot
     /// nothing may assume the approved total equals the financed amount.</summary>
     public decimal? ExcludedFromLoan { get; private set; }
 
+    /// <summary>The portal's own count of farmers financed, how it counted them, and its count of
+    /// farmers counted once each — shown to staff beside <see cref="FinancedFarmerCount"/>, which is
+    /// still taken from the EOPs. Null where the portal sent none.</summary>
+    public int? PortalFinancedFarmerCount { get; private set; }
+    public string? PortalFinancedFarmerCountBasis { get; private set; }
+    public int? PortalDistinctFinancedFarmerCount { get; private set; }
+
     /// <summary>True once the portal has sent the itemised breakdown for this case.</summary>
     public bool HasItemisedFinancing => _financingLines.Count > 0 || _financingCharges.Count > 0;
 
@@ -1449,6 +1456,7 @@ public class RhshfCreditProfile : AggregateRoot
         ApprovedEopTotal = financing.ApprovedEopTotal;
         FinancedLoanAmount = financing.LoanAmount;
         ExcludedFromLoan = financing.ExcludedFromLoan;
+        SetPortalFarmerCounts(financing.FarmerCounts);
 
         var reconciliation = CheckFinancingReconciles(TotalEopValue);
         if (reconciliation.IsSuccess)
@@ -1459,7 +1467,50 @@ public class RhshfCreditProfile : AggregateRoot
         _financingEops.Clear();
         FinancingInputsTotal = FinancingPackagingExcessTotal = FinancingChargesTotal = null;
         ApprovedEopTotal = FinancedLoanAmount = ExcludedFromLoan = null;
+        SetPortalFarmerCounts(null);
         return reconciliation;
+    }
+
+    private void SetPortalFarmerCounts(RhshfPortalFarmerCounts? counts)
+    {
+        var basis = counts?.Basis?.Trim();
+        PortalFinancedFarmerCount = counts?.Financed;
+        PortalFinancedFarmerCountBasis = string.IsNullOrEmpty(basis) ? null : basis.Length > 50 ? basis[..50] : basis;
+        PortalDistinctFinancedFarmerCount = counts?.Distinct;
+    }
+
+    /// <summary>
+    /// Gives a case whose breakdown arrived before these were stored the portal's farmer counts and
+    /// each line's read-only detail, from the submission the portal actually sent (kept verbatim).
+    /// A stored line is paired with the sent line it is the same as; nothing already held is
+    /// overwritten, and a line with no partner is left as it is. Returns whether anything changed.
+    /// </summary>
+    public bool BackfillPortalDetail(RhshfFinancingInput sent)
+    {
+        var changed = false;
+        if (PortalFinancedFarmerCount is null && PortalFinancedFarmerCountBasis is null && PortalDistinctFinancedFarmerCount is null
+            && sent.FarmerCounts is { IsEmpty: false } counts)
+        {
+            SetPortalFarmerCounts(counts);
+            changed = true;
+        }
+
+        var unpaired = sent.InputLines
+            .Select(l => (Line: new RhshfFinancingLine(
+                Id, l.EopId, l.Crop, l.Item, l.Category, l.SpecificInput, l.Supplier, l.QuantityPerFarmer,
+                l.Unit, l.UnitPrice, l.Basis, l.Farmers, l.Amount, l.PackagingExcess, l.InLoan), l.Detail))
+            .Where(p => p.Detail is not null)
+            .ToList();
+        foreach (var held in _financingLines.Where(l => l.LacksReadOnlyDetail))
+        {
+            var match = unpaired.FindIndex(p => held.IsSameLineAs(p.Line));
+            if (match < 0)
+                continue;
+            changed |= held.FillReadOnlyDetail(unpaired[match].Detail!);
+            unpaired.RemoveAt(match);
+        }
+
+        return changed;
     }
 
     /// <summary>
@@ -1653,6 +1704,8 @@ public class RhshfCreditProfile : AggregateRoot
         List<RhshfFinancingEop> oldEops = [.. _financingEops];
         var oldTotals = (FinancingInputsTotal, FinancingPackagingExcessTotal, FinancingChargesTotal,
             ApprovedEopTotal, FinancedLoanAmount, ExcludedFromLoan);
+        var oldCounts = new RhshfPortalFarmerCounts(
+            PortalFinancedFarmerCount, PortalFinancedFarmerCountBasis, PortalDistinctFinancedFarmerCount);
 
         _financingLines.Clear();
         _financingCharges.Clear();
@@ -1668,6 +1721,7 @@ public class RhshfCreditProfile : AggregateRoot
             _financingEops.Clear(); _financingEops.AddRange(oldEops);
             (FinancingInputsTotal, FinancingPackagingExcessTotal, FinancingChargesTotal,
                 ApprovedEopTotal, FinancedLoanAmount, ExcludedFromLoan) = oldTotals;
+            SetPortalFarmerCounts(oldCounts);
             TotalEopValue = previousTotal;
             FarmerCount = previousFarmers;
             return Result.Failure<RhshfEopAmendment>(applied.Error);

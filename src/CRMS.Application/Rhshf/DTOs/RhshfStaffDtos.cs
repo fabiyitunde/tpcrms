@@ -76,13 +76,146 @@ public record RhshfCaseWorkspaceDto(
     /// <summary>Set when the review under way follows an amendment of the EOPs by the portal (CRMSQA#3).</summary>
     RhshfAmendmentNoticeDto? Amendment = null,
     /// <summary>An administrator withdrew the case as test data.</summary>
-    bool IsTestData = false)
+    bool IsTestData = false,
+    string ProgrammeCode = "",
+    string ProgrammeName = "",
+    string SessionCode = "",
+    string SessionName = "",
+    string ContactEmail = "",
+    string ContactPhone = "",
+    /// <summary>The portal administrator who certified the submission, and when.</summary>
+    string? CertifiedByAdmin = null,
+    DateTime? CertifiedAt = null,
+    /// <summary>The portal's itemised breakdown as received. Null when it sent none.</summary>
+    RhshfFinancingViewDto? Financing = null)
 {
     public List<string> OfferGaps => OfferGapList ?? [];
 
     /// <summary>The farmer count to show: financed where known, otherwise what the portal sent.</summary>
     public int? FarmersFinanced => FinancedFarmerCount ?? FarmerCount;
+
+    /// <summary>True when the farmers the portal declared differ from the farmers the EOPs finance
+    /// (220 declared against 30 financed for Grandbai), so a display can show both.</summary>
+    public bool FarmerCountsDiffer =>
+        FarmerCount is { } declared && FinancedFarmerCount is { } financed && declared != financed;
 }
+
+/// <summary>
+/// The portal's itemised breakdown, exactly as received, for staff to read: what each EOP finances,
+/// line by line, and the charges financed inside the loan. Nothing here is recomputed; the totals are
+/// the portal's own, and the CRMS refused the submission had they not reconciled.
+/// </summary>
+public record RhshfFinancingViewDto(
+    decimal? InputsTotal,
+    decimal? PackagingExcessTotal,
+    decimal? ChargesTotal,
+    decimal? ApprovedEopTotal,
+    decimal? LoanAmount,
+    decimal? ExcludedFromLoan,
+    List<RhshfFinancingEopViewDto> Eops,
+    List<RhshfFinancingLineViewDto> Lines,
+    List<RhshfFinancingChargeViewDto> Charges)
+{
+    /// <summary>The farmers the portal says the case finances, and how it counted them
+    /// ("aggregate-sum" adds each EOP's farmers, so a farmer on two EOPs counts twice).</summary>
+    public int? PortalFinancedFarmerCount { get; init; }
+    public string? PortalFinancedFarmerCountBasis { get; init; }
+    /// <summary>Farmers counted once however many EOPs they are on. Null until the portal sends it.</summary>
+    public int? PortalDistinctFinancedFarmerCount { get; init; }
+
+    /// <summary>The lines of one EOP, inputs before services; lines the portal sent without an EOP fall
+    /// under a null id.</summary>
+    public List<RhshfFinancingLineViewDto> LinesFor(Guid? eopId) => Ordered(Lines.Where(l => l.EopId == eopId));
+
+    /// <summary>Lines whose EOP is not among <see cref="Eops"/>, so a display can still show them.</summary>
+    public List<RhshfFinancingLineViewDto> UngroupedLines =>
+        Ordered(Lines.Where(l => Eops.All(e => e.EopId != l.EopId)));
+
+    private static List<RhshfFinancingLineViewDto> Ordered(IEnumerable<RhshfFinancingLineViewDto> lines) =>
+        lines.OrderBy(l => l.IsService).ThenBy(l => l.Category).ThenBy(l => l.Item).ThenBy(l => l.SpecificInput).ToList();
+}
+
+public record RhshfFinancingEopViewDto(
+    Guid? EopId,
+    string? DisplayReference,
+    string? Crop,
+    string? State,
+    int? Farmers,
+    decimal Inputs,
+    decimal PackagingExcess,
+    decimal Insurance,
+    decimal WorkingCapital,
+    decimal TechServicesFee,
+    decimal ApprovedTotal,
+    decimal LoanAmount,
+    DateTime? ApprovedAt,
+    int? Revision,
+    RhshfSnapshotHashCheck SnapshotHashCheck);
+
+public record RhshfFinancingLineViewDto(
+    Guid? EopId,
+    string? Crop,
+    string? Category,
+    string Item,
+    string? SpecificInput,
+    string? Supplier,
+    decimal? QuantityPerFarmer,
+    string? Unit,
+    decimal? UnitPrice,
+    string? Basis,
+    int? Farmers,
+    decimal Amount,
+    decimal PackagingExcess,
+    bool InLoan)
+{
+    /// <summary>"6 Bags of 50 Kg at NGN 22,400.00 each", or null without pack detail.</summary>
+    public string? PackDisplay { get; init; }
+    public string? BaseUnit { get; init; }
+    public decimal? ProcurementQuantity { get; init; }
+    public decimal? PackagingExcessQuantity { get; init; }
+    public int? PriceVersion { get; init; }
+    public string? PriceVersionId { get; init; }
+    public string? SupplierProductId { get; init; }
+    public string? SupplierCatalogueReference { get; init; }
+    public string? LineId { get; init; }
+
+    // A service line's approved provider.
+    public string? ProviderName { get; init; }
+    public string? ProviderRegistrationReference { get; init; }
+    public string? ProviderServiceType { get; init; }
+    public decimal? ProviderRate { get; init; }
+    public string? ProviderRateBasis { get; init; }
+    public string? ProviderRateVersion { get; init; }
+    public string? ProviderRateId { get; init; }
+    public decimal? ProviderBillableQuantity { get; init; }
+    public string? ProviderAssignmentId { get; init; }
+    public string? ProviderAssignmentStatus { get; init; }
+    /// <summary>"ASSIGNED" or "UNASSIGNED" on a service line, null otherwise.</summary>
+    public string? ProviderStatus { get; init; }
+    public string? ServiceInputReference { get; init; }
+
+    /// <summary>The chosen product where one was recorded, otherwise the programme input.</summary>
+    public string Description => string.IsNullOrWhiteSpace(SpecificInput) ? Item : SpecificInput;
+
+    public bool IsService => string.Equals(Category, "Services", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A service line the portal says has no provider assigned yet.</summary>
+    public bool ProviderUnassigned => string.Equals(ProviderStatus, "UNASSIGNED", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(ProviderAssignmentStatus, "UNASSIGNED", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether there is anything beyond the main row worth expanding for.</summary>
+    public bool HasDetail => PackDisplay is not null || ProcurementQuantity is not null || PriceVersion is not null
+        || PriceVersionId is not null || SupplierProductId is not null || SupplierCatalogueReference is not null
+        || ProviderName is not null || ProviderStatus is not null || ServiceInputReference is not null;
+}
+
+public record RhshfFinancingChargeViewDto(
+    string Code,
+    string Label,
+    decimal? Rate,
+    string? RateBasis,
+    decimal Amount,
+    bool InLoan);
 
 /// <summary>What staff are told when a case's review follows an amendment of its EOPs.</summary>
 public record RhshfAmendmentNoticeDto(

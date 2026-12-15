@@ -100,6 +100,22 @@ public class RhshfFinancingLine : Entity
     /// <summary>The portal's assignment of this provider to this line, for tracing the approval.</summary>
     public string? ProviderAssignmentId { get; private set; }
 
+    // ── Kept for staff to read (portal v1 names) ──────────────────────────────────────────────────
+    // Sent by the portal and accepted for some time but not stored until staff needed to see them.
+    // Descriptive only, like the detail above.
+
+    /// <summary>The portal's own id for this line.</summary>
+    public Guid? LineId { get; private set; }
+    public string? SupplierCatalogueReference { get; private set; }
+    /// <summary>"ASSIGNED" or "UNASSIGNED" on a service line, null otherwise. An unassigned provider
+    /// on a financed service is something a credit officer needs to see.</summary>
+    public string? ProviderStatus { get; private set; }
+    public string? ServiceInputReference { get; private set; }
+    /// <summary>The provider's registration on BOA's provider register. Not checked against CAC.</summary>
+    public string? ProviderRegistrationReference { get; private set; }
+    public string? ProviderRateId { get; private set; }
+    public string? ProviderAssignmentStatus { get; private set; }
+
     /// <summary>Who delivers the line: the input supplier, or for a service the approved provider.</summary>
     public string? ResponsibleParty => Supplier ?? ProviderName;
 
@@ -172,7 +188,43 @@ public class RhshfFinancingLine : Entity
         ProviderRateVersion = Text(detail.ProviderRateVersion);
         ProviderBillableQuantity = detail.ProviderBillableQuantity;
         ProviderAssignmentId = Text(detail.ProviderAssignmentId);
+        TakeReadOnlyDetail(detail);
     }
+
+    private void TakeReadOnlyDetail(RhshfFinancingLineDetail detail)
+    {
+        LineId = detail.LineId;
+        SupplierCatalogueReference = Text(detail.SupplierCatalogueReference);
+        ProviderStatus = Text(detail.ProviderStatus);
+        ServiceInputReference = Text(detail.ServiceInputReference);
+        ProviderRegistrationReference = Text(detail.ProviderRegistrationReference);
+        ProviderRateId = Text(detail.ProviderRateId);
+        ProviderAssignmentStatus = Text(detail.ProviderAssignmentStatus);
+    }
+
+    /// <summary>True when none of the fields <see cref="FillReadOnlyDetail"/> sets holds a value.</summary>
+    public bool LacksReadOnlyDetail =>
+        LineId is null && SupplierCatalogueReference is null && ProviderStatus is null && ServiceInputReference is null
+        && ProviderRegistrationReference is null && ProviderRateId is null && ProviderAssignmentStatus is null;
+
+    /// <summary>
+    /// Gives a line stored before these fields were kept the values the portal sent for it, read
+    /// from the stored submission. Only a line holding none of them is touched, so nothing already
+    /// recorded is overwritten. Returns whether anything was set.
+    /// </summary>
+    public bool FillReadOnlyDetail(RhshfFinancingLineDetail detail)
+    {
+        if (!LacksReadOnlyDetail)
+            return false;
+        TakeReadOnlyDetail(detail);
+        return !LacksReadOnlyDetail;
+    }
+
+    /// <summary>Whether <paramref name="other"/> is the same line as sent: same EOP, input, product,
+    /// supplier and amounts. How the back-fill pairs a stored line with the submission's.</summary>
+    public bool IsSameLineAs(RhshfFinancingLine other) =>
+        EopId == other.EopId && Item == other.Item && SpecificInput == other.SpecificInput
+        && Supplier == other.Supplier && Amount == other.Amount && PackagingExcess == other.PackagingExcess;
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -327,7 +379,20 @@ public record RhshfFinancingInput(
     decimal? ApprovedEopTotal,
     decimal? LoanAmount,
     decimal? ExcludedFromLoan,
-    IReadOnlyList<RhshfFinancingEopInput>? Eops = null);
+    IReadOnlyList<RhshfFinancingEopInput>? Eops = null,
+    RhshfPortalFarmerCounts? FarmerCounts = null);
+
+/// <summary>
+/// The portal's own count of the farmers a case finances, sent beside the breakdown. Shown to staff
+/// as the portal stated it; the CRMS's financed count is still taken from the EOPs.
+/// </summary>
+/// <param name="Basis">How <paramref name="Financed"/> was counted — "aggregate-sum" adds each EOP's
+/// farmers, so a farmer on two EOPs counts twice.</param>
+/// <param name="Distinct">Farmers counted once however many EOPs they are on.</param>
+public record RhshfPortalFarmerCounts(int? Financed, string? Basis, int? Distinct)
+{
+    public bool IsEmpty => Financed is null && string.IsNullOrWhiteSpace(Basis) && Distinct is null;
+}
 
 public record RhshfFinancingEopInput(
     Guid? EopId, string? Crop, string? State, int? Farmers, decimal Inputs, decimal PackagingExcess,
@@ -349,7 +414,10 @@ public record RhshfFinancingLineDetail(
     string? PriceVersionId = null, string? SupplierProductId = null,
     string? ProviderId = null, string? ProviderName = null, string? ProviderServiceType = null,
     decimal? ProviderRate = null, string? ProviderRateBasis = null, string? ProviderRateVersion = null,
-    decimal? ProviderBillableQuantity = null, string? ProviderAssignmentId = null, int? PriceVersion = null);
+    decimal? ProviderBillableQuantity = null, string? ProviderAssignmentId = null, int? PriceVersion = null,
+    Guid? LineId = null, string? SupplierCatalogueReference = null, string? ProviderStatus = null,
+    string? ServiceInputReference = null, string? ProviderRegistrationReference = null,
+    string? ProviderRateId = null, string? ProviderAssignmentStatus = null);
 
 public record RhshfFinancingChargeInput(
     string Code, string Label, decimal? Rate, string? RateBasis, decimal Amount, bool InLoan);

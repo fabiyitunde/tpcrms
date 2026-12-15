@@ -38,12 +38,43 @@
                     <span class="info-value">@string.Join(", ", new[] { Workspace.Lga, Workspace.State }.Where(s => !string.IsNullOrWhiteSpace(s)))</span>
                 </div>
                 <div class="info-item">
+                    <span class="info-label">Contact Email</span>
+                    <span class="info-value">@(string.IsNullOrWhiteSpace(Workspace.ContactEmail) ? "Not provided" : Workspace.ContactEmail)</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Contact Phone</span>
+                    <span class="info-value">@(string.IsNullOrWhiteSpace(Workspace.ContactPhone) ? "Not provided" : Workspace.ContactPhone)</span>
+                </div>
+                <div class="info-item">
                     <span class="info-label">Farmers Financed</span>
                     <span class="info-value">@(Workspace.FarmersFinanced?.ToString("N0") ?? "N/A")</span>
                 </div>
+                @if (Workspace.FarmerCountsDiffer)
+                {
+                    <div class="info-item">
+                        <span class="info-label">Farmers Declared by Portal</span>
+                        <span class="info-value" style="color: var(--warning-600);">
+                            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: text-bottom;">warning</span>
+                            @Workspace.FarmerCount!.Value.ToString("N0"), not the @Workspace.FinancedFarmerCount!.Value.ToString("N0") the EOPs finance
+                        </span>
+                    </div>
+                }
                 <div class="info-item">
                     <span class="info-label">Received</span>
                     <span class="info-value">@Workspace.ReceivedAt.ToLocalTime().ToString("MMM dd, yyyy")</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Certified on Portal</span>
+                    <span class="info-value">
+                        @if (string.IsNullOrWhiteSpace(Workspace.CertifiedByAdmin) && Workspace.CertifiedAt is null)
+                        {
+                            <text>Not stated</text>
+                        }
+                        else
+                        {
+                            @(Workspace.CertifiedByAdmin ?? "—")@(Workspace.CertifiedAt is { } certifiedAt ? $", {certifiedAt.ToLocalTime():MMM dd, yyyy HH:mm}" : "")
+                        }
+                    </span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Submission ID</span>
@@ -62,6 +93,14 @@
                 <div class="info-item">
                     <span class="info-label">Product</span>
                     <span class="info-value">RH-SHF Dry Season Input Financing</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Programme</span>
+                    <span class="info-value">@LabelWithCode(Workspace.ProgrammeName, Workspace.ProgrammeCode)</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Session</span>
+                    <span class="info-value">@LabelWithCode(Workspace.SessionName, Workspace.SessionCode)</span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Requested Amount</span>
@@ -126,8 +165,16 @@
                     <div class="summary-stat-label">Documents</div>
                 </div>
                 <div class="summary-stat">
-                    <div class="summary-stat-value">@Workspace.EopLines.Count</div>
-                    <div class="summary-stat-label">EOP Lines</div>
+                    @if (Workspace.Financing is { } financing)
+                    {
+                        <div class="summary-stat-value">@financing.Lines.Count</div>
+                        <div class="summary-stat-label">Input Lines across @financing.Eops.Count EOP@(financing.Eops.Count == 1 ? "" : "s")</div>
+                    }
+                    else
+                    {
+                        <div class="summary-stat-value">@Workspace.EopLines.Count</div>
+                        <div class="summary-stat-label">EOP Lines</div>
+                    }
                 </div>
                 <div class="summary-stat">
                     <div class="summary-stat-value">@(Workspace.FarmersFinanced?.ToString("N0") ?? "0")</div>
@@ -243,6 +290,11 @@
     // Directors list is passed for the Application Summary count only — management lives on the
     // Directors & Signatories tab now (mirroring Corporate's Parties tab).
     [Parameter] public RhshfDirectorsDto? Directors { get; set; }
+
+    private static string LabelWithCode(string name, string code) =>
+        string.IsNullOrWhiteSpace(name) ? (string.IsNullOrWhiteSpace(code) ? "—" : code)
+        : string.IsNullOrWhiteSpace(code) || string.Equals(name, code, StringComparison.OrdinalIgnoreCase) ? name
+        : $"{name} ({code})";
 
     private string DecisionBadgeClass() => Workspace.DecisionOutcome switch
     {

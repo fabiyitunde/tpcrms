@@ -1,3 +1,4 @@
+using CRMS.Application.Rhshf.DTOs;
 using CRMS.Application.Rhshf.Interfaces;
 using CRMS.Application.Rhshf.Queries;
 using QuestPDF.Fluent;
@@ -107,7 +108,12 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("TIN", w.Tin ?? "—"),
             ("BOA account", w.BoaAccountNumber),
             ("Location", JoinNonBlank(", ", w.Lga, w.State)),
+            ("Programme", JoinNonBlank(" · ", w.ProgrammeName, w.SessionName)),
+            ("Certified on portal", JoinNonBlank(", ", w.CertifiedByAdmin,
+                w.CertifiedAt is { } certifiedAt ? Wat(certifiedAt).ToString("dd MMM yyyy") : null)),
+            ("Contact", JoinNonBlank(" · ", w.ContactEmail, w.ContactPhone)),
             ("Farmers financed", w.FarmersFinanced?.ToString("N0") ?? "—"),
+            ("Farmers declared by portal", w.FarmerCountsDiffer ? w.FarmerCount!.Value.ToString("N0") : "Same as financed"),
             ("Total EOP value", $"{ccy} {w.TotalEopValue:N2}"),
             ("Approved amount", w.ApprovedAmount is { } a ? $"{ccy} {a:N2}" : "—"),
             ("Decision", w.DecisionOutcome?.ToString() ?? "Pending"),
@@ -122,6 +128,12 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
 
     private static void ComposeAppliedFor(ColumnDescriptor col, RhshfLoanPackData data, string ccy)
     {
+        if (data.Workspace.Financing is { } financing)
+        {
+            ComposeItemisedFinancing(col, data.Workspace, financing, ccy);
+            return;
+        }
+
         var lines = data.Workspace.EopLines;
         Section(col, "Input Package Applied For");
         if (lines.Count == 0) { Empty(col, "No itemised EOP input package was recorded."); return; }
@@ -143,6 +155,133 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             table.Cell().Background(Color.FromHex(BoaBrand.PanelGreen)).Padding(5).AlignRight()
                 .Text($"{ccy} {lines.Sum(l => l.LineValue):N2}").SemiBold();
         });
+    }
+
+    /// <summary>The portal's itemised breakdown as the EOP tab shows it: totals, each approved EOP, its
+    /// input and service lines, and the charges financed inside the loan. Figures as received.</summary>
+    private static void ComposeItemisedFinancing(
+        ColumnDescriptor col, RhshfCaseWorkspaceDto w, RhshfFinancingViewDto f, string ccy)
+    {
+        Section(col, "Input Package Applied For");
+
+        string Money(decimal v) => $"{ccy} {v:N2}";
+        col.Item().Element(c => KeyValues(c,
+            ("Inputs", Money(f.InputsTotal ?? f.Lines.Sum(l => l.Amount))),
+            ("Packaging excess", Money(f.PackagingExcessTotal ?? f.Lines.Sum(l => l.PackagingExcess))),
+            ("Financed charges", Money(f.ChargesTotal ?? f.Charges.Sum(c => c.Amount))),
+            ("Approved EOP total", Money(f.ApprovedEopTotal ?? w.TotalEopValue)),
+            ("Loan amount", Money(f.LoanAmount ?? w.TotalEopValue)),
+            ("Excluded from loan", Money(f.ExcludedFromLoan ?? 0m))));
+
+        if (w.FarmerCountsDiffer)
+            col.Item().Text($"The portal declared {w.FarmerCount:N0} farmers for this FAC, but its EOPs finance {w.FinancedFarmerCount:N0}.")
+                .FontSize(8).Italic().FontColor(Color.FromHex("#b45309"));
+
+        if (f.Eops.Count > 0)
+        {
+            Section(col, "Approved EOPs", sec => sec.Item().Table(table =>
+            {
+                table.ColumnsDefinition(c =>
+                {
+                    c.RelativeColumn(2.2f); c.RelativeColumn(1.8f); c.RelativeColumn(1);
+                    c.RelativeColumn(1.7f); c.RelativeColumn(1.5f); c.RelativeColumn(1.6f); c.RelativeColumn(1.8f); c.RelativeColumn(1.8f);
+                });
+                Th(table, "EOP", true); Th(table, "Crop / State", true); Th(table, "Farmers"); Th(table, "Inputs");
+                Th(table, "Pkg excess"); Th(table, "Charges"); Th(table, "Approved"); Th(table, "Loan");
+                foreach (var e in f.Eops)
+                {
+                    var approved = e.ApprovedAt is { } at ? $"\napproved {Wat(at):dd MMM yyyy}" : "";
+                    var hash = e.SnapshotHashCheck == CRMS.Domain.Enums.RhshfSnapshotHashCheck.Mismatch ? "\ncontent does not match the portal's fingerprint" : "";
+                    Td(table, $"{e.DisplayReference ?? "—"}{approved}{hash}", true);
+                    Td(table, JoinNonBlank(", ", e.Crop, e.State), true);
+                    Td(table, e.Farmers?.ToString("N0") ?? "—");
+                    Td(table, $"{e.Inputs:N2}");
+                    Td(table, $"{e.PackagingExcess:N2}");
+                    Td(table, $"{e.Insurance + e.WorkingCapital + e.TechServicesFee:N2}");
+                    Td(table, $"{e.ApprovedTotal:N2}");
+                    Td(table, $"{e.LoanAmount:N2}");
+                }
+                if (f.Eops.Count > 1)
+                {
+                    TotalCell(table, "Total", 2, left: true);
+                    TotalCell(table, f.Eops.Sum(e => e.Farmers ?? 0).ToString("N0"));
+                    TotalCell(table, $"{f.Eops.Sum(e => e.Inputs):N2}");
+                    TotalCell(table, $"{f.Eops.Sum(e => e.PackagingExcess):N2}");
+                    TotalCell(table, $"{f.Eops.Sum(e => e.Insurance + e.WorkingCapital + e.TechServicesFee):N2}");
+                    TotalCell(table, $"{f.Eops.Sum(e => e.ApprovedTotal):N2}");
+                    TotalCell(table, $"{f.Eops.Sum(e => e.LoanAmount):N2}");
+                }
+            }));
+        }
+
+        foreach (var e in f.Eops)
+            ComposeFinancingLines(col,
+                $"Inputs and services: {e.DisplayReference ?? "EOP"} ({JoinNonBlank(", ", e.Crop, e.State)}, {e.Farmers?.ToString("N0") ?? "—"} farmers)",
+                f.LinesFor(e.EopId), ccy);
+        if (f.UngroupedLines is { Count: > 0 } loose)
+            ComposeFinancingLines(col, f.Eops.Count == 0 ? "Inputs and services" : "Lines not tied to an EOP above", loose, ccy);
+
+        if (f.Charges.Count > 0)
+        {
+            Section(col, "Charges financed in the loan", sec => sec.Item().Table(table =>
+            {
+                table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(1.2f); c.RelativeColumn(4); c.RelativeColumn(1.8f); });
+                Th(table, "Charge", true); Th(table, "Rate"); Th(table, "How it is worked out", true); Th(table, "Amount");
+                foreach (var c in f.Charges)
+                {
+                    Td(table, c.InLoan ? c.Label : $"{c.Label} (not financed)", true);
+                    Td(table, c.Rate is not { } rate ? "Varies by EOP"
+                        : c.RateBasis?.Contains("percent", StringComparison.OrdinalIgnoreCase) == true ? $"{rate:0.##}%" : $"{ccy} {rate:N2}");
+                    Td(table, c.RateBasis ?? "—", true);
+                    Td(table, $"{c.Amount:N2}");
+                }
+                TotalCell(table, "Total", 3, left: true);
+                TotalCell(table, $"{f.Charges.Sum(c => c.Amount):N2}");
+            }));
+        }
+    }
+
+    private static void ComposeFinancingLines(ColumnDescriptor col, string title, List<RhshfFinancingLineViewDto> lines, string ccy)
+    {
+        if (lines.Count == 0)
+            return;
+
+        Section(col, title, sec => sec.Item().Table(table =>
+        {
+            table.ColumnsDefinition(c =>
+            {
+                c.RelativeColumn(1.4f); c.RelativeColumn(3); c.RelativeColumn(2.4f); c.RelativeColumn(1.5f);
+                c.RelativeColumn(1.5f); c.RelativeColumn(1.9f); c.RelativeColumn(1.5f);
+            });
+            Th(table, "Category", true); Th(table, "Input", true); Th(table, "Supplier / provider", true);
+            Th(table, "Qty / farmer"); Th(table, "Unit price"); Th(table, "Amount"); Th(table, "Pkg excess");
+            foreach (var l in lines)
+            {
+                var input = l.Description;
+                if (l.PackDisplay is { } pack) input += $"\n{pack}";
+                if (!l.InLoan) input += "\n(not financed)";
+                var party = l.IsService ? l.ProviderName ?? l.Supplier ?? "No provider sent" : l.Supplier ?? "No supplier sent";
+                if (l.ProviderUnassigned) party += "\n(provider not assigned)";
+
+                Td(table, l.Category ?? "—", true);
+                Td(table, input, true);
+                Td(table, party, true);
+                Td(table, l.QuantityPerFarmer is { } q ? $"{q:#,0.###} {l.Unit}".Trim() : "—");
+                Td(table, l.UnitPrice is { } p ? $"{p:N2}" : "—");
+                Td(table, $"{l.Amount:N2}");
+                Td(table, l.PackagingExcess == 0m ? "—" : $"{l.PackagingExcess:N2}");
+            }
+            TotalCell(table, "Total", 5, left: true);
+            TotalCell(table, $"{lines.Sum(l => l.Amount):N2}");
+            TotalCell(table, $"{lines.Sum(l => l.PackagingExcess):N2}");
+        }));
+    }
+
+    private static void TotalCell(TableDescriptor table, string text, uint span = 1, bool left = false)
+    {
+        IContainer cell = table.Cell().ColumnSpan(span).Background(Color.FromHex(BoaBrand.PanelGreen)).Padding(5);
+        if (!left) cell = cell.AlignRight();
+        cell.Text(text).SemiBold().FontSize(8);
     }
 
     private static void ComposeDirectors(ColumnDescriptor col, RhshfLoanPackData data)
