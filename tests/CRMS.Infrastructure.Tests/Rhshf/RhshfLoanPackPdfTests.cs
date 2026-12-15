@@ -224,4 +224,68 @@ public class RhshfLoanPackPdfTests
 
         Assert.True(IsPdf(bytes));
     }
+
+    /// <summary>The itemised breakdown: two EOPs, an input with packs, a service whose provider is not
+    /// assigned, the financed charges, and a declared farmer count that differs from the EOPs'.
+    /// Set LOANPACK_DUMP to a file path to keep the PDF and look at it.</summary>
+    [Fact]
+    public async Task LoanPack_ItemisedBreakdown_Renders()
+    {
+        var eopA = Guid.NewGuid();
+        var eopB = Guid.NewGuid();
+        RhshfFinancingLineViewDto Line(Guid eop, string category, string item, string? product, string? supplier, decimal amount, decimal excess = 0m) =>
+            new(eop, "Maize", category, item, product, supplier, 2m, "50 Kg Bag", amount / 20m, "perFarmer", 10, amount, excess, true);
+
+        var financing = new RhshfFinancingViewDto(
+            InputsTotal: 900_000m, PackagingExcessTotal: 20_000m, ChargesTotal: 120_000m,
+            ApprovedEopTotal: 1_040_000m, LoanAmount: 1_040_000m, ExcludedFromLoan: 0m,
+            Eops:
+            [
+                new(eopA, "EOP-AAAA0001", "Maize", "Yobe", 10, 500_000m, 20_000m, 20_000m, 25_000m, 40_000m, 605_000m, 605_000m,
+                    DateTime.UtcNow.AddDays(-20), 1, RhshfSnapshotHashCheck.Verified),
+                new(eopB, "EOP-BBBB0002", "Maize", "Yobe", 10, 400_000m, 0m, 15_000m, 20_000m, 0m, 435_000m, 435_000m,
+                    null, null, RhshfSnapshotHashCheck.Mismatch),
+            ],
+            Lines:
+            [
+                Line(eopA, "Fertilizer", "NPK Fertilizer", "NPK 15:15:15", "Synthetic Agro Inputs Ltd", 400_000m, 20_000m)
+                    with { PackDisplay = "21 Bags of 50 Kg at NGN 19,047.62 each" },
+                Line(eopA, "Services", "Extension Services", null, null, 100_000m)
+                    with { ProviderStatus = "UNASSIGNED" },
+                Line(eopB, "Seeds", "Improved Seeds", "SAMMAZ 52", "Seed Co Ltd", 400_000m),
+            ],
+            Charges:
+            [
+                new("insurance", "Insurance", 4m, "percent of the per-farmer input subtotal, per farmer, x farmers", 35_000m, true),
+                new("workingCapital", "Working capital", 5m, "percent of the per-farmer input subtotal, per farmer, x farmers", 45_000m, true),
+                new("techServicesFee", "Technology services fee", 4_000m, "naira per farmer, x farmers", 40_000m, true),
+            ])
+        {
+            PortalFinancedFarmerCount = 20, PortalFinancedFarmerCountBasis = "aggregate-sum",
+        };
+        var workspace = Workspace(withLines: true) with
+        {
+            TotalEopValue = 1_040_000m, FarmerCount = 80, FinancedFarmerCount = 20, Financing = financing,
+            ProgrammeName = "Renewed Hope Smallholder Farmer Financing", SessionName = "Dry Season 2026",
+            ContactEmail = "fac@example.com", ContactPhone = "+2348000000000",
+            CertifiedByAdmin = "Portal Admin", CertifiedAt = DateTime.UtcNow.AddDays(-12),
+        };
+        var data = new RhshfLoanPackData(
+            BankName: "Bank of Agriculture", GeneratedBy: "Credit Officer", GeneratedAt: DateTime.UtcNow,
+            Workspace: workspace, Directors: null,
+            BureauReports: Array.Empty<RhshfBureauReportDto>(),
+            FinancialAppraisal: null,
+            Collaterals: Array.Empty<RhshfCollateralDto>(),
+            Guarantors: Array.Empty<RhshfGuarantorDto>(),
+            CommitteeReview: null, Offer: null,
+            Disbursements: Array.Empty<RhshfDisbursementDto>(),
+            Advisory: null,
+            StatusHistory: Array.Empty<RhshfStatusHistoryDto>());
+
+        var bytes = await new RhshfLoanPackPdfGenerator().GenerateAsync(data);
+
+        Assert.True(IsPdf(bytes));
+        if (Environment.GetEnvironmentVariable("LOANPACK_DUMP") is { Length: > 0 } dump)
+            await File.WriteAllBytesAsync(dump, bytes);
+    }
 }

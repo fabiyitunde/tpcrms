@@ -8271,6 +8271,16 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<string>("ModifiedBy")
                         .HasColumnType("longtext");
 
+                    b.Property<int?>("PortalDistinctFinancedFarmerCount")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PortalFinancedFarmerCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PortalFinancedFarmerCountBasis")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
                     b.Property<string>("ProgrammeCode")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -9601,6 +9611,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<Guid?>("LineId")
+                        .HasColumnType("char(36)");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime(6)");
 
@@ -9640,6 +9653,10 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<string>("ProviderAssignmentStatus")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<decimal?>("ProviderBillableQuantity")
                         .HasColumnType("decimal(18,3)");
 
@@ -9658,11 +9675,23 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<string>("ProviderRateId")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<string>("ProviderRateVersion")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<string>("ProviderRegistrationReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<string>("ProviderServiceType")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("ProviderStatus")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
@@ -9672,11 +9701,19 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RhshfCreditProfileId")
                         .HasColumnType("char(36)");
 
+                    b.Property<string>("ServiceInputReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<string>("SpecificInput")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
                     b.Property<string>("Supplier")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("SupplierCatalogueReference")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 

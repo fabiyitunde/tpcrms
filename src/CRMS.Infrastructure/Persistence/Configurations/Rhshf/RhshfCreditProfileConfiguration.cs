@@ -47,6 +47,7 @@ public class RhshfCreditProfileConfiguration : IEntityTypeConfiguration<RhshfCre
         builder.Property(x => x.ApprovedEopTotal).HasColumnType("decimal(18,2)");
         builder.Property(x => x.FinancedLoanAmount).HasColumnType("decimal(18,2)");
         builder.Property(x => x.ExcludedFromLoan).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.PortalFinancedFarmerCountBasis).HasMaxLength(50);
         builder.Ignore(x => x.HasItemisedFinancing);
         builder.Ignore(x => x.UnitemisedRemainder);
 
@@ -344,6 +345,15 @@ public class RhshfFinancingLineConfiguration : IEntityTypeConfiguration<RhshfFin
         builder.Property(x => x.ProviderRateVersion).HasMaxLength(200);
         builder.Property(x => x.ProviderBillableQuantity).HasColumnType("decimal(18,3)");
         builder.Property(x => x.ProviderAssignmentId).HasMaxLength(200);
+
+        // Read-only detail kept for staff to see, also optional.
+        builder.Property(x => x.SupplierCatalogueReference).HasMaxLength(200);
+        builder.Property(x => x.ProviderStatus).HasMaxLength(200);
+        builder.Property(x => x.ServiceInputReference).HasMaxLength(200);
+        builder.Property(x => x.ProviderRegistrationReference).HasMaxLength(200);
+        builder.Property(x => x.ProviderRateId).HasMaxLength(200);
+        builder.Property(x => x.ProviderAssignmentStatus).HasMaxLength(200);
+        builder.Ignore(x => x.LacksReadOnlyDetail);
 
         builder.Ignore(x => x.Description);
         builder.Ignore(x => x.QuantityDisplay);

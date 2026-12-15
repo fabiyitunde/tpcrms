@@ -114,8 +114,69 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
                     amendment.PreviousTotalEopValue, amendment.NewTotalEopValue,
                     amendment.Changes.Select(c => c.Describe()).ToList())
                 : null,
-            IsTestData: profile.IsTestData);
+            IsTestData: profile.IsTestData,
+            ProgrammeCode: profile.ProgrammeCode,
+            ProgrammeName: profile.ProgrammeName,
+            SessionCode: profile.SessionCode,
+            SessionName: profile.SessionName,
+            ContactEmail: profile.ContactEmail,
+            ContactPhone: profile.ContactPhone,
+            CertifiedByAdmin: profile.CertifiedByAdmin,
+            CertifiedAt: profile.CertifiedAt,
+            Financing: MapFinancing(profile));
 
         return ApplicationResult<RhshfCaseWorkspaceDto>.Success(dto);
+    }
+
+    /// <summary>The itemised breakdown as received, or null when the portal sent none.</summary>
+    public static RhshfFinancingViewDto? MapFinancing(CRMS.Domain.Aggregates.Rhshf.RhshfCreditProfile profile)
+    {
+        if (!profile.HasItemisedFinancing)
+            return null;
+
+        return new RhshfFinancingViewDto(
+            InputsTotal: profile.FinancingInputsTotal,
+            PackagingExcessTotal: profile.FinancingPackagingExcessTotal,
+            ChargesTotal: profile.FinancingChargesTotal,
+            ApprovedEopTotal: profile.ApprovedEopTotal,
+            LoanAmount: profile.FinancedLoanAmount,
+            ExcludedFromLoan: profile.ExcludedFromLoan,
+            Eops: profile.FinancingEops.OrderBy(e => e.EopApprovedAt).ThenBy(e => e.DisplayReference).Select(e => new RhshfFinancingEopViewDto(
+                e.EopId, e.DisplayReference, e.Crop, e.State, e.Farmers, e.Inputs, e.PackagingExcess,
+                e.Insurance, e.WorkingCapital, e.TechServicesFee, e.ApprovedTotal, e.LoanAmount,
+                e.EopApprovedAt, e.EopRevision, e.SnapshotHashCheck)).ToList(),
+            Lines: profile.FinancingLines.Select(l => new RhshfFinancingLineViewDto(
+                l.EopId, l.Crop, l.Category, l.Item, l.SpecificInput, l.Supplier, l.QuantityPerFarmer,
+                l.Unit, l.UnitPrice, l.Basis, l.Farmers, l.Amount, l.PackagingExcess, l.InLoan)
+            {
+                PackDisplay = l.PackDisplay(profile.Currency),
+                BaseUnit = l.BaseUnit,
+                ProcurementQuantity = l.ProcurementQuantity,
+                PackagingExcessQuantity = l.PackagingExcessQuantity,
+                PriceVersion = l.PriceVersion,
+                PriceVersionId = l.PriceVersionId,
+                SupplierProductId = l.SupplierProductId,
+                ProviderName = l.ProviderName,
+                ProviderServiceType = l.ProviderServiceType,
+                ProviderRate = l.ProviderRate,
+                ProviderRateBasis = l.ProviderRateBasis,
+                ProviderRateVersion = l.ProviderRateVersion,
+                ProviderBillableQuantity = l.ProviderBillableQuantity,
+                ProviderAssignmentId = l.ProviderAssignmentId,
+                LineId = l.LineId?.ToString(),
+                SupplierCatalogueReference = l.SupplierCatalogueReference,
+                ProviderStatus = l.ProviderStatus,
+                ServiceInputReference = l.ServiceInputReference,
+                ProviderRegistrationReference = l.ProviderRegistrationReference,
+                ProviderRateId = l.ProviderRateId,
+                ProviderAssignmentStatus = l.ProviderAssignmentStatus,
+            }).ToList(),
+            Charges: profile.FinancingCharges.Select(c => new RhshfFinancingChargeViewDto(
+                c.Code, c.Label, c.Rate, c.RateBasis, c.Amount, c.InLoan)).ToList())
+        {
+            PortalFinancedFarmerCount = profile.PortalFinancedFarmerCount,
+            PortalFinancedFarmerCountBasis = profile.PortalFinancedFarmerCountBasis,
+            PortalDistinctFinancedFarmerCount = profile.PortalDistinctFinancedFarmerCount,
+        };
     }
 }

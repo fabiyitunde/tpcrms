@@ -101,6 +101,37 @@ public class RhshfPortalV1FieldNamesTests
     }
 
     [Fact]
+    public void Line_id_status_and_references_are_read_for_staff_to_see()
+    {
+        var lines = SubmitConsolidatedEopHandler.MapFinancing(Read(V1Financing))!.InputLines;
+
+        Assert.Equal(Guid.Parse("00000000-0000-0000-0000-0000000000a1"), lines[0].Detail!.LineId);
+        Assert.Equal("SP-5B000000", lines[0].Detail!.SupplierCatalogueReference);
+        Assert.Null(lines[0].Detail!.ProviderStatus);
+
+        var service = lines[1].Detail!;
+        Assert.Equal("ASSIGNED", service.ProviderStatus);
+        Assert.Equal("RC-SYN-073", service.ProviderRegistrationReference);
+        Assert.Equal("73000000-0000-0000-0000-0000000000a1", service.ProviderRateId);
+        Assert.Equal("Assigned", service.ProviderAssignmentStatus);
+    }
+
+    [Fact]
+    public void The_portal_farmer_counts_are_read_from_the_submission()
+    {
+        const string submission = """
+        { "farmerCount": 50, "financedFarmerCount": 50, "financedFarmerCountBasis": "aggregate-sum",
+          "distinctFinancedFarmerCount": null, "financing": { "inputLines": [], "charges": [] } }
+        """;
+        var request = JsonSerializer.Deserialize<SubmitConsolidatedEopRequest>(submission, Web)!;
+
+        var counts = SubmitConsolidatedEopHandler.MapFinancing(request.Financing, request.FarmerCounts)!.FarmerCounts!;
+
+        Assert.Equal((50, "aggregate-sum", (int?)null), (counts.Financed, counts.Basis, counts.Distinct));
+        Assert.Null(SubmitConsolidatedEopHandler.MapFinancing(request.Financing)!.FarmerCounts);
+    }
+
+    [Fact]
     public void Eop_approval_date_is_read_from_boaApprovalDate()
     {
         var eop = SubmitConsolidatedEopHandler.MapFinancing(Read(V1Financing))!.Eops!.Single();

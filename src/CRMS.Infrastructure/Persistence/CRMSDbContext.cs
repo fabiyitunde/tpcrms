@@ -401,11 +401,18 @@ public class CRMSDbContext : DbContext, IUnitOfWork
         }
         // The itemised breakdown is written once and never edited, but since CRMSQA#2 it can arrive
         // on an already-loaded case (a late breakdown, or the per-EOP back-fill), which is exactly
-        // the append that gets mis-tracked as Modified.
-        foreach (var entry in ChangeTracker.Entries<RH.RhshfFinancingLine>()
-            .Where(e => e.State == EntityState.Modified))
+        // the append that gets mis-tracked as Modified. A line's amounts are never edited, but the
+        // portal-detail back-fill fills its read-only fields in place, so lines take the database
+        // existence check (one query for all of them) rather than a blanket flip.
+        var modifiedLines = ChangeTracker.Entries<RH.RhshfFinancingLine>()
+            .Where(e => e.State == EntityState.Modified).ToList();
+        if (modifiedLines.Count > 0)
         {
-            entry.State = EntityState.Added;
+            var ids = modifiedLines.Select(e => e.Entity.Id).ToList();
+            var stored = await Set<RH.RhshfFinancingLine>().AsNoTracking()
+                .Where(l => ids.Contains(l.Id)).Select(l => l.Id).ToListAsync(cancellationToken);
+            foreach (var entry in modifiedLines.Where(e => !stored.Contains(e.Entity.Id)))
+                entry.State = EntityState.Added;
         }
         foreach (var entry in ChangeTracker.Entries<RH.RhshfFinancingCharge>()
             .Where(e => e.State == EntityState.Modified))

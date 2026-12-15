@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CRMS.Domain.Aggregates.Rhshf;
 
 namespace CRMS.Application.Rhshf.DTOs;
 
@@ -94,7 +95,18 @@ public record SubmitConsolidatedEopRequest(
     /// reference. The submission carries its own new submissionId and every EOP of the case, changed
     /// ones with a higher revision. The case takes the amended breakdown and is reviewed again.
     /// </summary>
-    string? AmendsReference = null);
+    string? AmendsReference = null,
+    /// <summary>The portal's own count of the farmers the case finances, shown to staff as stated.</summary>
+    int? FinancedFarmerCount = null,
+    /// <summary>How FinancedFarmerCount was counted — "aggregate-sum" adds each EOP's farmers.</summary>
+    string? FinancedFarmerCountBasis = null,
+    /// <summary>Farmers counted once however many EOPs they are on. Null until the portal has it.</summary>
+    int? DistinctFinancedFarmerCount = null)
+{
+    [JsonIgnore]
+    public RhshfPortalFarmerCounts FarmerCounts =>
+        new(FinancedFarmerCount, FinancedFarmerCountBasis, DistinctFinancedFarmerCount);
+}
 
 /// <summary>One farmer on the case's schedule. At least one identifier is required.</summary>
 public record RhshfScheduleFarmerDto(
