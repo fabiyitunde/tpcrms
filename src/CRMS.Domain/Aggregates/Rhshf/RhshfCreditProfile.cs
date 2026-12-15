@@ -1517,7 +1517,19 @@ public class RhshfCreditProfile : AggregateRoot
     /// fixed and a different breakdown is an amendment, not a late arrival.
     /// </para>
     /// </summary>
-    public Result AttachLateFinancing(RhshfFinancingInput financing)
+    public Result AttachLateFinancing(RhshfFinancingInput financing) =>
+        AttachFinancing(financing, "Itemised breakdown received from the portal", "Portal");
+
+    /// <summary>
+    /// Takes the breakdown that was in the portal's own submission but never stored on the case — two
+    /// cases received the day the portal started sending it. Read from the stored submission exactly
+    /// as sent, under the same conditions and reconciliation checks as a breakdown the portal sends
+    /// late, and recorded in the case's history as taken from the stored submission.
+    /// </summary>
+    public Result AttachStoredFinancing(RhshfFinancingInput financing) =>
+        AttachFinancing(financing, "Itemised breakdown taken from the portal's stored submission", "System");
+
+    private Result AttachFinancing(RhshfFinancingInput financing, string action, string actorLabel)
     {
         if (!CanTakeLateFinancing)
             return Result.Failure("This case already has a breakdown, or its offer has been accepted or the case is closed.");
@@ -1526,7 +1538,7 @@ public class RhshfCreditProfile : AggregateRoot
         if (applied.IsFailure)
             return applied;
 
-        RecordTransition("Itemised breakdown received from the portal", actorUserId: null, actorLabel: "Portal");
+        RecordTransition(action, actorUserId: null, actorLabel: actorLabel);
         UpdatedAt = DateTime.UtcNow;
         return Result.Success();
     }

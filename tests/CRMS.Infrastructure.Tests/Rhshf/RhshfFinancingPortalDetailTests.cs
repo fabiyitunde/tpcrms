@@ -3,6 +3,7 @@ using CRMS.Application.Rhshf.DTOs;
 using CRMS.Application.Rhshf.Queries;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
+using CRMS.Infrastructure.Persistence;
 using CRMS.Infrastructure.Persistence.Repositories.Rhshf;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -123,6 +124,59 @@ public class RhshfFinancingPortalDetailTests
 
         Assert.False(changed);
         Assert.True(Assert.Single(profile.FinancingLines).LacksReadOnlyDetail);
+    }
+
+    /// <summary>A case whose submission carried a breakdown the CRMS did not store, as on 14 Oct.</summary>
+    private static async Task<string> CaseWithUnstoredBreakdownAsync(
+        CRMS.Infrastructure.Persistence.CRMSDbContext db, SubmitConsolidatedEopHandler handler, SubmitConsolidatedEopRequest sent)
+    {
+        var raw = System.Text.Json.JsonSerializer.Serialize(sent, System.Text.Json.JsonSerializerOptions.Web);
+        var created = await handler.Handle(new SubmitConsolidatedEopCommand(sent with { Financing = null }, raw));
+        Assert.True(created.IsSuccess, created.Error);
+        var profile = await db.RhshfCreditProfiles.SingleAsync(p => p.Reference == created.Data!.Reference);
+        db.Entry(profile).Property(p => p.Status).CurrentValue = RhshfCaseStatus.UnderReview;
+        db.Entry(profile).Property(p => p.CurrentCycleNumber).CurrentValue = 1;
+        db.Entry(profile).Property(p => p.InternalStage).CurrentValue = RhshfInternalStage.Appraisal;
+        await db.SaveChangesAsync();
+        return profile.Reference;
+    }
+
+    [Fact]
+    public async Task Startup_takes_a_breakdown_the_stored_submission_carried_and_only_once()
+    {
+        var (db, handler) = RhshfEopAmendmentTests.MakeHarness();
+        var reference = await CaseWithUnstoredBreakdownAsync(db, handler,
+            WithPortalDetail(RhshfEopAmendmentTests.Request(4_000m, revision: 1)));
+
+        await RhshfWorkflowSeeder.SeedAsync(db, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        await RhshfWorkflowSeeder.SeedAsync(db, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        db.ChangeTracker.Clear();
+        var profile = (await new RhshfCreditProfileRepository(db).GetByReferenceAsync(reference))!;
+        Assert.True(profile.HasItemisedFinancing);
+        Assert.Equal(LineId, Assert.Single(profile.FinancingLines).LineId);
+        Assert.Equal(120_000m, Assert.Single(profile.FinancingEops).ApprovedTotal);
+        Assert.Equal(30, profile.PortalFinancedFarmerCount);
+        Assert.Single(profile.StatusHistory, h => h.Action == "Itemised breakdown taken from the portal's stored submission");
+        Assert.Equal((RhshfCaseStatus.UnderReview, RhshfInternalStage.Appraisal), (profile.Status, profile.InternalStage!.Value));
+    }
+
+    [Fact]
+    public async Task Startup_leaves_the_case_alone_when_its_EOP_is_on_another_live_case()
+    {
+        var (db, handler) = RhshfEopAmendmentTests.MakeHarness();
+        var sent = RhshfEopAmendmentTests.Request(4_000m, revision: 1);
+        var reference = await CaseWithUnstoredBreakdownAsync(db, handler, sent);
+        // A later case, holding the same EOP, stored its breakdown.
+        var other = await handler.Handle(new SubmitConsolidatedEopCommand(
+            RhshfEopAmendmentTests.Request(4_000m, revision: 1, facId: Guid.NewGuid()), "{}"));
+        Assert.True(other.IsSuccess, other.Error);
+
+        await RhshfWorkflowSeeder.SeedAsync(db, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        db.ChangeTracker.Clear();
+        var profile = (await new RhshfCreditProfileRepository(db).GetByReferenceAsync(reference))!;
+        Assert.False(profile.HasItemisedFinancing);
     }
 
     [Fact]
