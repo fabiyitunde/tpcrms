@@ -55,7 +55,7 @@
                 </table>
             </div>
             <div style="padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--gray-500);">
-                The portal sent no item-by-item breakdown for this case, only this crop-level summary.
+                The CRMS holds no item-by-item breakdown for this case, only this crop-level summary.
             </div>
             <div class="card-footer" style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-weight: 600; color: var(--gray-700);">Total EOP Value</span>
@@ -269,7 +269,7 @@ else
 }
 
 <style>
-    .eop-totals { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--space-3); }
+    .eop-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
     .eop-total { padding: var(--space-3); background: var(--gray-50); border-radius: var(--radius-lg); }
     .eop-total-label { font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em; }
     .eop-total-value { font-size: var(--text-sm); font-weight: 600; color: var(--gray-800); margin-top: var(--space-1); }
@@ -281,11 +281,11 @@ else
     .eop-group { border: 1px solid var(--gray-200); border-radius: var(--radius-lg); }
     .eop-group > summary { cursor: pointer; padding: var(--space-3) var(--space-4); background: var(--gray-50); border-radius: var(--radius-lg); }
     .eop-group[open] > summary { border-bottom: 1px solid var(--gray-200); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-    .eop-line-detail > summary { cursor: pointer; list-style: none; }
-    .eop-line-detail > summary::-webkit-details-marker { display: none; }
-    .eop-detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2) var(--space-4); padding: var(--space-2) 0; font-size: var(--text-xs); }
+    .eop-line-toggle { cursor: pointer; }
+    .eop-line-toggle:hover { background: var(--gray-50); }
+    .eop-line-detail-row > td { background: var(--gray-50); border-top: none; }
+    .eop-detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--space-2) var(--space-4); padding: var(--space-2) 0; font-size: var(--text-xs); }
     .eop-detail-grid .k { color: var(--gray-500); }
-    @@media (max-width: 1100px) { .eop-totals { grid-template-columns: repeat(3, 1fr); } }
 </style>
 
 @code {
@@ -331,6 +331,23 @@ else
         }
     };
 
+    // Lines whose detail row is open. By reference: two lines can carry identical values.
+    private readonly HashSet<RhshfFinancingLineViewDto> _expanded = new(ReferenceEqualityComparer.Instance);
+
+    private void Toggle(RhshfFinancingLineViewDto line)
+    {
+        if (!line.HasDetail)
+            return;
+        if (!_expanded.Remove(line))
+            _expanded.Add(line);
+    }
+
+    // "2 × 1 Kg Bag": the unit can itself start with a number, so the two are kept apart.
+    private static string QuantityText(RhshfFinancingLineViewDto l) =>
+        l.QuantityPerFarmer is not { } q ? "—"
+        : string.IsNullOrWhiteSpace(l.Unit) ? $"{q:#,0.###}"
+        : $"{q:#,0.###} × {l.Unit}";
+
     private RenderFragment LinesTable(List<RhshfFinancingLineViewDto> lines) => __builder =>
     {
         <div class="table-wrapper">
@@ -344,36 +361,24 @@ else
                         <th style="text-align: right;">Unit Price</th>
                         <th style="text-align: right;">Farmers</th>
                         <th style="text-align: right;">Amount</th>
-                        <th style="text-align: right;">Packaging Excess</th>
+                        <th style="text-align: right;">Pkg Excess</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var l in lines)
                     {
-                        <tr>
+                        var open = _expanded.Contains(l);
+                        <tr class="@(l.HasDetail ? "eop-line-toggle" : "")" @onclick="() => Toggle(l)">
                             <td><span class="badge @CategoryBadge(l.Category)">@(l.Category ?? "—")</span></td>
                             <td>
                                 @if (l.HasDetail)
                                 {
-                                    <details class="eop-line-detail">
-                                        <summary>
-                                            <span style="color: var(--gray-400);">▸</span>
-                                            <span style="font-weight: 600;">@l.Description</span>
-                                            @if (!string.Equals(l.Description, l.Item, StringComparison.OrdinalIgnoreCase))
-                                            {
-                                                <div style="font-size: var(--text-xs); color: var(--gray-500); padding-left: 0.9rem;">@l.Item</div>
-                                            }
-                                        </summary>
-                                        @LineDetail(l)
-                                    </details>
+                                    <span style="color: var(--gray-400); display: inline-block; width: 0.9rem;">@(open ? "▾" : "▸")</span>
                                 }
-                                else
+                                <span style="font-weight: 600;">@l.Description</span>
+                                @if (!string.Equals(l.Description, l.Item, StringComparison.OrdinalIgnoreCase))
                                 {
-                                    <span style="font-weight: 600;">@l.Description</span>
-                                    @if (!string.Equals(l.Description, l.Item, StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        <div style="font-size: var(--text-xs); color: var(--gray-500);">@l.Item</div>
-                                    }
+                                    <div style="font-size: var(--text-xs); color: var(--gray-500); padding-left: @(l.HasDetail ? "0.9rem" : "0");">@l.Item</div>
                                 }
                                 @if (!l.InLoan)
                                 {
@@ -398,7 +403,7 @@ else
                                     @(l.Supplier ?? "No supplier sent")
                                 }
                             </td>
-                            <td style="text-align: right;">@(l.QuantityPerFarmer is { } q ? $"{q:#,0.###} {l.Unit}".Trim() : "—")</td>
+                            <td style="text-align: right; white-space: nowrap;">@QuantityText(l)</td>
                             <td style="text-align: right;">@(l.UnitPrice?.ToString("N2") ?? "—")</td>
                             <td style="text-align: right;">
                                 @(l.Farmers?.ToString("N0") ?? "—")
@@ -410,6 +415,13 @@ else
                             <td style="text-align: right; font-weight: 600;">@l.Amount.ToString("N2")</td>
                             <td style="text-align: right;">@(l.PackagingExcess == 0m ? "—" : l.PackagingExcess.ToString("N2"))</td>
                         </tr>
+                        @if (open)
+                        {
+                            <tr class="eop-line-detail-row">
+                                <td></td>
+                                <td colspan="7">@LineDetail(l)</td>
+                            </tr>
+                        }
                     }
                 </tbody>
                 <tfoot>

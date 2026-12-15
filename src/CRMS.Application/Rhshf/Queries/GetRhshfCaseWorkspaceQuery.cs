@@ -121,12 +121,22 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
             SessionName: profile.SessionName,
             ContactEmail: profile.ContactEmail,
             ContactPhone: profile.ContactPhone,
-            CertifiedByAdmin: profile.CertifiedByAdmin,
+            CertifiedByAdmin: string.IsNullOrWhiteSpace(profile.CertifiedByAdmin) ? null : profile.CertifiedByAdmin,
             CertifiedAt: profile.CertifiedAt,
             Financing: MapFinancing(profile));
 
         return ApplicationResult<RhshfCaseWorkspaceDto>.Success(dto);
     }
+
+    /// <summary>Charges in the order the programme states them: insurance, working capital, the
+    /// technology fee, then anything else.</summary>
+    private static int ChargeOrder(string code) => code switch
+    {
+        "insurance" => 0,
+        "workingCapital" => 1,
+        "techServicesFee" => 2,
+        _ => 3,
+    };
 
     /// <summary>The itemised breakdown as received, or null when the portal sent none.</summary>
     public static RhshfFinancingViewDto? MapFinancing(CRMS.Domain.Aggregates.Rhshf.RhshfCreditProfile profile)
@@ -171,7 +181,7 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
                 ProviderRateId = l.ProviderRateId,
                 ProviderAssignmentStatus = l.ProviderAssignmentStatus,
             }).ToList(),
-            Charges: profile.FinancingCharges.Select(c => new RhshfFinancingChargeViewDto(
+            Charges: profile.FinancingCharges.OrderBy(c => ChargeOrder(c.Code)).ThenBy(c => c.Label).Select(c => new RhshfFinancingChargeViewDto(
                 c.Code, c.Label, c.Rate, c.RateBasis, c.Amount, c.InLoan)).ToList())
         {
             PortalFinancedFarmerCount = profile.PortalFinancedFarmerCount,
