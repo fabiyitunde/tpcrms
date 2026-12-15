@@ -72,7 +72,11 @@
                         }
                         else
                         {
-                            @(Workspace.CertifiedByAdmin ?? "—")@(Workspace.CertifiedAt is { } certifiedAt ? $", {certifiedAt.ToLocalTime():MMM dd, yyyy HH:mm}" : "")
+                            @string.Join(", ", new[] { Workspace.CertifiedByAdmin, Workspace.CertifiedAt?.ToLocalTime().ToString("MMM dd, yyyy HH:mm") }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                            @if (string.IsNullOrWhiteSpace(Workspace.CertifiedByAdmin))
+                            {
+                                <span style="font-size: var(--text-xs); color: var(--gray-500);"> (admin not named by the portal)</span>
+                            }
                         }
                     </span>
                 </div>

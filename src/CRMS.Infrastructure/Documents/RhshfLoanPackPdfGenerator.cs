@@ -266,7 +266,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                 Td(table, l.Category ?? "—", true);
                 Td(table, input, true);
                 Td(table, party, true);
-                Td(table, l.QuantityPerFarmer is { } q ? $"{q:#,0.###} {l.Unit}".Trim() : "—");
+                Td(table, l.QuantityPerFarmer is { } q ? (string.IsNullOrWhiteSpace(l.Unit) ? $"{q:#,0.###}" : $"{q:#,0.###} × {l.Unit}") : "—");
                 Td(table, l.UnitPrice is { } p ? $"{p:N2}" : "—");
                 Td(table, $"{l.Amount:N2}");
                 Td(table, l.PackagingExcess == 0m ? "—" : $"{l.PackagingExcess:N2}");
