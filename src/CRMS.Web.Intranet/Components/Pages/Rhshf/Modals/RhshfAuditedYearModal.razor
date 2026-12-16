@@ -1,0 +1,312 @@
+@using CRMS.Application.Rhshf.Queries
+@using CRMS.Domain.Aggregates.Rhshf
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@* One financial year keyed in from the FAC's audited accounts, with the PDF open beside the form so
+   the officer reads and types in one place. The figures underneath are worked out as they type, by
+   the same calculation the tab and the report use. *@
+
+<div class="modal-backdrop show" @onclick="() => OnClose.InvokeAsync()">
+    <div class="modal" style="max-width: 1320px; width: 96vw; height: 94vh; max-height: 94vh; display: flex; flex-direction: column;" @onclick:stopPropagation>
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <span class="material-symbols-outlined" style="vertical-align: middle; margin-right: 6px;">fact_check</span>
+                @(Existing is null ? "Enter Audited Year" : $"Edit {Existing.Year.FinancialYear} Audited Accounts")
+            </h3>
+            <button class="modal-close" @onclick="() => OnClose.InvokeAsync()"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body" style="flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem; padding-bottom: 0;">
+            @* The accounts *@
+            <div style="display: flex; flex-direction: column; min-height: 0;">
+                <div class="form-group" style="margin-bottom: 0.5rem;">
+                    <label class="form-label">Audited accounts PDF *</label>
+                    <select class="form-control" value="@documentId" @onchange="OnDocumentChanged">
+                        <option value="">Choose the FAC's PDF…</option>
+                        @foreach (var d in Documents)
+                        {
+                            <option value="@d.Id">@d.FileName@(d.YearsText is null ? "" : $" ({d.YearsText})")</option>
+                        }
+                    </select>
+                </div>
+                <div style="flex: 1; min-height: 0; border: 1px solid var(--gray-200); border-radius: 8px; overflow: hidden; background: var(--gray-50);">
+                    @if (loadingPdf)
+                    {
+                        <div style="padding: 2rem; text-align: center; color: var(--gray-500);"><span class="spinner"></span> Opening the PDF…</div>
+                    }
+                    else if (blobUrl is not null)
+                    {
+                        <iframe src="@blobUrl" style="width: 100%; height: 100%; border: none;" title="Audited accounts"></iframe>
+                    }
+                    else
+                    {
+                        <div style="padding: 2rem; text-align: center; color: var(--gray-500); font-size: 0.85rem;">
+                            @(Documents.Count == 0
+                                ? "The FAC has not uploaded audited accounts. They are on the Documents tab once it has."
+                                : pdfError ?? "Choose the PDF to read the figures from.")
+                        </div>
+                    }
+                </div>
+            </div>
+
+            @* The figures *@
+            <div style="overflow-y: auto; min-height: 0; padding-right: 0.25rem;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.75rem;">
+                    <div class="form-group"><label class="form-label">Financial year *</label>
+                        <input type="number" class="form-control" @bind="m.Year" /></div>
+                    <div class="form-group"><label class="form-label">Year end</label>
+                        <input class="form-control" @bind="m.YearEndDate" placeholder="e.g. 31 Dec 2025" /></div>
+                </div>
+
+                @Heading("Income statement")
+                @Money("Turnover / revenue *", () => m.Turnover, v => m.Turnover = v)
+                @Money("Profit before tax", () => m.ProfitBeforeTax, v => m.ProfitBeforeTax = v)
+                @Money("Profit after tax *", () => m.ProfitAfterTax, v => m.ProfitAfterTax = v)
+                @Money("Finance cost (interest), if shown", () => m.FinanceCost, v => m.FinanceCost = v)
+
+                @Heading("Balance sheet")
+                @Money("Total current assets *", () => m.CurrentAssets, v => m.CurrentAssets = v)
+                @Money("of which inventory (stock)", () => m.Inventory, v => m.Inventory = v)
+                @Money("Total non-current assets *", () => m.NonCurrentAssets, v => m.NonCurrentAssets = v)
+                @Money("Total current liabilities *", () => m.CurrentLiabilities, v => m.CurrentLiabilities = v)
+                @Money("Total non-current liabilities *", () => m.NonCurrentLiabilities, v => m.NonCurrentLiabilities = v)
+                @Money("Paid-up share capital", () => m.PaidUpCapital, v => m.PaidUpCapital = v)
+                @Money("Total equity, as the accounts state it", () => m.EquityPerAccounts, v => m.EquityPerAccounts = v)
+
+                @Heading("Debt (included in the liabilities above)")
+                @Money("Bank loans and overdrafts", () => m.BankBorrowings, v => m.BankBorrowings = v)
+                @Money("Leases", () => m.LeaseLiabilities, v => m.LeaseLiabilities = v)
+                @Money("Loans from directors", () => m.DirectorsLoans, v => m.DirectorsLoans = v)
+                <label style="display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.85rem; margin: -0.25rem 0 0.5rem;">
+                    <input type="checkbox" @bind="m.DirectorsLoansSubordinated" style="margin-top: 3px;" />
+                    <span>Subordinated to the bank (signed letter on file). Counted as equity instead of debt.</span>
+                </label>
+
+                @Heading("Auditor")
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.75rem;">
+                    <div class="form-group"><label class="form-label">Audit firm *</label>
+                        <input class="form-control" @bind="m.AuditorFirm" /></div>
+                    <div class="form-group"><label class="form-label">Signing partner</label>
+                        <input class="form-control" @bind="m.AuditorPartner" /></div>
+                    <div class="form-group"><label class="form-label">FRC registration number *</label>
+                        <input class="form-control" @bind="m.AuditorFrcNumber" placeholder="FRC/2019/ICAN/00000000000" /></div>
+                    <div class="form-group"><label class="form-label">Date signed</label>
+                        <input class="form-control" @bind="m.AuditDate" placeholder="e.g. 14 Mar 2026" /></div>
+                </div>
+                <div class="form-group"><label class="form-label">Audit opinion *</label>
+                    <select class="form-control" @bind="m.AuditOpinion">
+                        <option value="">Choose…</option>
+                        @foreach (var o in Opinions) { <option value="@o">@o</option> }
+                    </select>
+                </div>
+                <label style="display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.85rem; margin-bottom: 0.75rem;">
+                    <input type="checkbox" @bind="m.AuditorSignatureSeen" style="margin-top: 3px;" />
+                    <span>The auditor's signature and stamp are on these accounts. *</span>
+                </label>
+
+                @Heading("Worked out")
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem 0.75rem; font-size: 0.85rem; margin-bottom: 0.75rem;">
+                    @Derived("Total assets", Naira(preview.TotalAssets))
+                    @Derived("Total liabilities", Naira(preview.TotalLiabilities))
+                    @Derived("Net worth", Naira(preview.NetWorth))
+                    @Derived("Total debt", Naira(preview.TotalDebt))
+                    @Derived("Current ratio", Times(preview.CurrentRatio))
+                    @Derived("Quick ratio", Times(preview.QuickRatio))
+                    @Derived("Net margin", Percent(preview.NetMarginPercent))
+                    @Derived("Gearing", Times(preview.Gearing))
+                </div>
+                @if (preview.IsOutOfBalance)
+                {
+                    <div class="alert alert-warning" style="font-size: 0.8rem;">
+                        Assets less liabilities is @Currency @((preview.TotalAssets - preview.TotalLiabilities)?.ToString("N0")),
+                        but the accounts state equity of @Currency @(preview.EquityPerAccounts?.ToString("N0")). Check the totals.
+                    </div>
+                }
+            </div>
+        </div>
+        <div class="modal-footer">
+            @if (!string.IsNullOrEmpty(ErrorMessage) || !string.IsNullOrEmpty(clientError))
+            {
+                <div class="alert alert-danger" style="margin: 0; flex: 1; font-size: 0.85rem;">@(ErrorMessage ?? clientError)</div>
+            }
+            <span style="font-size: 0.75rem; color: var(--gray-500); margin-right: auto;">Saved as a draft. Verify it from the table once checked.</span>
+            <button class="btn btn-secondary" @onclick="() => OnClose.InvokeAsync()">Cancel</button>
+            <button class="btn btn-primary" disabled="@IsSubmitting" @onclick="Save">
+                @if (IsSubmitting) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                Save
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<RhshfAuditedDocumentDto> Documents { get; set; } = [];
+    [Parameter] public RhshfAccountsYearDto? Existing { get; set; }
+    [Parameter] public int DefaultYear { get; set; }
+    [Parameter] public string Currency { get; set; } = "NGN";
+    [Parameter] public Func<Guid, Task<RhshfDownloadedFileDto?>>? FetchBytes { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<FormData> OnSave { get; set; }
+    [Parameter] public bool IsSubmitting { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    public static readonly string[] Opinions =
+    [
+        "Unqualified (clean)",
+        "Unqualified, with an emphasis of matter",
+        "Qualified",
+        "Adverse",
+        "Disclaimer of opinion",
+    ];
+
+    public class FormData
+    {
+        public Guid? StatementId { get; set; }
+        public Guid? SourceDocumentId { get; set; }
+        public int Year { get; set; }
+        public string? YearEndDate { get; set; }
+        public decimal? Turnover { get; set; }
+        public decimal? ProfitBeforeTax { get; set; }
+        public decimal? ProfitAfterTax { get; set; }
+        public decimal? FinanceCost { get; set; }
+        public decimal? CurrentAssets { get; set; }
+        public decimal? Inventory { get; set; }
+        public decimal? NonCurrentAssets { get; set; }
+        public decimal? CurrentLiabilities { get; set; }
+        public decimal? NonCurrentLiabilities { get; set; }
+        public decimal? BankBorrowings { get; set; }
+        public decimal? LeaseLiabilities { get; set; }
+        public decimal? DirectorsLoans { get; set; }
+        public bool DirectorsLoansSubordinated { get; set; }
+        public decimal? PaidUpCapital { get; set; }
+        public decimal? EquityPerAccounts { get; set; }
+        public string? AuditorFirm { get; set; }
+        public string? AuditorPartner { get; set; }
+        public string? AuditorFrcNumber { get; set; }
+        public string? AuditDate { get; set; }
+        public string? AuditOpinion { get; set; }
+        public bool AuditorSignatureSeen { get; set; }
+    }
+
+    private FormData m = new();
+    private Guid? documentId;
+    private string? blobUrl;
+    private bool loadingPdf;
+    private string? pdfError;
+    private string? clientError;
+
+    private RhshfAccountsYear preview => new(
+        m.Year, m.YearEndDate, m.Turnover, m.ProfitBeforeTax, m.ProfitAfterTax,
+        m.CurrentAssets, m.Inventory, m.NonCurrentAssets, m.CurrentLiabilities, m.NonCurrentLiabilities,
+        m.BankBorrowings, m.LeaseLiabilities, m.DirectorsLoans, m.DirectorsLoansSubordinated,
+        m.PaidUpCapital, m.EquityPerAccounts, m.FinanceCost);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Existing is { } e)
+        {
+            var y = e.Year;
+            m = new FormData
+            {
+                StatementId = e.StatementId, SourceDocumentId = e.SourceDocumentId,
+                Year = y.FinancialYear, YearEndDate = y.YearEndDate,
+                Turnover = y.Turnover, ProfitBeforeTax = y.ProfitBeforeTax, ProfitAfterTax = y.ProfitAfterTax, FinanceCost = y.FinanceCost,
+                CurrentAssets = y.CurrentAssets, Inventory = y.Inventory, NonCurrentAssets = y.NonCurrentAssets,
+                CurrentLiabilities = y.CurrentLiabilities, NonCurrentLiabilities = y.NonCurrentLiabilities,
+                BankBorrowings = y.BankBorrowings, LeaseLiabilities = y.LeaseLiabilities, DirectorsLoans = y.DirectorsLoans,
+                DirectorsLoansSubordinated = y.DirectorsLoansSubordinated,
+                PaidUpCapital = y.PaidUpCapital, EquityPerAccounts = y.EquityPerAccounts,
+                AuditorFirm = e.AuditorFirm, AuditorPartner = e.AuditorPartner, AuditorFrcNumber = e.AuditorFrcNumber,
+                AuditDate = e.AuditDate, AuditOpinion = e.AuditOpinion, AuditorSignatureSeen = e.AuditorSignatureSeen,
+            };
+        }
+        else
+        {
+            m.Year = DefaultYear;
+        }
+
+        // Open the PDF straight away: the one the year came from, or the only one there is.
+        documentId = m.SourceDocumentId ?? (Documents.Count == 1 ? Documents[0].Id : null);
+        if (documentId is { } id)
+            await OpenPdfAsync(id);
+    }
+
+    private async Task OnDocumentChanged(ChangeEventArgs e)
+    {
+        documentId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        if (documentId is { } chosen)
+            await OpenPdfAsync(chosen);
+        else
+            await ReleaseAsync();
+    }
+
+    private async Task OpenPdfAsync(Guid id)
+    {
+        if (FetchBytes is null) return;
+        loadingPdf = true;
+        pdfError = null;
+        StateHasChanged();
+        try
+        {
+            await ReleaseAsync();
+            var file = await FetchBytes(id);
+            if (file is null)
+                pdfError = "The PDF could not be opened. Download it from the Documents tab instead.";
+            else if (!file.ContentType.Contains("pdf", StringComparison.OrdinalIgnoreCase)
+                     && !file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                pdfError = $"\"{file.FileName}\" is not a PDF, so it cannot be shown here. Download it from the Documents tab.";
+            else
+                blobUrl = await JS.InvokeAsync<string>("createBlobUrl", file.Content, "application/pdf");
+        }
+        finally
+        {
+            loadingPdf = false;
+        }
+    }
+
+    private async Task ReleaseAsync()
+    {
+        if (blobUrl is null) return;
+        await JS.InvokeVoidAsync("revokeBlobUrl", blobUrl);
+        blobUrl = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await ReleaseAsync(); } catch (JSDisconnectedException) { }
+    }
+
+    private async Task Save()
+    {
+        clientError = null;
+        if (documentId is null) { clientError = "Choose the PDF these figures come from."; return; }
+        if (m.Year < 2000 || m.Year > DateTime.UtcNow.Year) { clientError = "Enter the financial year."; return; }
+        m.SourceDocumentId = documentId;
+        await OnSave.InvokeAsync(m);
+    }
+
+    private static string Naira(decimal? v) => v is { } x ? x.ToString("N0") : "—";
+    private static string Times(decimal? v) => v is { } x ? $"{x:0.00}×" : "—";
+    private static string Percent(decimal? v) => v is { } x ? $"{x:0.0}%" : "—";
+
+    private RenderFragment Heading(string text) => __builder =>
+    {
+        <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-500); margin: 0.75rem 0 0.4rem;">@text</div>
+    };
+
+    private RenderFragment Money(string label, Func<decimal?> get, Action<decimal?> set) => __builder =>
+    {
+        <div class="form-group" style="display: grid; grid-template-columns: 1fr 180px; gap: 0.5rem; align-items: center; margin-bottom: 0.4rem;">
+            <label class="form-label" style="margin: 0; font-size: 0.85rem;">@label</label>
+            <input type="number" step="0.01" class="form-control" style="text-align: right;" value="@get()"
+                   @onchange="e => set(decimal.TryParse(e.Value?.ToString(), out var d) ? d : null)" />
+        </div>
+    };
+
+    private RenderFragment Derived(string label, string value) => __builder =>
+    {
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px dashed var(--gray-200); padding: 2px 0;">
+            <span style="color: var(--gray-600);">@label</span><span style="font-weight: 600;">@value</span>
+        </div>
+    };
+}

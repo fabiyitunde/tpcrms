@@ -1,12 +1,12 @@
 @using CRMS.Application.Rhshf.Queries
-@inject IJSRuntime JS
+@using CRMS.Domain.Aggregates.Rhshf
 
-@* Mirrors Corporate's Financial Analysis (FinancialsTab): the FAC's multi-year financial statements
-   with ratio analysis. Distinct from RH-SHF's crop-economics "Financial Appraisal" — this assesses the
-   FAC as an institution (turnover, margins, leverage), the input to the forthcoming loan-to-turnover
-   and other business rules. Capture is via the shared Excel template or manual entry. *@
+@* The FAC's audited accounts as the bank analyses them (December 2026): the officer keys in each year
+   from the FAC's audited accounts PDF, and the tab works out the rest. Distinct from RH-SHF's
+   crop-economics "Financial Appraisal" — this assesses the FAC as a company. Years from the old Excel
+   template still show, worked out the same way. *@
 
-@if (Analysis is null)
+@if (Analysis?.Accounts is not { } a)
 {
     <div class="card">
         <div class="empty-state">
@@ -18,253 +18,181 @@
 }
 else
 {
-    <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+    var years = a.Years;
+    var counted = years.Count(y => y.Status != "Rejected");
+    <div style="display: flex; flex-direction: column; gap: 1.25rem;">
 
-        @* Requirements box *@
-        <div class="card" style="background: var(--primary-50); border-color: var(--primary-200); margin-bottom: 0;">
-            <div class="card-body" style="padding: var(--space-4);">
-                <div style="display: flex; align-items: flex-start; gap: var(--space-3);">
-                    <span class="material-symbols-outlined" style="color: var(--primary-600); font-size: 24px;">analytics</span>
-                    <div style="flex: 1;">
-                        <div style="font-weight: 600; color: var(--primary-800); margin-bottom: var(--space-2);">
-                            Financial Statement Requirements
-                            <span class="badge @(Analysis.RequirementMet ? "badge-success" : "badge-warning")" style="margin-left: var(--space-2);">
-                                @Analysis.Years.Count / @Analysis.RequiredYears years
-                            </span>
-                        </div>
-                        <div style="font-size: var(--text-sm); color: var(--primary-700);">
-                            The FAC must provide @Analysis.RequiredYears years of financial statements (audited preferred). These assess
-                            the FAC's institutional strength and feed the bank's financial business rules (e.g. loan-to-turnover limits).
-                            Capture them from the shared Excel template or by manual entry.
-                        </div>
+        <div class="card" style="margin-bottom: 0;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 0.5rem;">
+                <div>
+                    <h3 class="card-title">
+                        Audited Accounts
+                        <span class="badge @(counted >= a.YearsRequired ? "badge-success" : "badge-warning")" style="margin-left: 0.5rem;">@counted / @a.YearsRequired years</span>
+                    </h3>
+                    <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                        Keyed in from the FAC's audited accounts PDFs (@a.AuditedDocuments.Count on the Documents tab).
+                        Pro forma adds the requested @Currency @a.RequestedLoan.ToString("N0") (@a.RequestedLoanBasis) to the latest year.
                     </div>
                 </div>
-            </div>
-        </div>
-
-        @* Multi-year summary *@
-        @if (Analysis.Years.Count > 0)
-        {
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem;">
-                <div class="stat-tile">
-                    <div class="stat-label">Turnover (@Analysis.Years.Count yr)</div>
-                    <div class="stat-value">@Currency @Analysis.TotalTurnover.ToString("N0")</div>
-                </div>
-                <div class="stat-tile">
-                    <div class="stat-label">Latest Revenue</div>
-                    <div class="stat-value">@Currency @Analysis.LatestRevenue.ToString("N0")</div>
-                </div>
-                <div class="stat-tile">
-                    <div class="stat-label">Revenue CAGR</div>
-                    <div class="stat-value" style="color: @(Analysis.RevenueCagrPercent >= 0 ? "var(--success-600)" : "var(--danger-600)");">
-                        @(Analysis.RevenueCagrPercent is null ? "—" : $"{Analysis.RevenueCagrPercent.Value:N1}%")
-                    </div>
-                </div>
-                <div class="stat-tile">
-                    <div class="stat-label">Avg Net Margin</div>
-                    <div class="stat-value">@Analysis.AverageNetMarginPercent.ToString("N1")%</div>
-                </div>
-            </div>
-        }
-
-        @* Business-rule readiness — the facility against turnover. The threshold is pending the bank's
-           confirmation, so this shows the raw coverage, not an enforced pass/fail. *@
-        @if (Analysis.Years.Count > 0)
-        {
-            <div class="card" style="background: var(--gray-50);">
-                <div class="card-header">
-                    <h3 class="card-title">Financial Business Rules</h3>
-                    <span class="badge badge-gray">Thresholds pending bank confirmation</span>
-                </div>
-                <div class="card-body">
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem;">
-                        <div class="field-chip">
-                            <div class="field-chip-label">Requested Facility</div>
-                            <div class="field-chip-value">@Currency @Analysis.FacilityAmount.ToString("N0")</div>
-                        </div>
-                        <div class="field-chip">
-                            <div class="field-chip-label">3-Year Turnover</div>
-                            <div class="field-chip-value">@Currency @Analysis.TotalTurnover.ToString("N0")</div>
-                        </div>
-                        <div class="field-chip">
-                            <div class="field-chip-label">Loan ÷ Turnover</div>
-                            <div class="field-chip-value">
-                                @(Analysis.LoanToTurnoverCoverage is null ? "—" : $"{Analysis.LoanToTurnoverCoverage.Value:N2}×")
-                            </div>
-                        </div>
-                    </div>
-                    <div style="font-size: var(--text-sm); color: var(--gray-500); margin-top: 0.75rem;">
-                        The bank intends to cap the facility at a multiple of turnover (e.g. 1.5×). Once the exact
-                        threshold and other financial rules are confirmed, they'll be enforced here as pass/fail checks.
-                    </div>
-                </div>
-            </div>
-        }
-
-        <div class="card">
-            <div class="card-header">
-                <h3 class="card-title">Financial Statements</h3>
                 @if (CanManage)
                 {
-                    <div style="display: flex; gap: var(--space-2);">
-                        <button class="btn btn-ghost btn-sm" @onclick="DownloadTemplate" title="Download the blank Excel template">
-                            <span class="material-symbols-outlined" style="font-size: 16px;">download</span> Template
-                        </button>
-                        <button class="btn btn-outline btn-sm" @onclick="() => OnUploadExcel.InvokeAsync()">
-                            <span class="material-symbols-outlined" style="font-size: 16px;">upload_file</span> Upload Excel
-                        </button>
-                        @if (HasUploadedFinancials)
-                        {
-                            <button class="btn btn-outline btn-sm" @onclick="() => OnImportFromUpload.InvokeAsync()" disabled="@IsImporting"
-                                    title="Parse the financials the FAC uploaded during profiling">
-                                @if (IsImporting) { <span class="spinner" style="width: 12px; height: 12px;"></span> }
-                                else { <span class="material-symbols-outlined" style="font-size: 16px;">sync</span> }
-                                Import from FAC Upload
-                            </button>
-                        }
-                        @if (EnableManualFinancialActions)
-                        {
-                            <button class="btn btn-primary btn-sm" @onclick="() => OnAddYear.InvokeAsync()">
-                                <span class="material-symbols-outlined" style="font-size: 16px;">add</span> Add Year
-                            </button>
-                        }
-                    </div>
+                    <button class="btn btn-primary btn-sm" @onclick="() => OnEnterYear.InvokeAsync()" disabled="@(a.AuditedDocuments.Count == 0)"
+                            title="@(a.AuditedDocuments.Count == 0 ? "The FAC has not uploaded audited accounts" : "Key in a year from the audited accounts")">
+                        <span class="material-symbols-outlined" style="font-size: 16px;">add</span> Enter Audited Year
+                    </button>
                 }
             </div>
-            @if (CanManage && FacSentFinancialsAsDocument && (Analysis?.Years.Count ?? 0) == 0)
+
+            @if (years.Count == 0)
             {
-                <div class="card-body" style="padding-bottom: 0;">
-                    <div class="alert alert-info" style="margin: 0;">
-                        The FAC sent the audited accounts as a document (see the Documents tab). Download the
-                        Template, fill it in from the accounts, and load it with Upload Excel.
+                <div class="empty-state">
+                    <div class="empty-state-icon"><span class="material-symbols-outlined">description</span></div>
+                    <div class="empty-state-title">No years entered yet</div>
+                    <div class="empty-state-text">
+                        @(a.AuditedDocuments.Count == 0
+                            ? "The FAC has not uploaded audited accounts yet."
+                            : CanManage ? "Open \"Enter Audited Year\" to key in each year from the FAC's PDF." : "The FAC's accounts appear here once a Credit Officer has entered them.")
                     </div>
                 </div>
             }
-            @if (!string.IsNullOrEmpty(ImportMessage))
+            else
             {
-                <div class="card-body" style="padding-bottom: 0;">
-                    <div class="alert alert-info" style="margin: 0;">@ImportMessage</div>
-                </div>
-            }
-            <div class="card-body" style="padding: 0;">
-                @if (Analysis.Years.Count == 0)
-                {
-                    <div class="empty-state">
-                        <div class="empty-state-icon"><span class="material-symbols-outlined">description</span></div>
-                        <div class="empty-state-title">No financial statements captured</div>
-                        <div class="empty-state-text">
-                            @(CanManage ? "The FAC's uploaded financials are parsed in here with \"Import from FAC Upload\". A blank template and manual upload are also available." : "The FAC's financial statements appear here once captured.")
-                        </div>
-                    </div>
-                }
-                else
-                {
-                    <div class="table-wrapper">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>Year</th>
-                                    <th>Type</th>
-                                    <th style="text-align: right;">Revenue</th>
-                                    <th style="text-align: right;">Net Profit</th>
-                                    <th style="text-align: right;">Total Assets</th>
-                                    <th style="text-align: right;">Current Ratio</th>
-                                    <th style="text-align: right;">D/E</th>
-                                    <th>Status</th>
-                                    @if (CanManage) { <th></th> }
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var y in Analysis.Years)
+                <div class="table-wrapper" style="overflow-x: auto;">
+                    <table class="table" style="font-size: 0.85rem;">
+                        <thead>
+                            <tr>
+                                <th>@Currency</th>
+                                @foreach (var y in years)
                                 {
-                                    var current = y;
-                                    <tr>
-                                        <td style="font-weight: 600;">@y.FinancialYear@(y.IsBalanced ? "" : " ⚠")</td>
-                                        <td><span class="badge badge-gray">@y.YearType</span></td>
-                                        <td style="text-align: right;">@Currency @y.TotalRevenue.ToString("N0")</td>
-                                        <td style="text-align: right; color: @(y.NetProfit >= 0 ? "var(--gray-800)" : "var(--danger-600)");">@Currency @y.NetProfit.ToString("N0")</td>
-                                        <td style="text-align: right;">@Currency @y.TotalAssets.ToString("N0")</td>
-                                        <td style="text-align: right;">@y.Ratios.CurrentRatio.ToString("N2")</td>
-                                        <td style="text-align: right;">@y.Ratios.DebtToEquityRatio.ToString("N2")</td>
-                                        <td>@StatusBadge(y.Status)</td>
-                                        @if (CanManage)
-                                        {
-                                            <td>
-                                                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                                                    <button class="btn btn-ghost btn-sm" title="View / edit" @onclick="() => OnEditYear.InvokeAsync(current)">
-                                                        <span class="material-symbols-outlined" style="font-size: 18px;">visibility</span>
-                                                    </button>
-                                                    @if (EnableManualFinancialActions && y.Status == "Draft")
-                                                    {
-                                                        <button class="btn btn-ghost btn-sm" title="Submit for review" @onclick="() => OnSubmit.InvokeAsync(current.Id)">
-                                                            <span class="material-symbols-outlined" style="font-size: 18px; color: var(--primary-600);">send</span>
-                                                        </button>
-                                                    }
-                                                    @if (y.Status is "Draft" or "PendingReview")
-                                                    {
-                                                        <button class="btn btn-ghost btn-sm" title="Verify" @onclick="() => OnVerify.InvokeAsync(current.Id)">
-                                                            <span class="material-symbols-outlined" style="font-size: 18px; color: var(--success-600);">verified</span>
-                                                        </button>
-                                                    }
-                                                    @if (y.Status == "PendingReview")
-                                                    {
-                                                        <button class="btn btn-ghost btn-sm" title="Reject" @onclick="() => OnReject.InvokeAsync(current.Id)">
-                                                            <span class="material-symbols-outlined" style="font-size: 18px; color: var(--danger-600);">cancel</span>
-                                                        </button>
-                                                    }
-                                                    @if (y.Status is "Verified" or "Rejected")
-                                                    {
-                                                        <button class="btn btn-ghost btn-sm" title="Revert to draft" @onclick="() => OnRevert.InvokeAsync(current.Id)">
-                                                            <span class="material-symbols-outlined" style="font-size: 18px;">undo</span>
-                                                        </button>
-                                                    }
-                                                    @if (EnableManualFinancialActions)
-                                                    {
-                                                        <button class="btn btn-ghost btn-sm" title="Delete" @onclick="() => OnDelete.InvokeAsync(current.Id)">
-                                                            <span class="material-symbols-outlined" style="font-size: 18px; color: var(--danger-600);">delete</span>
-                                                        </button>
-                                                    }
-                                                </div>
-                                            </td>
-                                        }
-                                    </tr>
+                                    <th style="text-align: right; white-space: nowrap;">
+                                        @y.Year.FinancialYear
+                                        <div style="font-weight: 400;">@StatusBadge(y.Status)</div>
+                                    </th>
                                 }
-                            </tbody>
-                        </table>
-                    </div>
-                }
-            </div>
+                                @if (a.ProForma is not null)
+                                {
+                                    <th style="text-align: right; white-space: nowrap; background: var(--primary-50);">
+                                        Pro forma @a.ProFormaYear
+                                        <div style="font-weight: 400; font-size: 0.7rem; color: var(--gray-500);">with the requested loan</div>
+                                    </th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @Row("Turnover / revenue", years, y => Money(y.Year.Turnover), null, extra: y => y.TurnoverGrowthPercent is { } g ? $"{(g >= 0 ? "+" : "")}{g:0.0}% on the year before" : null)
+                            @Row("Profit before tax", years, y => Money(y.Year.ProfitBeforeTax), null)
+                            @Row("Profit after tax", years, y => Money(y.Year.ProfitAfterTax), null)
+                            @Row("Total assets", years, y => Money(y.Year.TotalAssets), null)
+                            @Row("Total liabilities", years, y => Money(y.Year.AdjustedLiabilities), Money(a.ProForma?.TotalLiabilities))
+                            @Row("Net worth", years, y => Money(y.Year.NetWorth), Money(a.ProForma?.NetWorth))
+                            @Row("Paid-up share capital", years, y => Money(y.Year.PaidUpCapital), null)
+                            @Row("Total debt", years, y => Money(y.Year.TotalDebt), Money(a.ProForma?.TotalDebt))
+                            @RatioRow($"Current ratio (≥ {a.PassMarks.MinCurrentRatio:0.##})", years, y => Times(y.Year.CurrentRatio), y => y.CurrentRatioPasses, null, null)
+                            @RatioRow($"Quick ratio (≥ {a.PassMarks.MinQuickRatio:0.##})", years, y => Times(y.Year.QuickRatio), y => y.QuickRatioPasses, null, null)
+                            @RatioRow($"Net margin (> {a.PassMarks.MinNetMarginPercent:0.##}%)", years, y => Percent(y.Year.NetMarginPercent), y => y.NetMarginPasses, null, null)
+                            @RatioRow($"Gearing (≤ {a.PassMarks.MaxGearing:0.##})", years, y => Times(y.Year.Gearing), y => y.GearingPasses, Times(a.ProForma?.Gearing), a.ProFormaGearingPasses)
+                            @Row("Interest cover", years, y => Times(y.Year.InterestCover), null)
+                            @if (CanManage)
+                            {
+                                <tr>
+                                    <td></td>
+                                    @foreach (var y in years)
+                                    {
+                                        var current = y;
+                                        <td style="text-align: right; white-space: nowrap;">
+                                            @if (y.IsAuditedAccounts && y.Status == "Draft")
+                                            {
+                                                <button class="btn btn-ghost btn-sm" title="Edit" @onclick="() => OnEditAudited.InvokeAsync(current)">
+                                                    <span class="material-symbols-outlined" style="font-size: 18px;">edit</span>
+                                                </button>
+                                            }
+                                            @if (y.Status is "Draft" or "PendingReview")
+                                            {
+                                                <button class="btn btn-ghost btn-sm" title="@(y.VerificationGaps.Count > 0 ? "Complete the year first" : "Verify")"
+                                                        disabled="@(y.VerificationGaps.Count > 0)" @onclick="() => OnVerify.InvokeAsync(current.StatementId)">
+                                                    <span class="material-symbols-outlined" style="font-size: 18px; color: var(--success-600);">verified</span>
+                                                </button>
+                                            }
+                                            @if (y.Status is "Verified" or "Rejected")
+                                            {
+                                                <button class="btn btn-ghost btn-sm" title="Revert to draft" @onclick="() => OnRevert.InvokeAsync(current.StatementId)">
+                                                    <span class="material-symbols-outlined" style="font-size: 18px;">undo</span>
+                                                </button>
+                                            }
+                                            @if (y.Status != "Verified")
+                                            {
+                                                <button class="btn btn-ghost btn-sm" title="Delete this year" @onclick="() => OnDelete.InvokeAsync(current.StatementId)">
+                                                    <span class="material-symbols-outlined" style="font-size: 18px; color: var(--danger-600);">delete</span>
+                                                </button>
+                                            }
+                                        </td>
+                                    }
+                                    @if (a.ProForma is not null) { <td></td> }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div style="font-size: 0.72rem; color: var(--gray-500); padding: 0.5rem 1rem 0.75rem;">
+                    Total debt is bank loans, overdrafts, leases and directors' loans (a directors' loan subordinated to the bank counts as equity).
+                    Gearing is total debt ÷ net worth. Net margin is profit after tax ÷ turnover. A flag never declines a case on its own.
+                </div>
+            }
         </div>
 
-        @* Per-year ratio detail *@
-        @foreach (var y in Analysis.Years)
+        @* One card per year: where it came from, who signed the accounts, and what still needs doing. *@
+        @foreach (var y in years)
         {
-            <div class="card">
+            <div class="card" style="margin-bottom: 0;">
                 <div class="card-header">
-                    <h3 class="card-title">@y.FinancialYear Ratios &middot; <span style="font-weight: 400; color: var(--gray-500);">@y.YearType</span></h3>
-                    <span class="badge @OverallBadge(y.Ratios.OverallAssessment)">@y.Ratios.OverallAssessment</span>
+                    <h3 class="card-title">
+                        @y.Year.FinancialYear@(y.Year.YearEndDate is { Length: > 0 } end ? $" · year to {end}" : "")
+                        <span style="font-weight: 400; color: var(--gray-500); font-size: 0.85rem;">
+                            · @(y.IsAuditedAccounts ? "from the audited accounts" : "from the Excel template")
+                        </span>
+                    </h3>
+                    @StatusBadge(y.Status)
                 </div>
-                <div class="card-body">
-                    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.75rem;">
-                        @RatioChip("Current Ratio", y.Ratios.CurrentRatio.ToString("N2"), y.Ratios.IsLiquidityHealthy)
-                        @RatioChip("Quick Ratio", y.Ratios.QuickRatio.ToString("N2"), y.Ratios.IsLiquidityHealthy)
-                        @RatioChip("Debt / Equity", y.Ratios.DebtToEquityRatio.ToString("N2"), y.Ratios.IsLeverageHealthy)
-                        @RatioChip("Interest Cover", y.Ratios.InterestCoverageRatio.ToString("N2"), y.Ratios.IsLeverageHealthy)
-                        @RatioChip("Gross Margin", $"{y.Ratios.GrossMarginPercent:N1}%", y.Ratios.GrossMarginPercent > 0)
-                        @RatioChip("Net Margin", $"{y.Ratios.NetProfitMarginPercent:N1}%", y.Ratios.IsProfitable)
-                        @RatioChip("Return on Equity", $"{y.Ratios.ReturnOnEquity:N1}%", y.Ratios.ReturnOnEquity > 0)
-                        @RatioChip("DSCR", y.Ratios.DebtServiceCoverageRatio.ToString("N2"), y.Ratios.HasStrongCashGeneration)
+                <div class="card-body" style="font-size: 0.85rem;">
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.5rem 1rem;">
+                        @Fact("Source", y.SourceFileName ?? "—")
+                        @if (y.IsAuditedAccounts)
+                        {
+                            @Fact("Audit firm", y.AuditorFirm ?? "—")
+                            @Fact("Signing partner", y.AuditorPartner ?? "—")
+                            @Fact("FRC number", y.AuditorFrcNumber ?? "—")
+                            @Fact("Date signed", y.AuditDate ?? "—")
+                            @Fact("Opinion", y.AuditOpinion ?? "—")
+                            @Fact("Signature and stamp", y.AuditorSignatureSeen ? "Seen on the accounts" : "Not confirmed")
+                        }
+                        @Fact("Entered", $"{y.EnteredByName ?? "—"}, {y.EnteredAt.ToLocalTime():dd MMM yyyy}")
+                        @if (y.VerifiedAt is { } at)
+                        {
+                            @Fact("Verified", $"{y.VerifiedByName ?? "—"}, {at.ToLocalTime():dd MMM yyyy}")
+                        }
                     </div>
-                    @if (!y.IsBalanced)
+                    @if (RhshfAccountsYear.IsModifiedOpinion(y.AuditOpinion))
                     {
-                        <div class="alert alert-warning" style="margin: 1rem 0 0;">
-                            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">warning</span>
-                            This year's balance sheet does not balance (Assets ≠ Liabilities + Equity). Check the captured figures.
+                        <div class="alert alert-warning" style="margin: 0.75rem 0 0;">
+                            The auditor did not give a clean opinion on these accounts. Read the auditor's report before relying on the figures.
+                        </div>
+                    }
+                    @if (y.Year.IsOutOfBalance)
+                    {
+                        <div class="alert alert-warning" style="margin: 0.75rem 0 0;">
+                            Assets less liabilities is @Currency @((y.Year.TotalAssets - y.Year.TotalLiabilities)?.ToString("N0")),
+                            but the accounts state equity of @Currency @(y.Year.EquityPerAccounts?.ToString("N0")). Check the totals entered.
+                        </div>
+                    }
+                    @if (y.Status is "Draft" or "PendingReview" && y.VerificationGaps.Count > 0)
+                    {
+                        <div class="alert alert-info" style="margin: 0.75rem 0 0;">
+                            To verify this year, enter @string.Join(", ", y.VerificationGaps).
                         </div>
                     }
                     @if (!string.IsNullOrWhiteSpace(y.RejectionReason))
                     {
-                        <div class="alert alert-danger" style="margin: 1rem 0 0;"><strong>Rejected:</strong> @y.RejectionReason</div>
+                        <div class="alert alert-danger" style="margin: 0.75rem 0 0;"><strong>Rejected:</strong> @y.RejectionReason</div>
                     }
                 </div>
             </div>
@@ -272,38 +200,20 @@ else
     </div>
 }
 
-<style>
-    .stat-tile { text-align: center; padding: var(--space-4); background: var(--gray-50); border-radius: var(--radius-lg); }
-    .stat-label { font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em; }
-    .stat-value { font-size: var(--text-lg); font-weight: 700; margin-top: var(--space-1); }
-</style>
-
 @code {
     [Parameter] public RhshfFinancialAnalysisDto? Analysis { get; set; }
     [Parameter] public string? LoadError { get; set; }
     [Parameter] public bool CanManage { get; set; }
     [Parameter] public string Currency { get; set; } = "NGN";
-    [Parameter] public bool HasUploadedFinancials { get; set; }
-    /// <summary>The FAC's latest audited-financials upload is a document (the audit report), not the template.</summary>
-    [Parameter] public bool FacSentFinancialsAsDocument { get; set; }
-    [Parameter] public bool IsImporting { get; set; }
-    [Parameter] public string? ImportMessage { get; set; }
-    [Parameter] public EventCallback OnImportFromUpload { get; set; }
-    [Parameter] public EventCallback OnAddYear { get; set; }
-    [Parameter] public EventCallback OnUploadExcel { get; set; }
-    [Parameter] public EventCallback<RhshfFinancialStatementDto> OnEditYear { get; set; }
-    [Parameter] public EventCallback<Guid> OnSubmit { get; set; }
+    [Parameter] public EventCallback OnEnterYear { get; set; }
+    [Parameter] public EventCallback<RhshfAccountsYearDto> OnEditAudited { get; set; }
     [Parameter] public EventCallback<Guid> OnVerify { get; set; }
-    [Parameter] public EventCallback<Guid> OnReject { get; set; }
     [Parameter] public EventCallback<Guid> OnRevert { get; set; }
     [Parameter] public EventCallback<Guid> OnDelete { get; set; }
 
-    // Statements are auto-generated from the FAC's upload; the officer's job is to view and verify
-    // them. The manual/lifecycle actions (Add Year, Submit-for-review, Delete) are hidden for now to
-    // keep the tab simple — flip this to true to bring them back. The handlers behind them stay wired.
-    private const bool EnableManualFinancialActions = false;
-
-    private async Task DownloadTemplate() => await JS.InvokeVoidAsync("open", "/api/financial-statements/template", "_blank");
+    private static string Money(decimal? v) => v is { } x ? x.ToString("N0") : "—";
+    private static string Times(decimal? v) => v is { } x ? $"{x:0.00}×" : "—";
+    private static string Percent(decimal? v) => v is { } x ? $"{x:0.0}%" : "—";
 
     private static RenderFragment StatusBadge(string status) => __builder =>
     {
@@ -317,22 +227,59 @@ else
         <span class="badge @cls">@(status == "PendingReview" ? "Pending" : status)</span>
     };
 
-    private static string OverallBadge(string assessment)
+    private RenderFragment Row(string label, IReadOnlyList<RhshfAccountsYearDto> years, Func<RhshfAccountsYearDto, string> value,
+        string? proForma, Func<RhshfAccountsYearDto, string?>? extra = null) => __builder =>
     {
-        var a = assessment.ToLowerInvariant();
-        if (a.Contains("strong") || a.Contains("healthy") || a.Contains("good")) return "badge-success";
-        if (a.Contains("weak") || a.Contains("poor") || a.Contains("concern")) return "badge-danger";
-        return "badge-warning";
-    }
+        <tr>
+            <td style="white-space: nowrap;">@label</td>
+            @foreach (var y in years)
+            {
+                <td style="text-align: right; white-space: nowrap;">
+                    @value(y)
+                    @if (extra?.Invoke(y) is { } note)
+                    {
+                        <div style="font-size: 0.7rem; color: var(--gray-500);">@note</div>
+                    }
+                </td>
+            }
+            @if (Analysis?.Accounts?.ProForma is not null)
+            {
+                <td style="text-align: right; white-space: nowrap; background: var(--primary-50);">@(proForma ?? "")</td>
+            }
+        </tr>
+    };
 
-    private RenderFragment RatioChip(string label, string value, bool healthy) => __builder =>
+    private RenderFragment RatioRow(string label, IReadOnlyList<RhshfAccountsYearDto> years, Func<RhshfAccountsYearDto, string> value,
+        Func<RhshfAccountsYearDto, bool?> passes, string? proForma, bool? proFormaPasses) => __builder =>
     {
-        <div class="field-chip">
-            <div class="field-chip-label">@label</div>
-            <div class="field-chip-value">
-                @value
-                <span class="badge @(healthy ? "badge-success" : "badge-warning")" style="font-size: 10px; margin-left: 4px;">@(healthy ? "OK" : "Watch")</span>
-            </div>
+        <tr>
+            <td style="white-space: nowrap;">@label</td>
+            @foreach (var y in years)
+            {
+                <td style="text-align: right; white-space: nowrap;">@value(y) @Flag(passes(y))</td>
+            }
+            @if (Analysis?.Accounts?.ProForma is not null)
+            {
+                <td style="text-align: right; white-space: nowrap; background: var(--primary-50);">
+                    @if (proForma is not null) { @proForma @Flag(proFormaPasses) }
+                </td>
+            }
+        </tr>
+    };
+
+    private static RenderFragment Flag(bool? passes) => __builder =>
+    {
+        if (passes is { } p)
+        {
+            <span class="badge @(p ? "badge-success" : "badge-danger")" style="font-size: 10px; margin-left: 4px;">@(p ? "Pass" : "Fail")</span>
+        }
+    };
+
+    private static RenderFragment Fact(string label, string value) => __builder =>
+    {
+        <div>
+            <div style="font-size: 0.7rem; color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.04em;">@label</div>
+            <div>@value</div>
         </div>
     };
 }

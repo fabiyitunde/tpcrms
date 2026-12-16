@@ -218,3 +218,74 @@ public class RhshfFinancialStatementLifecycleHandler :
         return ApplicationResult.Success();
     }
 }
+
+// ── Audited year (keyed in from the FAC's audited accounts PDF) ───────────────
+/// <summary>
+/// Saves one financial year keyed in from the FAC's audited accounts: creates it, or updates it while
+/// still a draft. The figures must come from one of the case's audited accounts PDFs, which is
+/// recorded, so a reviewer can open the page the numbers were read from.
+/// </summary>
+public record SaveRhshfAuditedYearCommand(
+    string Reference, Guid? StatementId, Guid ActorUserId,
+    int FinancialYear, string? YearEndDate, RhshfAuditedAccountsFigures Figures) : IRequest<ApplicationResult<Guid>>;
+
+public class SaveRhshfAuditedYearHandler : IRequestHandler<SaveRhshfAuditedYearCommand, ApplicationResult<Guid>>
+{
+    private readonly IRhshfCreditProfileRepository _repo;
+    private readonly IRhshfFinancialStatementRepository _statements;
+    private readonly IUnitOfWork _uow;
+
+    public SaveRhshfAuditedYearHandler(
+        IRhshfCreditProfileRepository repo, IRhshfFinancialStatementRepository statements, IUnitOfWork uow)
+    {
+        _repo = repo;
+        _statements = statements;
+        _uow = uow;
+    }
+
+    public async Task<ApplicationResult<Guid>> Handle(SaveRhshfAuditedYearCommand request, CancellationToken ct = default)
+    {
+        var profile = await _repo.GetByReferenceAsync(request.Reference, ct);
+        if (profile is null)
+            return ApplicationResult<Guid>.Failure("Case not found.");
+
+        var source = request.Figures.SourceDocumentId is { } docId
+            ? profile.SupportingDocuments.FirstOrDefault(d => d.Id == docId && d.Category == RhshfDocumentCategory.AuditedFinancials)
+            : null;
+        if (source is null)
+            return ApplicationResult<Guid>.Failure("Choose which of the FAC's audited accounts PDFs these figures come from.");
+
+        var sameYear = await _statements.GetByProfileAndYearAsync(profile.Id, request.FinancialYear, ct);
+        if (sameYear is not null && sameYear.Id != request.StatementId)
+            return ApplicationResult<Guid>.Failure(
+                $"{request.FinancialYear} is already on this case. Open it from the table to change it, or delete it first.");
+
+        RhshfFinancialStatement statement;
+        if (request.StatementId is Guid id)
+        {
+            var existing = await _statements.GetByIdAsync(id, ct);
+            if (existing is null || existing.RhshfCreditProfileId != profile.Id)
+                return ApplicationResult<Guid>.Failure("Statement not found.");
+
+            var meta = existing.SetYearMeta(request.FinancialYear, request.YearEndDate, RhshfFinancialYearType.Audited, profile.Currency);
+            if (meta.IsFailure) return ApplicationResult<Guid>.Failure(meta.Error);
+            statement = existing;
+        }
+        else
+        {
+            var created = RhshfFinancialStatement.Create(
+                profile.Id, request.FinancialYear, request.YearEndDate, RhshfFinancialYearType.Audited,
+                RhshfFinancialInputMethod.AuditedAccounts, request.ActorUserId, profile.Currency, source.FileName);
+            if (created.IsFailure) return ApplicationResult<Guid>.Failure(created.Error);
+            statement = created.Value;
+            await _statements.AddAsync(statement, ct);
+        }
+
+        var set = statement.SetAuditedAccounts(request.Figures);
+        if (set.IsFailure) return ApplicationResult<Guid>.Failure(set.Error);
+
+        statement.SetAuditInfo(request.ActorUserId.ToString(), isNew: request.StatementId is null);
+        await _uow.SaveChangesAsync(ct);
+        return ApplicationResult<Guid>.Success(statement.Id);
+    }
+}

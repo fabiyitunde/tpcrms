@@ -39,7 +39,10 @@ public record UpdateRhshfAppraisalThresholdsCommand(
     decimal MinDscr, decimal HurdleRatePercent, decimal MinBorrowerEquityPercent,
     decimal MaxLoanToPeakTurnoverPercent, decimal ObligorLimit, decimal MinBcr, decimal BankChargesPercent,
     decimal MinGrossMarginPercent, decimal MinYieldHeadroomPercent, decimal MinPriceHeadroomPercent,
-    Guid UserId, string UserName) : IRequest<ApplicationResult>;
+    Guid UserId, string UserName,
+    // Audited accounts pass marks; null leaves them as they are.
+    decimal? MinCurrentRatio = null, decimal? MinQuickRatio = null,
+    decimal? MinNetMarginPercent = null, decimal? MaxGearing = null) : IRequest<ApplicationResult>;
 
 public class UpdateRhshfAppraisalThresholdsHandler : IRequestHandler<UpdateRhshfAppraisalThresholdsCommand, ApplicationResult>
 {
@@ -74,6 +77,17 @@ public class UpdateRhshfAppraisalThresholdsHandler : IRequestHandler<UpdateRhshf
             request.MinGrossMarginPercent, request.MinYieldHeadroomPercent, request.MinPriceHeadroomPercent);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
+
+        if (request.MinCurrentRatio is not null || request.MinQuickRatio is not null
+            || request.MinNetMarginPercent is not null || request.MaxGearing is not null)
+        {
+            var marks = t.AccountsPassMarks;
+            var set = t.SetAccountsPassMarks(
+                request.MinCurrentRatio ?? marks.MinCurrentRatio, request.MinQuickRatio ?? marks.MinQuickRatio,
+                request.MinNetMarginPercent ?? marks.MinNetMarginPercent, request.MaxGearing ?? marks.MaxGearing);
+            if (set.IsFailure)
+                return ApplicationResult.Failure(set.Error);
+        }
 
         t.SetAuditInfo(request.UserName);
         _repo.Update(t);

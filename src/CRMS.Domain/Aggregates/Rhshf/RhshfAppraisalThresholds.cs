@@ -55,6 +55,42 @@ public class RhshfAppraisalThresholds : AggregateRoot
     public decimal MinYieldHeadroomPercent { get; private set; }
     public decimal MinPriceHeadroomPercent { get; private set; }
 
+    // ── Audited accounts pass marks (December 2026) ──
+    // Flags beside each year on the Financial Analysis tab, never an automatic decline. Null means
+    // the default, so rows from before these existed need no back-fill and a changed default reaches
+    // every environment nobody has customised.
+    public const decimal DefaultMinCurrentRatio = 1.0m;
+    public const decimal DefaultMinQuickRatio = 0.8m;
+    public const decimal DefaultMinNetMarginPercent = 0m;
+    public const decimal DefaultMaxGearing = 2.0m;
+
+    public decimal? MinCurrentRatio { get; private set; }
+    public decimal? MinQuickRatio { get; private set; }
+    /// <summary>Net margin must be above this; at the default of 0, the FAC must be profitable.</summary>
+    public decimal? MinNetMarginPercent { get; private set; }
+    /// <summary>Total debt ÷ net worth may be at most this.</summary>
+    public decimal? MaxGearing { get; private set; }
+
+    public RhshfAccountsPassMarks AccountsPassMarks => new(
+        MinCurrentRatio ?? DefaultMinCurrentRatio, MinQuickRatio ?? DefaultMinQuickRatio,
+        MinNetMarginPercent ?? DefaultMinNetMarginPercent, MaxGearing ?? DefaultMaxGearing);
+
+    public Result SetAccountsPassMarks(decimal minCurrentRatio, decimal minQuickRatio, decimal minNetMarginPercent, decimal maxGearing)
+    {
+        if (minCurrentRatio < 0 || minQuickRatio < 0)
+            return Result.Failure("The liquidity pass marks cannot be negative.");
+        if (minNetMarginPercent is <= -100 or >= 100)
+            return Result.Failure("The net margin pass mark must be between -100% and 100%.");
+        if (maxGearing <= 0)
+            return Result.Failure("The gearing limit must be greater than zero.");
+
+        MinCurrentRatio = minCurrentRatio == DefaultMinCurrentRatio ? null : minCurrentRatio;
+        MinQuickRatio = minQuickRatio == DefaultMinQuickRatio ? null : minQuickRatio;
+        MinNetMarginPercent = minNetMarginPercent == DefaultMinNetMarginPercent ? null : minNetMarginPercent;
+        MaxGearing = maxGearing == DefaultMaxGearing ? null : maxGearing;
+        return Result.Success();
+    }
+
     public bool IsActive { get; private set; }
 
     protected RhshfAppraisalThresholds() { }

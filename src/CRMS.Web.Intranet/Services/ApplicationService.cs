@@ -8158,6 +8158,21 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<ApiResponse> SaveRhshfAuditedYearAsync(CRMS.Application.Rhshf.Commands.SaveRhshfAuditedYearCommand command)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.SaveRhshfAuditedYearHandler>();
+            var result = await handler.Handle(command, CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to save the audited year");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving an RH-SHF audited year for {Reference}", command.Reference);
+            return ApiResponse.Fail("Failed to save the audited year");
+        }
+    }
+
     public async Task<ApiResponse<CRMS.Application.Rhshf.Commands.RhshfFinancialStatementsReplaced>> ReplaceRhshfFinancialStatementsAsync(
         CRMS.Application.Rhshf.Commands.ReplaceRhshfFinancialStatementsCommand command)
     {

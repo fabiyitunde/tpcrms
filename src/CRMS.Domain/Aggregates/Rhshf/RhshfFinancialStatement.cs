@@ -97,6 +97,35 @@ public class RhshfFinancialStatement : Entity
     public string? AuditDate { get; private set; }
     public string? AuditOpinion { get; private set; }
 
+    /// <summary>The auditor's registration with the Financial Reporting Council of Nigeria.</summary>
+    public string? AuditorFrcNumber { get; private set; }
+    /// <summary>The officer confirmed the auditor's signature and stamp are on the accounts.</summary>
+    public bool AuditorSignatureSeen { get; private set; }
+
+    // ── Headline figures keyed in from the audited accounts PDF ─────────────
+    // Audited accounts only (InputMethod AuditedAccounts). Turnover, inventory, paid-up capital and
+    // finance cost reuse Revenue, Inventory, ShareCapital and InterestExpense, so the appraisal's peak
+    // turnover and anything else reading those keeps working on these years.
+    public decimal? ProfitBeforeTax { get; private set; }
+    public decimal? ProfitAfterTax { get; private set; }
+    public decimal? TotalCurrentAssets { get; private set; }
+    public decimal? TotalNonCurrentAssets { get; private set; }
+    public decimal? TotalCurrentLiabilities { get; private set; }
+    public decimal? TotalNonCurrentLiabilities { get; private set; }
+    public decimal? BankBorrowings { get; private set; }
+    public decimal? LeaseLiabilities { get; private set; }
+    public decimal? DirectorsLoans { get; private set; }
+    /// <summary>The director has signed a letter subordinating the loan to the bank, so it counts as
+    /// equity, not debt.</summary>
+    public bool DirectorsLoansSubordinated { get; private set; }
+    /// <summary>Total equity as the accounts state it — only to check the balance sheet balances.</summary>
+    public decimal? EquityPerAccounts { get; private set; }
+
+    /// <summary>The FAC's audited accounts PDF these figures were taken from.</summary>
+    public Guid? SourceDocumentId { get; private set; }
+
+    public bool IsAuditedAccounts => InputMethod == RhshfFinancialInputMethod.AuditedAccounts;
+
     // ── Source document + review workflow ────────────────────────────────────
     public string? OriginalFileName { get; private set; }
     public string? FilePath { get; private set; }
@@ -178,6 +207,100 @@ public class RhshfFinancialStatement : Entity
         return Result.Success();
     }
 
+    /// <summary>Saves the headline figures and auditor details keyed in from the audited accounts.
+    /// Allowed only while Draft, like every other edit.</summary>
+    public Result SetAuditedAccounts(RhshfAuditedAccountsFigures f)
+    {
+        if (!IsAuditedAccounts)
+            return Result.Failure("Only a year entered from the audited accounts takes these figures.");
+        if (Status is RhshfFinancialStatementStatus.Verified)
+            return Result.Failure("A verified statement cannot be edited. Revert it to draft first.");
+        if (f.DirectorsLoansSubordinated && f.DirectorsLoans is not > 0m)
+            return Result.Failure("Enter the directors' loan before marking it subordinated.");
+
+        Revenue = f.Turnover;
+        ProfitBeforeTax = f.ProfitBeforeTax;
+        ProfitAfterTax = f.ProfitAfterTax;
+        TotalCurrentAssets = f.CurrentAssets;
+        Inventory = f.Inventory;
+        TotalNonCurrentAssets = f.NonCurrentAssets;
+        TotalCurrentLiabilities = f.CurrentLiabilities;
+        TotalNonCurrentLiabilities = f.NonCurrentLiabilities;
+        BankBorrowings = f.BankBorrowings;
+        LeaseLiabilities = f.LeaseLiabilities;
+        DirectorsLoans = f.DirectorsLoans;
+        DirectorsLoansSubordinated = f.DirectorsLoansSubordinated;
+        ShareCapital = f.PaidUpCapital;
+        EquityPerAccounts = f.EquityPerAccounts;
+        InterestExpense = f.FinanceCost;
+        SourceDocumentId = f.SourceDocumentId;
+
+        AuditorFirm = f.AuditorFirm?.Trim();
+        AuditorName = f.AuditorPartner?.Trim();
+        AuditorFrcNumber = f.AuditorFrcNumber?.Trim();
+        AuditDate = f.AuditDate?.Trim();
+        AuditOpinion = f.AuditOpinion?.Trim();
+        AuditorSignatureSeen = f.AuditorSignatureSeen;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The year in the bank's terms. A year keyed in from the audited accounts reads its headline
+    /// figures; a year from the old Excel template or the full manual form has them worked out from
+    /// its line items, so the two sit in the same table.
+    /// </summary>
+    public RhshfAccountsYear AccountsYear()
+    {
+        if (IsAuditedAccounts)
+            return new(FinancialYear, YearEndDate, Revenue, ProfitBeforeTax, ProfitAfterTax,
+                TotalCurrentAssets, Inventory, TotalNonCurrentAssets, TotalCurrentLiabilities, TotalNonCurrentLiabilities,
+                BankBorrowings, LeaseLiabilities, DirectorsLoans, DirectorsLoansSubordinated,
+                ShareCapital, EquityPerAccounts, InterestExpense);
+
+        var pbt = Sum(Revenue, OtherOperatingIncome, InterestIncome)
+                  - Sum(CostOfSales, SellingExpenses, AdministrativeExpenses, DepreciationAmortization,
+                      OtherOperatingExpenses, InterestExpense, OtherFinanceCosts);
+        return new(FinancialYear, YearEndDate, Revenue,
+            Revenue is null ? null : pbt,
+            Revenue is null ? null : pbt - (IncomeTaxExpense ?? 0m),
+            Sum(CashAndCashEquivalents, TradeReceivables, Inventory, PrepaidExpenses, OtherCurrentAssets),
+            Inventory,
+            Sum(PropertyPlantEquipment, IntangibleAssets, LongTermInvestments, DeferredTaxAssets, OtherNonCurrentAssets),
+            Sum(TradePayables, ShortTermBorrowings, CurrentPortionLongTermDebt, AccruedExpenses, TaxPayable, OtherCurrentLiabilities),
+            Sum(LongTermDebt, DeferredTaxLiabilities, Provisions, OtherNonCurrentLiabilities),
+            Sum(ShortTermBorrowings, CurrentPortionLongTermDebt, LongTermDebt),
+            null, null, false,
+            ShareCapital,
+            Sum(ShareCapital, SharePremium, RetainedEarnings, OtherReserves),
+            Sum(InterestExpense, OtherFinanceCosts));
+    }
+
+    /// <summary>Null only when every part is missing, so a statement that left a section blank
+    /// shows a gap rather than a zero.</summary>
+    private static decimal? Sum(params decimal?[] parts) =>
+        parts.All(p => p is null) ? null : parts.Sum(p => p ?? 0m);
+
+    /// <summary>
+    /// What still stops an audited year being verified: the figures the analysis needs, and the
+    /// evidence that a licensed auditor signed the accounts. Empty when it can be verified.
+    /// </summary>
+    public IReadOnlyList<string> AuditedAccountsGaps()
+    {
+        if (!IsAuditedAccounts)
+            return [];
+        var gaps = new List<string>();
+        if (SourceDocumentId is null) gaps.Add("the audited accounts PDF the figures came from");
+        if (Revenue is null) gaps.Add("turnover");
+        if (ProfitAfterTax is null) gaps.Add("profit after tax");
+        if (TotalCurrentAssets is null || TotalNonCurrentAssets is null) gaps.Add("total assets");
+        if (TotalCurrentLiabilities is null || TotalNonCurrentLiabilities is null) gaps.Add("total liabilities");
+        if (string.IsNullOrWhiteSpace(AuditorFirm)) gaps.Add("the audit firm");
+        if (string.IsNullOrWhiteSpace(AuditorFrcNumber)) gaps.Add("the auditor's FRC number");
+        if (string.IsNullOrWhiteSpace(AuditOpinion)) gaps.Add("the audit opinion");
+        if (!AuditorSignatureSeen) gaps.Add("confirmation that the auditor's signature and stamp are on the accounts");
+        return gaps;
+    }
+
     public Result SetYearMeta(int financialYear, string? yearEndDate, RhshfFinancialYearType yearType, string currency)
     {
         if (Status is RhshfFinancialStatementStatus.Verified)
@@ -206,6 +329,8 @@ public class RhshfFinancialStatement : Entity
     {
         if (Status is not (RhshfFinancialStatementStatus.PendingReview or RhshfFinancialStatementStatus.Draft))
             return Result.Failure("Only a draft or pending statement can be verified.");
+        if (AuditedAccountsGaps() is { Count: > 0 } gaps)
+            return Result.Failure($"Before verifying {FinancialYear}, enter {string.Join(", ", gaps)}.");
         Status = RhshfFinancialStatementStatus.Verified;
         VerifiedByUserId = verifiedByUserId;
         VerifiedAt = DateTime.UtcNow;
@@ -234,6 +359,17 @@ public class RhshfFinancialStatement : Entity
         return Result.Success();
     }
 }
+
+/// <summary>What a Credit Officer keys in from one year of the FAC's audited accounts PDF.</summary>
+public record RhshfAuditedAccountsFigures(
+    Guid? SourceDocumentId,
+    decimal? Turnover, decimal? ProfitBeforeTax, decimal? ProfitAfterTax, decimal? FinanceCost,
+    decimal? CurrentAssets, decimal? Inventory, decimal? NonCurrentAssets,
+    decimal? CurrentLiabilities, decimal? NonCurrentLiabilities,
+    decimal? BankBorrowings, decimal? LeaseLiabilities, decimal? DirectorsLoans, bool DirectorsLoansSubordinated,
+    decimal? PaidUpCapital, decimal? EquityPerAccounts,
+    string? AuditorFirm, string? AuditorPartner, string? AuditorFrcNumber, string? AuditDate, string? AuditOpinion,
+    bool AuditorSignatureSeen);
 
 /// <summary>Carrier for the full set of line items — keeps Create/SetFigures from needing a 70-argument
 /// signature. All nullable; absent means not reported.</summary>

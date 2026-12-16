@@ -22,7 +22,63 @@ public record RhshfFinancialAnalysisDto(
     // (e.g. loan <= 1.5x turnover) is pending the bank's confirmation, so this is surfaced as the raw
     // data point the forthcoming rule will act on — not yet enforced.
     decimal FacilityAmount,
-    decimal? LoanToTurnoverCoverage);
+    decimal? LoanToTurnoverCoverage)
+{
+    /// <summary>The audited accounts in the bank's terms (December 2026). Null only where the handler
+    /// was built without its settings, as in older tests.</summary>
+    public RhshfAccountsAnalysisDto? Accounts { get; init; }
+}
+
+/// <summary>
+/// The FAC's audited accounts as the bank analyses them: every captured year in the same terms, with
+/// pass/fail flags, and the latest year again with the requested loan added (pro forma).
+/// </summary>
+public record RhshfAccountsAnalysisDto(
+    /// <summary>Latest first.</summary>
+    IReadOnlyList<RhshfAccountsYearDto> Years,
+    RhshfAccountsPassMarks PassMarks,
+    int YearsRequired,
+    /// <summary>The loan the case asks for: what the portal sent as the loan amount, or the EOP total
+    /// on a case without a breakdown. Not the approved amount, which does not exist yet at analysis.</summary>
+    decimal RequestedLoan,
+    string RequestedLoanBasis,
+    int? ProFormaYear,
+    RhshfProForma? ProForma,
+    bool? ProFormaGearingPasses,
+    /// <summary>The FAC's audited accounts PDFs, to read the figures from.</summary>
+    IReadOnlyList<RhshfAuditedDocumentDto> AuditedDocuments);
+
+public record RhshfAccountsYearDto(
+    Guid StatementId,
+    RhshfAccountsYear Year,
+    string InputMethod,
+    string Status,
+    bool? CurrentRatioPasses,
+    bool? QuickRatioPasses,
+    bool? NetMarginPasses,
+    bool? GearingPasses,
+    /// <summary>Against the year before it, where both have a turnover.</summary>
+    decimal? TurnoverGrowthPercent,
+    Guid? SourceDocumentId,
+    string? SourceFileName,
+    string? AuditorFirm,
+    string? AuditorPartner,
+    string? AuditorFrcNumber,
+    string? AuditDate,
+    string? AuditOpinion,
+    bool AuditorSignatureSeen,
+    /// <summary>What still stops this year being verified. Empty when it can be.</summary>
+    IReadOnlyList<string> VerificationGaps,
+    string? EnteredByName,
+    DateTime EnteredAt,
+    string? VerifiedByName,
+    DateTime? VerifiedAt,
+    string? RejectionReason)
+{
+    public bool IsAuditedAccounts => InputMethod == nameof(Domain.Enums.RhshfFinancialInputMethod.AuditedAccounts);
+}
+
+public record RhshfAuditedDocumentDto(Guid Id, string FileName, string? YearsText, string ContentType);
 
 public record RhshfFinancialStatementDto(
     Guid Id,
@@ -76,13 +132,18 @@ public class GetRhshfFinancialAnalysisHandler : IRequestHandler<GetRhshfFinancia
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IRhshfFinancialStatementRepository _statements;
     private readonly IUserNameResolver _names;
+    private readonly IRhshfAppraisalThresholdsRepository? _thresholds;
+    private readonly IRhshfDocumentRequirementRepository? _requirements;
 
     public GetRhshfFinancialAnalysisHandler(
-        IRhshfCreditProfileRepository repo, IRhshfFinancialStatementRepository statements, IUserNameResolver names)
+        IRhshfCreditProfileRepository repo, IRhshfFinancialStatementRepository statements, IUserNameResolver names,
+        IRhshfAppraisalThresholdsRepository? thresholds = null, IRhshfDocumentRequirementRepository? requirements = null)
     {
         _repo = repo;
         _statements = statements;
         _names = names;
+        _thresholds = thresholds;
+        _requirements = requirements;
     }
 
     public async Task<ApplicationResult<RhshfFinancialAnalysisDto>> Handle(GetRhshfFinancialAnalysisQuery request, CancellationToken ct = default)
@@ -129,9 +190,72 @@ public class GetRhshfFinancialAnalysisHandler : IRequestHandler<GetRhshfFinancia
             cagr,
             avgNetMargin,
             facility,
-            coverage);
+            coverage)
+        {
+            Accounts = await BuildAccountsAsync(profile, statements, ct),
+        };
 
         return ApplicationResult<RhshfFinancialAnalysisDto>.Success(dto);
+    }
+
+    private async Task<RhshfAccountsAnalysisDto?> BuildAccountsAsync(
+        RhshfCreditProfile profile, IReadOnlyList<RhshfFinancialStatement> statements, CancellationToken ct)
+    {
+        if (_thresholds is null)
+            return null;
+
+        var passMarks = (await _thresholds.GetActiveAsync(ct))?.AccountsPassMarks
+            ?? new RhshfAccountsPassMarks(
+                RhshfAppraisalThresholds.DefaultMinCurrentRatio, RhshfAppraisalThresholds.DefaultMinQuickRatio,
+                RhshfAppraisalThresholds.DefaultMinNetMarginPercent, RhshfAppraisalThresholds.DefaultMaxGearing);
+        var requirement = _requirements is null ? null
+            : (await _requirements.GetActiveAsync(ct)).FirstOrDefault(r => r.Category == Domain.Enums.RhshfDocumentCategory.AuditedFinancials);
+
+        var names = await _names.ResolveManyAsync(
+            statements.Select(s => s.SubmittedByUserId)
+                .Concat(statements.Where(s => s.VerifiedByUserId.HasValue).Select(s => s.VerifiedByUserId!.Value)), ct);
+        string? Name(Guid? id) => id is { } g && names.TryGetValue(g, out var n) ? n : null;
+
+        var documents = profile.SupportingDocuments
+            .Where(d => d.Category == Domain.Enums.RhshfDocumentCategory.AuditedFinancials)
+            .OrderByDescending(d => d.Years.Count > 0 ? d.Years.Max() : 0).ThenByDescending(d => d.UploadedAt)
+            .Select(d => new RhshfAuditedDocumentDto(d.Id, d.FileName, d.YearsText, d.ContentType))
+            .ToList();
+
+        var ordered = statements.OrderByDescending(s => s.FinancialYear).ToList();
+        var years = ordered.Select((s, i) =>
+        {
+            var y = s.AccountsYear();
+            var previous = i + 1 < ordered.Count ? ordered[i + 1] : null;
+            decimal? growth = previous?.Revenue is > 0m && s.Revenue is { } now && previous.FinancialYear == s.FinancialYear - 1
+                ? Math.Round((now - previous.Revenue.Value) / previous.Revenue.Value * 100m, 2)
+                : null;
+            return new RhshfAccountsYearDto(
+                s.Id, y, s.InputMethod.ToString(), s.Status.ToString(),
+                passMarks.CurrentRatioPasses(y), passMarks.QuickRatioPasses(y), passMarks.NetMarginPasses(y), passMarks.GearingPasses(y),
+                growth,
+                s.SourceDocumentId,
+                documents.FirstOrDefault(d => d.Id == s.SourceDocumentId)?.FileName ?? s.OriginalFileName,
+                s.AuditorFirm, s.AuditorName, s.AuditorFrcNumber, s.AuditDate, s.AuditOpinion, s.AuditorSignatureSeen,
+                s.AuditedAccountsGaps(),
+                Name(s.SubmittedByUserId), s.SubmittedAt, Name(s.VerifiedByUserId), s.VerifiedAt, s.RejectionReason);
+        }).ToList();
+
+        var (loan, basis) = profile.FinancedLoanAmount is { } financed && financed > 0m
+            ? (financed, "the loan amount on the EOP")
+            : (profile.TotalEopValue, "the EOP total");
+
+        // The latest year not rejected carries the pro forma.
+        var latest = years.FirstOrDefault(y => y.Status != nameof(Domain.Enums.RhshfFinancialStatementStatus.Rejected));
+        var proForma = latest?.Year.ProForma(loan);
+
+        return new RhshfAccountsAnalysisDto(
+            years, passMarks,
+            requirement?.EffectiveYearsRequired ?? RhshfDocumentRequirement.DefaultYearsRequired,
+            loan, basis,
+            latest?.Year.FinancialYear, proForma,
+            proForma is null ? null : passMarks.ProFormaGearingPasses(proForma),
+            documents);
     }
 
     private static RhshfFinancialStatementDto MapStatement(RhshfFinancialStatement s, IReadOnlyDictionary<Guid, string> verifierNames)
