@@ -22,7 +22,8 @@ public record LoanProductDto(
     List<DocumentRequirementDto> DocumentRequirements,
     List<ChecklistTemplateItemDto> DisbursementChecklist,
     int? OfferValidityDays = null,
-    string? AmendmentRestartStage = null
+    string? AmendmentRestartStage = null,
+    RhshfSeasonTermsDto? SeasonTerms = null
 );
 
 public record LoanProductSummaryDto(
@@ -39,7 +40,8 @@ public record LoanProductSummaryDto(
     decimal BaseInterestRate,
     int? FineractProductId,
     int? OfferValidityDays = null,
-    string? AmendmentRestartStage = null
+    string? AmendmentRestartStage = null,
+    RhshfSeasonTermsDto? SeasonTerms = null
 );
 
 public record PricingTierDto(
@@ -72,3 +74,7 @@ public record DocumentRequirementDto(
     int? MaxFileSizeMB,
     string? AllowedExtensions
 );
+
+/// <summary>RH-SHF only: each season's tenor and grace period in months, as an administrator set
+/// them. A null figure means the default (dry 6 and 4, wet 9 and 6).</summary>
+public record RhshfSeasonTermsDto(int? DryTenorMonths, int? DryGraceMonths, int? WetTenorMonths, int? WetGraceMonths);

@@ -41,8 +41,7 @@ public class RhshfOffer : AggregateRoot
     // Null on offers issued before these were recorded.
 
     public int? TenorMonths { get; private set; }
-    public decimal? InterestRatePercent { get; private set; }
-    /// <summary>The interest the letter estimated over the full tenor. The booked figure depends on
+    public decimal? InterestRatePercent { get; private set; }    /// <summary>The interest the letter estimated over the full tenor. The booked figure depends on
     /// the actual disbursement date.</summary>
     public decimal? EstimatedInterest { get; private set; }
 
@@ -57,12 +56,34 @@ public class RhshfOffer : AggregateRoot
         ProductVersionNumber = versionNumber;
     }
 
-    public void RecordTerms(int tenorMonths, decimal interestRatePercent, decimal estimatedInterest)
+    /// <summary>The months at the start of the tenor with nothing to repay. Null on offers issued
+    /// before the season decided the terms; those were repaid in one payment at the end.</summary>
+    public int? GraceMonths { get; private set; }
+
+    /// <summary>The season the offer was issued for. Null on offers issued before it was recorded.</summary>
+    public RhshfSeason? Season { get; private set; }
+
+    public void RecordTerms(int tenorMonths, decimal interestRatePercent, decimal estimatedInterest,
+        RhshfRepaymentPlan? plan = null)
     {
         TenorMonths = tenorMonths;
         InterestRatePercent = interestRatePercent;
         EstimatedInterest = estimatedInterest;
+        GraceMonths = plan?.GraceMonths;
+        Season = plan?.Season;
     }
+
+    /// <summary>
+    /// How this offer told the FAC the loan is repaid, which is how it is booked. An offer from before
+    /// grace periods were recorded was repaid in one payment at the end of its tenor. Null when the
+    /// offer recorded no tenor at all; booking then uses the season's current plan.
+    /// </summary>
+    public RhshfRepaymentPlan? RepaymentPlan(RhshfSeason caseSeason) => TenorMonths switch
+    {
+        null => null,
+        { } tenor when GraceMonths is { } grace => new RhshfRepaymentPlan(Season ?? caseSeason, tenor, grace),
+        { } tenor => RhshfRepaymentPlan.SinglePayment(Season ?? caseSeason, tenor),
+    };
 
     /// <summary>The days the letter gave the FAC to accept, from the product setting when the offer
     /// was issued. Null on offers issued before the setting existed; they were all given

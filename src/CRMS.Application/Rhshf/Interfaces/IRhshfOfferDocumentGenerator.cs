@@ -92,7 +92,15 @@ public record RhshfOfferDocumentData(
     bool PerPeriodInterestWording = false,
 
     /// <summary>"Indicative / Not booked" (the IndicativePreviewMarking financial switch). Null prints nothing.</summary>
-    string? IndicativeNotice = null);
+    string? IndicativeNotice = null,
+
+    /// <summary>How the loan is repaid: the season's tenor, grace period and instalments. Null only
+    /// when the season is not known, which the callers refuse before building.</summary>
+    CRMS.Domain.Aggregates.Rhshf.RhshfRepaymentPlan? RepaymentPlan = null,
+
+    /// <summary>The CRMS's estimate of each instalment. Empty when the product's rate and interest
+    /// method could not be read; the letter then states the plan without amounts.</summary>
+    IReadOnlyList<CRMS.Domain.Aggregates.Rhshf.RhshfInstalment>? Instalments = null);
 
 /// <summary>One approved EOP's part of the facility.</summary>
 public record RhshfOfferEopSchedule(

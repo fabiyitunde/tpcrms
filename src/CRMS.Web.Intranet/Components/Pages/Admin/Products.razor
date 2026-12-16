@@ -57,6 +57,10 @@
                         <span class="product-stat-label">Amended EOP Restarts At</span>
                         <span class="product-stat-value">@(product.AmendmentRestartStage == "LegalClearance" ? "Legal clearance" : "Appraisal (default)")</span>
                     </div>
+                    <div class="product-stat">
+                        <span class="product-stat-label">Dry / Wet Season</span>
+                        <span class="product-stat-value">@SeasonText(product.DryTenorMonths, product.DryGraceMonths, CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfDryTenorMonths, CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfDryGraceMonths) / @SeasonText(product.WetTenorMonths, product.WetGraceMonths, CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfWetTenorMonths, CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfWetGraceMonths)</span>
+                    </div>
                 }
                 <div class="product-stat">
                     <span class="product-stat-label">Applications</span>
@@ -196,6 +200,24 @@
                                 <option value="LegalClearance">Restart from legal clearance</option>
                             </select>
                             <small class="form-hint">An amended EOP starts a new review of the case from this stage. From appraisal, every stage looks at the amended EOP again. From legal clearance, the credit officer's appraisal is not repeated.</small>
+                        </div>
+                        <div class="form-group" style="grid-column: span 2; margin-bottom: 0;">
+                            <label class="form-label">Tenor by Season (Months)</label>
+                            <small class="form-hint" style="display: block; margin-top: 0;">The season comes from the portal's session code. Nothing is repaid during the grace period; the rest of the tenor is repaid in monthly instalments. Rate, interest method and fees still come from the core banking product. Leave blank for the bank's figures. A change applies to offers issued afterwards.</small>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Dry Season: Tenor / Grace</label>
+                            <div style="display: flex; gap: var(--space-2);">
+                                <input type="number" min="1" class="form-control" @bind="editingProduct.DryTenorMonths" placeholder="@CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfDryTenorMonths" aria-label="Dry season tenor" />
+                                <input type="number" min="0" class="form-control" @bind="editingProduct.DryGraceMonths" placeholder="@CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfDryGraceMonths" aria-label="Dry season grace" />
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Wet Season: Tenor / Grace</label>
+                            <div style="display: flex; gap: var(--space-2);">
+                                <input type="number" min="1" class="form-control" @bind="editingProduct.WetTenorMonths" placeholder="@CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfWetTenorMonths" aria-label="Wet season tenor" />
+                                <input type="number" min="0" class="form-control" @bind="editingProduct.WetGraceMonths" placeholder="@CRMS.Domain.Aggregates.ProductCatalog.LoanProduct.DefaultRhshfWetGraceMonths" aria-label="Wet season grace" />
+                            </div>
                         </div>
                     }
                     <div class="form-group" style="grid-column: span 2;">
@@ -519,7 +541,11 @@
                     FineractProductId = p.FineractProductId,
                     Segment = string.IsNullOrEmpty(p.Segment) ? "Corporate" : p.Segment,
                     OfferValidityDays = p.OfferValidityDays,
-                    AmendmentRestartStage = p.AmendmentRestartStage
+                    AmendmentRestartStage = p.AmendmentRestartStage,
+                    DryTenorMonths = p.SeasonTerms?.DryTenorMonths,
+                    DryGraceMonths = p.SeasonTerms?.DryGraceMonths,
+                    WetTenorMonths = p.SeasonTerms?.WetTenorMonths,
+                    WetGraceMonths = p.SeasonTerms?.WetGraceMonths
                 }).ToList();
             }
             else if (AuthService.CurrentUser?.Username == "admin")
@@ -566,7 +592,11 @@
             Description = product.Description,
             FineractProductId = product.FineractProductId,
             OfferValidityDays = product.OfferValidityDays,
-            AmendmentRestartStage = product.AmendmentRestartStage
+            AmendmentRestartStage = product.AmendmentRestartStage,
+            DryTenorMonths = product.DryTenorMonths,
+            DryGraceMonths = product.DryGraceMonths,
+            WetTenorMonths = product.WetTenorMonths,
+            WetGraceMonths = product.WetGraceMonths
         };
         isEditing = true;
         showProductModal = true;
@@ -641,7 +671,8 @@
                     editingProduct.FineractProductId,
                     editingProduct.Segment,
                     editingProduct.OfferValidityDays,
-                    editingProduct.AmendmentRestartStage);
+                    editingProduct.AmendmentRestartStage,
+                    editingProduct.SeasonTerms);
             }
             else
             {
@@ -657,7 +688,8 @@
                     editingProduct.Segment,
                     editingProduct.FineractProductId,
                     editingProduct.OfferValidityDays,
-                    editingProduct.AmendmentRestartStage);
+                    editingProduct.AmendmentRestartStage,
+                    editingProduct.SeasonTerms);
             }
 
             if (result.Success)
@@ -812,6 +844,10 @@
         }
     }
 
+    /// <summary>"6 mo, 4 grace" — the figure in force, defaults included.</summary>
+    private static string SeasonText(int? tenor, int? grace, int defaultTenor, int defaultGrace) =>
+        $"{tenor ?? defaultTenor} mo, {grace ?? defaultGrace} grace";
+
     private class ProductModel
     {
         public Guid Id { get; set; }
@@ -830,5 +866,12 @@
         public int? FineractProductId { get; set; }
         public int? OfferValidityDays { get; set; }
         public string? AmendmentRestartStage { get; set; }
+        public int? DryTenorMonths { get; set; }
+        public int? DryGraceMonths { get; set; }
+        public int? WetTenorMonths { get; set; }
+        public int? WetGraceMonths { get; set; }
+
+        public CRMS.Application.ProductCatalog.DTOs.RhshfSeasonTermsDto SeasonTerms =>
+            new(DryTenorMonths, DryGraceMonths, WetTenorMonths, WetGraceMonths);
     }
 }

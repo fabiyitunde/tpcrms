@@ -87,7 +87,7 @@ public partial class BookRhshfDisbursementHandlerTests
         Assert.Equal(FacilityBorrowerType.Fac, asked.BorrowerType);
         Assert.Equal("RH-SHF-DRY-2026", asked.ProgrammeCode);
         Assert.Equal(TotalEopValue, asked.Amount);
-        Assert.Equal(9, asked.TenorMonths);
+        Assert.Equal(6, asked.TenorMonths); // the dry season's tenor, not the product's repayment interval
     }
 
     [Fact]

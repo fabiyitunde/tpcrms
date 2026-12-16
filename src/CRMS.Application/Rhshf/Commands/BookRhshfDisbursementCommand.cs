@@ -90,11 +90,16 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             return ApplicationResult.Failure(
                 "No active RH-SHF loan product with a linked Core Banking product is configured. Contact an administrator.");
 
+        // The loan is booked as the accepted offer describes it, so an offer issued before the season
+        // decided the terms (one payment at the end) keeps them. An offer that recorded no terms
+        // falls back to the season's current plan. A setup problem, so nothing is recorded on the case.
+        var currentOffer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
+        var plan = currentOffer?.RepaymentPlan(profile.Season) ?? product.RhshfRepaymentPlanFor(profile.Season);
+        if (plan is null)
+            return ApplicationResult.Failure(Services.RhshfProductTermsResolver.SeasonUnknown);
+
         if (_facilities is not null)
-        {
-            var offer = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
-            _origin = FacilityOrigins.ForRhshf(profile, profile.CurrentCycleNumber, profile.ApprovedAmount.Value, offer, product);
-        }
+            _origin = FacilityOrigins.ForRhshf(profile, profile.CurrentCycleNumber, profile.ApprovedAmount.Value, currentOffer, product);
 
         var accountResult = await _fineract.GetNampBoaAccountAsync(profile.BoaAccountNumber, ct);
         if (accountResult.IsFailure)
@@ -109,7 +114,7 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
         // The same check the appraisal and the letter go through, so a product changed after the
         // offer was accepted cannot book a loan on terms the FAC never saw. A setup problem, not a
         // booking attempt, so nothing is recorded on the case.
-        var terms = Services.RhshfProductTermsResolver.Build(fineractProduct);
+        var terms = Services.RhshfProductTermsResolver.Build(fineractProduct, plan);
         if (terms.IsFailure)
             return ApplicationResult.Failure(terms.Error);
 
@@ -158,8 +163,9 @@ public class BookRhshfDisbursementHandler : IRequestHandler<BookRhshfDisbursemen
             ClientId: accountResult.Value.ClientId,
             ProductId: product.FineractProductId.Value,
             Principal: profile.ApprovedAmount.Value,
-            // In months; booking splits it by the product's repayment interval (9 months, one payment).
+            // Monthly periods, the first GraceMonths of them with nothing collected.
             TenorMonths: tenorMonths,
+            GraceMonths: terms.Value.GraceMonths,
             InterestRatePerAnnum: annualRate,
             ValueDate: DateTime.UtcNow,
             RepaymentAccountNumber: profile.BoaAccountNumber,

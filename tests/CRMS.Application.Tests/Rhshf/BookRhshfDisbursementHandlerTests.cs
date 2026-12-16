@@ -18,11 +18,11 @@ public partial class BookRhshfDisbursementHandlerTests
 
     private static RhshfCreditProfile MakeProfileAtDisbursement() => MakeCaseAtDisbursement().Profile;
 
-    private static (RhshfCreditProfile Profile, RhshfOffer Offer) MakeCaseAtDisbursement()
+    private static (RhshfCreditProfile Profile, RhshfOffer Offer) MakeCaseAtDisbursement(string sessionCode = "2026-DRY")
     {
         var result = RhshfCreditProfile.Create(
             submissionId: Guid.NewGuid(), programmeCode: "RH-SHF-DRY-2026", programmeName: "Renewed Hope",
-            sessionCode: "2026-DRY", sessionName: "Dry Season 2026", facId: Guid.NewGuid(),
+            sessionCode: sessionCode, sessionName: "Season 2026", facId: Guid.NewGuid(),
             companyName: "Alliedsoft Limited", rcNumber: "RC123456", tin: "01234567-0001",
             boaAccountNumber: "0123456789", contactEmail: "fac@company.com", contactPhone: "+2348012345678",
             state: "Kano", lga: "Nassarawa", totalEopValue: TotalEopValue, currency: "NGN", farmerCount: 1200,
@@ -70,7 +70,9 @@ public partial class BookRhshfDisbursementHandlerTests
         return product;
     }
 
-    private static FineractLoanProduct MakeFineractProduct(int id, decimal annualRate, int defaultRepayments, int repaymentEvery = 9) => new(
+    // TEST's product: one repayment every 9 months, letting a loan set its own interval and grace.
+    private static FineractLoanProduct MakeFineractProduct(int id, decimal annualRate, int defaultRepayments,
+        int repaymentEvery = 9, bool allowsOverrides = true) => new(
         Id: id, Name: "RHSHF", ShortName: "RHSHF", Description: null, CurrencyCode: "NGN", CurrencySymbol: "N",
         MinPrincipal: 100_000, DefaultPrincipal: 1_000_000, MaxPrincipal: 100_000_000,
         DefaultInterestRatePerPeriod: annualRate, MinInterestRatePerPeriod: null, MaxInterestRatePerPeriod: null,
@@ -78,7 +80,8 @@ public partial class BookRhshfDisbursementHandlerTests
         DefaultNumberOfRepayments: defaultRepayments, MinNumberOfRepayments: null, MaxNumberOfRepayments: null,
         RepaymentEvery: repaymentEvery, RepaymentFrequencyType: "Months", AmortizationType: "Equal installments",
         InterestType: "Declining Balance", TransactionProcessingStrategyId: 1,
-        StartDate: null, CloseDate: null, IsActive: true);
+        StartDate: null, CloseDate: null, IsActive: true,
+        AllowsRepaymentEveryOverride: allowsOverrides, AllowsGraceOverride: allowsOverrides);
 
     [Fact]
     public async Task Book_Succeeds_CompletesCase_UsesLiveFineractRateAndTenor()
@@ -102,8 +105,9 @@ public partial class BookRhshfDisbursementHandlerTests
         Assert.Equal(RhshfCaseStatus.Approved, profile.Status);
         Assert.NotNull(fineract.LastBookingRequest);
         Assert.Equal(9.5m, fineract.LastBookingRequest!.InterestRatePerAnnum);
-        // The tenor in months (one repayment every 9 months); booking splits it into repayments.
-        Assert.Equal(9, fineract.LastBookingRequest.TenorMonths);
+        // Dry season: 6 monthly periods, nothing collected in the first 4.
+        Assert.Equal(6, fineract.LastBookingRequest.TenorMonths);
+        Assert.Equal(4, fineract.LastBookingRequest.GraceMonths);
         Assert.False(fineract.LastBookingRequest.DisburseToSavings);
         Assert.Equal("0123456789", fineract.LastBookingRequest.RepaymentAccountNumber);
         Assert.Equal(TotalEopValue, fineract.LastBookingRequest.Principal);
@@ -179,13 +183,14 @@ public partial class BookRhshfDisbursementHandlerTests
     }
 
     [Fact]
-    public async Task Book_ProductWithSeveralInstalments_Fails_DoesNotCallFineract()
+    public async Task Book_ProductThatWouldIgnoreTheGracePeriod_Fails_DoesNotCallFineract()
     {
+        // Core banking would book this as 6 repayments 9 months apart rather than refuse it.
         var profile = MakeProfileAtDisbursement();
         var fineract = new FakeFineractDirectService
         {
             ClientId = 555,
-            Products = [MakeFineractProduct(77, 15m, 6, repaymentEvery: 1)],
+            Products = [MakeFineractProduct(77, 9m, 1, allowsOverrides: false)],
             BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
         };
         var handler = new BookRhshfDisbursementHandler(
@@ -195,10 +200,66 @@ public partial class BookRhshfDisbursementHandlerTests
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("single payment", result.Error);
+        Assert.Contains("repayment interval", result.Error);
         Assert.Null(fineract.LastBookingRequest);
         Assert.Empty(profile.Disbursements);
         Assert.Equal(RhshfInternalStage.Disbursement, profile.InternalStage);
+    }
+
+    [Fact]
+    public async Task Book_WetSeason_BooksNineMonthsWithSixMonthsGrace()
+    {
+        var (profile, _) = MakeCaseAtDisbursement(sessionCode: "2027-WET-S1");
+        var fineract = BookingFineract(9m);
+
+        var result = await Handler(profile, fineract, offer: null, switchOn: false)
+            .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal((9, 6), (fineract.LastBookingRequest!.TenorMonths, fineract.LastBookingRequest.GraceMonths));
+    }
+
+    [Fact]
+    public async Task Book_OfferIssuedBeforeSeasons_KeepsItsSinglePaymentTerms()
+    {
+        // A dry-season case whose offer said nine months, one payment, before the season set the terms.
+        var (profile, offer) = MakeCaseAtDisbursement();
+        offer.RecordTerms(9, 9m, 600_000m);
+        var fineract = BookingFineract(9m);
+
+        var result = await Handler(profile, fineract, offer, switchOn: false)
+            .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal((9, 8), (fineract.LastBookingRequest!.TenorMonths, fineract.LastBookingRequest.GraceMonths));
+    }
+
+    [Fact]
+    public async Task Book_UsesTheTermsTheOfferStated_NotTheSeasonsCurrentOnes()
+    {
+        var (profile, offer) = MakeCaseAtDisbursement();
+        offer.RecordTerms(6, 9m, 300_000m, new RhshfRepaymentPlan(RhshfSeason.Dry, 6, 3));
+        var fineract = BookingFineract(9m);
+
+        await Handler(profile, fineract, offer, switchOn: false)
+            .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.Equal(3, fineract.LastBookingRequest!.GraceMonths);
+    }
+
+    [Fact]
+    public async Task Book_SeasonNotKnown_Fails_DoesNotCallFineract()
+    {
+        var (profile, _) = MakeCaseAtDisbursement(sessionCode: "2026-S5");
+        var fineract = BookingFineract(9m);
+
+        var result = await Handler(profile, fineract, offer: null, switchOn: false)
+            .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("season", result.Error);
+        Assert.Null(fineract.LastBookingRequest);
+        Assert.Empty(profile.Disbursements);
     }
 
     [Fact]
@@ -426,8 +487,10 @@ public partial class BookRhshfDisbursementHandlerTests
     }
 
     [Fact]
-    public async Task OfferTerms_On_ProductTenorChangedSinceAcceptance_RefusesWithoutBooking()
+    public async Task OfferTerms_On_ProductRepaysOverADifferentPeriod_StillBooksTheAcceptedTenor()
     {
+        // The tenor no longer comes from the product's repayment interval but from the offer (or the
+        // season), so a product repaid every 9 months cannot move a 6-month offer.
         var (profile, offer) = MakeCaseAtDisbursement();
         offer.RecordTerms(6, 9.5m, 2_000_000m);
         var fineract = BookingFineract(9.5m, repaymentEvery: 9);
@@ -435,9 +498,8 @@ public partial class BookRhshfDisbursementHandlerTests
         var result = await Handler(profile, fineract, offer, switchOn: true)
             .Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains("over 6 months", result.Error);
-        Assert.Null(fineract.LastBookingRequest);
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(6, fineract.LastBookingRequest!.TenorMonths);
     }
 
     [Fact]

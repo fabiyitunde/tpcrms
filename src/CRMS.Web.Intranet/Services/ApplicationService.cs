@@ -3331,7 +3331,8 @@ public partial class ApplicationService
                 FineractProductId = p.FineractProductId,
                 Segment = p.Type,
                 OfferValidityDays = p.OfferValidityDays,
-                AmendmentRestartStage = p.AmendmentRestartStage
+                AmendmentRestartStage = p.AmendmentRestartStage,
+                SeasonTerms = p.SeasonTerms
             }).ToList();
         }
         catch (Exception ex)
@@ -3372,7 +3373,7 @@ public partial class ApplicationService
         }
     }
 
-    public async Task<ApiResponse> CreateLoanProductAsync(string code, string name, string description, decimal minAmount, decimal maxAmount, int minTenorMonths, int maxTenorMonths, decimal baseInterestRate = 0m, string segment = "Corporate", int? fineractProductId = null, int? offerValidityDays = null, string? amendmentRestartStage = null)
+    public async Task<ApiResponse> CreateLoanProductAsync(string code, string name, string description, decimal minAmount, decimal maxAmount, int minTenorMonths, int maxTenorMonths, decimal baseInterestRate = 0m, string segment = "Corporate", int? fineractProductId = null, int? offerValidityDays = null, string? amendmentRestartStage = null, CRMS.Application.ProductCatalog.DTOs.RhshfSeasonTermsDto? seasonTerms = null)
     {
         try
         {
@@ -3383,7 +3384,8 @@ public partial class ApplicationService
                 code, name, description, segmentType,
                 minAmount, maxAmount, "NGN", minTenorMonths, maxTenorMonths, baseInterestRate, fineractProductId,
                 segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? offerValidityDays : null,
-                segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? ParseRestartStage(amendmentRestartStage) : null
+                segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? ParseRestartStage(amendmentRestartStage) : null,
+                segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? seasonTerms : null
             ), CancellationToken.None);
             return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to create product");
         }
@@ -3394,7 +3396,7 @@ public partial class ApplicationService
         }
     }
 
-    public async Task<ApiResponse> UpdateLoanProductAsync(Guid id, string name, string? description, decimal minAmount, decimal maxAmount, int minTenorMonths, int maxTenorMonths, decimal baseInterestRate = 0m, int? fineractProductId = null, string segment = "Corporate", int? offerValidityDays = null, string? amendmentRestartStage = null)
+    public async Task<ApiResponse> UpdateLoanProductAsync(Guid id, string name, string? description, decimal minAmount, decimal maxAmount, int minTenorMonths, int maxTenorMonths, decimal baseInterestRate = 0m, int? fineractProductId = null, string segment = "Corporate", int? offerValidityDays = null, string? amendmentRestartStage = null, CRMS.Application.ProductCatalog.DTOs.RhshfSeasonTermsDto? seasonTerms = null)
     {
         try
         {
@@ -3404,7 +3406,8 @@ public partial class ApplicationService
             var result = await handler.Handle(new CRMS.Application.ProductCatalog.Commands.UpdateLoanProductCommand(
                 id, name, description ?? string.Empty, segmentType, minAmount, maxAmount, "NGN", minTenorMonths, maxTenorMonths, baseInterestRate, fineractProductId,
                 segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? offerValidityDays : null,
-                segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? ParseRestartStage(amendmentRestartStage) : null
+                segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? ParseRestartStage(amendmentRestartStage) : null,
+                segmentType == CRMS.Domain.Enums.LoanProductType.Rhshf ? seasonTerms : null
             ), CancellationToken.None);
             return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to update product");
         }
@@ -8658,6 +8661,21 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<ApiResponse> SetRhshfSeasonAsync(string reference, Guid userId, CRMS.Domain.Enums.RhshfSeason season, string reason)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.SetRhshfSeasonHandler>();
+            var result = await handler.Handle(new CRMS.Application.Rhshf.Commands.SetRhshfSeasonCommand(reference, userId, season, reason), CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to set the season");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting the season on RH-SHF case {Reference}", reference);
+            return ApiResponse.Fail("Failed to set the season");
+        }
+    }
+
     // ── RH-SHF AI Advisory ───────────────────────────────────────────────────
 
     public async Task<CRMS.Application.Rhshf.DTOs.RhshfAdvisoryDto?> GetRhshfAdvisoryAsync(string reference)
@@ -9059,14 +9077,16 @@ public partial class ApplicationService
         }
     }
 
-    /// <summary>The RH-SHF product's tenor and rate from core banking, for the appraisal screen to show.
-    /// Null data with an error when core banking cannot be read.</summary>
-    public async Task<ApiResponse<CRMS.Application.Rhshf.Services.RhshfProductTerms>> GetRhshfProductTermsAsync()
+    /// <summary>The terms a case in <paramref name="season"/> gets — the season's tenor and grace, the
+    /// product's rate from core banking — for the appraisal screen to show. Null data with an error
+    /// when the season is not known or core banking cannot be read.</summary>
+    public async Task<ApiResponse<CRMS.Application.Rhshf.Services.RhshfProductTerms>> GetRhshfProductTermsAsync(
+        CRMS.Domain.Enums.RhshfSeason season)
     {
         try
         {
             var resolver = _sp.GetRequiredService<CRMS.Application.Rhshf.Services.RhshfProductTermsResolver>();
-            var terms = await resolver.ResolveAsync(CancellationToken.None);
+            var terms = await resolver.ResolveAsync(season, CancellationToken.None);
             return terms.IsSuccess
                 ? ApiResponse<CRMS.Application.Rhshf.Services.RhshfProductTerms>.Ok(terms.Value)
                 : ApiResponse<CRMS.Application.Rhshf.Services.RhshfProductTerms>.Fail(terms.Error);

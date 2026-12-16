@@ -42,6 +42,10 @@ public record RhshfOfferDto(
 
     /// <summary>The version printed on the letter.</summary>
     public int Version { get; init; }
+
+    /// <summary>How the letter says the loan is repaid, which is how it is booked. Null when the offer
+    /// recorded no tenor.</summary>
+    public string? RepaymentTerms { get; init; }
 }
 
 public class GetRhshfOfferHandler : IRequestHandler<GetRhshfOfferQuery, ApplicationResult<RhshfOfferDto>>
@@ -83,6 +87,7 @@ public class GetRhshfOfferHandler : IRequestHandler<GetRhshfOfferQuery, Applicat
         {
             Id = offer.Id,
             Version = Math.Max(profile.OfferVersion, 1),
+            RepaymentTerms = offer.RepaymentPlan(profile.Season)?.Describe(),
         });
     }
 }

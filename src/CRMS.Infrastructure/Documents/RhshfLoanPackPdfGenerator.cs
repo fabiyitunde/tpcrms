@@ -557,7 +557,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Project location", location),
             ("Value chain", JoinNonBlank("", crops)),
             ("Loan facility", $"{ccy} {r.FinancedInputCost:N2}"),
-            ("Tenor and repayment", $"{r.CycleMonths} months, single bullet repayment"),
+            ("Tenor and repayment", r.RepaymentTerms),
             ("Pricing", $"{r.InterestRatePercent:0.##}% a year"),
             ("Peak annual turnover", b.PeakTurnover is { } pt ? $"{ccy} {pt:N2} ({b.PeakTurnoverYear})" : "No audited statements captured"),
             ("Upfront fees (core banking product)", $"{ccy} {b.UpfrontFees:N2}"),
@@ -637,7 +637,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
         {
             table.ColumnsDefinition(c => { c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(2); });
             Th(table, "Due", true); Th(table, "Principal"); Th(table, $"Interest ({r.InterestRatePercent:0.##}% a year)"); Th(table, "Total payment");
-            Td(table, $"Month {r.CycleMonths}, single payment", true);
+            Td(table, DueWhen(r.CycleMonths, r.GraceMonths), true);
             Td(table, $"{ccy} {r.FinancedInputCost:N2}");
             Td(table, $"{ccy} {r.InterestCharge:N2}");
             Td(table, $"{ccy} {r.AmountDueAtHarvest:N2}");
@@ -673,7 +673,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("From", "Products & Segment Department"),
             ("Applicant", JoinNonBlank(" ", fa.CompanyName, string.IsNullOrWhiteSpace(fa.RcNumber) ? null : $"({fa.RcNumber})")),
             ("Facility", $"{ccy} {r.FinancedInputCost:N2}"),
-            ("Tenor", $"{r.CycleMonths} months, single bullet repayment"),
+            ("Tenor", r.RepaymentTerms),
             ("Pricing", $"{r.InterestRatePercent:0.##}% a year")));
         col.Item().Background(Color.FromHex("#fefce8")).Border(0.5f).BorderColor(Color.FromHex("#fef08a")).Padding(6)
             .Text($"SUBJECT: MANAGEMENT CREDIT PAPER ON INPUT FINANCING LOAN OF {ccy} {r.FinancedInputCost:N2} IN RESPECT OF "
@@ -967,5 +967,19 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
     {
         var text = string.Join(sep, parts.Where(p => !string.IsNullOrWhiteSpace(p)));
         return string.IsNullOrWhiteSpace(text) ? "—" : text;
+    }
+
+    /// <summary>When the bank calculator's repayment falls due. An appraisal saved before the season set
+    /// the terms has no grace recorded and was one payment at the end.</summary>
+    private static string DueWhen(int tenorMonths, int? graceMonths)
+    {
+        var first = (graceMonths ?? tenorMonths - 1) + 1;
+        var count = tenorMonths - first + 1;
+        return count switch
+        {
+            <= 1 => $"Month {tenorMonths}, single payment",
+            2 => $"Months {first} and {tenorMonths}, 2 monthly instalments",
+            _ => $"Months {first} to {tenorMonths}, {count} monthly instalments",
+        };
     }
 }

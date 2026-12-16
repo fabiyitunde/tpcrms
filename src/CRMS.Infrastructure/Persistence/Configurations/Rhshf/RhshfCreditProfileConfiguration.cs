@@ -1,4 +1,5 @@
 using CRMS.Domain.Aggregates.Rhshf;
+using CRMS.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -24,6 +25,10 @@ public class RhshfCreditProfileConfiguration : IEntityTypeConfiguration<RhshfCre
         builder.Property(x => x.ProgrammeName).HasMaxLength(200);
         builder.Property(x => x.SessionCode).IsRequired().HasMaxLength(100);
         builder.Property(x => x.SessionName).HasMaxLength(200);
+        // By name, like every other enum. Existing rows start as Unknown and the startup back-fill
+        // reads them from their session code.
+        builder.Property(x => x.Season).IsRequired().HasConversion<string>().HasMaxLength(20)
+            .HasDefaultValue(RhshfSeason.Unknown).HasSentinel(RhshfSeason.Unknown);
 
         builder.Property(x => x.FacId).IsRequired();
         builder.Property(x => x.CompanyName).IsRequired().HasMaxLength(200);

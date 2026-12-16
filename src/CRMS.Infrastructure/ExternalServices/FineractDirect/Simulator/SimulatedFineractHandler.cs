@@ -415,13 +415,14 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
     private static SimScheduleTerms TermsFromRequest(JsonObject body, SimLoanProduct product, decimal principal, int repayments, int every,
         decimal annual, DateOnly expected, string? format)
     {
-        var t = product.TermsFor(principal, repayments, every, annual, expected);
+        var overrides = product.AllowsAttributeOverrides;
+        var t = product.TermsFor(principal, repayments, overrides ? every : product.RepaymentEvery, annual, expected);
         if (body.ContainsKey("interestType")) t = t with { InterestMethod = (SimInterestMethod)(int)Num(body, "interestType") };
         if (body.ContainsKey("amortizationType")) t = t with { Amortisation = (SimAmortisation)(int)Num(body, "amortizationType") };
         if (body.ContainsKey("interestCalculationPeriodType")) t = t with { InterestPeriod = (SimInterestPeriod)(int)Num(body, "interestCalculationPeriodType") };
         if (body.ContainsKey("repaymentFrequencyType")) t = t with { Frequency = (SimFrequency)(int)Num(body, "repaymentFrequencyType") };
-        if (body.ContainsKey("graceOnPrincipalPayment")) t = t with { GraceOnPrincipal = (int)Num(body, "graceOnPrincipalPayment") };
-        if (body.ContainsKey("graceOnInterestPayment")) t = t with { GraceOnInterestPayment = (int)Num(body, "graceOnInterestPayment") };
+        if (overrides && body.ContainsKey("graceOnPrincipalPayment")) t = t with { GraceOnPrincipal = (int)Num(body, "graceOnPrincipalPayment") };
+        if (overrides && body.ContainsKey("graceOnInterestPayment")) t = t with { GraceOnInterestPayment = (int)Num(body, "graceOnInterestPayment") };
         if (body.ContainsKey("graceOnInterestCharged")) t = t with { GraceOnInterestCharged = (int)Num(body, "graceOnInterestCharged") };
         if (body.ContainsKey("fixedPrincipalPercentagePerInstallment"))
             t = t with { FixedPrincipalPercentagePerInstallment = Num(body, "fixedPrincipalPercentagePerInstallment") };
@@ -534,6 +535,11 @@ public sealed class SimulatedFineractHandler : HttpMessageHandler
         ["graceOnInterestCharged"] = p.GraceOnInterestCharged,
         ["transactionProcessingStrategyId"] = 1,
         ["charges"] = new JsonArray(),
+        ["allowAttributeOverrides"] = new JsonObject
+        {
+            ["repaymentEvery"] = p.AllowsAttributeOverrides,
+            ["graceOnPrincipalAndInterestPayment"] = p.AllowsAttributeOverrides,
+        },
     };
 
     private static JsonObject ClientJson(SimClient c) => new()

@@ -439,7 +439,10 @@ public class MockFineractDirectService : IFineractDirectService
                     new FineractLoanProductCharge(
                         Id: 102, Name: "Monitoring Fee", Amount: 0.5m,
                         CalculationType: "% Approved Amount", TimeType: "Disbursement", CurrencyCode: "NGN", TimeTypeId: 1),
-                ]),
+                ],
+                // Set up as the RH-SHF product has to be for the season's terms: a loan sets its own
+                // grace period and repayment interval.
+                AllowsRepaymentEveryOverride: true, AllowsGraceOverride: true),
         };
 
         var result = activeOnly ? products.Where(p => p.IsActive).ToList() : products;

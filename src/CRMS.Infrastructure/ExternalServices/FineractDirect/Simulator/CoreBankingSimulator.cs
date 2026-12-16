@@ -1085,6 +1085,9 @@ public sealed record SimLoanProduct(int Id, string Name, string ShortName, decim
     public decimal? FixedPrincipalPercentagePerInstallment { get; init; }
     /// <summary>Core banking's multiDisburseLoan: an active loan takes further tranches up to its approved principal.</summary>
     public bool MultiDisburse { get; init; }
+    /// <summary>Core banking's allowAttributeOverrides for repaymentEvery and graceOnPrincipalAndInterestPayment.
+    /// When false, a loan's own interval and grace are replaced with the product's, silently, as core banking does.</summary>
+    public bool AllowsAttributeOverrides { get; init; } = true;
 
     /// <summary>The loan's own copy of the product's settings, as core banking makes it when the loan is created.</summary>
     public SimScheduleTerms TermsFor(decimal principal, int numberOfRepayments, int repaymentEvery, decimal annualInterestRate,

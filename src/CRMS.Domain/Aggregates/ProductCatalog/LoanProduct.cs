@@ -75,6 +75,56 @@ public class LoanProduct : AggregateRoot
         return Result.Success();
     }
 
+    /// <summary>
+    /// RH-SHF only: the tenor and grace period for each season, in months. The bank set them in
+    /// December 2026 (dry 6 with 4 months' grace, wet 9 with 6); an administrator can change them
+    /// without a release. Null means the default. Rate, interest method and fees still come from the
+    /// core banking product. A change applies to offers issued afterwards; an offer already issued
+    /// is booked on the terms it states.
+    /// </summary>
+    public int? RhshfDryTenorMonths { get; private set; }
+    public int? RhshfDryGraceMonths { get; private set; }
+    public int? RhshfWetTenorMonths { get; private set; }
+    public int? RhshfWetGraceMonths { get; private set; }
+
+    public const int DefaultRhshfDryTenorMonths = 6;
+    public const int DefaultRhshfDryGraceMonths = 4;
+    public const int DefaultRhshfWetTenorMonths = 9;
+    public const int DefaultRhshfWetGraceMonths = 6;
+
+    /// <summary>The season's plan, or null for a season that is not known.</summary>
+    public Rhshf.RhshfRepaymentPlan? RhshfRepaymentPlanFor(RhshfSeason season) => season switch
+    {
+        RhshfSeason.Dry => new(season,
+            RhshfDryTenorMonths ?? DefaultRhshfDryTenorMonths, RhshfDryGraceMonths ?? DefaultRhshfDryGraceMonths),
+        RhshfSeason.Wet => new(season,
+            RhshfWetTenorMonths ?? DefaultRhshfWetTenorMonths, RhshfWetGraceMonths ?? DefaultRhshfWetGraceMonths),
+        _ => null,
+    };
+
+    /// <summary>Null clears a figure back to its default. Checked as the pair it makes with the other
+    /// figure for the same season, defaults included.</summary>
+    public Result SetRhshfSeasonTerms(int? dryTenorMonths, int? dryGraceMonths, int? wetTenorMonths, int? wetGraceMonths)
+    {
+        if (Status == ProductStatus.Discontinued)
+            return Result.Failure("Cannot modify a discontinued product");
+
+        var dry = Rhshf.RhshfRepaymentPlan.Validate(
+            dryTenorMonths ?? DefaultRhshfDryTenorMonths, dryGraceMonths ?? DefaultRhshfDryGraceMonths);
+        if (dry.IsFailure)
+            return Result.Failure($"Dry season: {dry.Error}");
+        var wet = Rhshf.RhshfRepaymentPlan.Validate(
+            wetTenorMonths ?? DefaultRhshfWetTenorMonths, wetGraceMonths ?? DefaultRhshfWetGraceMonths);
+        if (wet.IsFailure)
+            return Result.Failure($"Wet season: {wet.Error}");
+
+        RhshfDryTenorMonths = dryTenorMonths;
+        RhshfDryGraceMonths = dryGraceMonths;
+        RhshfWetTenorMonths = wetTenorMonths;
+        RhshfWetGraceMonths = wetGraceMonths;
+        return Result.Success();
+    }
+
     private readonly List<PricingTier> _pricingTiers = [];
     private readonly List<EligibilityRule> _eligibilityRules = [];
     private readonly List<DocumentRequirement> _documentRequirements = [];

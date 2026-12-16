@@ -179,7 +179,9 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
                 Fact(row, "Interest rate",
                     data.InterestRatePercent is { } r ? $"{r:0.##}% per annum" : "Per approved credit terms");
                 Fact(row, "Tenor",
-                    data.TenorMonths is { } m ? $"{m} months" : "Per approved credit terms");
+                    data.RepaymentPlan is { GraceMonths: > 0, InstalmentCount: > 1 } plan
+                        ? $"{plan.TenorMonths} months, incl. {plan.GraceMonths} months' grace"
+                        : data.TenorMonths is { } m ? $"{m} months" : "Per approved credit terms");
                 Fact(row, "Total repayable (estimate)",
                     data.AmountDueAtHarvest is { } due ? Money(data.Currency, due) : "Per repayment schedule");
             });
@@ -211,12 +213,8 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
                 "To finance the direct procurement of inputs from accredited input producers and onward "
                 + "distribution of the input bundles to certified farmer clusters under the supervision and "
                 + "control of the Farmer Aggregation Company.");
-            // No grace period: the facility is repaid in one bullet payment at the end, so there are
-            // no instalments to defer. The tenor is the core banking product's, the one it books.
-            Term(table, "Loan period", data.TenorMonths is { } m
-                ? $"{NairaAmountInWords.Convert(m)} ({m}) months from the date of disbursement, repaid in a single "
-                  + "payment of principal and interest at the end of the period."
-                : "As set out in the approved credit terms.");
+            // The season's tenor and grace period, the ones booking sends core banking.
+            Term(table, "Loan period", LoanPeriod(data));
 
             Term(table, "Interest rate", data.InterestRatePercent is { } rate
                 ? $"{rate:0.##}% per annum, subject to variation as advised by the Central Bank of Nigeria."
@@ -505,29 +503,88 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
             Bullet(col, security);
     }
 
+    /// <summary>"Six (6) months from the date of disbursement. Nothing is repayable in the first four (4)
+    /// months; the loan is then repaid in two (2) monthly instalments..." A single-payment plan (an
+    /// offer reprinted from before the season set the terms) keeps its original wording.</summary>
+    private static string LoanPeriod(RhshfOfferDocumentData data)
+    {
+        if (data.RepaymentPlan is not { } plan)
+            return data.TenorMonths is { } m
+                ? $"{Capitalised(NairaAmountInWords.Convert(m))} ({m}) months from the date of disbursement."
+                : "As set out in the approved credit terms.";
+
+        var period = $"{Capitalised(NairaAmountInWords.Convert(plan.TenorMonths))} ({plan.TenorMonths}) months from the date of disbursement";
+        if (plan.InstalmentCount == 1)
+            return $"{period}, repaid in a single payment of principal and interest at the end of the period.";
+
+        var months = plan.InstalmentCount == 2
+            ? $"months {plan.FirstInstalmentMonth} and {plan.TenorMonths}"
+            : $"months {plan.FirstInstalmentMonth} to {plan.TenorMonths}";
+        var instalments = $"{NairaAmountInWords.Convert(plan.InstalmentCount)} ({plan.InstalmentCount}) "
+            + $"monthly instalments of principal and interest, due at the end of {months}";
+        return plan.GraceMonths == 0
+            ? $"{period}, repaid in {instalments}."
+            : $"{period}. Nothing is repayable in the first {NairaAmountInWords.Convert(plan.GraceMonths)} "
+              + $"({plan.GraceMonths}) months; the loan is then repaid in {instalments}. Interest still accrues "
+              + "during those months and is collected with the instalments.";
+    }
+
     private static void Repayment(ColumnDescriptor col, RhshfOfferDocumentData data)
     {
         Heading(col, "Repayment");
 
-        // One bullet payment at harvest, so there is no instalment schedule and no grace period to
-        // describe — the wording below is the whole repayment obligation.
         col.Item().Text(
-            "Repayment falls due in accordance with the schedule set out in the approved credit terms. Any "
-            + "outstanding principal together with accrued but unpaid interest shall be repaid in full on or "
-            + "before expiry of the loan tenor.");
+            "Repayment falls due as set out under Loan period above. Any outstanding principal together with "
+            + "accrued but unpaid interest shall be repaid in full on or before expiry of the loan tenor.");
 
         if (InterestSentence(data) is { } sentence)
             col.Item().PaddingTop(4).Text(sentence).FontSize(9).FontColor(Muted);
+
+        if (data.Instalments is not { Count: > 0 } instalments)
+            return;
+
+        col.Item().PaddingTop(6).Table(table =>
+        {
+            table.ColumnsDefinition(c =>
+            {
+                c.RelativeColumn(2.2f);
+                c.RelativeColumn(1.6f);
+                c.RelativeColumn(1.6f);
+                c.RelativeColumn(1.6f);
+            });
+
+            table.Header(h =>
+            {
+                Th(h.Cell(), "Due (estimate)");
+                Th(h.Cell(), "Principal", right: true);
+                Th(h.Cell(), "Interest", right: true);
+                Th(h.Cell(), "Instalment", right: true);
+            });
+
+            foreach (var i in instalments)
+            {
+                Cell(table).Text($"End of month {i.Month} after disbursement").FontSize(8.5f);
+                Cell(table).AlignRight().Text(Money(data.Currency, i.Principal)).FontSize(8.5f);
+                Cell(table).AlignRight().Text(Money(data.Currency, i.Interest)).FontSize(8.5f);
+                Cell(table).AlignRight().Text(Money(data.Currency, i.Total)).SemiBold().FontSize(8.5f);
+            }
+        });
+
+        if (data.RepaymentPlan is { GraceMonths: > 0, InstalmentCount: > 1 } plan)
+            col.Item().PaddingTop(3).Text(
+                    $"The first instalment includes the interest for the {plan.GraceMonths} months before it.")
+                .FontSize(8).Italic().FontColor(Muted);
     }
 
     /// <summary>
     /// How interest is charged, with the CRMS's estimate of it. Null when the letter has no interest
     /// figure.
     /// <para>
-    /// The CRMS books every loan with interest calculated per repayment period, and an RH-SHF loan has
-    /// one period, the whole tenor; the estimate (amount × rate × months ÷ 12) is worked out the same
-    /// way. The letter used to say interest accrues daily over the actual days, which is not how the
-    /// loan is booked (CRMSQA#8); that wording stays only while
+    /// The CRMS books every loan with interest calculated per repayment period. A loan repaid in
+    /// monthly instalments has a period a month long, charged on the principal still outstanding; a
+    /// single-payment loan has one period, the whole tenor. The estimate is worked out the same way.
+    /// The letter used to say interest accrues daily over the actual days, which is not how the loan
+    /// is booked (CRMSQA#8); that wording stays only while
     /// <see cref="RhshfOfferDocumentData.PerPeriodInterestWording"/> is off.
     /// </para>
     /// </summary>
@@ -543,8 +600,11 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
 
         if (data.PerPeriodInterestWording)
             return (data.InterestRatePercent is { } periodRate
-                    ? $"Interest is charged at {periodRate:0.##}% per annum on the principal for the repayment period, "
-                      + "which runs for the whole tenor. "
+                    ? data.RepaymentPlan is { InstalmentCount: > 1 }
+                        ? $"Interest is charged at {periodRate:0.##}% per annum on the principal outstanding in each "
+                          + "monthly repayment period. "
+                        : $"Interest is charged at {periodRate:0.##}% per annum on the principal for the repayment period, "
+                          + "which runs for the whole tenor. "
                     : "")
                 + estimate
                 + "Core banking sets the exact amount when the loan is booked.";
@@ -766,4 +826,7 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
     }
 
     private static string Money(string currency, decimal amount) => $"{currency} {amount:N2}";
+
+    private static string Capitalised(string text) =>
+        text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }

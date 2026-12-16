@@ -138,6 +138,14 @@ else
                     <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">task_alt</span> Mark as Closed
                 </button>
             }
+            @if (CanSetSeason)
+            {
+                <button class="btn @(workspace.Season == RhshfSeason.Unknown ? "btn-warning" : "btn-outline")"
+                        @onclick='() => { openModal = "setseason"; modalError = null; }'
+                        title="The season sets the loan's tenor and grace period">
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">wb_sunny</span> Set Season
+                </button>
+            }
             @if (CanWithdrawAsTestData)
             {
                 <button class="btn btn-outline" @onclick='() => { openModal = "withdrawtest"; modalError = null; }'
@@ -154,7 +162,16 @@ else
             <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-6);">
                 <div>
                     <div style="font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em;">Product</div>
-                    <div style="font-weight: 500; margin-top: var(--space-1);">RH-SHF Dry Season</div>
+                    <div style="font-weight: 500; margin-top: var(--space-1);">
+                        @if (workspace.Season == RhshfSeason.Unknown)
+                        {
+                            <span>RH-SHF</span> <span class="badge badge-warning">Season not known</span>
+                        }
+                        else
+                        {
+                            @($"RH-SHF {CRMS.Domain.Aggregates.Rhshf.RhshfSeasonReader.Label(workspace.Season)}")
+                        }
+                    </div>
                 </div>
                 <div>
                     <div style="font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em;">Requested Amount</div>
@@ -411,6 +428,12 @@ else
             break;
     }
 
+    @if (openModal == "setseason")
+    {
+        <SetSeasonModal SessionCode="@workspace.SessionCode" Current="workspace.Season" OnClose="CloseModal"
+                        OnConfirm="SetSeason" IsSubmitting="isSubmitting" ErrorMessage="@modalError" />
+    }
+
     @if (openModal == "withdrawtest")
     {
         <WithdrawTestCaseModal Reference="@Reference" OnClose="CloseModal" OnConfirm="WithdrawAsTestData" IsSubmitting="isSubmitting" ErrorMessage="@modalError" />
@@ -427,7 +450,8 @@ else
             CompanyName="@workspace.CompanyName" Reference="@Reference"
             Currency="@(string.IsNullOrWhiteSpace(offer?.Currency) ? workspace.Currency : offer!.Currency)"
             AmountToDisburse="@(workspace.ApprovedAmount ?? offer?.ApprovedAmount ?? workspace.TotalEopValue)"
-            InterestRatePercent="offer?.InterestRatePercent" CycleMonths="offer?.CycleMonths" AmountDueAtHarvest="offer?.AmountDueAtHarvest"
+            InterestRatePercent="offer?.InterestRatePercent" CycleMonths="offer?.CycleMonths" RepaymentTerms="@offer?.RepaymentTerms"
+            AmountDueAtHarvest="offer?.AmountDueAtHarvest"
             PaymentPlan="disbursementPlan" />
     }
     @if (openModal == "appraisal")
@@ -1099,15 +1123,16 @@ else
 
     private void OpenAddFarmPlanModal() { editingFarmPlan = null; openModal = "farmplan"; modalError = null; }
     private void OpenEditFarmPlanModal(RhshfFarmPlanDto p) { editingFarmPlan = p; openModal = "farmplan"; modalError = null; }
-    // Tenor and rate are the core banking product's, read when the modal opens so the officer sees
-    // the terms the appraisal will be saved on. They are not editable (the save reads them again).
+    // Tenor from the season, rate from the core banking product, read when the modal opens so the
+    // officer sees the terms the appraisal will be saved on. They are not editable (the save reads
+    // them again).
     private CRMS.Application.Rhshf.Services.RhshfProductTerms? productTerms;
     private string? productTermsError;
 
     private async Task OpenFinancialAppraisalModal()
     {
         modalError = null;
-        var terms = await AppService.GetRhshfProductTermsAsync();
+        var terms = await AppService.GetRhshfProductTermsAsync(workspace!.Season);
         productTerms = terms.Success ? terms.Data : null;
         productTermsError = terms.Success ? null : terms.Error;
         openModal = "financialappraisal";
@@ -1289,6 +1314,27 @@ else
         && workspace is { IsTestData: false } ws
         && ws.Status is not (RhshfCaseStatus.Approved or RhshfCaseStatus.Declined or RhshfCaseStatus.Cancelled or RhshfCaseStatus.Expired)
         && !disbursementHistory.Any(d => d.Status == RhshfDisbursementStatus.Booked);
+
+    // Only where the session code did not settle the season, or a person already set it (so a slip
+    // can be corrected), and only before an offer is issued on an open case. The handler refuses the
+    // rest.
+    private bool CanSetSeason => CanAppraise
+        && workspace is { IsTestData: false } ws
+        && (ws.Season == RhshfSeason.Unknown || ws.SeasonSetManually)
+        && ws.Status is not (RhshfCaseStatus.Approved or RhshfCaseStatus.Declined or RhshfCaseStatus.Cancelled or RhshfCaseStatus.Expired)
+        && offer is null;
+
+    private async Task SetSeason((RhshfSeason Season, string Reason) input)
+    {
+        isSubmitting = true;
+        modalError = null;
+        pageNotice = null;
+        var result = await AppService.SetRhshfSeasonAsync(Reference, CurrentUserId, input.Season, input.Reason);
+        isSubmitting = false;
+        if (!result.Success) { modalError = result.Error; return; }
+        openModal = null;
+        await LoadAllAsync();
+    }
 
     private async Task WithdrawAsTestData(string reason)
     {

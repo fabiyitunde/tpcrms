@@ -93,6 +93,10 @@ public class RatifyRhshfCaseHandler : IRequestHandler<RatifyRhshfCaseCommand, Ap
         // lack the itemised breakdown or name no provider for a financed service. The portal can still
         // supply them — a repeat submission attaches a missing breakdown — and for a case it will not,
         // a Final Approver can override with a reason, which goes into the trail with the gaps.
+        // The season sets the tenor the offer states, so there is no offer without one.
+        if (request.Outcome == RhshfRatificationOutcome.Ratified && profile.Season == RhshfSeason.Unknown)
+            return ApplicationResult.Failure(Services.RhshfProductTermsResolver.SeasonUnknown);
+
         var gaps = request.Outcome == RhshfRatificationOutcome.Ratified ? profile.OfferDataGaps() : [];
         if (gaps.Count > 0 && !request.OverrideOfferGaps)
             return ApplicationResult.Failure(

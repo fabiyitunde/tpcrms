@@ -107,8 +107,9 @@ public class RemoveRhshfFarmPlanHandler : IRequestHandler<RemoveRhshfFarmPlanCom
 /// <summary>Saves (or re-saves) the cycle's financial appraisal. Every computed figure is derived
 /// inside the domain from these inputs — the caller supplies assumptions only.
 /// <para>
-/// Tenor and interest rate are not among them. They are the loan's terms, not assumptions, and are
-/// read from the core banking product at save time: the officer cannot type a different figure, so
+/// Tenor and interest rate are not among them. They are the loan's terms, not assumptions: the tenor
+/// is the case's season's and the rate is read from the core banking product at save time. The
+/// officer cannot type a different figure, so
 /// the appraisal, the offer letter and the booked loan all use the same ones. Nor are peak turnover
 /// and the upfront fees: they come from the FAC's statements and the product's charges.
 /// </para></summary>
@@ -154,7 +155,7 @@ public class SaveRhshfFinancialAppraisalHandler : IRequestHandler<SaveRhshfFinan
                 "No active appraisal thresholds are configured. Set them in Admin > RH-SHF Appraisal Thresholds first.");
 
         // No fallback: an appraisal on terms core banking will not book is worse than none.
-        var terms = await _terms.ResolveAsync(ct);
+        var terms = await _terms.ResolveAsync(profile.Season, ct);
         if (terms.IsFailure)
             return ApplicationResult.Failure(
                 $"The appraisal needs the loan's tenor and interest rate from core banking. {terms.Error}");
@@ -168,7 +169,7 @@ public class SaveRhshfFinancialAppraisalHandler : IRequestHandler<SaveRhshfFinan
             new RhshfAppraisalAssumptions(
                 request.FieldOpCostPerHectare, request.ManagementOverheads, request.AggregationLossPercent,
                 terms.Value.TenorMonths, terms.Value.AnnualRatePercent,
-                peak?.Amount, peak?.Year, fees, request.AssumptionBasisNote),
+                peak?.Amount, peak?.Year, fees, request.AssumptionBasisNote, terms.Value.GraceMonths),
             thresholds, recommendation, request.SummaryNotes, request.OverrideJustification);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);

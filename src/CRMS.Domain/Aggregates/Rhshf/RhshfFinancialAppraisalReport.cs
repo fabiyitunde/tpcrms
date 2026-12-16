@@ -41,7 +41,16 @@ public class RhshfFinancialAppraisalReport : Entity
     /// <summary>Version 1 only. Version 2 captures management overheads instead.</summary>
     public decimal HarvestAndLogisticsCost { get; private set; }
     public int CycleMonths { get; private set; }
+    /// <summary>The grace period the season gave the loan when this was saved. Null on appraisals
+    /// saved before the season set the terms, which were repaid in one payment at the end.</summary>
+    public int? GraceMonths { get; private set; }
     public decimal InterestRatePercent { get; private set; }
+
+    /// <summary>How the loan this appraisal was saved on is repaid.</summary>
+    public RhshfRepaymentPlan RepaymentPlanStated() => GraceMonths is { } grace
+        ? new RhshfRepaymentPlan(RhshfSeason.Unknown, CycleMonths, grace)
+        : RhshfRepaymentPlan.SinglePayment(RhshfSeason.Unknown, CycleMonths);
+
     /// <summary>Basis for the yield/price assumptions — off-take agreement, prior season, extension advice.</summary>
     public string? AssumptionBasisNote { get; private set; }
 
@@ -255,6 +264,7 @@ public class RhshfFinancialAppraisalReport : Entity
         OwnProductionCost = 0m;
         HarvestAndLogisticsCost = 0m;
         CycleMonths = a.TenorMonths;
+        GraceMonths = a.GraceMonths;
         InterestRatePercent = a.InterestRatePercent;
         AssumptionBasisNote = a.AssumptionBasisNote;
         FieldOpCostPerHectare = a.FieldOpCostPerHectare;
@@ -352,4 +362,5 @@ public record RhshfAppraisalAssumptions(
     decimal? PeakTurnover,
     int? PeakTurnoverYear,
     decimal UpfrontFees,
-    string? AssumptionBasisNote);
+    string? AssumptionBasisNote,
+    int? GraceMonths = null);
