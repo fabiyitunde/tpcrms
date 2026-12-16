@@ -99,6 +99,38 @@ public class RhshfAuditedYearTests
         Assert.Contains("already on this case", again.Error);
     }
 
+    /// <summary>The download and the Loan Pack section, from a real analysis: a verified year and a
+    /// draft year missing its auditor evidence. Set FINANALYSIS_DUMP to a file path to keep the PDF.</summary>
+    [Fact]
+    public async Task The_analysis_downloads_as_a_PDF_and_appears_in_the_Loan_Pack()
+    {
+        var (db, reference, documentId) = await CaseWithAccountsAsync();
+        await Saver(db).Handle(new SaveRhshfAuditedYearCommand(reference, null, Guid.NewGuid(), 2025, "31 Dec 2025", Figures(documentId)));
+        await Saver(db).Handle(new SaveRhshfAuditedYearCommand(reference, null, Guid.NewGuid(), 2024, "31 Dec 2024",
+            Figures(documentId) with { Turnover = 80_000_000m, AuditorFrcNumber = null, AuditOpinion = "Qualified" }));
+        db.ChangeTracker.Clear();
+        var accounts = (await Analysis(db).Handle(new GetRhshfFinancialAnalysisQuery(reference))).Data!.Accounts!;
+
+        var report = await new CRMS.Infrastructure.Documents.RhshfFinancialAnalysisPdfGenerator().GenerateAsync(
+            new CRMS.Application.Rhshf.Interfaces.RhshfFinancialAnalysisReportData(
+                "Bank of Agriculture", reference, "Amended Farms Ltd", "RC7654321", "Renewed Hope", "Dry Season 2026",
+                "NGN", "Chidi Officer", DateTime.UtcNow, accounts));
+
+        Assert.Equal(25m, accounts.Years.First(y => y.Year.FinancialYear == 2025).TurnoverGrowthPercent);   // 80m to 100m
+        Assert.True(report.Length > 1000 && System.Text.Encoding.ASCII.GetString(report, 0, 5) == "%PDF-");
+        if (Environment.GetEnvironmentVariable("FINANALYSIS_DUMP") is { Length: > 0 } dump)
+            await File.WriteAllBytesAsync(dump, report);
+
+        var workspace = (await new GetRhshfCaseWorkspaceHandler(new RhshfCreditProfileRepository(db), new Names(),
+            new RhshfRoutingConfigRepository(db)).Handle(new GetRhshfCaseWorkspaceQuery(reference))).Data!;
+        var pack = await new CRMS.Infrastructure.Documents.RhshfLoanPackPdfGenerator().GenerateAsync(
+            new CRMS.Application.Rhshf.Interfaces.RhshfLoanPackData(
+                "Bank of Agriculture", "Chidi Officer", DateTime.UtcNow, workspace, null, [], null, [], [], null, null, [], null, [],
+                AuditedAccounts: accounts));
+
+        Assert.True(pack.Length > 1000 && System.Text.Encoding.ASCII.GetString(pack, 0, 5) == "%PDF-");
+    }
+
     private sealed class Names : IUserNameResolver
     {
         public Task<string> ResolveAsync(Guid userId, CancellationToken ct = default) => Task.FromResult("Officer");

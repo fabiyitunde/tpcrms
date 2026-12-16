@@ -37,6 +37,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                     ComposeDirectors(col, data);
                     ComposeBureau(col, data, ccy);
                     ComposeAppraisal(col, data, ccy);
+                    ComposeAuditedAccounts(col, data, ccy);
                     ComposeGuarantors(col, data, ccy);
                     ComposeCollateral(col, data, ccy);
                     ComposeCommittee(col, data);
@@ -882,6 +883,16 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                 Td(table, e.Note ?? "—", true);
             }
         });
+    }
+
+    /// <summary>The Financial Analysis tab: the FAC's audited accounts, the same section the standalone
+    /// report prints.</summary>
+    private static void ComposeAuditedAccounts(ColumnDescriptor col, RhshfLoanPackData data, string ccy)
+    {
+        if (data.AuditedAccounts is not { } accounts)
+            return;
+        Section(col, "Financial Analysis — Audited Accounts");
+        RhshfAccountsPdfSection.Compose(col, accounts, ccy);
     }
 
     // ── shared helpers ───────────────────────────────────────────────────────────

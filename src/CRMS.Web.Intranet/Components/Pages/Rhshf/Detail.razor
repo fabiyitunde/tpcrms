@@ -351,7 +351,8 @@ else
             <RhshfFinancialAnalysisTab Analysis="financialAnalysis" LoadError="@financialAnalysisLoadError"
                 CanManage="CanManageFinancials" Currency="@workspace.Currency"
                 OnEnterYear="OpenEnterAuditedYear" OnEditAudited="OpenEditAuditedYear"
-                OnVerify="VerifyFinancialStatement" OnRevert="RevertFinancialStatement" OnDelete="DeleteFinancialStatement" />
+                OnVerify="VerifyFinancialStatement" OnRevert="RevertFinancialStatement" OnDelete="DeleteFinancialStatement"
+                OnDownloadReport="DownloadFinancialAnalysis" IsDownloading="isDownloadingFinancialAnalysis" />
             break;
         case "statements":
             <RhshfBankStatementsTab BoaAccountNumber="@workspace.BoaAccountNumber" Statement="bankStatement"
@@ -798,6 +799,27 @@ else
                 .ToList() ?? [];
             var fromDocuments = covered.Where(y => !entered.Contains(y)).OrderByDescending(y => y).ToList();
             return fromDocuments.Count > 0 ? fromDocuments[0] : DefaultFinancialYear;
+        }
+    }
+
+    private bool isDownloadingFinancialAnalysis;
+
+    private async Task DownloadFinancialAnalysis()
+    {
+        isDownloadingFinancialAnalysis = true;
+        financialActionError = null;
+        try
+        {
+            var result = await AppService.GenerateRhshfFinancialAnalysisReportAsync(Reference, AuthService.CurrentUser?.FullName ?? "System");
+            if (result.Success && result.Data is not null)
+                await JS.InvokeVoidAsync("downloadFileFromBytes",
+                    $"RhshfFinancialAnalysis_{Reference}_{DateTime.Now:yyyyMMdd_HHmmss}.pdf", "application/pdf", result.Data);
+            else
+                financialActionError = result.Error ?? "The financial analysis could not be generated.";
+        }
+        finally
+        {
+            isDownloadingFinancialAnalysis = false;
         }
     }
 

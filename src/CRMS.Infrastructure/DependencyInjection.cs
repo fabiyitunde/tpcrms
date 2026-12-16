@@ -966,6 +966,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Queries.GetRhshfFacEmailsHandler>();
         services.AddScoped<Application.Rhshf.Commands.ResendRhshfFacEmailHandler>();
         services.AddScoped<Application.Rhshf.Interfaces.IRhshfLoanPackGenerator, Documents.RhshfLoanPackPdfGenerator>();
+        services.AddScoped<Application.Rhshf.Interfaces.IRhshfFinancialAnalysisPdfGenerator, Documents.RhshfFinancialAnalysisPdfGenerator>();
+        services.AddScoped<Application.Rhshf.Commands.GenerateRhshfFinancialAnalysisReportHandler>();
         services.AddScoped<Application.Rhshf.Commands.GenerateRhshfLoanPackHandler>();
         services.AddScoped<Application.Rhshf.Queries.GetRhshfBoaAccountSnapshotHandler>();
         services.AddScoped<Application.Rhshf.Queries.LookupCoreBankingAccountHandler>();

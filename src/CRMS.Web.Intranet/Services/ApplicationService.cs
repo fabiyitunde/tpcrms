@@ -8762,6 +8762,24 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<ApiResponse<byte[]>> GenerateRhshfFinancialAnalysisReportAsync(string reference, string userName)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.GenerateRhshfFinancialAnalysisReportHandler>();
+            var result = await handler.Handle(new CRMS.Application.Rhshf.Commands.GenerateRhshfFinancialAnalysisReportCommand(
+                reference, userName, _bankSettings.BankName), CancellationToken.None);
+            return result.IsSuccess
+                ? ApiResponse<byte[]>.Ok(result.Data!)
+                : ApiResponse<byte[]>.Fail(result.Error ?? "The financial analysis could not be generated");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error generating the RH-SHF financial analysis report for {Reference}", reference);
+            return ApiResponse<byte[]>.Fail("The financial analysis could not be generated");
+        }
+    }
+
     /// <summary>Testing helper: builds the full FAC offer-acceptance link (base URL + a freshly minted
     /// token). Token minting is additive — it does not invalidate any link the FAC already holds.</summary>
     public async Task<(string? Url, string? Error)> GetRhshfOfferAcceptanceLinkAsync(string reference)
