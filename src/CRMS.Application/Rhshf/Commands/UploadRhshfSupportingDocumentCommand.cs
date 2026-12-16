@@ -1,5 +1,6 @@
 using CRMS.Application.Common;
 using CRMS.Application.Rhshf.Interfaces;
+using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 
@@ -13,7 +14,9 @@ namespace CRMS.Application.Rhshf.Commands;
 public record UploadRhshfSupportingDocumentCommand(
     string Reference, RhshfDocumentCategory Category, string FileName, string ContentType, byte[] Content,
     /// <summary>The director or manager a per-person document (CV, ID) belongs to.</summary>
-    Guid? DirectorId = null, Guid? ManagementStaffId = null)
+    Guid? DirectorId = null, Guid? ManagementStaffId = null,
+    /// <summary>Audited accounts: the financial years the file covers.</summary>
+    IReadOnlyCollection<int>? Years = null)
     : IRequest<ApplicationResult>;
 
 public class UploadRhshfSupportingDocumentHandler : IRequestHandler<UploadRhshfSupportingDocumentCommand, ApplicationResult>
@@ -89,6 +92,24 @@ public class UploadRhshfSupportingDocumentHandler : IRequestHandler<UploadRhshfS
         if (profile.CurrentStage != RhshfProfilingStage.SupportingDocuments)
             return ApplicationResult.Failure("Case is not on the supporting documents stage.");
 
+        // Audited accounts name the years they cover, from the years the slot offers. Checked here,
+        // before storage, for the same reason as the format check.
+        var years = request.Years?.Distinct().ToList();
+        if (RhshfDocumentRequirement.IsYearTaggedCategory(request.Category))
+        {
+            if (years is not { Count: > 0 })
+                return ApplicationResult.Failure("Tick the financial year or years this file covers, then upload it again.");
+            var choices = requirement?.YearChoices(DateTime.UtcNow)
+                ?? Enumerable.Range(0, RhshfDocumentRequirement.DefaultYearsRequired + 2).Select(i => DateTime.UtcNow.Year - i).ToList();
+            if (years.Any(y => !choices.Contains(y)))
+                return ApplicationResult.Failure(
+                    $"Choose financial years from {choices.Min()} to {choices.Max()}.");
+        }
+        else
+        {
+            years = null;
+        }
+
         // Upload next. The checks above cover everything the domain call below can refuse, so a
         // stored blob is not orphaned by a domain failure under normal operation.
         var storagePath = await _fileStorage.UploadAsync(
@@ -96,7 +117,8 @@ public class UploadRhshfSupportingDocumentHandler : IRequestHandler<UploadRhshfS
 
         var result = profile.AddSupportingDocument(
             request.Category, request.FileName, request.ContentType, storagePath, request.Content.Length,
-            request.DirectorId, request.ManagementStaffId);
+            request.DirectorId, request.ManagementStaffId,
+            years, requirement?.IsYearTagged == true ? requirement.EffectiveYearsRequired : null);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 

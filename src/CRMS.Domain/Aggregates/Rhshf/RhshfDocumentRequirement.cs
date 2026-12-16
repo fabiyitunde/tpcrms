@@ -40,6 +40,44 @@ public class RhshfDocumentRequirement : Entity
     /// </summary>
     public bool MustMatchFinancialTemplate { get; private set; }
 
+    /// <summary>
+    /// How many financial years of audited accounts the FAC must supply. Audited accounts only; null
+    /// means <see cref="DefaultYearsRequired"/>. The slot then takes one PDF per year, or fewer PDFs
+    /// that each cover several years, up to this many files, and is complete once that many years
+    /// are covered.
+    /// </summary>
+    public int? YearsRequired { get; private set; }
+
+    public const int DefaultYearsRequired = 3;
+    public const int MaxYearsRequired = 5;
+
+    public int EffectiveYearsRequired => YearsRequired ?? DefaultYearsRequired;
+
+    /// <summary>A slot whose files each name the financial years they cover: audited accounts.</summary>
+    public bool IsYearTagged => IsYearTaggedCategory(Category);
+
+    public static bool IsYearTaggedCategory(RhshfDocumentCategory category) =>
+        category == RhshfDocumentCategory.AuditedFinancials;
+
+    /// <summary>
+    /// The years the FAC may choose from, latest first: this year and the years before it, one more
+    /// than required, since the latest audit is often a year behind. Accounts for a year end in the
+    /// current year can already be signed by December.
+    /// </summary>
+    public IReadOnlyList<int> YearChoices(DateTime asOf) =>
+        Enumerable.Range(0, EffectiveYearsRequired + 2).Select(i => asOf.Year - i).ToList();
+
+    /// <summary>Null clears it back to the default.</summary>
+    public Result SetYearsRequired(int? years)
+    {
+        if (years is not null && !IsYearTagged)
+            return Result.Failure("Only the audited accounts slot asks for a number of years.");
+        if (years is < 1 or > MaxYearsRequired)
+            return Result.Failure($"The number of years must be from 1 to {MaxYearsRequired}.");
+        YearsRequired = years;
+        return Result.Success();
+    }
+
     /// <summary>Who must supply the document: the company once, or every director, every manager,
     /// or the Chief Promoter. Fixed by the category rather than stored, so an admin cannot ask for a
     /// director's CV "once per case".</summary>

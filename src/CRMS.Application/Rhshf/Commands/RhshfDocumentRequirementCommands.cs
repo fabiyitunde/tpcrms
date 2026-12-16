@@ -62,13 +62,16 @@ public class CreateRhshfDocumentRequirementHandler
 
     internal static RhshfDocumentRequirementDto MapToDto(RhshfDocumentRequirement r) => new(
         r.Id, r.Category, r.Title, r.Description, r.IsMandatory, r.SortOrder, r.IsActive,
-        r.AllowedFormatList, r.MustMatchFinancialTemplate);
+        r.AllowedFormatList, r.MustMatchFinancialTemplate,
+        r.IsYearTagged ? r.EffectiveYearsRequired : null);
 }
 
 public record UpdateRhshfDocumentRequirementCommand(
     Guid Id, string Title, string? Description, bool IsMandatory, int SortOrder,
     IReadOnlyList<RhshfDocumentFormat>? AllowedFormats = null,
-    bool MustMatchFinancialTemplate = false)
+    bool MustMatchFinancialTemplate = false,
+    /// <summary>Audited accounts only: years of accounts required. Null keeps the default.</summary>
+    int? YearsRequired = null)
     : IRequest<ApplicationResult<RhshfDocumentRequirementDto>>;
 
 public class UpdateRhshfDocumentRequirementHandler
@@ -106,6 +109,16 @@ public class UpdateRhshfDocumentRequirementHandler
                 "slot, or turn the template check off.");
 
         requirement.SetFormatRules(formats, request.MustMatchFinancialTemplate);
+
+        if (requirement.IsYearTagged)
+        {
+            // Stored only when it differs from the default, so a later change of default reaches
+            // environments nobody has customised.
+            var years = request.YearsRequired == RhshfDocumentRequirement.DefaultYearsRequired ? null : request.YearsRequired;
+            var set = requirement.SetYearsRequired(years);
+            if (set.IsFailure)
+                return ApplicationResult<RhshfDocumentRequirementDto>.Failure(set.Error);
+        }
 
         _repo.Update(requirement);
         await _uow.SaveChangesAsync(ct);

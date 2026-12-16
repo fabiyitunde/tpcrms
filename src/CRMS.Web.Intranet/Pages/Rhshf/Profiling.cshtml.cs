@@ -568,7 +568,7 @@ public class ProfilingModel : RhshfPublicPageModel
 
     public async Task<IActionResult> OnPostUploadAsync(
         string reference, RhshfDocumentCategory category, IFormFile? file, CancellationToken ct,
-        Guid? directorId = null, Guid? managementStaffId = null)
+        Guid? directorId = null, Guid? managementStaffId = null, int[]? years = null)
     {
         if (!await IsAuthorizedForReferenceAsync(reference))
             return RedirectToPage("SessionExpired");
@@ -584,7 +584,7 @@ public class ProfilingModel : RhshfPublicPageModel
 
         var result = await _uploadHandler.Handle(
             new UploadRhshfSupportingDocumentCommand(reference, category, file.FileName, file.ContentType, ms.ToArray(),
-                directorId, managementStaffId), ct);
+                directorId, managementStaffId, years), ct);
 
         if (!result.IsSuccess)
             ErrorMessage = result.Error;

@@ -500,7 +500,7 @@ public static class RhshfWorkflowSeeder
             Requirement(RhshfDocumentCategory.CacCertificate, "CAC Certificate of Incorporation",
                 "Proof of full incorporation with the Corporate Affairs Commission.", isMandatory: true, sortOrder: 10),
             Requirement(RhshfDocumentCategory.AuditedFinancials, "Audited Financial Statements",
-                "Most recent audited accounts and statutory compliance filings.", isMandatory: true, sortOrder: 20),
+                "Your audited accounts for the last three financial years, signed by your auditor.", isMandatory: true, sortOrder: 20),
             Requirement(RhshfDocumentCategory.CreditAppraisalMemorandum, "Credit Appraisal Memorandum (CAM)",
                 "The CAM prepared for this facility, if one is available.", isMandatory: false, sortOrder: 25),
             Requirement(RhshfDocumentCategory.OffTakeAgreement, "Off-Take / Market Linkage Agreement",
@@ -608,10 +608,10 @@ public static class RhshfWorkflowSeeder
     private static (RhshfDocumentFormat[] Formats, bool MustMatchFinancialTemplate) FormatRule(
         RhshfDocumentCategory category) => category switch
     {
-        // The one slot with a shape as well as a format: the officers' one-click import parses this
-        // workbook, so a spreadsheet that is not the template is no use to anyone.
+        // The audited accounts themselves, as the auditor signed them (December 2026). The filled-in
+        // Excel template it replaced was often mangled, and proved nothing about who prepared the figures.
         RhshfDocumentCategory.AuditedFinancials =>
-            ([RhshfDocumentFormat.Spreadsheet], true),
+            ([RhshfDocumentFormat.Pdf], false),
 
         RhshfDocumentCategory.BankStatement or RhshfDocumentCategory.FarmerRegister =>
             ([RhshfDocumentFormat.Pdf, RhshfDocumentFormat.Spreadsheet], false),
@@ -654,6 +654,20 @@ public static class RhshfWorkflowSeeder
                 continue;   // nothing to say about this category; leave it unrestricted
 
             requirement.SetFormatRules(formats, mustMatchTemplate);
+            updated++;
+        }
+
+        // Audited accounts moved from the Excel template to the auditor's PDF (December 2026). Only a
+        // slot still on the old seeded rule — Excel only, must be the template — is moved; anything an
+        // admin has set, including TEST's PDF rule set by hand on 2026-12-04, is left alone.
+        var onOldTemplateRule = await context.RhshfDocumentRequirements
+            .Where(r => r.Category == RhshfDocumentCategory.AuditedFinancials
+                        && r.AllowedFormats == nameof(RhshfDocumentFormat.Spreadsheet)
+                        && r.MustMatchFinancialTemplate)
+            .ToListAsync();
+        foreach (var requirement in onOldTemplateRule)
+        {
+            requirement.SetFormatRules([RhshfDocumentFormat.Pdf], mustMatchFinancialTemplate: false);
             updated++;
         }
 

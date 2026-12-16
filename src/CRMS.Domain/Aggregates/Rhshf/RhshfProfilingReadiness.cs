@@ -141,6 +141,10 @@ public static class RhshfProfilingReadiness
         {
             switch (r.AppliesTo)
             {
+                case RhshfRequirementAppliesTo.Case when r.IsYearTagged:
+                    yield return ForYears(profile, r);
+                    break;
+
                 case RhshfRequirementAppliesTo.Case:
                     yield return ForDocument(r.Title, null, r.IsMandatory, r.Category,
                         Find(profile, r.Category, null, null), null, null);
@@ -213,6 +217,41 @@ public static class RhshfProfilingReadiness
             .Where(d => d.FillsSlot(category, directorId, managementStaffId))
             .OrderByDescending(d => d.UploadedAt)
             .FirstOrDefault();
+
+    /// <summary>
+    /// Audited accounts: complete once the files between them cover the years the bank asks for.
+    /// A file uploaded before years were asked for has none recorded and fills the slot on its own,
+    /// as it did then, so a case already submitted with one PDF is not reopened.
+    /// </summary>
+    private static RhshfReadinessItem ForYears(RhshfCreditProfile profile, RhshfDocumentRequirement r)
+    {
+        var files = profile.SupportingDocuments
+            .Where(d => d.FillsSlot(r.Category, null, null))
+            .OrderByDescending(d => d.UploadedAt)
+            .ToList();
+
+        var undated = files.FirstOrDefault(d => !d.HasYears);
+        if (files.Count == 0 || undated is not null)
+            return ForDocument(r.Title, null, r.IsMandatory, r.Category, undated, null, null);
+
+        var rejected = files.FirstOrDefault(d => d.VerificationStatus == RhshfDocumentVerificationStatus.Rejected);
+        if (rejected is not null)
+            return new(r.Title, null, r.IsMandatory, RhshfReadinessSection.Documents, RhshfReadinessStatus.Rejected,
+                $"{rejected.FileName}: {rejected.RejectionReason}", r.Category, DocumentId: rejected.Id);
+
+        var covered = files.SelectMany(d => d.Years).Distinct().Order().ToList();
+        var needed = r.EffectiveYearsRequired - covered.Count;
+        if (needed > 0)
+            return new(r.Title, null, r.IsMandatory, RhshfReadinessSection.Documents, RhshfReadinessStatus.Missing,
+                $"Covers {RhshfSupportingDocument.DescribeYears(covered)}; {needed} more year{(needed == 1 ? "" : "s")} needed.",
+                r.Category, DocumentId: files[0].Id);
+
+        var status = files.All(d => d.VerificationStatus == RhshfDocumentVerificationStatus.Verified)
+            ? RhshfReadinessStatus.Verified
+            : RhshfReadinessStatus.Pending;
+        return new(r.Title, null, r.IsMandatory, RhshfReadinessSection.Documents, status,
+            $"Covers {RhshfSupportingDocument.DescribeYears(covered)}", r.Category, DocumentId: files[0].Id);
+    }
 
     private static RhshfReadinessItem ForDocument(
         string title, string? person, bool mandatory, RhshfDocumentCategory category,

@@ -49,6 +49,46 @@ public class RhshfSupportingDocument : Entity
 
     public bool IsPersonal => DirectorId.HasValue || ManagementStaffId.HasValue;
 
+    // ── Financial years (audited accounts only) ───────────────────────────
+    /// <summary>
+    /// The financial years this file's accounts cover, comma-separated ("2023,2024,2025"), on a slot
+    /// that asks for several years (<see cref="RhshfDocumentRequirement.IsYearTagged"/>). Null on
+    /// every other document, and on audited accounts uploaded before years were asked for — those
+    /// still fill the slot on their own, as they did then.
+    /// </summary>
+    public string? CoversYears { get; private set; }
+
+    public IReadOnlyList<int> Years =>
+        string.IsNullOrWhiteSpace(CoversYears)
+            ? []
+            : CoversYears.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(t => int.TryParse(t, out var y) ? y : 0)
+                .Where(y => y > 0)
+                .Distinct()
+                .Order()
+                .ToList();
+
+    public bool HasYears => Years.Count > 0;
+
+    /// <summary>"2023 to 2025", "2023 and 2025", "2024".</summary>
+    public string? YearsText => DescribeYears(Years);
+
+    public static string? DescribeYears(IReadOnlyList<int> years)
+    {
+        if (years.Count == 0) return null;
+        if (years.Count == 1) return years[0].ToString();
+        var consecutive = years[^1] - years[0] == years.Count - 1;
+        return consecutive
+            ? $"{years[0]} to {years[^1]}"
+            : $"{string.Join(", ", years.Take(years.Count - 1))} and {years[^1]}";
+    }
+
+    internal void SetYears(IEnumerable<int>? years)
+    {
+        var list = years?.Where(y => y > 0).Distinct().Order().ToList();
+        CoversYears = list is null || list.Count == 0 ? null : string.Join(",", list);
+    }
+
     // ── Reviewer's check ───────────────────────────────────────────────────
     /// <summary>Rows that predate verification read back as Pending (the column default), so an
     /// officer checks them like any new upload.</summary>

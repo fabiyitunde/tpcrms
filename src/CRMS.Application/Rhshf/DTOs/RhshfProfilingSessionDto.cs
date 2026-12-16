@@ -97,6 +97,10 @@ public record RhshfSupportingDocumentDto(Guid Id, string FileName, long SizeByte
     public Guid? ManagementStaffId { get; init; }
     public string? PersonName { get; init; }
 
+    /// <summary>Audited accounts: the financial years the file covers, e.g. "2023 to 2025". Null on
+    /// other documents and on audited accounts uploaded before years were asked for.</summary>
+    public string? YearsText { get; init; }
+
     public RhshfDocumentVerificationStatus VerificationStatus { get; init; } = RhshfDocumentVerificationStatus.Pending;
     /// <summary>Shown to the FAC on a returned case, so they know what to replace.</summary>
     public string? RejectionReason { get; init; }
@@ -112,7 +116,20 @@ public record RhshfDocumentRequirementStatusDto(
     bool MustMatchFinancialTemplate = false,
     /// <summary>Case: one slot. EachDirector / EachManagementStaff: one slot per person, uploaded
     /// with that person's id. ChiefPromoter: no slot of its own, met by the promoter's CV.</summary>
-    RhshfRequirementAppliesTo AppliesTo = RhshfRequirementAppliesTo.Case);
+    RhshfRequirementAppliesTo AppliesTo = RhshfRequirementAppliesTo.Case)
+{
+    /// <summary>Audited accounts: how many financial years must be covered, and so how many files
+    /// the slot takes at most. Zero on every other slot.</summary>
+    public int YearsRequired { get; init; }
+
+    /// <summary>The years the FAC may tick, latest first.</summary>
+    public IReadOnlyList<int> YearChoices { get; init; } = [];
+
+    /// <summary>Where the slot stands, e.g. "Covers 2024 to 2025; 1 more year needed."</summary>
+    public string? CoverageNote { get; init; }
+
+    public bool IsYearTagged => YearsRequired > 0;
+}
 
 /// <summary>A document from one of this FAC's earlier cases, offered for carry-over on the documents
 /// stage. The source reference, session and status are shown so the FAC can tell which document it

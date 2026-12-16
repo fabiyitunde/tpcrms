@@ -81,7 +81,7 @@ public class GetRhshfProfilingSessionHandler : IRequestHandler<GetRhshfProfiling
                 .Select(d => new RhshfSupportingDocumentDto(d.Id, d.FileName, d.SizeBytes, d.UploadedAt)
                 {
                     Category = d.Category, ContentType = d.ContentType, ReusedFromReference = d.ReusedFromReference,
-                    OriginalUploadedAt = d.OriginalUploadedAt,
+                    OriginalUploadedAt = d.OriginalUploadedAt, YearsText = d.YearsText,
                     DirectorId = d.DirectorId, ManagementStaffId = d.ManagementStaffId,
                     PersonName = (d.DirectorId ?? d.ManagementStaffId) is { } pid ? personNames.GetValueOrDefault(pid) : null,
                     VerificationStatus = d.VerificationStatus, RejectionReason = d.RejectionReason, VerifiedAt = d.VerifiedAt,
@@ -99,7 +99,14 @@ public class GetRhshfProfilingSessionHandler : IRequestHandler<GetRhshfProfiling
                     AttachedCount: attachedByCategory.GetValueOrDefault(r.Category),
                     AllowedFormats: r.AllowedFormatList,
                     MustMatchFinancialTemplate: r.MustMatchFinancialTemplate,
-                    AppliesTo: r.AppliesTo))
+                    AppliesTo: r.AppliesTo)
+                {
+                    YearsRequired = r.IsYearTagged ? r.EffectiveYearsRequired : 0,
+                    YearChoices = r.IsYearTagged ? r.YearChoices(DateTime.UtcNow) : [],
+                    CoverageNote = r.IsYearTagged
+                        ? readiness.FirstOrDefault(i => i.IsDocument && i.Category == r.Category)?.Note
+                        : null,
+                })
                 .ToList(),
             FarmPlans: profile.GetTargetCycleFarmPlans()
                 .Select(p => new RhshfProfilingFarmPlanDto(

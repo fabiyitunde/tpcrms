@@ -1048,21 +1048,55 @@ else
                                         {
                                             <span class="badge bg-success">@req.AttachedCount attached</span>
                                         }
+                                        else if (req.IsYearTagged && req.AttachedCount > 0)
+                                        {
+                                            <span class="badge bg-warning text-dark">Incomplete</span>
+                                        }
                                         else
                                         {
                                             <span class="badge bg-light text-dark border">Not attached</span>
                                         }
+                                        @if (req.IsYearTagged && req.CoverageNote is not null)
+                                        {
+                                            <div class="small text-muted">@req.CoverageNote</div>
+                                        }
                                     </td>
                                     <td class="text-end" style="min-width: 320px;">
-                                        <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="d-flex gap-2 justify-content-end">
+                                        <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="text-end">
                                             <input type="hidden" name="reference" value="@Model.Session.Reference" />
                                             <input type="hidden" name="category" value="@req.Category" />
-                                            <input type="file" name="file" class="form-control form-control-sm" required
-                                                   accept="@RhshfDisplayNames.AcceptAttribute(req.AllowedFormats)"
-                                                   data-max-bytes="@CRMS.Application.Rhshf.Commands.UploadRhshfSupportingDocumentHandler.MaxSizeBytesFor(req.Category)" />
-                                            <button type="submit" class="btn btn-sm btn-outline-success text-nowrap">Upload</button>
+                                            @if (req.IsYearTagged)
+                                            {
+                                                @* Audited accounts: one PDF per year, or one covering several years. The
+                                                   server refuses a file with no year ticked, so this is required in
+                                                   practice; the script below stops the post before the upload. *@
+                                                <div class="small text-start mb-1" data-years-required>
+                                                    <span class="text-muted">This file covers financial year(s):</span>
+                                                    @foreach (var year in req.YearChoices)
+                                                    {
+                                                        <label class="form-check form-check-inline mb-0 ms-1">
+                                                            <input type="checkbox" class="form-check-input" name="years" value="@year" />
+                                                            <span class="form-check-label">@year</span>
+                                                        </label>
+                                                    }
+                                                </div>
+                                            }
+                                            <div class="d-flex gap-2 justify-content-end">
+                                                <input type="file" name="file" class="form-control form-control-sm" required
+                                                       accept="@RhshfDisplayNames.AcceptAttribute(req.AllowedFormats)"
+                                                       data-max-bytes="@CRMS.Application.Rhshf.Commands.UploadRhshfSupportingDocumentHandler.MaxSizeBytesFor(req.Category)" />
+                                                <button type="submit" class="btn btn-sm btn-outline-success text-nowrap">Upload</button>
+                                            </div>
                                         </form>
-                                        @if (req.IsSatisfied && req.Category != RhshfDocumentCategory.Other)
+                                        @if (req.IsYearTagged)
+                                        {
+                                            <div class="small text-muted mt-1 text-end">
+                                                The last @req.YearsRequired years of audited accounts, signed by your auditor: one PDF for each year,
+                                                or one PDF covering several years (up to @req.YearsRequired files). Uploading a file for a year
+                                                already attached replaces that file.
+                                            </div>
+                                        }
+                                        else if (req.IsSatisfied && req.Category != RhshfDocumentCategory.Other)
                                         {
                                             <div class="small text-muted mt-1 text-end">Uploading a new file replaces the current one.</div>
                                         }
@@ -1180,6 +1214,10 @@ else
                                             @if (doc.PersonName is not null)
                                             {
                                                 <span class="small text-muted ms-1">@doc.PersonName</span>
+                                            }
+                                            @if (doc.YearsText is not null)
+                                            {
+                                                <span class="small text-muted ms-1">@doc.YearsText</span>
                                             }
                                             @if (doc.IsReused)
                                             {
@@ -1427,10 +1465,17 @@ else
             note.textContent = message;
         }
 
+        // Audited accounts: at least one financial year ticked, the same rule the server refuses on.
+        function noYear(input) {
+            var years = input.form.querySelector('[data-years-required]');
+            if (!years || years.querySelector('input[name="years"]:checked')) return null;
+            return 'Tick the financial year or years this file covers, then upload it again.';
+        }
+
         document.querySelectorAll('input[type="file"][data-max-bytes]').forEach(function (input) {
             input.addEventListener('change', function () { show(input, tooLarge(input)); });
             input.form.addEventListener('submit', function (e) {
-                var message = tooLarge(input);
+                var message = tooLarge(input) || noYear(input);
                 show(input, message);
                 if (message) e.preventDefault();
             });

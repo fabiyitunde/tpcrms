@@ -337,7 +337,9 @@ public record RhshfDocumentRequirementDto(
 
     /// <summary>Formats this slot accepts; empty accepts anything.</summary>
     IReadOnlyList<RhshfDocumentFormat>? AllowedFormats = null,
-    bool MustMatchFinancialTemplate = false
+    bool MustMatchFinancialTemplate = false,
+    /// <summary>Audited accounts: years of accounts required (and files at most). Null elsewhere.</summary>
+    int? YearsRequired = null
 );
 
 public record RhshfRoutingConfigDto(
