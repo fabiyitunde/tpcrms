@@ -146,8 +146,11 @@ internal static class RhshfAccountsPdfSection
 
     private static void Td(TableDescriptor table, string text, bool left = false, bool shaded = false)
     {
-        var cell = table.Cell().BorderBottom(0.5f).BorderColor(Color.FromHex(BoaBrand.MediumGray)).Padding(4);
+        // The shading goes on before the padding, so it fills the cell rather than sitting inside it
+        // as a bar.
+        IContainer cell = table.Cell();
         if (shaded) cell = cell.Background(Color.FromHex(BoaBrand.PanelGreen));
+        cell = cell.BorderBottom(0.5f).BorderColor(Color.FromHex(BoaBrand.MediumGray)).Padding(4);
         if (!left) cell = cell.AlignRight();
         var t = cell.Text(text).FontSize(7.5f);
         if (text.EndsWith("FAIL")) t.FontColor(Color.FromHex("#b91c1c"));
