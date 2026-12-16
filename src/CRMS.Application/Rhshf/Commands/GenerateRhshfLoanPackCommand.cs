@@ -30,6 +30,7 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
     private readonly GetRhshfAdvisoryHandler _advisory;
     private readonly GetRhshfStatusHistoryHandler _history;
     private readonly IRhshfLoanPackGenerator _generator;
+    private readonly GetRhshfFinancialAnalysisHandler? _financialAnalysis;
 
     public GenerateRhshfLoanPackHandler(
         GetRhshfCaseWorkspaceHandler workspace,
@@ -43,8 +44,10 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
         GetRhshfDisbursementHistoryHandler disbursements,
         GetRhshfAdvisoryHandler advisory,
         GetRhshfStatusHistoryHandler history,
-        IRhshfLoanPackGenerator generator)
+        IRhshfLoanPackGenerator generator,
+        GetRhshfFinancialAnalysisHandler? financialAnalysis = null)
     {
+        _financialAnalysis = financialAnalysis;
         _workspace = workspace;
         _directors = directors;
         _bureau = bureau;
@@ -77,6 +80,8 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
         var disbursements = (await _disbursements.Handle(new GetRhshfDisbursementHistoryQuery(request.Reference), ct)).Data ?? [];
         var advisory = (await _advisory.Handle(new GetRhshfAdvisoryQuery(request.Reference), ct)).Data;
         var history = (await _history.Handle(new GetRhshfStatusHistoryQuery(request.Reference), ct)).Data ?? [];
+        var accounts = _financialAnalysis is null ? null
+            : (await _financialAnalysis.Handle(new GetRhshfFinancialAnalysisQuery(request.Reference), ct)).Data?.Accounts;
 
         var data = new RhshfLoanPackData(
             BankName: request.BankName,
@@ -92,9 +97,48 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
             Offer: offer,
             Disbursements: disbursements,
             Advisory: advisory,
-            StatusHistory: history);
+            StatusHistory: history,
+            AuditedAccounts: accounts);
 
         var bytes = await _generator.GenerateAsync(data, ct);
+        return ApplicationResult<byte[]>.Success(bytes);
+    }
+}
+
+/// <summary>The Financial Analysis tab as a PDF, built from the same query the tab reads.</summary>
+public record GenerateRhshfFinancialAnalysisReportCommand(
+    string Reference, string GeneratedByUserName, string BankName) : IRequest<ApplicationResult<byte[]>>;
+
+public class GenerateRhshfFinancialAnalysisReportHandler
+    : IRequestHandler<GenerateRhshfFinancialAnalysisReportCommand, ApplicationResult<byte[]>>
+{
+    private readonly GetRhshfCaseWorkspaceHandler _workspace;
+    private readonly GetRhshfFinancialAnalysisHandler _analysis;
+    private readonly IRhshfFinancialAnalysisPdfGenerator _generator;
+
+    public GenerateRhshfFinancialAnalysisReportHandler(
+        GetRhshfCaseWorkspaceHandler workspace, GetRhshfFinancialAnalysisHandler analysis,
+        IRhshfFinancialAnalysisPdfGenerator generator)
+    {
+        _workspace = workspace;
+        _analysis = analysis;
+        _generator = generator;
+    }
+
+    public async Task<ApplicationResult<byte[]>> Handle(GenerateRhshfFinancialAnalysisReportCommand request, CancellationToken ct = default)
+    {
+        // Sequential: both share one scoped DbContext.
+        var workspace = (await _workspace.Handle(new GetRhshfCaseWorkspaceQuery(request.Reference), ct)).Data;
+        if (workspace is null)
+            return ApplicationResult<byte[]>.Failure("Case not found.");
+        var accounts = (await _analysis.Handle(new GetRhshfFinancialAnalysisQuery(request.Reference), ct)).Data?.Accounts;
+        if (accounts is null)
+            return ApplicationResult<byte[]>.Failure("The financial analysis could not be loaded.");
+
+        var bytes = await _generator.GenerateAsync(new RhshfFinancialAnalysisReportData(
+            request.BankName, workspace.Reference, workspace.CompanyName, workspace.RcNumber,
+            workspace.ProgrammeName, workspace.SessionName, workspace.Currency,
+            request.GeneratedByUserName, DateTime.UtcNow, accounts), ct);
         return ApplicationResult<byte[]>.Success(bytes);
     }
 }

@@ -29,4 +29,7 @@ public record RhshfLoanPackData(
     RhshfOfferDto? Offer,
     IReadOnlyList<RhshfDisbursementDto> Disbursements,
     RhshfAdvisoryDto? Advisory,
-    IReadOnlyList<RhshfStatusHistoryDto> StatusHistory);
+    IReadOnlyList<RhshfStatusHistoryDto> StatusHistory,
+    /// <summary>The FAC's audited accounts as the Financial Analysis tab shows them. Null leaves the
+    /// section out.</summary>
+    RhshfAccountsAnalysisDto? AuditedAccounts = null);

@@ -34,13 +34,24 @@ else
                         Pro forma adds the requested @Currency @a.RequestedLoan.ToString("N0") (@a.RequestedLoanBasis) to the latest year.
                     </div>
                 </div>
-                @if (CanManage)
-                {
-                    <button class="btn btn-primary btn-sm" @onclick="() => OnEnterYear.InvokeAsync()" disabled="@(a.AuditedDocuments.Count == 0)"
-                            title="@(a.AuditedDocuments.Count == 0 ? "The FAC has not uploaded audited accounts" : "Key in a year from the audited accounts")">
-                        <span class="material-symbols-outlined" style="font-size: 16px;">add</span> Enter Audited Year
-                    </button>
-                }
+                <div style="display: flex; gap: 0.5rem;">
+                    @if (years.Count > 0)
+                    {
+                        <button class="btn btn-outline btn-sm" @onclick="() => OnDownloadReport.InvokeAsync()" disabled="@IsDownloading"
+                                title="The table and each year's auditor details, as a PDF">
+                            @if (IsDownloading) { <span class="spinner" style="width: 12px; height: 12px;"></span> }
+                            else { <span class="material-symbols-outlined" style="font-size: 16px;">download</span> }
+                            Download PDF
+                        </button>
+                    }
+                    @if (CanManage)
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="() => OnEnterYear.InvokeAsync()" disabled="@(a.AuditedDocuments.Count == 0)"
+                                title="@(a.AuditedDocuments.Count == 0 ? "The FAC has not uploaded audited accounts" : "Key in a year from the audited accounts")">
+                            <span class="material-symbols-outlined" style="font-size: 16px;">add</span> Enter Audited Year
+                        </button>
+                    }
+                </div>
             </div>
 
             @if (years.Count == 0)
@@ -210,6 +221,8 @@ else
     [Parameter] public EventCallback<Guid> OnVerify { get; set; }
     [Parameter] public EventCallback<Guid> OnRevert { get; set; }
     [Parameter] public EventCallback<Guid> OnDelete { get; set; }
+    [Parameter] public EventCallback OnDownloadReport { get; set; }
+    [Parameter] public bool IsDownloading { get; set; }
 
     private static string Money(decimal? v) => v is { } x ? x.ToString("N0") : "—";
     private static string Times(decimal? v) => v is { } x ? $"{x:0.00}×" : "—";
