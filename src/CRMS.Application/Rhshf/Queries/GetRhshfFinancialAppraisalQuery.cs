@@ -45,6 +45,11 @@ public record RhshfAppraisalThresholdsDto(
     public decimal MinBcr { get; init; } = RhshfAppraisalThresholds.DefaultMinBcr;
     public decimal BankChargesPercent { get; init; } = RhshfAppraisalThresholds.DefaultBankChargesPercent;
 
+    public decimal MinCurrentRatio { get; init; } = RhshfAppraisalThresholds.DefaultMinCurrentRatio;
+    public decimal MinQuickRatio { get; init; } = RhshfAppraisalThresholds.DefaultMinQuickRatio;
+    public decimal MinNetMarginPercent { get; init; } = RhshfAppraisalThresholds.DefaultMinNetMarginPercent;
+    public decimal MaxGearing { get; init; } = RhshfAppraisalThresholds.DefaultMaxGearing;
+
     public RhshfBankModelLimits ToLimits() => new(
         MinBorrowerEquityPercent, MaxLoanToPeakTurnoverPercent, ObligorLimit, MinBcr, MinDscr,
         HurdleRatePercent, BankChargesPercent);
@@ -57,6 +62,10 @@ public record RhshfAppraisalThresholdsDto(
             ObligorLimit = t.ObligorLimit,
             MinBcr = t.MinBcr,
             BankChargesPercent = t.BankChargesPercent,
+            MinCurrentRatio = t.AccountsPassMarks.MinCurrentRatio,
+            MinQuickRatio = t.AccountsPassMarks.MinQuickRatio,
+            MinNetMarginPercent = t.AccountsPassMarks.MinNetMarginPercent,
+            MaxGearing = t.AccountsPassMarks.MaxGearing,
         };
 }
 

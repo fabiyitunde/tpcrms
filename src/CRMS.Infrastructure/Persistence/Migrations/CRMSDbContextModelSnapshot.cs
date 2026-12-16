@@ -7704,6 +7704,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<decimal?>("MaxGearing")
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<decimal>("MaxLoanToPeakTurnoverPercent")
                         .HasColumnType("decimal(12,4)");
 
@@ -7713,13 +7716,22 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("MinBorrowerEquityPercent")
                         .HasColumnType("decimal(10,4)");
 
+                    b.Property<decimal?>("MinCurrentRatio")
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<decimal>("MinDscr")
                         .HasColumnType("decimal(10,4)");
 
                     b.Property<decimal>("MinGrossMarginPercent")
                         .HasColumnType("decimal(10,4)");
 
+                    b.Property<decimal?>("MinNetMarginPercent")
+                        .HasColumnType("decimal(10,4)");
+
                     b.Property<decimal>("MinPriceHeadroomPercent")
+                        .HasColumnType("decimal(10,4)");
+
+                    b.Property<decimal?>("MinQuickRatio")
                         .HasColumnType("decimal(10,4)");
 
                     b.Property<decimal>("MinYieldHeadroomPercent")
@@ -9143,9 +9155,20 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
 
+                    b.Property<string>("AuditorFrcNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
                     b.Property<string>("AuditorName")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
+
+                    b.Property<bool>("AuditorSignatureSeen")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<decimal?>("BankBorrowings")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal?>("CashAndCashEquivalents")
                         .HasPrecision(18, 2)
@@ -9263,7 +9286,18 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal?>("DirectorsLoans")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("DirectorsLoansSubordinated")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<decimal?>("DividendsDeclared")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("EquityPerAccounts")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
@@ -9296,6 +9330,10 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal?>("Inventory")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("LeaseLiabilities")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
@@ -9353,6 +9391,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal?>("ProfitAfterTax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("ProfitBeforeTax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal?>("PropertyPlantEquipment")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -9392,6 +9438,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("char(36)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -9404,6 +9453,22 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasColumnType("char(36)");
 
                     b.Property<decimal?>("TaxPayable")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("TotalCurrentAssets")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("TotalCurrentLiabilities")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("TotalNonCurrentAssets")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("TotalNonCurrentLiabilities")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 

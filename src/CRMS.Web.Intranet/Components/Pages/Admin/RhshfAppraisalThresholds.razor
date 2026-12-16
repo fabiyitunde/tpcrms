@@ -70,6 +70,23 @@ else
         </div>
     </div>
 
+    <div class="card" style="margin-bottom: 1rem;">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Audited accounts pass marks</h3>
+                <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                    Flags beside each year on the Financial Analysis tab. A flag never declines a case on its own.
+                </div>
+            </div>
+        </div>
+        <div class="card-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+            @Field("Current ratio at least", "Current assets ÷ current liabilities.", () => minCurrent, v => minCurrent = v, "0.05")
+            @Field("Quick ratio at least", "Current assets less inventory ÷ current liabilities.", () => minQuick, v => minQuick = v, "0.05")
+            @Field("Net margin above (%)", "Profit after tax ÷ turnover. At 0, the FAC must be profitable.", () => minNetMargin, v => minNetMargin = v, "0.5")
+            @Field("Gearing at most", "Total debt ÷ net worth. Directors' loans count as debt unless subordinated.", () => maxGearing, v => maxGearing = v, "0.1")
+        </div>
+    </div>
+
     <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
         <span style="font-size: 0.8rem; color: var(--gray-500);">
             @(current.ModifiedAt is { } at
@@ -95,6 +112,7 @@ else
     private bool saving;
 
     private decimal minEquity, maxLtt, obligor, minBcr, minDscr, hurdle, bankCharges, minMargin, minYield, minPrice;
+    private decimal minCurrent, minQuick, minNetMargin, maxGearing;
 
     protected override async Task OnInitializedAsync() => await Load();
 
@@ -119,6 +137,10 @@ else
         minMargin = v.MinGrossMarginPercent;
         minYield = v.MinYieldHeadroomPercent;
         minPrice = v.MinPriceHeadroomPercent;
+        minCurrent = v.MinCurrentRatio;
+        minQuick = v.MinQuickRatio;
+        minNetMargin = v.MinNetMarginPercent;
+        maxGearing = v.MaxGearing;
         message = null;
     }
 
@@ -132,7 +154,7 @@ else
         {
             var result = await AppService.UpdateRhshfAppraisalThresholdsAsync(new UpdateRhshfAppraisalThresholdsCommand(
                 minDscr, hurdle, minEquity, maxLtt, obligor, minBcr, bankCharges, minMargin, minYield, minPrice,
-                user.Id, user.FullName));
+                user.Id, user.FullName, minCurrent, minQuick, minNetMargin, maxGearing));
             if (result.Success)
             {
                 await Load();

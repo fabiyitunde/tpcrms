@@ -23,6 +23,7 @@ public class RhshfFinancialStatementConfiguration : IEntityTypeConfiguration<Rhs
         builder.Property(x => x.AuditorFirm).HasMaxLength(200);
         builder.Property(x => x.AuditDate).HasMaxLength(30);
         builder.Property(x => x.AuditOpinion).HasMaxLength(500);
+        builder.Property(x => x.AuditorFrcNumber).HasMaxLength(50);
         builder.Property(x => x.OriginalFileName).HasMaxLength(255);
         builder.Property(x => x.FilePath).HasMaxLength(500);
         builder.Property(x => x.VerificationNotes).HasMaxLength(1000);

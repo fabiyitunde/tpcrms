@@ -344,13 +344,14 @@ else
                 CanRevealIdentity="canRevealIdentity" OnRevealIdentity="RevealDirectorIdentity" />
             break;
         case "financialanalysis":
+            @if (!string.IsNullOrEmpty(financialActionError))
+            {
+                <div class="alert alert-danger" style="margin-bottom: 1rem;">@financialActionError</div>
+            }
             <RhshfFinancialAnalysisTab Analysis="financialAnalysis" LoadError="@financialAnalysisLoadError"
                 CanManage="CanManageFinancials" Currency="@workspace.Currency"
-                HasUploadedFinancials="HasUploadedFinancials" FacSentFinancialsAsDocument="FacSentFinancialsAsDocument" ImportMessage="@financialImportMessage" IsImporting="isImportingFinancials"
-                OnAddYear="OpenAddFinancialStatement" OnUploadExcel="OpenUploadFinancials" OnImportFromUpload="ImportFinancialsFromUpload"
-                OnEditYear="OpenEditFinancialStatement" OnSubmit="SubmitFinancialStatementForReview"
-                OnVerify="VerifyFinancialStatement" OnReject="RejectFinancialStatement"
-                OnRevert="RevertFinancialStatement" OnDelete="DeleteFinancialStatement" />
+                OnEnterYear="OpenEnterAuditedYear" OnEditAudited="OpenEditAuditedYear"
+                OnVerify="VerifyFinancialStatement" OnRevert="RevertFinancialStatement" OnDelete="DeleteFinancialStatement" />
             break;
         case "statements":
             <RhshfBankStatementsTab BoaAccountNumber="@workspace.BoaAccountNumber" Statement="bankStatement"
@@ -494,6 +495,13 @@ else
         <GuarantorModal Existing="editingGuarantor" OnClose="CloseModal" OnSave="SubmitGuarantor"
             IsSubmitting="isSubmitting" ErrorMessage="@modalError" />
     }
+    @if (openModal == "auditedyear" && financialAnalysis?.Accounts is { } accounts)
+    {
+        <RhshfAuditedYearModal Documents="accounts.AuditedDocuments" Existing="editingAuditedYear" DefaultYear="DefaultAuditedYear"
+            Currency="@workspace.Currency" FetchBytes="id => AppService.DownloadRhshfSupportingDocumentAsync(id, isView: true)"
+            OnClose="CloseModal" OnSave="SaveAuditedYear" IsSubmitting="isSubmitting" ErrorMessage="@modalError" />
+    }
+
     @if (openModal == "financialstatement")
     {
         <RhshfFinancialStatementModal Existing="editingFinancialStatement" DefaultYear="DefaultFinancialYear" DefaultCurrency="@workspace.Currency"
@@ -773,6 +781,47 @@ else
         financialAnalysisLoadError = financialAnalysis is null ? "Could not load the FAC's financial statements." : null;
     }
 
+    // ── Audited accounts (keyed in from the FAC's PDF) ──
+    private RhshfAccountsYearDto? editingAuditedYear;
+    private string? financialActionError;
+
+    /// <summary>The latest year the FAC's PDFs cover that is not yet entered, else the latest year
+    /// before this one not yet entered.</summary>
+    private int DefaultAuditedYear
+    {
+        get
+        {
+            var entered = financialAnalysis?.Years.Select(y => y.FinancialYear).ToHashSet() ?? [];
+            var covered = workspace?.SupportingDocuments
+                .Where(d => d.Category == RhshfDocumentCategory.AuditedFinancials && d.YearsText is not null)
+                .SelectMany(d => System.Text.RegularExpressions.Regex.Matches(d.YearsText!, @"\d{4}").Select(m => int.Parse(m.Value)))
+                .ToList() ?? [];
+            var fromDocuments = covered.Where(y => !entered.Contains(y)).OrderByDescending(y => y).ToList();
+            return fromDocuments.Count > 0 ? fromDocuments[0] : DefaultFinancialYear;
+        }
+    }
+
+    private void OpenEnterAuditedYear() { editingAuditedYear = null; openModal = "auditedyear"; modalError = null; financialActionError = null; }
+    private void OpenEditAuditedYear(RhshfAccountsYearDto y) { editingAuditedYear = y; openModal = "auditedyear"; modalError = null; financialActionError = null; }
+
+    private async Task SaveAuditedYear(RhshfAuditedYearModal.FormData d)
+    {
+        isSubmitting = true;
+        modalError = null;
+        var result = await AppService.SaveRhshfAuditedYearAsync(new SaveRhshfAuditedYearCommand(
+            Reference, d.StatementId, CurrentUserId, d.Year, d.YearEndDate,
+            new CRMS.Domain.Aggregates.Rhshf.RhshfAuditedAccountsFigures(
+                d.SourceDocumentId, d.Turnover, d.ProfitBeforeTax, d.ProfitAfterTax, d.FinanceCost,
+                d.CurrentAssets, d.Inventory, d.NonCurrentAssets, d.CurrentLiabilities, d.NonCurrentLiabilities,
+                d.BankBorrowings, d.LeaseLiabilities, d.DirectorsLoans, d.DirectorsLoansSubordinated,
+                d.PaidUpCapital, d.EquityPerAccounts,
+                d.AuditorFirm, d.AuditorPartner, d.AuditorFrcNumber, d.AuditDate, d.AuditOpinion, d.AuditorSignatureSeen)));
+        isSubmitting = false;
+        if (!result.Success) { modalError = result.Error; return; }
+        CloseModal();
+        await RefreshFinancialAnalysis();
+    }
+
     private void OpenAddFinancialStatement() { editingFinancialStatement = null; openModal = "financialstatement"; modalError = null; }
     private void OpenEditFinancialStatement(RhshfFinancialStatementDto s) { editingFinancialStatement = s; openModal = "financialstatement"; modalError = null; }
     private void OpenUploadFinancials() { openModal = "uploadfinancials"; modalError = null; }
@@ -927,7 +976,10 @@ else
 
     private async Task VerifyFinancialStatement(Guid id)
     {
-        if ((await AppService.VerifyRhshfFinancialStatementAsync(id, CurrentUserId, null)).Success) await RefreshFinancialAnalysis();
+        financialActionError = null;
+        var result = await AppService.VerifyRhshfFinancialStatementAsync(id, CurrentUserId, null);
+        if (!result.Success) { financialActionError = result.Error; return; }
+        await RefreshFinancialAnalysis();
     }
 
     private async Task RejectFinancialStatement(Guid id)

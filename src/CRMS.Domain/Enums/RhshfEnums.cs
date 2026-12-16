@@ -389,6 +389,9 @@ public enum RhshfFinancialInputMethod
 {
     ManualEntry,
     ExcelUpload,
+    /// <summary>The headline figures keyed in by a Credit Officer from the FAC's audited accounts
+    /// PDF (December 2026), with the auditor's details. Replaced the Excel template.</summary>
+    AuditedAccounts,
 }
 
 /// <summary>Reliability tier of a financial statement year (audited carries most weight).</summary>
