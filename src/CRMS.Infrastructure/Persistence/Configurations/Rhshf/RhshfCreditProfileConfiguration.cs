@@ -289,6 +289,12 @@ public class RhshfSupportingDocumentConfiguration : IEntityTypeConfiguration<Rhs
         builder.HasIndex(x => x.ManagementStaffId);
         builder.Ignore(x => x.IsPersonal);
 
+        // Audited accounts: the financial years the file covers.
+        builder.Property(x => x.CoversYears).HasMaxLength(100);
+        builder.Ignore(x => x.Years);
+        builder.Ignore(x => x.HasYears);
+        builder.Ignore(x => x.YearsText);
+
         // Existing rows are given 'Pending' by the migration, so documents uploaded before verification
         // existed are checked like any new one.
         builder.Property(x => x.VerificationStatus).IsRequired().HasConversion<string>().HasMaxLength(20);

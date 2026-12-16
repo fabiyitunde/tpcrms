@@ -115,6 +115,10 @@
                                 {
                                     <div style="font-size: var(--text-xs, 0.72rem); color: var(--gray-500);">@doc.PersonName</div>
                                 }
+                                @if (doc.YearsText is not null)
+                                {
+                                    <div style="font-size: var(--text-xs, 0.72rem); color: var(--gray-500);">@(doc.YearsText.Length > 4 ? "Financial years" : "Financial year") @doc.YearsText</div>
+                                }
                             </td>
                             <td>
                                 <div style="font-size: var(--text-sm);">@doc.UploadedAt.ToLocalTime().ToString("MMM dd, yyyy")</div>

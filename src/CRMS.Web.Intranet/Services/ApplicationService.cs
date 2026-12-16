@@ -8579,14 +8579,15 @@ public partial class ApplicationService
 
     public async Task<ApiResponse> UpdateRhshfDocumentRequirementAsync(
         Guid id, string title, string? description, bool isMandatory, int sortOrder,
-        IReadOnlyList<CRMS.Domain.Enums.RhshfDocumentFormat>? allowedFormats = null, bool mustMatchFinancialTemplate = false)
+        IReadOnlyList<CRMS.Domain.Enums.RhshfDocumentFormat>? allowedFormats = null, bool mustMatchFinancialTemplate = false,
+        int? yearsRequired = null)
     {
         try
         {
             var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.UpdateRhshfDocumentRequirementHandler>();
             var result = await handler.Handle(
                 new CRMS.Application.Rhshf.Commands.UpdateRhshfDocumentRequirementCommand(
-                    id, title, description, isMandatory, sortOrder, allowedFormats, mustMatchFinancialTemplate),
+                    id, title, description, isMandatory, sortOrder, allowedFormats, mustMatchFinancialTemplate, yearsRequired),
                 CancellationToken.None);
             return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to update document requirement");
         }

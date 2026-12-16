@@ -92,6 +92,7 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
                 .Select(d => new RhshfSupportingDocumentDto(d.Id, d.FileName, d.SizeBytes, d.UploadedAt)
                 {
                     Category = d.Category, ReusedFromReference = d.ReusedFromReference, OriginalUploadedAt = d.OriginalUploadedAt,
+                    YearsText = d.YearsText,
                     DirectorId = d.DirectorId, ManagementStaffId = d.ManagementStaffId,
                     PersonName = profile.Directors.FirstOrDefault(p => p.Id == d.DirectorId)?.FullName
                         ?? profile.ManagementStaff.FirstOrDefault(p => p.Id == d.ManagementStaffId)?.FullName,

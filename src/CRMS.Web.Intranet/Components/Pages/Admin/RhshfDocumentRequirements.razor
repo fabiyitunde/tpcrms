@@ -84,6 +84,10 @@
                                     {
                                         <span style="color: var(--gray-500);">Anything</span>
                                     }
+                                    @if (r.YearsRequired is { } years)
+                                    {
+                                        <div style="font-size: 0.75rem; color: var(--gray-500);">@years years, up to @years files</div>
+                                    }
                                 </td>
                                 <td>@r.SortOrder</td>
                                 <td><span class="badge @(r.IsActive ? "badge-success" : "badge-gray")">@(r.IsActive ? "Active" : "Inactive")</span></td>
@@ -221,6 +225,19 @@
                         the same shape the one-click import reads. Only applies where Excel is accepted.
                     </div>
                 </div>
+                @if (isEditing && CRMS.Domain.Aggregates.Rhshf.RhshfDocumentRequirement.IsYearTaggedCategory(form.Category))
+                {
+                    <div class="form-group">
+                        <label class="form-label">Years of accounts required</label>
+                        <input type="number" class="form-control" style="max-width: 120px;"
+                               min="1" max="@CRMS.Domain.Aggregates.Rhshf.RhshfDocumentRequirement.MaxYearsRequired"
+                               @bind="form.YearsRequired" />
+                        <div style="font-size: 0.8rem; color: var(--gray-500);">
+                            The FAC ticks the financial year or years each file covers, and may upload up to this many files.
+                            The slot is complete once this many years are covered. Cases already submitted keep the file they sent.
+                        </div>
+                    </div>
+                }
             </div>
             <div class="modal-footer">
                 @if (!string.IsNullOrEmpty(saveError))
@@ -318,6 +335,7 @@
             SortOrder = r.SortOrder,
             Formats = r.AllowedFormats?.ToList() ?? [],
             MustMatchFinancialTemplate = r.MustMatchFinancialTemplate,
+            YearsRequired = r.YearsRequired,
         };
         editingId = r.Id;
         isEditing = true;
@@ -339,7 +357,7 @@
             var result = isEditing
                 ? await AppService.UpdateRhshfDocumentRequirementAsync(
                     editingId, form.Title, form.Description, form.IsMandatory, form.SortOrder,
-                    form.Formats, form.MustMatchFinancialTemplate)
+                    form.Formats, form.MustMatchFinancialTemplate, form.YearsRequired)
                 : await AppService.CreateRhshfDocumentRequirementAsync(
                     form.Category, form.Title, form.Description, form.IsMandatory, form.SortOrder,
                     form.Formats, form.MustMatchFinancialTemplate);
@@ -371,6 +389,7 @@
         public int SortOrder { get; set; }
         public List<RhshfDocumentFormat> Formats { get; set; } = [];
         public bool MustMatchFinancialTemplate { get; set; }
+        public int? YearsRequired { get; set; }
     }
 
     private static readonly RhshfDocumentFormat[] AllFormats =

@@ -1,3 +1,4 @@
+using CRMS.Domain.Common;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 
@@ -134,12 +135,12 @@ public class RhshfCreditProfileStageProgressionTests
         profile.AdvanceStage(RhshfProfilingStage.EopReview);
 
         profile.AddSupportingDocument(RhshfDocumentCategory.CacCertificate, "cac.pdf", "application/pdf", "p/cac.pdf", 1024);
-        profile.AddSupportingDocument(RhshfDocumentCategory.AuditedFinancials, "blank.xlsx", "application/vnd.ms-excel", "p/blank.xlsx", 1024);
-        var replacement = profile.AddSupportingDocument(RhshfDocumentCategory.AuditedFinancials, "filled.xlsx", "application/vnd.ms-excel", "p/filled.xlsx", 2048);
+        profile.AddSupportingDocument(RhshfDocumentCategory.BankStatement, "blank.xlsx", "application/vnd.ms-excel", "p/blank.xlsx", 1024);
+        var replacement = profile.AddSupportingDocument(RhshfDocumentCategory.BankStatement, "filled.xlsx", "application/vnd.ms-excel", "p/filled.xlsx", 2048);
 
         Assert.True(replacement.IsSuccess);
         Assert.Equal(2, profile.SupportingDocuments.Count);
-        Assert.Equal("filled.xlsx", Assert.Single(profile.SupportingDocuments, d => d.Category == RhshfDocumentCategory.AuditedFinancials).FileName);
+        Assert.Equal("filled.xlsx", Assert.Single(profile.SupportingDocuments, d => d.Category == RhshfDocumentCategory.BankStatement).FileName);
         Assert.Single(profile.SupportingDocuments, d => d.Category == RhshfDocumentCategory.CacCertificate);
     }
 
@@ -385,6 +386,144 @@ public class RhshfCreditProfileStageProgressionTests
         profile.AdvanceStage(RhshfProfilingStage.EopReview);
         return profile;
     }
+
+    // ── Audited accounts: one PDF per financial year, or one covering several ────────────
+
+    private static RhshfDocumentRequirement AuditedAccounts(int? years = null)
+    {
+        var r = RhshfDocumentRequirement.Create(RhshfDocumentCategory.AuditedFinancials, "Audited accounts", null,
+            isMandatory: true, sortOrder: 1, [RhshfDocumentFormat.Pdf]).Value;
+        r.SetYearsRequired(years);
+        return r;
+    }
+
+    private static Result<RhshfSupportingDocument> AddAccounts(RhshfCreditProfile profile, string name, int max, params int[] years) =>
+        profile.AddSupportingDocument(RhshfDocumentCategory.AuditedFinancials, name, "application/pdf", $"p/{name}", 1024,
+            years: years, maxFiles: max);
+
+    /// <summary>As a row from before years were recorded: audited accounts with none.</summary>
+    private static void AddUndatedAccounts(RhshfCreditProfile profile)
+    {
+        var documents = (List<RhshfSupportingDocument>)typeof(RhshfCreditProfile)
+            .GetField("_supportingDocuments", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(profile)!;
+        documents.Add(new RhshfSupportingDocument(profile.Id, RhshfDocumentCategory.AuditedFinancials,
+            "accounts.pdf", "application/pdf", "p/accounts.pdf", 1024));
+    }
+
+    private static RhshfReadinessItem AccountsItem(RhshfCreditProfile profile, RhshfDocumentRequirement r) =>
+        Assert.Single(RhshfProfilingReadiness.EvaluateDocuments(profile, [r]));
+
+    [Fact]
+    public void Audited_accounts_need_the_years_they_cover()
+    {
+        var profile = ProfileOnSupportingDocuments();
+
+        var result = profile.AddSupportingDocument(RhshfDocumentCategory.AuditedFinancials, "fs.pdf", "application/pdf", "p/fs.pdf", 1024);
+
+        Assert.True(result.IsFailure);
+        Assert.Contains("financial year", result.Error);
+    }
+
+    [Fact]
+    public void One_PDF_per_year_completes_the_slot_once_every_required_year_is_covered()
+    {
+        var profile = ProfileOnSupportingDocuments();
+        var r = AuditedAccounts();
+
+        AddAccounts(profile, "2023.pdf", 3, 2023);
+        AddAccounts(profile, "2024.pdf", 3, 2024);
+        var partly = AccountsItem(profile, r);
+        AddAccounts(profile, "2025.pdf", 3, 2025);
+
+        Assert.Equal(RhshfReadinessStatus.Missing, partly.Status);
+        Assert.Equal("Covers 2023 to 2024; 1 more year needed.", partly.Note);
+        Assert.True(partly.BlocksSubmission);
+        Assert.Equal(RhshfReadinessStatus.Pending, AccountsItem(profile, r).Status);
+        Assert.Equal(3, profile.SupportingDocuments.Count(d => d.Category == RhshfDocumentCategory.AuditedFinancials));
+    }
+
+    [Fact]
+    public void One_PDF_covering_all_three_years_completes_the_slot()
+    {
+        var profile = ProfileOnSupportingDocuments();
+
+        AddAccounts(profile, "fs-2023-2025.pdf", 3, 2023, 2024, 2025);
+
+        Assert.Equal(RhshfReadinessStatus.Pending, AccountsItem(profile, AuditedAccounts()).Status);
+    }
+
+    [Fact]
+    public void A_file_for_a_year_already_attached_replaces_only_the_file_it_overlaps()
+    {
+        var profile = ProfileOnSupportingDocuments();
+        AddAccounts(profile, "2023.pdf", 3, 2023);
+        AddAccounts(profile, "2024.pdf", 3, 2024);
+
+        AddAccounts(profile, "2024-corrected.pdf", 3, 2024);
+
+        Assert.Equal(["2023.pdf", "2024-corrected.pdf"], profile.SupportingDocuments
+            .Where(d => d.Category == RhshfDocumentCategory.AuditedFinancials).Select(d => d.FileName).Order());
+    }
+
+    [Fact]
+    public void The_slot_takes_no_more_files_than_the_years_the_admin_set()
+    {
+        var profile = ProfileOnSupportingDocuments();
+        AddAccounts(profile, "2024.pdf", 2, 2024);
+        AddAccounts(profile, "2025.pdf", 2, 2025);
+
+        var third = AddAccounts(profile, "2023.pdf", 2, 2023);
+
+        Assert.True(third.IsFailure);
+        Assert.Contains("up to 2 files", third.Error);
+        Assert.Equal(RhshfReadinessStatus.Pending, AccountsItem(profile, AuditedAccounts(2)).Status);
+    }
+
+    [Fact]
+    public void A_case_submitted_with_one_PDF_before_years_were_asked_for_keeps_it()
+    {
+        var profile = ProfileOnSupportingDocuments();
+        AddUndatedAccounts(profile);
+
+        var item = AccountsItem(profile, AuditedAccounts());
+
+        Assert.Equal(RhshfReadinessStatus.Pending, item.Status);
+        Assert.False(item.BlocksSubmission);
+    }
+
+    [Fact]
+    public void A_new_dated_file_replaces_the_old_undated_one()
+    {
+        var profile = ProfileOnSupportingDocuments();
+        AddUndatedAccounts(profile);
+
+        AddAccounts(profile, "2025.pdf", 3, 2025);
+
+        Assert.Equal("2025.pdf", Assert.Single(profile.SupportingDocuments, d => d.Category == RhshfDocumentCategory.AuditedFinancials).FileName);
+    }
+
+    [Fact]
+    public void A_rejected_year_blocks_submission_until_it_is_replaced()
+    {
+        var profile = ProfileOnSupportingDocuments();
+        AddAccounts(profile, "fs.pdf", 3, 2023, 2024, 2025);
+        // Reviewers reject at appraisal; set directly here to test the slot's reading of it.
+        var doc = profile.SupportingDocuments.Single(d => d.Category == RhshfDocumentCategory.AuditedFinancials);
+        doc.Reject(Guid.NewGuid(), "Not signed by the auditor.");
+
+        var item = AccountsItem(profile, AuditedAccounts());
+
+        Assert.Equal(RhshfReadinessStatus.Rejected, item.Status);
+        Assert.Contains("Not signed by the auditor.", item.Note);
+    }
+
+    [Theory]
+    [InlineData(new[] { 2025 }, "2025")]
+    [InlineData(new[] { 2023, 2024, 2025 }, "2023 to 2025")]
+    [InlineData(new[] { 2023, 2025 }, "2023 and 2025")]
+    public void Years_read_naturally(int[] years, string expected)
+        => Assert.Equal(expected, RhshfSupportingDocument.DescribeYears(years));
 
     private static RhshfDocumentRequirement[] MandatoryCacAndOffTake() =>
     [

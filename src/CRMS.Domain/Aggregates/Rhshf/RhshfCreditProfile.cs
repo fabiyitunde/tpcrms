@@ -423,10 +423,16 @@ public class RhshfCreditProfile : AggregateRoot
     /// reading the stale one. <see cref="RhshfDocumentCategory.Other"/> is the catch-all and keeps
     /// any number of files.</summary>
     /// <remarks>A per-person document (a director's CV or ID, a manager's CV) names its person, and
-    /// replaces only that person's file in the category.</remarks>
+    /// replaces only that person's file in the category.
+    /// <para>
+    /// Audited accounts are the exception: the slot holds one file per financial year, or files
+    /// covering several years each, up to <paramref name="maxFiles"/>. A new file replaces only the
+    /// files whose years it overlaps, and any file from before years were asked for.
+    /// </para></remarks>
     public Result<RhshfSupportingDocument> AddSupportingDocument(
         RhshfDocumentCategory category, string fileName, string contentType, string storagePath, long sizeBytes,
-        Guid? directorId = null, Guid? managementStaffId = null)
+        Guid? directorId = null, Guid? managementStaffId = null,
+        IReadOnlyCollection<int>? years = null, int? maxFiles = null)
     {
         if (CurrentStage != RhshfProfilingStage.SupportingDocuments)
             return Result.Failure<RhshfSupportingDocument>("Case is not on the supporting documents stage.");
@@ -443,11 +449,29 @@ public class RhshfCreditProfile : AggregateRoot
         if (appliesTo == RhshfRequirementAppliesTo.Case && (directorId.HasValue || managementStaffId.HasValue))
             return Result.Failure<RhshfSupportingDocument>("This document belongs to the company, not to a person.");
 
-        if (category != RhshfDocumentCategory.Other)
+        if (RhshfDocumentRequirement.IsYearTaggedCategory(category))
+        {
+            if (years is not { Count: > 0 })
+                return Result.Failure<RhshfSupportingDocument>("Choose the financial year or years this file covers.");
+
+            var replaced = _supportingDocuments
+                .Where(d => d.Category == category && (!d.HasYears || d.Years.Intersect(years).Any()))
+                .ToList();
+            var kept = _supportingDocuments.Count(d => d.Category == category) - replaced.Count;
+            if (maxFiles is { } max && kept + 1 > max)
+                return Result.Failure<RhshfSupportingDocument>(
+                    $"This slot takes up to {max} file{(max == 1 ? "" : "s")}. Remove one, or upload a file covering a year already attached to replace it.");
+
+            foreach (var old in replaced)
+                _supportingDocuments.Remove(old);
+        }
+        else if (category != RhshfDocumentCategory.Other)
             _supportingDocuments.RemoveAll(d => d.FillsSlot(category, directorId, managementStaffId));
 
         var document = new RhshfSupportingDocument(
             Id, category, fileName, contentType, storagePath, sizeBytes, directorId, managementStaffId);
+        if (RhshfDocumentRequirement.IsYearTaggedCategory(category))
+            document.SetYears(years);
         _supportingDocuments.Add(document);
         UpdatedAt = DateTime.UtcNow;
         return Result.Success(document);
