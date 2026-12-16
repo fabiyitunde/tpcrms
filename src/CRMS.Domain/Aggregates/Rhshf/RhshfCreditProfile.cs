@@ -21,7 +21,16 @@ public class RhshfCreditProfile : AggregateRoot
     public string SessionCode { get; private set; } = string.Empty;
     public string SessionName { get; private set; } = string.Empty;
 
-    // ── FAC ────────────────────────────────────────────────────────────────
+    /// <summary>The season this case finances, read from <see cref="SessionCode"/> on arrival. It
+    /// decides the loan's tenor and grace period. Unknown blocks the appraisal, the offer and booking
+    /// until someone sets it by hand (<see cref="SetSeason"/>).</summary>
+    public RhshfSeason Season { get; private set; }
+
+    /// <summary>True once someone set <see cref="Season"/> by hand. The startup back-fill never
+    /// overwrites it.</summary>
+    public bool SeasonSetManually { get; private set; }
+
+    // ── FAC────────────────────────────────────────────────────────────────
     public Guid FacId { get; private set; }
     public string CompanyName { get; private set; } = string.Empty;
     public string RcNumber { get; private set; } = string.Empty;
@@ -292,6 +301,7 @@ public class RhshfCreditProfile : AggregateRoot
             ProgrammeName = programmeName,
             SessionCode = sessionCode,
             SessionName = sessionName,
+            Season = RhshfSeasonReader.FromSessionCode(sessionCode),
             FacId = facId,
             CompanyName = companyName,
             RcNumber = rcNumber,
@@ -1206,6 +1216,46 @@ public class RhshfCreditProfile : AggregateRoot
         RecordTransition($"Withdrawn as test data (was {wasAt})", adminUserId, note: reason.Trim());
         UpdatedAt = DateTime.UtcNow;
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Sets the season by hand, for a case whose session code named none. Refused once a loan is
+    /// booked, since the season has already decided its terms. The caller also refuses it while an
+    /// offer is open, so the letter and the season cannot disagree.
+    /// </summary>
+    public Result SetSeason(RhshfSeason season, Guid userId, string reason)
+    {
+        if (season == RhshfSeason.Unknown)
+            return Result.Failure("Choose the dry or the wet season.");
+        if (string.IsNullOrWhiteSpace(reason))
+            return Result.Failure("Say how the season was confirmed.");
+        if (season == Season)
+            return Result.Failure($"This case is already marked {RhshfSeasonReader.Label(season).ToLowerInvariant()}.");
+        if (_disbursements.Any(d => d.FineractLoanId is not null))
+            return Result.Failure("A loan has been booked for this case, so its season can no longer change.");
+
+        var was = Season;
+        Season = season;
+        SeasonSetManually = true;
+        RecordTransition(
+            $"Season set to {RhshfSeasonReader.Label(season).ToLowerInvariant()} by hand (was {RhshfSeasonReader.Label(was).ToLowerInvariant()})",
+            userId, note: reason.Trim());
+        UpdatedAt = DateTime.UtcNow;
+        return Result.Success();
+    }
+
+    /// <summary>Startup back-fill for cases received before the season was recorded. Fills an
+    /// Unknown season from the session code; never touches one set by hand. Returns whether anything
+    /// changed.</summary>
+    public bool BackfillSeasonFromSession()
+    {
+        if (SeasonSetManually || Season != RhshfSeason.Unknown)
+            return false;
+        var read = RhshfSeasonReader.FromSessionCode(SessionCode);
+        if (read == RhshfSeason.Unknown)
+            return false;
+        Season = read;
+        return true;
     }
 
     /// <summary>That cycle's ratifying Final Approver, if any. A read accessor for the Application

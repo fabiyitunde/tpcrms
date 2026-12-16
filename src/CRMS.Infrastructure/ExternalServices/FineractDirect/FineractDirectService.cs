@@ -671,7 +671,11 @@ public class FineractDirectService : IFineractDirectService
                     TimeType: c.ChargeTimeType?.Value ?? "",
                     CurrencyCode: c.Currency?.Code,
                     TimeTypeId: c.ChargeTimeType?.Id ?? 0))
-                .ToList()
+                .ToList(),
+            GraceOnPrincipalPayment: dto.GraceOnPrincipalPayment,
+            GraceOnInterestPayment: dto.GraceOnInterestPayment,
+            AllowsRepaymentEveryOverride: dto.AllowAttributeOverrides?.RepaymentEvery,
+            AllowsGraceOverride: dto.AllowAttributeOverrides?.GraceOnPrincipalAndInterestPayment
         );
     }
 
@@ -755,7 +759,7 @@ public class FineractDirectService : IFineractDirectService
 
             // Step 3: Map product settings to Fineract loan application payload — the same terms the
             // schedule preview sends, so the letter states the loan this books.
-            var terms = LoanTermsFor(fineractProduct, request.TenorMonths, request.InterestRatePerAnnum);
+            var terms = LoanTermsFor(fineractProduct, request.TenorMonths, request.InterestRatePerAnnum, request.GraceMonths);
             if (terms.IsFailure)
                 return Result.Failure<FineractBookingResult>(terms.Error);
 
@@ -1285,8 +1289,13 @@ public class FineractDirectService : IFineractDirectService
     /// from the product; the tenor and rate come from the CRMS. The tenor is in months and is split into
     /// repayments by the product's repayment interval, so a 12-month loan repaid every 3 months has 4.
     /// </summary>
+    /// <para>
+    /// With <paramref name="graceMonths"/>, the loan is instead repaid monthly and the first
+    /// <paramref name="graceMonths"/> periods collect neither principal nor interest; the interest
+    /// they run up is collected from the first instalment on.
+    /// </para>
     private static Result<Dictionary<string, object>> LoanTermsFor(
-        FineractLoanProduct product, int tenorMonths, decimal interestRatePerAnnum)
+        FineractLoanProduct product, int tenorMonths, decimal interestRatePerAnnum, int? graceMonths = null)
     {
         var frequency = product.RepaymentFrequencyType;
         if (frequency.Contains("week", StringComparison.OrdinalIgnoreCase) || frequency.Contains("day", StringComparison.OrdinalIgnoreCase))
@@ -1294,7 +1303,10 @@ public class FineractDirectService : IFineractDirectService
                 $"Core banking product \"{product.Name}\" is repaid every {product.RepaymentEvery} {frequency}; " +
                 "the CRMS sets tenors in months, so it cannot book this product.");
 
-        var every = product.RepaymentEvery > 0 ? product.RepaymentEvery : 1;
+        if (graceMonths is { } g && product.CannotBookMonthlyWithGrace(tenorMonths, g) is { } refusal)
+            return Result.Failure<Dictionary<string, object>>(refusal);
+
+        var every = graceMonths is not null ? 1 : product.RepaymentEvery > 0 ? product.RepaymentEvery : 1;
         if (tenorMonths <= 0 || tenorMonths % every != 0)
             return Result.Failure<Dictionary<string, object>>(
                 $"A {tenorMonths}-month tenor does not divide into repayments every {every} months, " +
@@ -1302,7 +1314,7 @@ public class FineractDirectService : IFineractDirectService
 
         var isMonthlyInterest = product.InterestRateFrequencyType.Contains("month", StringComparison.OrdinalIgnoreCase);
 
-        return Result.Success(new Dictionary<string, object>
+        var terms = new Dictionary<string, object>
         {
             ["loanTermFrequency"] = tenorMonths,
             ["loanTermFrequencyType"] = 2,                          // Months
@@ -1315,7 +1327,15 @@ public class FineractDirectService : IFineractDirectService
             ["interestType"] = IsFlat(product) ? 1 : 0,             // Flat / Declining Balance
             ["interestCalculationPeriodType"] = 1,                  // Same as repayment period
             ["transactionProcessingStrategyId"] = product.TransactionProcessingStrategyId
-        });
+        };
+
+        if (graceMonths is { } grace)
+        {
+            terms["graceOnPrincipalPayment"] = grace;
+            terms["graceOnInterestPayment"] = grace;
+        }
+
+        return Result.Success(terms);
     }
 
     /// <summary>

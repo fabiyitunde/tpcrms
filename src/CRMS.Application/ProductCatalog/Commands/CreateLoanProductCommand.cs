@@ -19,5 +19,7 @@ public record CreateLoanProductCommand(
     // RH-SHF only: days an offer stays open for acceptance; null means the default.
     int? OfferValidityDays = null,
     // RH-SHF only: where an amended case restarts; null means appraisal.
-    RhshfInternalStage? AmendmentRestartStage = null
+    RhshfInternalStage? AmendmentRestartStage = null,
+    // RH-SHF only: each season's tenor and grace; null figures mean the defaults.
+    RhshfSeasonTermsDto? SeasonTerms = null
 ) : IRequest<ApplicationResult<LoanProductDto>>;

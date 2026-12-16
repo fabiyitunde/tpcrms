@@ -12,13 +12,16 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IUserNameResolver _names;
     private readonly IRhshfRoutingConfigRepository _routing;
+    private readonly ILoanProductRepository? _products;
 
     public GetRhshfCaseWorkspaceHandler(
-        IRhshfCreditProfileRepository repo, IUserNameResolver names, IRhshfRoutingConfigRepository routing)
+        IRhshfCreditProfileRepository repo, IUserNameResolver names, IRhshfRoutingConfigRepository routing,
+        ILoanProductRepository? products = null)
     {
         _repo = repo;
         _names = names;
         _routing = routing;
+        _products = products;
     }
 
     /// <summary>Friendly label for a committee tier — the same mapping the Committee tab will use so
@@ -53,6 +56,11 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
         string? tierLabel = routing is null ? null : TierLabel(routing.Tier);
         string? tierBand = routing is null ? null
             : $"{profile.Currency} {routing.MinEopValue:N0} – {(routing.MaxEopValue >= 999_999_999_999m ? "above" : $"{profile.Currency} {routing.MaxEopValue:N0}")}";
+
+        // The terms a new offer on this case would state. An offer already issued keeps its own,
+        // which the Offer tab shows.
+        var plan = _products is null ? null
+            : (await _products.GetActiveRhshfProductAsync(ct))?.RhshfRepaymentPlanFor(profile.Season);
 
         var dto = new RhshfCaseWorkspaceDto(
             Reference: profile.Reference,
@@ -119,6 +127,9 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
             ProgrammeName: profile.ProgrammeName,
             SessionCode: profile.SessionCode,
             SessionName: profile.SessionName,
+            Season: profile.Season,
+            SeasonSetManually: profile.SeasonSetManually,
+            SeasonTerms: plan?.Describe(),
             ContactEmail: profile.ContactEmail,
             ContactPhone: profile.ContactPhone,
             CertifiedByAdmin: string.IsNullOrWhiteSpace(profile.CertifiedByAdmin) ? null : profile.CertifiedByAdmin,

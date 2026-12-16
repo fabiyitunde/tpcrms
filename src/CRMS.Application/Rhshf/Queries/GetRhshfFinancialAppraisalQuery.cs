@@ -94,6 +94,13 @@ public record RhshfAppraisalReportDto(
     /// <summary>The bank model's figures. Null on a version 1 report.</summary>
     public RhshfBankAppraisalDto? Bank { get; init; }
 
+    /// <summary>Months at the start of the tenor with nothing to repay. Null on a report saved before
+    /// the season set the terms (one payment at the end).</summary>
+    public int? GraceMonths { get; init; }
+    /// <summary>"6 months: no repayment for the first 4 months, then 2 monthly instalments (months 5
+    /// and 6)".</summary>
+    public string RepaymentTerms { get; init; } = string.Empty;
+
     /// <summary>The suggested outcome in words. Null on a version 1 report.</summary>
     public string? VerdictNarrative(string applicant, string currency) => Bank is not { } b ? null
         : RhshfAppraisalNarrative.For(
@@ -203,6 +210,8 @@ public class GetRhshfFinancialAppraisalHandler
         {
             ModelVersion = r.ModelVersion,
             Gates = r.Gates(currency),
+            GraceMonths = r.GraceMonths,
+            RepaymentTerms = r.RepaymentPlanStated().Describe(),
             Bank = !r.IsBankModel ? null : new RhshfBankAppraisalDto(
                 r.FieldOpCostPerHectare ?? 0m, r.ManagementOverheads ?? 0m, r.AggregationLossPercent ?? 0m,
                 r.BankChargesPercent ?? 0m, r.PeakTurnover, r.PeakTurnoverYear, r.UpfrontFees ?? 0m,

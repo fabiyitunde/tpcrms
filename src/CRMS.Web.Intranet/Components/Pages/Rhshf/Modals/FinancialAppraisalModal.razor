@@ -34,21 +34,22 @@
                 @Fact("Peak annual turnover", Data.PeakTurnover is { } pt ? $"{Data.Currency} {pt:N2} ({Data.PeakTurnoverYear})" : "No audited statements captured")
                 @if (ProductTerms is { } terms)
                 {
-                    @Fact("Tenor and repayment", $"{terms.TenorMonths} months, single payment")
+                    @Fact("Tenor and repayment", terms.Plan.Describe())
                     @Fact("Interest rate", $"{terms.AnnualRatePercent:0.##}% a year")
                 }
             </div>
             @if (ProductTerms is { } t2)
             {
                 <small class="form-hint" style="display: block; margin-top: 0.4rem;">
-                    Tenor, rate and fees are from the core banking product "@t2.ProductName". Peak turnover is the
+                    Tenor and grace period are the @CRMS.Domain.Aggregates.Rhshf.RhshfSeasonReader.Label(t2.Plan.Season).ToLowerInvariant()'s;
+                    rate and fees are from the core banking product "@t2.ProductName". Peak turnover is the
                     highest year's revenue in the FAC's last three audited years.
                 </small>
             }
             else
             {
                 <div class="alert alert-danger" style="margin-top: 0.75rem;">
-                    The tenor and interest rate could not be read from core banking, so the appraisal cannot be
+                    The loan's tenor and interest rate could not be worked out, so the appraisal cannot be
                     worked out or saved yet. @ProductTermsError
                 </div>
             }
@@ -224,7 +225,7 @@
                     terms.AnnualRatePercent, terms.TenorMonths, Data.PeakTurnover, fees),
                 limits);
             return RhshfBankAppraisalView.FromLive(result, limits, Data.CompanyName, Data.Currency,
-                terms.TenorMonths, terms.AnnualRatePercent);
+                terms.TenorMonths, terms.AnnualRatePercent, terms.Plan);
         }
     }
 

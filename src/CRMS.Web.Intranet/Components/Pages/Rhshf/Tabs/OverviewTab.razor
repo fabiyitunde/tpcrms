@@ -1,5 +1,6 @@
 @using CRMS.Application.Rhshf.DTOs
 @using CRMS.Application.Rhshf.Queries
+@using CRMS.Domain.Aggregates.Rhshf
 @using CRMS.Domain.Enums
 
 @* Mirrors Corporate's OverviewTab structure: two side-by-side info cards + a full-width summary
@@ -96,7 +97,29 @@
             <div class="info-grid">
                 <div class="info-item">
                     <span class="info-label">Product</span>
-                    <span class="info-value">RH-SHF Dry Season Input Financing</span>
+                    <span class="info-value">RH-SHF Input Financing</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Season</span>
+                    <span class="info-value">
+                        @if (Workspace.Season == RhshfSeason.Unknown)
+                        {
+                            <span class="badge badge-warning">Not known</span>
+                            <div style="font-size: var(--text-xs); color: var(--gray-500); margin-top: 2px;">The session code names neither season, so the tenor is not known. Set it before the appraisal.</div>
+                        }
+                        else
+                        {
+                            @RhshfSeasonReader.Label(Workspace.Season)
+                            @if (Workspace.SeasonSetManually)
+                            {
+                                <span style="font-size: var(--text-xs); color: var(--gray-500);"> (set by hand)</span>
+                            }
+                            @if (Workspace.SeasonTerms is { } terms)
+                            {
+                                <div style="font-size: var(--text-xs); color: var(--gray-500); margin-top: 2px;">@terms</div>
+                            }
+                        }
+                    </span>
                 </div>
                 <div class="info-item">
                     <span class="info-label">Programme</span>

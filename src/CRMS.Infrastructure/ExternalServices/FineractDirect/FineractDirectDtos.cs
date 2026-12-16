@@ -563,6 +563,26 @@ public class FineractLoanProductDto
     /// <summary>Fees configured on the product. Absent on products that define none.</summary>
     [JsonPropertyName("charges")]
     public List<FineractLoanProductChargeDto>? Charges { get; set; }
+
+    [JsonPropertyName("graceOnPrincipalPayment")]
+    public int? GraceOnPrincipalPayment { get; set; }
+
+    [JsonPropertyName("graceOnInterestPayment")]
+    public int? GraceOnInterestPayment { get; set; }
+
+    /// <summary>Which terms a loan may set for itself. Core banking replaces any term the product
+    /// does not allow to be overridden with the product's own, without an error.</summary>
+    [JsonPropertyName("allowAttributeOverrides")]
+    public FineractAttributeOverridesDto? AllowAttributeOverrides { get; set; }
+}
+
+public class FineractAttributeOverridesDto
+{
+    [JsonPropertyName("repaymentEvery")]
+    public bool? RepaymentEvery { get; set; }
+
+    [JsonPropertyName("graceOnPrincipalAndInterestPayment")]
+    public bool? GraceOnPrincipalAndInterestPayment { get; set; }
 }
 
 /// <summary>

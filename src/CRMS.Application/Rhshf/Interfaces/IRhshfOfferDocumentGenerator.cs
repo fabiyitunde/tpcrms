@@ -85,7 +85,15 @@ public record RhshfOfferDocumentData(
 
     /// <summary>Schedule B: the whole facility by component — inputs, services, packaging excess and
     /// each charge — footing to the approved amount, each charge marked with how it is paid.</summary>
-    IReadOnlyList<RhshfOfferSummaryRow>? Summary = null);
+    IReadOnlyList<RhshfOfferSummaryRow>? Summary = null,
+
+    /// <summary>How the loan is repaid: the season's tenor, grace period and instalments. Null only
+    /// when the season is not known, which the callers refuse before building.</summary>
+    CRMS.Domain.Aggregates.Rhshf.RhshfRepaymentPlan? RepaymentPlan = null,
+
+    /// <summary>The CRMS's estimate of each instalment. Empty when the product's rate and interest
+    /// method could not be read; the letter then states the plan without amounts.</summary>
+    IReadOnlyList<CRMS.Domain.Aggregates.Rhshf.RhshfInstalment>? Instalments = null);
 
 /// <summary>One approved EOP's part of the facility.</summary>
 public record RhshfOfferEopSchedule(

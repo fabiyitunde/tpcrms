@@ -50,6 +50,14 @@ public class CreateLoanProductHandler : IRequestHandler<CreateLoanProductCommand
         if (restartResult.IsFailure)
             return ApplicationResult<LoanProductDto>.Failure(restartResult.Error);
 
+        if (request.SeasonTerms is { } season)
+        {
+            var seasonResult = productResult.Value.SetRhshfSeasonTerms(
+                season.DryTenorMonths, season.DryGraceMonths, season.WetTenorMonths, season.WetGraceMonths);
+            if (seasonResult.IsFailure)
+                return ApplicationResult<LoanProductDto>.Failure(seasonResult.Error);
+        }
+
         await _repository.AddAsync(productResult.Value, ct);
         await _unitOfWork.SaveChangesAsync(ct);
 

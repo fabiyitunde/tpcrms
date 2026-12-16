@@ -28,7 +28,8 @@ public static class LoanProductMappings
             product.DocumentRequirements.Select(d => d.ToDto()).ToList(),
             product.DisbursementChecklist.OrderBy(c => c.SortOrder).Select(c => c.ToChecklistTemplateItemDto()).ToList(),
             product.OfferValidityDays,
-            product.AmendmentRestartStage?.ToString()
+            product.AmendmentRestartStage?.ToString(),
+            new RhshfSeasonTermsDto(product.RhshfDryTenorMonths, product.RhshfDryGraceMonths, product.RhshfWetTenorMonths, product.RhshfWetGraceMonths)
         );
     }
 
@@ -48,7 +49,8 @@ public static class LoanProductMappings
             product.BaseInterestRate,
             product.FineractProductId,
             product.OfferValidityDays,
-            product.AmendmentRestartStage?.ToString()
+            product.AmendmentRestartStage?.ToString(),
+            new RhshfSeasonTermsDto(product.RhshfDryTenorMonths, product.RhshfDryGraceMonths, product.RhshfWetTenorMonths, product.RhshfWetGraceMonths)
         );
     }
 

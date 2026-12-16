@@ -118,3 +118,33 @@ public class RhshfOfferDocumentPdfTests
         Assert.True(IsPdf(bytes));
     }
 }
+
+/// <summary>The merged offer document with the season's terms: a grace period, then monthly
+/// instalments, each estimated. Set OFFERDOC_DUMP to a file path to keep the PDF and look at it.</summary>
+public class RhshfOfferDocumentSeasonPdfTests
+{
+    [Fact]
+    public async Task A_dry_season_offer_states_the_grace_period_and_each_instalment()
+    {
+        var plan = new CRMS.Domain.Aggregates.Rhshf.RhshfRepaymentPlan(CRMS.Domain.Enums.RhshfSeason.Dry, 6, 4);
+        var instalments = plan.Estimate(12_884_464.00m, 9m, flatInterest: false, equalInstalments: true);
+        var interest = instalments.Sum(i => i.Interest);
+
+        var data = new RhshfOfferDocumentData(
+            Reference: "RHSHF-2026-000125", CompanyName: "Green Harvest Aggregators Ltd", RcNumber: "RC1234567",
+            ProgrammeName: "Renewed Hope", SessionName: "Dry Season 2026/2027", ApprovedAmount: 12_884_464.00m,
+            Currency: "NGN", GeneratedDate: new DateTime(2026, 12, 16), BankName: "Bank of Agriculture",
+            AddressLines: ["Kano"], InterestRatePercent: 9m, TenorMonths: 6,
+            AmountDueAtHarvest: 12_884_464.00m + interest, InterestCharge: interest, FarmerCount: 30,
+            PlanRows: [new RhshfOfferPlanRow("Agro Supplies Ltd", "NPK Fertilizer", "30 bags", 12_884_464.00m, false, null)],
+            PlanIsItemised: true, ProductFees: [], SecurityDescriptions: [], FeesAccount: null, ValidityDays: 7,
+            RepaymentPlan: plan, Instalments: instalments);
+
+        var bytes = await new RhshfOfferDocumentPdfGenerator().GenerateAsync(data);
+
+        Assert.True(bytes.Length > 1000 && System.Text.Encoding.ASCII.GetString(bytes, 0, 5) == "%PDF-");
+        Assert.Equal([5, 6], instalments.Select(i => i.Month));
+        if (Environment.GetEnvironmentVariable("OFFERDOC_DUMP") is { Length: > 0 } dump)
+            await File.WriteAllBytesAsync(dump, bytes);
+    }
+}

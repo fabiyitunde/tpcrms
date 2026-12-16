@@ -52,7 +52,11 @@ public class RhshfOfferDocumentDataBuilder
         var appraisal = profile.GetCurrentCycleFinancialAppraisal();
         var collateral = await _collateralRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
         var product = await _loanProductRepo.GetActiveRhshfProductAsync(ct);
-        var (productFees, suppressed, terms) = await ResolveProductAsync(profile, product, ct);
+
+        // A reprint states the terms the offer was issued with, even if the season's settings have
+        // changed since; a new offer takes the season's current ones.
+        var plan = reprintOf?.RepaymentPlan(profile.Season) ?? product?.RhshfRepaymentPlanFor(profile.Season);
+        var (productFees, suppressed, terms) = await ResolveProductAsync(profile, product, plan, ct);
 
         // The acceptance period is an administrator's setting on the RH-SHF product; neither the
         // product paper nor core banking defines one.
@@ -63,9 +67,10 @@ public class RhshfOfferDocumentDataBuilder
         // Tenor, rate and interest as core banking will book them. Only when the product cannot be
         // read does the letter fall back to the appraisal — which, since tenor and rate stopped being
         // typed in, holds the product's own figures for any appraisal saved after that change.
-        var tenorMonths = terms?.TenorMonths ?? appraisal?.CycleMonths;
+        var instalments = terms?.EstimatedSchedule(approvedAmount) ?? [];
+        var tenorMonths = terms?.TenorMonths ?? plan?.TenorMonths ?? appraisal?.CycleMonths;
         var ratePercent = terms?.AnnualRatePercent ?? appraisal?.InterestRatePercent;
-        var interest = terms?.EstimatedInterest(approvedAmount) ?? appraisal?.InterestCharge;
+        var interest = terms is not null ? instalments.Sum(i => i.Interest) : appraisal?.InterestCharge;
         var amountDue = terms is not null ? approvedAmount + interest : appraisal?.AmountDueAtHarvest;
 
         var data = new RhshfOfferDocumentData(
@@ -96,17 +101,19 @@ public class RhshfOfferDocumentDataBuilder
             RegisteredFarmerCount: profile.FinancedFarmerCount is { } financed && profile.FarmerCount is { } registered
                 && financed != registered ? registered : null,
             Schedules: profile.HasItemisedFinancing ? BuildSchedules(profile) : [],
-            Summary: profile.HasItemisedFinancing ? BuildSummary(profile, approvedAmount) : []);
+            Summary: profile.HasItemisedFinancing ? BuildSummary(profile, approvedAmount) : [],
+            RepaymentPlan: plan,
+            Instalments: instalments);
 
         return new RhshfOfferDocumentBuild(data, suppressed);
     }
 
     /// <summary>Records on the offer the terms its letter printed, so screens showing the offer show
-    /// what the FAC signed rather than recomputing from the appraisal.</summary>
+    /// what the FAC signed rather than recomputing from the appraisal — and booking books them.</summary>
     public static void RecordTerms(RhshfOffer offer, RhshfOfferDocumentData data)
     {
         if (data.TenorMonths is { } tenor && data.InterestRatePercent is { } rate && data.InterestCharge is { } interest)
-            offer.RecordTerms(tenor, rate, interest);
+            offer.RecordTerms(tenor, rate, interest, data.RepaymentPlan);
         offer.RecordValidity(data.ValidityDays);
     }
 
@@ -378,7 +385,8 @@ public class RhshfOfferDocumentDataBuilder
     /// read; the caller then falls back to the appraisal's figures.
     /// </para>
     private async Task<(List<RhshfOfferFee> Fees, List<string> Suppressed, RhshfProductTerms? Terms)> ResolveProductAsync(
-        RhshfCreditProfile profile, Domain.Aggregates.ProductCatalog.LoanProduct? product, CancellationToken ct)
+        RhshfCreditProfile profile, Domain.Aggregates.ProductCatalog.LoanProduct? product, RhshfRepaymentPlan? plan,
+        CancellationToken ct)
     {
         if (product?.FineractProductId is null or <= 0)
             return ([], [], null);
@@ -391,7 +399,9 @@ public class RhshfOfferDocumentDataBuilder
 
         var match = read.Value;
 
-        var terms = RhshfProductTermsResolver.Build(match);
+        var terms = plan is null
+            ? Domain.Common.Result.Failure<RhshfProductTerms>(RhshfProductTermsResolver.SeasonUnknown)
+            : RhshfProductTermsResolver.Build(match, plan);
         if (terms.IsFailure)
             _logger.LogWarning("RH-SHF {Reference}: product terms could not be read for the letter: {Error}",
                 profile.Reference, terms.Error);

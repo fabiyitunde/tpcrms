@@ -722,6 +722,9 @@ public class LoanProduct
 
     /// <summary>RH-SHF only: where an amended case restarts (Appraisal or LegalClearance); null means appraisal.</summary>
     public string? AmendmentRestartStage { get; set; }
+
+    /// <summary>RH-SHF only: each season's tenor and grace period; null figures mean the defaults.</summary>
+    public CRMS.Application.ProductCatalog.DTOs.RhshfSeasonTermsDto? SeasonTerms { get; set; }
 }
 
 public class FinancialStatementInfo

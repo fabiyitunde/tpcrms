@@ -7461,6 +7461,18 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<int?>("OfferValidityDays")
                         .HasColumnType("int");
 
+                    b.Property<int?>("RhshfDryGraceMonths")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RhshfDryTenorMonths")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RhshfWetGraceMonths")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RhshfWetTenorMonths")
+                        .HasColumnType("int");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -8314,6 +8326,16 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ResolvedOfficeId")
                         .HasColumnType("char(36)");
 
+                    b.Property<string>("Season")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Unknown");
+
+                    b.Property<bool>("SeasonSetManually")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<string>("SessionCode")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -8927,6 +8949,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("FinancedInputCost")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("GraceMonths")
+                        .HasColumnType("int");
 
                     b.Property<decimal>("GrossMargin")
                         .HasColumnType("decimal(18,2)");
@@ -9985,6 +10010,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("GeneratedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<int?>("GraceMonths")
+                        .HasColumnType("int");
+
                     b.Property<decimal?>("InterestRatePercent")
                         .HasColumnType("decimal(9,4)");
 
@@ -10004,6 +10032,10 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("RhshfCreditProfileId")
                         .HasColumnType("char(36)");
+
+                    b.Property<string>("Season")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
 
                     b.Property<string>("Status")
                         .IsRequired()

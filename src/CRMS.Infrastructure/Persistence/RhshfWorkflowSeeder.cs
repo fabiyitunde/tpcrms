@@ -26,6 +26,35 @@ public static class RhshfWorkflowSeeder
         await BackfillFinancingPortalDetailAsync(context, logger);
         await SeedReasonCodesAsync(context, logger);
         await BackfillCollateralCarryForwardAsync(context, logger);
+        await BackfillSeasonAsync(context, logger);
+    }
+
+    /// <summary>
+    /// Idempotent: reads the season of cases received before it was recorded from their session code
+    /// ("2026-DRY-S5" is dry). Only cases still Unknown are read, and never one whose season someone
+    /// set by hand; a code naming neither season is left Unknown for an officer to settle.
+    /// </summary>
+    private static async Task BackfillSeasonAsync(CRMSDbContext context, ILogger logger)
+    {
+        var profiles = await context.RhshfCreditProfiles
+            .Where(p => p.Season == RhshfSeason.Unknown && !p.SeasonSetManually)
+            .ToListAsync();
+
+        var filled = 0;
+        foreach (var profile in profiles)
+        {
+            if (profile.BackfillSeasonFromSession())
+                filled++;
+            else
+                logger.LogWarning("RH-SHF {Reference}: session code \"{SessionCode}\" names neither the dry nor the wet season; "
+                    + "the case's season needs setting by hand.", profile.Reference, profile.SessionCode);
+        }
+
+        if (filled > 0)
+        {
+            await context.SaveChangesAsync();
+            logger.LogInformation("RH-SHF: season read from the session code on {Count} case(s).", filled);
+        }
     }
 
     /// <summary>

@@ -16,13 +16,17 @@
                     {
                         <div style="color: var(--gray-600);">Interest rate</div><div>@InterestRatePercent.Value.ToString("0.##")% a year</div>
                     }
-                    @if (CycleMonths is not null)
+                    @if (RepaymentTerms is not null)
+                    {
+                        <div style="color: var(--gray-600);">Tenor</div><div>@RepaymentTerms</div>
+                    }
+                    else if (CycleMonths is not null)
                     {
                         <div style="color: var(--gray-600);">Tenor</div><div>@CycleMonths.Value month@(CycleMonths.Value == 1 ? "" : "s")</div>
                     }
                     @if (AmountDueAtHarvest is not null)
                     {
-                        <div style="color: var(--gray-600);">Repayable at harvest</div><div>@Currency @AmountDueAtHarvest.Value.ToString("N2")</div>
+                        <div style="color: var(--gray-600);">Total repayable (estimate)</div><div>@Currency @AmountDueAtHarvest.Value.ToString("N2")</div>
                     }
                 </div>
                 <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--gray-200);">
@@ -92,6 +96,8 @@
     [Parameter] public decimal AmountToDisburse { get; set; }
     [Parameter] public decimal? InterestRatePercent { get; set; }
     [Parameter] public int? CycleMonths { get; set; }
+    /// <summary>How the accepted offer says the loan is repaid — what booking sends core banking.</summary>
+    [Parameter] public string? RepaymentTerms { get; set; }
     [Parameter] public decimal? AmountDueAtHarvest { get; set; }
     [Parameter] public List<CRMS.Application.Rhshf.Interfaces.RhshfOfferPlanRow> PaymentPlan { get; set; } = [];
 }

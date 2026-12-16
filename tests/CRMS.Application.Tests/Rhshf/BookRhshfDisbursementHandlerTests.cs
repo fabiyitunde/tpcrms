@@ -12,11 +12,21 @@ public class BookRhshfDisbursementHandlerTests
 {
     private const decimal TotalEopValue = 51_500_000.00m;
 
-    private static RhshfCreditProfile MakeProfileAtDisbursement()
+    /// <summary>A case at disbursement with its accepted offer. The offer records no terms unless
+    /// <paramref name="offerTerms"/> is given, so booking falls back to the season's plan.</summary>
+    private static (RhshfCreditProfile Profile, FakeOfferRepository Offers) MakeCase(
+        string sessionCode = "2026-DRY", Action<RhshfOffer>? offerTerms = null)
+    {
+        var (profile, offer) = MakeProfileAtDisbursement(sessionCode);
+        offerTerms?.Invoke(offer);
+        return (profile, new FakeOfferRepository(offer));
+    }
+
+    private static (RhshfCreditProfile Profile, RhshfOffer Offer) MakeProfileAtDisbursement(string sessionCode)
     {
         var result = RhshfCreditProfile.Create(
             submissionId: Guid.NewGuid(), programmeCode: "RH-SHF-DRY-2026", programmeName: "Renewed Hope",
-            sessionCode: "2026-DRY", sessionName: "Dry Season 2026", facId: Guid.NewGuid(),
+            sessionCode: sessionCode, sessionName: "Season 2026", facId: Guid.NewGuid(),
             companyName: "Alliedsoft Limited", rcNumber: "RC123456", tin: "01234567-0001",
             boaAccountNumber: "0123456789", contactEmail: "fac@company.com", contactPhone: "+2348012345678",
             state: "Kano", lga: "Nassarawa", totalEopValue: TotalEopValue, currency: "NGN", farmerCount: 1200,
@@ -50,7 +60,7 @@ public class BookRhshfDisbursementHandlerTests
         profile.ConfirmPreDeploymentChecklistItem(item.Id, Guid.NewGuid(), true, null);
         profile.CompletePreDeploymentVerification(Guid.NewGuid(), null);
 
-        return profile;
+        return (profile, offer);
     }
 
     private static LoanProduct MakeRhshfProduct(int fineractProductId)
@@ -64,7 +74,9 @@ public class BookRhshfDisbursementHandlerTests
         return product;
     }
 
-    private static FineractLoanProduct MakeFineractProduct(int id, decimal annualRate, int defaultRepayments, int repaymentEvery = 9) => new(
+    // TEST's product: one repayment every 9 months, letting a loan set its own interval and grace.
+    private static FineractLoanProduct MakeFineractProduct(int id, decimal annualRate, int defaultRepayments,
+        int repaymentEvery = 9, bool allowsOverrides = true) => new(
         Id: id, Name: "RHSHF", ShortName: "RHSHF", Description: null, CurrencyCode: "NGN", CurrencySymbol: "N",
         MinPrincipal: 100_000, DefaultPrincipal: 1_000_000, MaxPrincipal: 100_000_000,
         DefaultInterestRatePerPeriod: annualRate, MinInterestRatePerPeriod: null, MaxInterestRatePerPeriod: null,
@@ -72,12 +84,13 @@ public class BookRhshfDisbursementHandlerTests
         DefaultNumberOfRepayments: defaultRepayments, MinNumberOfRepayments: null, MaxNumberOfRepayments: null,
         RepaymentEvery: repaymentEvery, RepaymentFrequencyType: "Months", AmortizationType: "Equal installments",
         InterestType: "Declining Balance", TransactionProcessingStrategyId: 1,
-        StartDate: null, CloseDate: null, IsActive: true);
+        StartDate: null, CloseDate: null, IsActive: true,
+        AllowsRepaymentEveryOverride: allowsOverrides, AllowsGraceOverride: allowsOverrides);
 
     [Fact]
     public async Task Book_Succeeds_CompletesCase_UsesLiveFineractRateAndTenor()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var product = MakeRhshfProduct(77);
         var fineract = new FakeFineractDirectService
         {
@@ -86,7 +99,7 @@ public class BookRhshfDisbursementHandlerTests
             BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
         };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(product), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(product), fineract, offers, new FakeUnitOfWork());
 
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -95,8 +108,9 @@ public class BookRhshfDisbursementHandlerTests
         Assert.Equal(RhshfCaseStatus.Approved, profile.Status);
         Assert.NotNull(fineract.LastBookingRequest);
         Assert.Equal(9.5m, fineract.LastBookingRequest!.InterestRatePerAnnum);
-        // The tenor in months (one repayment every 9 months); booking splits it into repayments.
-        Assert.Equal(9, fineract.LastBookingRequest.TenorMonths);
+        // Dry season: 6 monthly periods, nothing collected in the first 4.
+        Assert.Equal(6, fineract.LastBookingRequest.TenorMonths);
+        Assert.Equal(4, fineract.LastBookingRequest.GraceMonths);
         Assert.False(fineract.LastBookingRequest.DisburseToSavings);
         Assert.Equal("0123456789", fineract.LastBookingRequest.RepaymentAccountNumber);
         Assert.Equal(TotalEopValue, fineract.LastBookingRequest.Principal);
@@ -105,7 +119,7 @@ public class BookRhshfDisbursementHandlerTests
     [Fact]
     public async Task Book_SendsCaseReferenceAndCycleAsExternalId()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var fineract = new FakeFineractDirectService
         {
             ClientId = 555,
@@ -113,7 +127,7 @@ public class BookRhshfDisbursementHandlerTests
             BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
         };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
 
         await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -123,7 +137,7 @@ public class BookRhshfDisbursementHandlerTests
     [Fact]
     public async Task Book_CaseFinancingNoCharges_LeavesEveryProductFeeOnTheLoan()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var product = MakeFineractProduct(77, 9.5m, 1) with
         {
             Charges = [new FineractLoanProductCharge(101, "Appraisal Fee", 1m, "% Approved Amount", "Disbursement", "NGN", TimeTypeId: 1)],
@@ -135,7 +149,7 @@ public class BookRhshfDisbursementHandlerTests
             BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
         };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
 
         await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -145,7 +159,7 @@ public class BookRhshfDisbursementHandlerTests
     [Fact]
     public async Task Book_LoanCreatedButNotDisbursed_RecordsFailedAttempt_StaysAtDisbursement_KeepsLoanId()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var fineract = new FakeFineractDirectService
         {
             ClientId = 555,
@@ -154,7 +168,7 @@ public class BookRhshfDisbursementHandlerTests
             BookingResult = new FineractBookingResult(9001, "", true, true, false, "Approved"),
         };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
 
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -169,22 +183,94 @@ public class BookRhshfDisbursementHandlerTests
     }
 
     [Fact]
-    public async Task Book_ProductWithSeveralInstalments_Fails_DoesNotCallFineract()
+    public async Task Book_WetSeason_BooksNineMonthsWithSixMonthsGrace()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase(sessionCode: "2027-WET-S1");
         var fineract = new FakeFineractDirectService
         {
             ClientId = 555,
-            Products = [MakeFineractProduct(77, 15m, 6, repaymentEvery: 1)],
+            Products = [MakeFineractProduct(77, 9m, 1)],
             BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
         };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
+
+        Assert.True((await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()))).IsSuccess);
+        Assert.Equal(9, fineract.LastBookingRequest!.TenorMonths);
+        Assert.Equal(6, fineract.LastBookingRequest.GraceMonths);
+    }
+
+    [Fact]
+    public async Task Book_OfferIssuedBeforeSeasons_KeepsItsSinglePaymentTerms()
+    {
+        // A dry-season case whose offer said nine months, one payment, before the season set the terms.
+        var (profile, offers) = MakeCase(offerTerms: o => o.RecordTerms(9, 9m, 600_000m));
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9m, 1)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+        };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
+
+        Assert.True((await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()))).IsSuccess);
+        Assert.Equal(9, fineract.LastBookingRequest!.TenorMonths);
+        Assert.Equal(8, fineract.LastBookingRequest.GraceMonths);
+    }
+
+    [Fact]
+    public async Task Book_UsesTheTermsTheOfferStated_NotTheSeasonsCurrentOnes()
+    {
+        var (profile, offers) = MakeCase(offerTerms: o => o.RecordTerms(6, 9m, 300_000m, new RhshfRepaymentPlan(RhshfSeason.Dry, 6, 3)));
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9m, 1)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+        };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
+
+        await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.Equal(3, fineract.LastBookingRequest!.GraceMonths);
+    }
+
+    [Fact]
+    public async Task Book_SeasonNotKnown_Fails_DoesNotCallFineract()
+    {
+        var (profile, offers) = MakeCase(sessionCode: "2026-S5");
+        var fineract = new FakeFineractDirectService { ClientId = 555, Products = [MakeFineractProduct(77, 9m, 1)] };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
 
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
         Assert.False(result.IsSuccess);
-        Assert.Contains("single payment", result.Error);
+        Assert.Contains("season", result.Error);
+        Assert.Null(fineract.LastBookingRequest);
+        Assert.Empty(profile.Disbursements);
+    }
+
+    [Fact]
+    public async Task Book_ProductThatWouldIgnoreTheGracePeriod_Fails_DoesNotCallFineract()
+    {
+        // Core banking would book this as 6 repayments 9 months apart rather than refuse it.
+        var (profile, offers) = MakeCase();
+        var fineract = new FakeFineractDirectService
+        {
+            ClientId = 555,
+            Products = [MakeFineractProduct(77, 9m, 1, allowsOverrides: false)],
+            BookingResult = new FineractBookingResult(9001, "LN-009001", true, true, true, "Active"),
+        };
+        var handler = new BookRhshfDisbursementHandler(
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
+
+        var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("repayment interval", result.Error);
         Assert.Null(fineract.LastBookingRequest);
         Assert.Empty(profile.Disbursements);
         Assert.Equal(RhshfInternalStage.Disbursement, profile.InternalStage);
@@ -193,10 +279,10 @@ public class BookRhshfDisbursementHandlerTests
     [Fact]
     public async Task Book_NoActiveRhshfProductConfigured_Fails_DoesNotCallFineract()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var fineract = new FakeFineractDirectService { ClientId = 555 };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(null), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(null), fineract, offers, new FakeUnitOfWork());
 
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -208,7 +294,7 @@ public class BookRhshfDisbursementHandlerTests
     [Fact]
     public async Task Book_FineractBookingFails_RecordsFailedAttempt_StaysAtDisbursement_Retryable()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var fineract = new FakeFineractDirectService
         {
             ClientId = 555,
@@ -216,7 +302,7 @@ public class BookRhshfDisbursementHandlerTests
             BookingFailureMessage = "Fineract unavailable",
         };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
 
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -230,10 +316,10 @@ public class BookRhshfDisbursementHandlerTests
     [Fact]
     public async Task Book_ClientResolutionFails_RecordsFailedAttempt_Retryable()
     {
-        var profile = MakeProfileAtDisbursement();
+        var (profile, offers) = MakeCase();
         var fineract = new FakeFineractDirectService { ClientResolutionFailureMessage = "Account not found" };
         var handler = new BookRhshfDisbursementHandler(
-            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, new FakeUnitOfWork());
+            new FakeProfileRepository(profile), new FakeLoanProductRepository(MakeRhshfProduct(77)), fineract, offers, new FakeUnitOfWork());
 
         var result = await handler.Handle(new BookRhshfDisbursementCommand(profile.Reference, Guid.NewGuid()));
 
@@ -313,6 +399,17 @@ public class BookRhshfDisbursementHandlerTests
         public Task<Result<FineractLoanDetail>> GetLoanDetailAsync(long loanId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Result<CustomerExposure>> GetCustomerExposureAsync(long clientId, string accountNumber, string customerName, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<Result<FineractClientInfo>> GetClientByIdAsync(long clientId, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private class FakeOfferRepository : IRhshfOfferRepository
+    {
+        private readonly RhshfOffer? _offer;
+        public FakeOfferRepository(RhshfOffer? offer = null) => _offer = offer;
+        public Task<RhshfOffer?> GetByProfileAndCycleAsync(Guid rhshfCreditProfileId, int cycleNumber, CancellationToken ct = default)
+            => Task.FromResult(_offer);
+        public Task AddAsync(RhshfOffer offer, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<RhshfOfferDocument?> GetDocumentByIdAsync(Guid documentId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RhshfOffer>> GetAllByProfileAsync(Guid rhshfCreditProfileId, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private class FakeUnitOfWork : IUnitOfWork

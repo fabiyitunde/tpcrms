@@ -59,9 +59,13 @@ else
                        read as the whole charge and contradicted the letter (CRMSQA#2). *@
                     <dt class="col-sm-4">Interest rate</dt><dd class="col-sm-8">@Model.Offer.InterestRatePercent.Value.ToString("0.##")% per annum</dd>
                 }
-                @if (Model.Offer.CycleMonths.HasValue)
+                @if (Model.Offer.RepaymentTerms is { } terms)
                 {
-                    <dt class="col-sm-4">Loan period</dt><dd class="col-sm-8">@Model.Offer.CycleMonths.Value month@(Model.Offer.CycleMonths.Value == 1 ? "" : "s") from disbursement, repaid in one payment</dd>
+                    <dt class="col-sm-4">Loan period</dt><dd class="col-sm-8">@terms, counted from disbursement</dd>
+                }
+                else if (Model.Offer.CycleMonths.HasValue)
+                {
+                    <dt class="col-sm-4">Loan period</dt><dd class="col-sm-8">@Model.Offer.CycleMonths.Value month@(Model.Offer.CycleMonths.Value == 1 ? "" : "s") from disbursement</dd>
                 }
                 @if (Model.Offer.AmountDueAtHarvest.HasValue)
                 {

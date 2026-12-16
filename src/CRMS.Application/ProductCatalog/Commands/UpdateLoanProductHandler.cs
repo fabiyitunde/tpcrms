@@ -52,6 +52,16 @@ public class UpdateLoanProductHandler : IRequestHandler<UpdateLoanProductCommand
         if (restartResult.IsFailure)
             return ApplicationResult<LoanProductDto>.Failure(restartResult.Error);
 
+        // Left as they are when the caller sent none, so a caller that does not know about seasons
+        // cannot reset them.
+        if (request.SeasonTerms is { } season)
+        {
+            var seasonResult = product.SetRhshfSeasonTerms(
+                season.DryTenorMonths, season.DryGraceMonths, season.WetTenorMonths, season.WetGraceMonths);
+            if (seasonResult.IsFailure)
+                return ApplicationResult<LoanProductDto>.Failure(seasonResult.Error);
+        }
+
         await _repository.UpdateAsync(product, ct);
         await _unitOfWork.SaveChangesAsync(ct);
 

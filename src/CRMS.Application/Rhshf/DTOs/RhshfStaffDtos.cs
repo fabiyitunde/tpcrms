@@ -81,6 +81,12 @@ public record RhshfCaseWorkspaceDto(
     string ProgrammeName = "",
     string SessionCode = "",
     string SessionName = "",
+    /// <summary>Read from the session code; decides the tenor and grace period.</summary>
+    RhshfSeason Season = RhshfSeason.Unknown,
+    bool SeasonSetManually = false,
+    /// <summary>The season's repayment terms as a new offer would state them. Null when the season
+    /// is not known or no RH-SHF product is configured.</summary>
+    string? SeasonTerms = null,
     string ContactEmail = "",
     string ContactPhone = "",
     /// <summary>The portal administrator who certified the submission, and when.</summary>

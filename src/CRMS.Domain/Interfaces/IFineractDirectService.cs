@@ -167,7 +167,11 @@ public record FineractLoanBookingRequest(
     // every charge on the product, because core banking applies only the charges the create
     // request lists — it never copies the product's own. RH-SHF uses this to drop a product charge
     // that duplicates something the EOP already finances.
-    IReadOnlyCollection<int>? ExcludedChargeIds = null
+    IReadOnlyCollection<int>? ExcludedChargeIds = null,
+    // Months at the start of the tenor with nothing to repay. When set, the loan is repaid monthly
+    // (TenorMonths repayment periods, the first GraceMonths of them with no principal or interest
+    // collected) instead of by the product's own repayment interval. RH-SHF sets it from the season.
+    int? GraceMonths = null
 );
 
 public record FineractBookingResult(
@@ -396,11 +400,43 @@ public record FineractLoanProduct(
     /// unaffected.
     /// </para>
     /// </summary>
-    IReadOnlyList<FineractLoanProductCharge>? Charges = null
+    IReadOnlyList<FineractLoanProductCharge>? Charges = null,
+    int? GraceOnPrincipalPayment = null,
+    int? GraceOnInterestPayment = null,
+    /// <summary>Whether a loan may set its own repayment interval and grace period. Core banking
+    /// silently replaces a term the product does not allow to be overridden with the product's own,
+    /// so a caller relying on one has to check these first. Null when core banking did not say.</summary>
+    bool? AllowsRepaymentEveryOverride = null,
+    bool? AllowsGraceOverride = null
 )
 {
     /// <summary>The product's fees, never null.</summary>
     public IReadOnlyList<FineractLoanProductCharge> ProductCharges => Charges ?? [];
+
+    /// <summary>
+    /// Why a loan on this product cannot be booked as <paramref name="tenorMonths"/> monthly periods
+    /// with the first <paramref name="graceMonths"/> free of repayment, or null when it can. Core
+    /// banking does not refuse such a loan on a product that forbids it: it swaps in the product's
+    /// own interval and grace and books something else (a 6-month dry-season loan on a product
+    /// repaid every 9 months would become 6 repayments 9 months apart). So the check is made here.
+    /// </summary>
+    public string? CannotBookMonthlyWithGrace(int tenorMonths, int graceMonths)
+    {
+        if (RepaymentEvery != 1 && AllowsRepaymentEveryOverride != true)
+            return $"The core banking product \"{Name}\" repays every {RepaymentEvery} months and does not let a loan "
+                + "set its own repayment interval. Ask the core banking team to allow the repayment interval to be "
+                + "overridden on this product, or to set it to one month.";
+        if (AllowsGraceOverride != true
+            && ((GraceOnPrincipalPayment ?? 0) != graceMonths || (GraceOnInterestPayment ?? 0) != graceMonths))
+            return $"The core banking product \"{Name}\" does not let a loan set its own grace period, which this loan "
+                + $"needs ({graceMonths} months). Ask the core banking team to allow the grace on principal and "
+                + "interest payment to be overridden on this product.";
+        if (MinNumberOfRepayments is { } min && tenorMonths < min || MaxNumberOfRepayments is { } max && tenorMonths > max)
+            return $"The core banking product \"{Name}\" allows {MinNumberOfRepayments}-{MaxNumberOfRepayments} repayment "
+                + $"periods; this loan needs {tenorMonths} (one a month, grace months included). Ask the core banking team "
+                + "to widen the product's minimum and maximum number of repayments.";
+        return null;
+    }
 }
 
 /// <summary>

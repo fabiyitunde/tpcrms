@@ -61,6 +61,10 @@ public class IssueCorrectedRhshfOfferHandler : IRequestHandler<IssueCorrectedRhs
         if (profile.ApprovedAmount is null)
             return ApplicationResult.Failure("No ratified amount is on file for this case.");
 
+        // A corrected offer is a new offer, on the season's current terms.
+        if (profile.Season == RhshfSeason.Unknown)
+            return ApplicationResult.Failure(RhshfProductTermsResolver.SeasonUnknown);
+
         var current = await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
         if (current is null)
             return ApplicationResult.Failure("No offer exists for this case's current cycle.");

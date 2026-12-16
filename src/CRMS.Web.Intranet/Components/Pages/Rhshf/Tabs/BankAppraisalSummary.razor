@@ -84,7 +84,7 @@
             </thead>
             <tbody>
                 <tr>
-                    <td>Month @V.TenorMonths, single payment</td>
+                    <td>@DueWhen</td>
                     <td style="text-align: right;">@V.Currency @V.Principal.ToString("N2")</td>
                     <td style="text-align: right;">@V.Currency @V.Interest.ToString("N2")</td>
                     <td style="text-align: right; font-weight: 700;">@V.Currency @V.AmountDue.ToString("N2")</td>
@@ -92,9 +92,10 @@
             </tbody>
         </table>
         <div style="font-size: 0.72rem; color: var(--gray-500); padding: 0.4rem 0.2rem;">
-            The core banking product is repaid in one payment at the end of the tenor, so there is no grace
-            period or instalment schedule. Interest is an estimate: core banking charges it daily from the
-            actual disbursement date.
+            The loan runs @V.Repayment.Describe().
+            Interest here is the bank calculator's: the full amount at the rate for the whole tenor, which is
+            the most the loan can cost. The offer letter shows each instalment, where interest falls as the
+            principal is repaid, and core banking charges it daily from the actual disbursement date.
         </div>
     </div>
 </div>
@@ -103,6 +104,13 @@
     [Parameter, EditorRequired] public RhshfBankAppraisalView V { get; set; } = null!;
 
     private RhshfAppraisalGate? EquityGate => V.Gates.FirstOrDefault();
+
+    private string DueWhen => V.Repayment switch
+    {
+        { InstalmentCount: 1 } p => $"Month {p.TenorMonths}, single payment",
+        { InstalmentCount: 2 } p => $"Months {p.FirstInstalmentMonth} and {p.TenorMonths}, 2 monthly instalments",
+        var p => $"Months {p.FirstInstalmentMonth} to {p.TenorMonths}, {p.InstalmentCount} monthly instalments",
+    };
 
     private string VerdictStyle => V.Verdict switch
     {

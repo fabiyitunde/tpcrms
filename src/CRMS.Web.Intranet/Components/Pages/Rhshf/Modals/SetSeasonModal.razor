@@ -1,0 +1,67 @@
+@using CRMS.Domain.Aggregates.Rhshf
+@using CRMS.Domain.Enums
+
+@* Sets the season on a case whose session code named neither. The season decides the tenor and the
+   grace period, so the officer says how it was confirmed; that goes into the case history. *@
+<div class="modal-backdrop show" @onclick="() => OnClose.InvokeAsync()">
+    <div class="modal" style="max-width: 520px;" @onclick:stopPropagation>
+        <div class="modal-header">
+            <h3 class="modal-title"><span class="material-symbols-outlined" style="vertical-align: middle; margin-right: 6px;">wb_sunny</span>Set Season</h3>
+            <button class="modal-close" @onclick="() => OnClose.InvokeAsync()"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="modal-body">
+            <p style="font-size: var(--text-sm); color: var(--gray-600); margin-top: 0;">
+                Session code <strong style="font-family: var(--font-mono, ui-monospace, monospace);">@SessionCode</strong>
+                is currently read as <strong>@RhshfSeasonReader.Label(Current).ToLowerInvariant()</strong>.
+                The season sets the loan's tenor and grace period on the appraisal, the offer and the booking.
+            </p>
+            <div class="form-group">
+                <label class="form-label">Season</label>
+                <select class="form-control" @bind="season">
+                    <option value="@RhshfSeason.Unknown">Choose…</option>
+                    <option value="@RhshfSeason.Dry">Dry season</option>
+                    <option value="@RhshfSeason.Wet">Wet season</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">How was the season confirmed? (required)</label>
+                <textarea class="form-control" rows="2" @bind="reason" placeholder="e.g. Confirmed with the portal team that session 2027-S1 is the wet season."></textarea>
+            </div>
+            @if (!string.IsNullOrEmpty(ErrorMessage) || !string.IsNullOrEmpty(clientError))
+            {
+                <div class="alert alert-danger">@(ErrorMessage ?? clientError)</div>
+            }
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" @onclick="() => OnClose.InvokeAsync()">Cancel</button>
+            <button class="btn btn-primary" disabled="@(IsSubmitting || season == RhshfSeason.Unknown)" @onclick="Confirm">
+                @if (IsSubmitting) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                Set season
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string SessionCode { get; set; } = string.Empty;
+    [Parameter] public RhshfSeason Current { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<(RhshfSeason Season, string Reason)> OnConfirm { get; set; }
+    [Parameter] public bool IsSubmitting { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    private RhshfSeason season = RhshfSeason.Unknown;
+    private string reason = string.Empty;
+    private string? clientError;
+
+    private async Task Confirm()
+    {
+        clientError = null;
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            clientError = "Say how the season was confirmed.";
+            return;
+        }
+        await OnConfirm.InvokeAsync((season, reason.Trim()));
+    }
+}

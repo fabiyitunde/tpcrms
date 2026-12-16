@@ -454,3 +454,17 @@ public enum RhshfSnapshotHashCheck
     /// <summary>A hash scheme the CRMS does not know how to check. Kept, not checked.</summary>
     UnsupportedScheme,
 }
+
+/// <summary>
+/// The farming season a case finances. It decides the loan's tenor and grace period (see
+/// RhshfRepaymentPlan). Read from the portal's session code, which always carries DRY or WET.
+/// Persisted by name.
+/// </summary>
+public enum RhshfSeason
+{
+    /// <summary>The session code named neither season, or both. Blocks the appraisal, the offer and
+    /// booking until someone sets the season by hand.</summary>
+    Unknown,
+    Dry,
+    Wet,
+}
