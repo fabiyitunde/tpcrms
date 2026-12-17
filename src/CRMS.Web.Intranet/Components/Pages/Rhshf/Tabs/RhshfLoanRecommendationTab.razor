@@ -1,0 +1,502 @@
+@using System.Globalization
+@using CRMS.Application.Rhshf.Queries
+@using CRMS.Domain.Aggregates.Rhshf
+
+@* The Credit Officer's recommended loan (December 2026): the portal's approved EOPs with the farmers,
+   quantities and lines the bank is prepared to finance. Only ever a reduction; an increase goes back
+   through the portal as an EOP amendment. Saved per review cycle as a new version each time, so the
+   history of what was recommended and why is kept. *@
+
+@if (View is not { } v)
+{
+    <div class="card">
+        <div class="empty-state">
+            <div class="empty-state-icon"><span class="material-symbols-outlined">tune</span></div>
+            <div class="empty-state-title">Loan recommendation unavailable</div>
+            <div class="empty-state-text">@(LoadError ?? "Could not load the case's EOPs.")</div>
+        </div>
+    </div>
+}
+else
+{
+    var shown = editing ? preview : v.Current?.Breakdown ?? v.AsSent;
+    var recommended = shown?.RecommendedLoanAmount ?? v.EffectiveAmount;
+    var original = v.Basis.OriginalLoanAmount;
+    var difference = original - recommended;
+    <div style="display: flex; flex-direction: column; gap: 1.25rem;">
+
+        <div class="card" style="margin-bottom: 0;">
+            <div class="card-header" style="flex-wrap: wrap; gap: 0.5rem;">
+                <div>
+                    <h3 class="card-title">
+                        Loan Recommendation
+                        @if (v.Current is null)
+                        {
+                            <span class="badge badge-gray" style="margin-left: 0.5rem;">Not yet reviewed</span>
+                        }
+                        else if (v.Current.IsReduced)
+                        {
+                            <span class="badge badge-warning" style="margin-left: 0.5rem;">Reduced</span>
+                        }
+                        else
+                        {
+                            <span class="badge badge-success" style="margin-left: 0.5rem;">As the EOP</span>
+                        }
+                    </h3>
+                    <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                        The amount the bank is prepared to lend, worked out from the portal's EOPs. It can only be lower than the EOP;
+                        an increase has to come through the portal as an EOP amendment.
+                    </div>
+                </div>
+                <div style="display: flex; gap: 0.5rem;">
+                    @if (CanEdit && v.IsAtAppraisal && !editing)
+                    {
+                        <button class="btn btn-primary btn-sm" @onclick="StartEditing" disabled="@(!CanChangeAnything(v.Basis))"
+                                title="@(CanChangeAnything(v.Basis) ? "Change farmers, quantities or lines" : "The portal sent no farmer count or lines to change")">
+                            <span class="material-symbols-outlined" style="font-size: 16px;">edit</span>
+                            @(v.Current is null ? "Recommend" : "Revise")
+                        </button>
+                    }
+                    @if (editing)
+                    {
+                        <button class="btn btn-outline btn-sm" @onclick="CancelEditing" disabled="@saving">Cancel</button>
+                        <button class="btn btn-primary btn-sm" @onclick="Save" disabled="@saving">
+                            @if (saving) { <span class="spinner" style="width: 12px; height: 12px;"></span> }
+                            Save Recommendation
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; padding: 0 1.25rem 1.25rem;">
+                @Figure("EOP loan amount (as sent)", $"{Currency} {original:N2}", null)
+                @Figure(editing ? "Recommended (preview)" : "Recommended loan amount", $"{Currency} {recommended:N2}", difference > 0 ? "var(--warning-700, #b45309)" : null)
+                @Figure("Reduction", difference > 0 ? $"{Currency} {difference:N2} ({(original > 0 ? difference / original * 100 : 0):0.0}%)" : "None", null)
+            </div>
+
+            @if (!editing && v.Current is { } c)
+            {
+                <div style="padding: 0 1.25rem 1.25rem; font-size: 0.85rem;">
+                    <div style="color: var(--gray-500);">
+                        Version @c.Version for review cycle @c.CycleNumber, by @c.RecommendedByName on @c.RecommendedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(c.Rationale))
+                    {
+                        <div style="margin-top: 0.5rem; white-space: pre-wrap;">@c.Rationale</div>
+                    }
+                </div>
+            }
+
+            @if (editing)
+            {
+                <div style="padding: 0 1.25rem 1.25rem;">
+                    <label class="form-label" for="rec-rationale">Why this amount (for the committee)</label>
+                    <textarea id="rec-rationale" class="form-control" rows="3" maxlength="@RhshfLoanRecommendation.MaxRationaleLength"
+                              @bind="rationale" @bind:event="oninput"
+                              placeholder="Required when the recommendation is below the EOP"></textarea>
+                    @if (previewError is not null)
+                    {
+                        <div class="alert alert-warning" style="margin-top: 0.75rem; margin-bottom: 0;">@previewError</div>
+                    }
+                    @if (saveError is not null)
+                    {
+                        <div class="alert alert-danger" style="margin-top: 0.75rem; margin-bottom: 0;">@saveError</div>
+                    }
+                </div>
+            }
+            else if (!v.IsAtAppraisal)
+            {
+                <div style="padding: 0 1.25rem 1.25rem; font-size: 0.8rem; color: var(--gray-500);">
+                    The recommendation can only be changed while the case is at Appraisal.
+                </div>
+            }
+
+            @if (!v.Basis.IsItemised)
+            {
+                <div style="padding: 0 1.25rem 1.25rem; font-size: 0.8rem; color: var(--gray-500);">
+                    This case was submitted before the portal sent its EOPs line by line, so only the number of farmers can be changed,
+                    and the amount scales with it.
+                </div>
+            }
+        </div>
+
+        @if (shown is not null)
+        {
+            @foreach (var eop in shown.Eops)
+            {
+                var basisEop = v.Basis.Eops.First(e => e.Key == eop.Key);
+                @EopCard(eop, basisEop)
+            }
+            @if (shown.Unallocated != 0)
+            {
+                <div style="font-size: 0.8rem; color: var(--gray-500);">
+                    @Currency @shown.Unallocated.ToString("N2") of the loan is not attributed to any EOP by the portal, and is carried unchanged.
+                </div>
+            }
+        }
+
+        @if (!editing && v.History.Count > 1)
+        {
+            <div class="card" style="margin-bottom: 0;">
+                <div class="card-header"><h3 class="card-title">Earlier Recommendations</h3></div>
+                <div class="table-wrapper">
+                    <table class="table" style="font-size: 0.85rem;">
+                        <thead>
+                            <tr><th>Cycle</th><th>Version</th><th style="text-align: right;">Recommended</th><th>By</th><th>When</th><th>Why</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var h in v.History)
+                            {
+                                <tr style="@(h.Id == v.Current?.Id ? "font-weight: 600;" : "")">
+                                    <td>@h.CycleNumber</td>
+                                    <td>@h.Version@(h.Id == v.Current?.Id ? " (in force)" : "")</td>
+                                    <td style="text-align: right; white-space: nowrap;">@Currency @h.RecommendedLoanAmount.ToString("N2")</td>
+                                    <td>@h.RecommendedByName</td>
+                                    <td style="white-space: nowrap;">@h.RecommendedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                                    <td>@h.Rationale</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public RhshfLoanRecommendationViewDto? View { get; set; }
+    [Parameter] public string? LoadError { get; set; }
+    /// <summary>Whether the user may recommend (Credit Officer). The stage is checked from the view.</summary>
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public string Currency { get; set; } = "NGN";
+    /// <summary>Saves the recommendation; returns an error to show, or null when it saved.</summary>
+    [Parameter] public Func<RhshfRecommendationAdjustments, string?, Task<string?>>? OnSave { get; set; }
+
+    private sealed class EopEdit
+    {
+        public string Farmers { get; set; } = "";
+        public bool Excluded { get; set; }
+        public string Reason { get; set; } = "";
+    }
+
+    private sealed class LineEdit
+    {
+        public string Quantity { get; set; } = "";
+        public bool Excluded { get; set; }
+        public string Reason { get; set; } = "";
+    }
+
+    private bool editing;
+    private bool saving;
+    private string? rationale;
+    private string? saveError;
+    private string? previewError;
+    private RhshfRecommendationBreakdown? preview;
+    private readonly Dictionary<Guid, EopEdit> eopEdits = [];
+    private readonly Dictionary<Guid, LineEdit> lineEdits = [];
+
+    private static bool CanChangeAnything(RhshfRecommendationBasis basis) =>
+        basis.Eops.Any(e => e.Farmers is > 0 || e.Lines.Count > 0);
+
+    private void StartEditing()
+    {
+        if (View is null) return;
+        var current = View.Current?.Adjustments ?? RhshfRecommendationAdjustments.None;
+        eopEdits.Clear();
+        lineEdits.Clear();
+        foreach (var eop in View.Basis.Eops)
+        {
+            var a = current.Eops.FirstOrDefault(x => x.Key == eop.Key);
+            eopEdits[eop.Key] = new EopEdit
+            {
+                Farmers = (a?.Farmers ?? eop.Farmers)?.ToString(CultureInfo.InvariantCulture) ?? "",
+                Excluded = a?.Excluded ?? false,
+                Reason = a?.Reason ?? "",
+            };
+            foreach (var line in eop.Lines)
+            {
+                var la = current.Lines.FirstOrDefault(x => x.LineId == line.LineId);
+                lineEdits[line.LineId] = new LineEdit
+                {
+                    Quantity = (la?.QuantityPerFarmer ?? line.QuantityPerFarmer)?.ToString("0.###", CultureInfo.InvariantCulture) ?? "",
+                    Excluded = la?.Excluded ?? false,
+                    Reason = la?.Reason ?? "",
+                };
+            }
+        }
+        rationale = View.Current?.Rationale;
+        saveError = null;
+        editing = true;
+        Recompute();
+    }
+
+    private void CancelEditing()
+    {
+        editing = false;
+        saveError = previewError = null;
+    }
+
+    /// <summary>The officer's changes as entered. With <paramref name="forPreview"/>, a missing reason is
+    /// filled in so the arithmetic shows while the reason is still being typed.</summary>
+    private RhshfRecommendationAdjustments? BuildAdjustments(bool forPreview, out string? inputError)
+    {
+        inputError = null;
+        if (View is null) return null;
+        var eops = new List<RhshfEopAdjustment>();
+        var lines = new List<RhshfLineAdjustment>();
+        foreach (var eop in View.Basis.Eops)
+        {
+            var e = eopEdits[eop.Key];
+            int? farmers = null;
+            if (eop.Farmers is not null && e.Farmers.Trim() != eop.Farmers.Value.ToString(CultureInfo.InvariantCulture))
+            {
+                if (!int.TryParse(e.Farmers.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var f))
+                {
+                    inputError = $"{eop.Name}: enter the number of farmers as a whole number.";
+                    return null;
+                }
+                farmers = f;
+            }
+            if (farmers is not null || e.Excluded)
+                eops.Add(new RhshfEopAdjustment(eop.Key, farmers, e.Excluded, ReasonFor(e.Reason, forPreview)));
+
+            foreach (var line in eop.Lines)
+            {
+                var l = lineEdits[line.LineId];
+                decimal? quantity = null;
+                var asSent = line.QuantityPerFarmer?.ToString("0.###", CultureInfo.InvariantCulture) ?? "";
+                if (line.QuantityPerFarmer is not null && l.Quantity.Trim() != asSent)
+                {
+                    if (!decimal.TryParse(l.Quantity.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var q))
+                    {
+                        inputError = $"{line.Description}: enter the quantity per farmer as a number.";
+                        return null;
+                    }
+                    if (q != line.QuantityPerFarmer) quantity = q;
+                }
+                if (quantity is not null || l.Excluded)
+                    lines.Add(new RhshfLineAdjustment(line.LineId, quantity, l.Excluded, ReasonFor(l.Reason, forPreview)));
+            }
+        }
+        return new RhshfRecommendationAdjustments(eops, lines);
+    }
+
+    private static string? ReasonFor(string reason, bool forPreview) =>
+        string.IsNullOrWhiteSpace(reason) ? (forPreview ? "(preview)" : null) : reason;
+
+    private void Recompute()
+    {
+        if (View is null) return;
+        var adjustments = BuildAdjustments(forPreview: true, out var inputError);
+        if (adjustments is null)
+        {
+            previewError = inputError;
+            return;
+        }
+        var result = RhshfLoanRecommendationCalculator.Compute(View.Basis, adjustments);
+        if (result.IsSuccess)
+        {
+            preview = result.Value;
+            previewError = null;
+        }
+        else
+        {
+            previewError = result.Error;
+            preview ??= View.AsSent;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (OnSave is null) return;
+        var adjustments = BuildAdjustments(forPreview: false, out var inputError);
+        if (adjustments is null)
+        {
+            saveError = inputError;
+            return;
+        }
+        saving = true;
+        saveError = null;
+        try
+        {
+            saveError = await OnSave(adjustments, rationale);
+            if (saveError is null) editing = false;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void SetFarmers(Guid key, string value) { eopEdits[key].Farmers = value; Recompute(); }
+    private void SetEopExcluded(Guid key, bool value) { eopEdits[key].Excluded = value; Recompute(); }
+    private void SetQuantity(Guid lineId, string value) { lineEdits[lineId].Quantity = value; Recompute(); }
+    private void SetLineExcluded(Guid lineId, bool value) { lineEdits[lineId].Excluded = value; Recompute(); }
+
+    private static string Qty(decimal? q, string? unit) =>
+        q is { } x ? $"{x:0.###}{(string.IsNullOrWhiteSpace(unit) ? "" : " " + unit)}" : "—";
+
+    private RenderFragment Figure(string label, string value, string? colour) => __builder =>
+    {
+        <div>
+            <div style="font-size: 0.75rem; color: var(--gray-500);">@label</div>
+            <div style="font-size: 1.1rem; font-weight: 600; @(colour is null ? "" : $"color: {colour};")">@value</div>
+        </div>
+    };
+
+    private RenderFragment EopCard(RhshfRecommendedEop eop, RhshfBasisEop basisEop) => __builder =>
+    {
+        var e = editing ? eopEdits[eop.Key] : null;
+        <div class="card" style="margin-bottom: 0; @(eop.Excluded ? "opacity: 0.7;" : "")">
+            <div class="card-header" style="flex-wrap: wrap; gap: 0.75rem; align-items: flex-start;">
+                <div>
+                    <h3 class="card-title">
+                        @eop.Name
+                        @if (eop.Excluded)
+                        {
+                            <span class="badge badge-danger" style="margin-left: 0.5rem;">Left out</span>
+                        }
+                        else if (eop.IsChanged)
+                        {
+                            <span class="badge badge-warning" style="margin-left: 0.5rem;">Changed</span>
+                        }
+                    </h3>
+                    <div style="font-size: 0.8rem; color: var(--gray-500); margin-top: 2px;">
+                        Farmers: @(eop.OriginalFarmers?.ToString("N0") ?? "not sent")
+                        @if (eop.Farmers != eop.OriginalFarmers && !eop.Excluded)
+                        {
+                            <span> → <strong>@eop.Farmers?.ToString("N0")</strong></span>
+                        }
+                        · Loan: @Currency @eop.OriginalLoan.ToString("N2")
+                        @if (eop.Loan != eop.OriginalLoan)
+                        {
+                            <span> → <strong>@Currency @eop.Loan.ToString("N2")</strong></span>
+                        }
+                    </div>
+                    @if (!editing && eop.Reason is not null)
+                    {
+                        <div style="font-size: 0.8rem; margin-top: 0.25rem;">Reason: @eop.Reason</div>
+                    }
+                </div>
+                @if (e is not null)
+                {
+                    <div style="display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap;">
+                        @if (basisEop.Farmers is not null)
+                        {
+                            <div>
+                                <label class="form-label" style="font-size: 0.75rem;">Farmers (max @basisEop.Farmers?.ToString("N0"))</label>
+                                <input type="number" class="form-control" style="width: 110px;" min="1" max="@basisEop.Farmers" step="1"
+                                       value="@e.Farmers" disabled="@e.Excluded"
+                                       @oninput="ev => SetFarmers(eop.Key, ev.Value?.ToString() ?? string.Empty)" />
+                            </div>
+                        }
+                        @if (!basisEop.IsWholeCase)
+                        {
+                            <label style="font-size: 0.8rem; display: flex; gap: 0.35rem; align-items: center; padding-bottom: 0.5rem;">
+                                <input type="checkbox" checked="@e.Excluded" @onchange="ev => SetEopExcluded(eop.Key, ev.Value is true)" />
+                                Leave out this EOP
+                            </label>
+                        }
+                        <div style="min-width: 220px; flex: 1;">
+                            <label class="form-label" style="font-size: 0.75rem;">Reason (if changed)</label>
+                            <input type="text" class="form-control" maxlength="@RhshfLoanRecommendation.MaxReasonLength"
+                                   @bind="e.Reason" @bind:event="oninput" />
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @if (eop.Lines.Count > 0 || eop.Charges.Count > 0)
+            {
+                <div class="table-wrapper" style="overflow-x: auto;">
+                    <table class="table" style="font-size: 0.85rem;">
+                        <thead>
+                            <tr>
+                                <th>Input / service</th>
+                                <th>Supplier</th>
+                                <th style="text-align: right;">Per farmer (sent)</th>
+                                <th style="text-align: right;">Per farmer</th>
+                                <th style="text-align: right;">Amount (sent)</th>
+                                <th style="text-align: right;">Recommended</th>
+                                <th>@(editing ? "Leave out / reason" : "Reason")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in eop.Lines)
+                            {
+                                var l = editing ? lineEdits[line.LineId] : null;
+                                var basisLine = basisEop.Lines.First(b => b.LineId == line.LineId);
+                                <tr style="@(line.Excluded ? "text-decoration: line-through; color: var(--gray-500);" : "")">
+                                    <td>
+                                        @line.Description
+                                        @if (!line.PerFarmer)
+                                        {
+                                            <div style="font-size: 0.7rem; color: var(--gray-500);">Priced for the whole EOP</div>
+                                        }
+                                        @if (!line.InLoan)
+                                        {
+                                            <div style="font-size: 0.7rem; color: var(--gray-500);">Not financed</div>
+                                        }
+                                    </td>
+                                    <td>@(line.Supplier ?? "—")</td>
+                                    <td style="text-align: right; white-space: nowrap;">@Qty(line.OriginalQuantity, line.Unit)</td>
+                                    <td style="text-align: right; white-space: nowrap;">
+                                        @if (l is not null && basisLine.PerFarmer && basisLine.QuantityPerFarmer is > 0)
+                                        {
+                                            <input type="number" class="form-control" style="width: 100px; display: inline-block; text-align: right;"
+                                                   min="0" max="@basisLine.QuantityPerFarmer?.ToString(CultureInfo.InvariantCulture)" step="any"
+                                                   value="@l.Quantity" disabled="@(l.Excluded || eop.Excluded)"
+                                                   @oninput="ev => SetQuantity(line.LineId, ev.Value?.ToString() ?? string.Empty)" />
+                                        }
+                                        else
+                                        {
+                                            @(line.Quantity != line.OriginalQuantity ? Qty(line.Quantity, line.Unit) : "")
+                                        }
+                                    </td>
+                                    <td style="text-align: right; white-space: nowrap;">@line.OriginalAmount.ToString("N2")</td>
+                                    <td style="text-align: right; white-space: nowrap; @(line.Amount != line.OriginalAmount ? "font-weight: 600;" : "")">@line.Amount.ToString("N2")</td>
+                                    <td style="min-width: 200px;">
+                                        @if (l is not null)
+                                        {
+                                            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                                <input type="checkbox" title="Leave out this line" checked="@l.Excluded" disabled="@eop.Excluded"
+                                                       @onchange="ev => SetLineExcluded(line.LineId, ev.Value is true)" />
+                                                <input type="text" class="form-control" placeholder="Reason, if changed" maxlength="@RhshfLoanRecommendation.MaxReasonLength"
+                                                       @bind="l.Reason" @bind:event="oninput" />
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            @(line.Reason ?? "")
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var charge in eop.Charges)
+                            {
+                                <tr style="color: var(--gray-600);">
+                                    <td colspan="4">
+                                        @charge.Label
+                                        <span style="font-size: 0.7rem; color: var(--gray-500);">
+                                            @(charge.Code == RhshfBasisCharge.TechServicesFee ? "(scales with farmers)" : "(scales with per-farmer inputs)")
+                                        </span>
+                                    </td>
+                                    <td style="text-align: right; white-space: nowrap;">@charge.OriginalAmount.ToString("N2")</td>
+                                    <td style="text-align: right; white-space: nowrap; @(charge.Amount != charge.OriginalAmount ? "font-weight: 600;" : "")">@charge.Amount.ToString("N2")</td>
+                                    <td></td>
+                                </tr>
+                            }
+                            <tr style="font-weight: 600; border-top: 2px solid var(--gray-200);">
+                                <td colspan="4">EOP loan amount</td>
+                                <td style="text-align: right; white-space: nowrap;">@eop.OriginalLoan.ToString("N2")</td>
+                                <td style="text-align: right; white-space: nowrap;">@eop.Loan.ToString("N2")</td>
+                                <td></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    };
+}

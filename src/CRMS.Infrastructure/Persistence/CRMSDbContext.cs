@@ -169,6 +169,7 @@ public class CRMSDbContext : DbContext, IUnitOfWork, Microsoft.AspNetCore.DataPr
     public DbSet<RH.RhshfComment> RhshfComments => Set<RH.RhshfComment>();
     public DbSet<RH.RhshfGuarantor> RhshfGuarantors => Set<RH.RhshfGuarantor>();
     public DbSet<RH.RhshfFinancialStatement> RhshfFinancialStatements => Set<RH.RhshfFinancialStatement>();
+    public DbSet<RH.RhshfLoanRecommendation> RhshfLoanRecommendations => Set<RH.RhshfLoanRecommendation>();
     public DbSet<RH.RhshfCollateralDocument> RhshfCollateralDocuments => Set<RH.RhshfCollateralDocument>();
     public DbSet<RH.RhshfDirectorCrossCheck> RhshfDirectorCrossChecks => Set<RH.RhshfDirectorCrossCheck>();
     public DbSet<RH.RhshfRoutingConfig> RhshfRoutingConfigs => Set<RH.RhshfRoutingConfig>();

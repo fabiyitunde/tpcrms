@@ -1402,6 +1402,12 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Queries.GetRhshfFinancialAnalysisHandler>();
         services.AddScoped<Application.Rhshf.Commands.SaveRhshfFinancialStatementHandler>();
         services.AddScoped<Application.Rhshf.Commands.SaveRhshfAuditedYearHandler>();
+
+        // RH-SHF — the Credit Officer's recommended loan (Loan Recommendation tab)
+        services.AddScoped<IRhshfLoanRecommendationRepository, Persistence.Repositories.Rhshf.RhshfLoanRecommendationRepository>();
+        services.AddScoped<Application.Rhshf.Commands.SaveRhshfLoanRecommendationHandler>();
+        services.AddScoped<Application.Rhshf.Queries.GetRhshfLoanRecommendationHandler>();
+
         services.AddScoped<Application.Rhshf.Commands.ReplaceRhshfFinancialStatementsHandler>();
         services.AddScoped<Application.Rhshf.Commands.RhshfFinancialStatementLifecycleHandler>();
         services.AddScoped<Application.Rhshf.Commands.RecordRhshfCollateralHandler>();

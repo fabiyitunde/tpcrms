@@ -8158,6 +8158,36 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<CRMS.Application.Rhshf.Queries.RhshfLoanRecommendationViewDto?> GetRhshfLoanRecommendationAsync(string reference)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Queries.GetRhshfLoanRecommendationHandler>();
+            var result = await handler.Handle(new CRMS.Application.Rhshf.Queries.GetRhshfLoanRecommendationQuery(reference), CancellationToken.None);
+            return result.IsSuccess ? result.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading the RH-SHF loan recommendation for {Reference}", reference);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse> SaveRhshfLoanRecommendationAsync(CRMS.Application.Rhshf.Commands.SaveRhshfLoanRecommendationCommand command)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.SaveRhshfLoanRecommendationHandler>();
+            var result = await handler.Handle(command, CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Failed to save the recommendation");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the RH-SHF loan recommendation for {Reference}", command.Reference);
+            return ApiResponse.Fail("Failed to save the recommendation");
+        }
+    }
+
     public async Task<ApiResponse> SaveRhshfAuditedYearAsync(CRMS.Application.Rhshf.Commands.SaveRhshfAuditedYearCommand command)
     {
         try
