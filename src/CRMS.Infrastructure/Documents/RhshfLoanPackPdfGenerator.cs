@@ -31,19 +31,20 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                 page.Content().PaddingVertical(10).Column(col =>
                 {
                     col.Spacing(14);
+                    // Same order as the tabs on the case page, so the pack reads the way the case is worked.
                     ComposeOverview(col, data);
                     ComposeCaseSummary(col, data, ccy);
                     ComposeAppliedFor(col, data, ccy);
                     ComposeDirectors(col, data);
-                    ComposeBureau(col, data, ccy);
-                    ComposeAppraisal(col, data, ccy);
                     ComposeAuditedAccounts(col, data, ccy);
-                    ComposeGuarantors(col, data, ccy);
+                    ComposeAppraisal(col, data, ccy);
+                    ComposeBureau(col, data, ccy);
                     ComposeCollateral(col, data, ccy);
+                    ComposeGuarantors(col, data, ccy);
+                    ComposeAdvisory(col, data, ccy);
                     ComposeCommittee(col, data);
                     ComposeRatificationAndOffer(col, data, ccy);
                     ComposeDisbursement(col, data, ccy);
-                    ComposeAdvisory(col, data, ccy);
                     ComposeAuditTrail(col, data);
                 });
 
