@@ -288,4 +288,55 @@ public class RhshfLoanPackPdfTests
         if (Environment.GetEnvironmentVariable("LOANPACK_DUMP") is { Length: > 0 } dump)
             await File.WriteAllBytesAsync(dump, bytes);
     }
+
+    /// <summary>The Loan Recommendation section: one EOP cut from 10 farmers to 8, a line's quantity
+    /// halved on another, and a line left out on a third. Set LOANPACK_RECOMMENDATION_DUMP to a file path
+    /// to keep the PDF and look at it.</summary>
+    [Fact]
+    public async Task LoanPack_WithARecommendation_Renders()
+    {
+        static Domain.Aggregates.Rhshf.RhshfBasisEop Eop(string name, Guid lineA, Guid lineB) => new(
+            Guid.NewGuid(), name, 10,
+            [
+                new(lineA, "Pestoff", "AgriLime Nigeria Ltd", true, 10m, "Litre", 4_000_000m, 0m, true),
+                new(lineB, "Urea Fertilizer", "Leorichardson Input Nigeria Limited", true, 10m, "Kg", 108_000m, 0m, true),
+            ],
+            [
+                new("insurance", "Insurance", 164_320m, true),
+                new("workingCapital", "Working capital", 205_400m, true),
+                new("techServicesFee", "Technology services fee", 40_000m, true),
+            ],
+            0m);
+        var (a1, a2, b1, b2, c1, c2) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var eops = new[] { Eop("EOP 7E3B6CCB · Maize · Yobe", a1, a2), Eop("EOP 1852CF6F · Maize · Yobe", b1, b2), Eop("EOP EE725F08 · Maize · Yobe", c1, c2) };
+        const decimal perEop = 4_108_000m + 164_320m + 205_400m + 40_000m;
+        var basis = new Domain.Aggregates.Rhshf.RhshfRecommendationBasis(perEop * 3, eops, true);
+        var adjustments = new Domain.Aggregates.Rhshf.RhshfRecommendationAdjustments(
+            [new(eops[0].Key, 8, false, "Two farmers failed the field verification")],
+            [new(b1, 5m, false, "Soil test supports half the pesticide"), new(c2, null, true, "FAC already holds urea stock")]);
+        var breakdown = Domain.Aggregates.Rhshf.RhshfLoanRecommendationCalculator.Compute(basis, adjustments).Value;
+        var recommendation = new RhshfLoanRecommendationDto(
+            Guid.NewGuid(), 3, 2, DateTime.UtcNow, "Chidi Officer", breakdown.OriginalLoanAmount, breakdown.RecommendedLoanAmount,
+            "Reduced after the field visit and the soil tests; the FAC holds part of the urea already.", adjustments, breakdown);
+
+        var data = new RhshfLoanPackData(
+            BankName: "Bank of Agriculture", GeneratedBy: "Credit Officer", GeneratedAt: DateTime.UtcNow,
+            Workspace: Workspace(withLines: false) with { TotalEopValue = perEop * 3, RecommendedLoanAmount = breakdown.RecommendedLoanAmount },
+            Directors: null,
+            BureauReports: Array.Empty<RhshfBureauReportDto>(),
+            FinancialAppraisal: null,
+            Collaterals: Array.Empty<RhshfCollateralDto>(),
+            Guarantors: Array.Empty<RhshfGuarantorDto>(),
+            CommitteeReview: null, Offer: null,
+            Disbursements: Array.Empty<RhshfDisbursementDto>(),
+            Advisory: null,
+            StatusHistory: Array.Empty<RhshfStatusHistoryDto>(),
+            LoanRecommendation: recommendation);
+
+        var bytes = await new RhshfLoanPackPdfGenerator().GenerateAsync(data);
+
+        Assert.True(IsPdf(bytes));
+        if (Environment.GetEnvironmentVariable("LOANPACK_RECOMMENDATION_DUMP") is { Length: > 0 } dump)
+            await File.WriteAllBytesAsync(dump, bytes);
+    }
 }
