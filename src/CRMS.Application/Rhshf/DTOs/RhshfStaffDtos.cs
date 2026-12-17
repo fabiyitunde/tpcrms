@@ -12,7 +12,9 @@ public record RhshfQueueItemDto(
     int CurrentCycleNumber,
     DateTime UpdatedAt,
     CRMS.Domain.Enums.RhshfCaseStatus Status,
-    CRMS.Domain.Enums.RhshfInternalStage? InternalStage);
+    CRMS.Domain.Enums.RhshfInternalStage? InternalStage,
+    /// <summary>This cycle's recommended loan amount, if the Credit Officer recommended one.</summary>
+    decimal? RecommendedLoanAmount = null);
 
 /// <summary>The staff-side case review workspace (design doc Phase 4 §7) — everything a Credit
 /// Officer or Risk Officer needs to make a decision: company verification data, bureau report, EOP
@@ -93,9 +95,15 @@ public record RhshfCaseWorkspaceDto(
     string? CertifiedByAdmin = null,
     DateTime? CertifiedAt = null,
     /// <summary>The portal's itemised breakdown as received. Null when it sent none.</summary>
-    RhshfFinancingViewDto? Financing = null)
+    RhshfFinancingViewDto? Financing = null,
+    /// <summary>This cycle's recommended loan amount, null when the Credit Officer has not recommended one
+    /// in this cycle. The case is then assessed on the EOP total.</summary>
+    decimal? RecommendedLoanAmount = null)
 {
     public List<string> OfferGaps => OfferGapList ?? [];
+
+    /// <summary>The loan amount the case is assessed, routed and approved on: the recommendation, else the EOP.</summary>
+    public decimal AmountUnderReview => RecommendedLoanAmount ?? TotalEopValue;
 
     /// <summary>The farmer count to show: financed where known, otherwise what the portal sent.</summary>
     public int? FarmersFinanced => FinancedFarmerCount ?? FarmerCount;

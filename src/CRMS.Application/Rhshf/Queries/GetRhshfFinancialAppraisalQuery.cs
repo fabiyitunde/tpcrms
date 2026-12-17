@@ -28,6 +28,12 @@ public record RhshfFinancialAppraisalDto(
     /// <summary>Charges the EOP already finances, so the screen leaves them out of the upfront fees
     /// the same way the save does.</summary>
     public IReadOnlyList<(string Code, string Label)> FinancedCharges { get; init; } = [];
+    /// <summary>The loan amount the appraisal tests: the Credit Officer's recommendation, else the EOP total.</summary>
+    public decimal AmountUnderReview { get; init; }
+    /// <summary>True when <see cref="AmountUnderReview"/> comes from a saved Loan Recommendation.</summary>
+    public bool IsRecommendedAmount { get; init; }
+    /// <summary>The saved appraisal tested a different amount from the one now under review.</summary>
+    public bool IsOutOfDate { get; init; }
 }
 
 public record RhshfFarmPlanDto(
@@ -193,6 +199,9 @@ public class GetRhshfFinancialAppraisalHandler
             State = profile.State,
             Lga = profile.Lga,
             FarmerCount = profile.FinancedFarmerCount ?? profile.FarmerCount,
+            AmountUnderReview = profile.AmountUnderReview,
+            IsRecommendedAmount = profile.CurrentRecommendedAmount is not null,
+            IsOutOfDate = profile.IsFinancialAppraisalOutOfDate,
             PeakTurnover = peak?.Amount,
             PeakTurnoverYear = peak?.Year,
             FinancedCharges = Services.RhshfFinancedChargeMatcher.FinancedBy(profile),

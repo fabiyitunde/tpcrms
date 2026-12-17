@@ -51,6 +51,7 @@ public class SaveRhshfLoanRecommendationHandlerTests
         var latest = await store.GetLatestAsync(profile.Id, profile.CurrentCycleNumber);
         Assert.Equal(900_000m, latest!.RecommendedLoanAmount);
         Assert.Equal(1_000_000m, latest.OriginalLoanAmount);
+        Assert.Equal(900_000m, profile.AmountUnderReview);
     }
 
     [Fact]

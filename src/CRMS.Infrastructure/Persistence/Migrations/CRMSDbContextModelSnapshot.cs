@@ -16157,6 +16157,12 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ReceivedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<int?>("RecommendedForCycle")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("RecommendedLoanAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("Reference")
                         .IsRequired()
                         .HasMaxLength(50)

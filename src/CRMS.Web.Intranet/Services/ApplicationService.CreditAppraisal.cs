@@ -94,7 +94,8 @@ public partial class ApplicationService
             var stage = workspace.InternalStage is { } s ? Spaced(s.ToString()) : Spaced(workspace.Status.ToString());
             var document = new RhshfAppraisalDocument(
                 new AppraisalCaseInfo("RH-SHF Dry-Season Inputs", workspace.Reference, workspace.CompanyName,
-                    $"RH-SHF Dry Season, cycle {appraisal.Report.CycleNumber}", "EOP value", workspace.TotalEopValue,
+                    $"RH-SHF Dry Season, cycle {appraisal.Report.CycleNumber}",
+                    appraisal.IsRecommendedAmount ? "Recommended loan" : "EOP value", appraisal.Report.FinancedInputCost,
                     string.IsNullOrWhiteSpace(workspace.Currency) ? "NGN" : workspace.Currency,
                     appraisal.Report.CycleMonths, stage),
                 appraisal);

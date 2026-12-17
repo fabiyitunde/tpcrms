@@ -50,9 +50,9 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
                 .Concat(profile.Ratifications.Select(r => r.FinalApproverId)), ct);
         string Name(Guid id) => actorNames.TryGetValue(id, out var n) ? n : "—";
 
-        // Resolve the committee tier from the EOP value up front — this is the same band table the
+        // Resolve the committee tier from the amount under review (the recommended loan, else the EOP) up front — this is the same band table the
         // committee review is sized against later, so showing it now matches where the case will land.
-        var routing = await _routing.ResolveAsync(profile.TotalEopValue, ct);
+        var routing = await _routing.ResolveAsync(profile.AmountUnderReview, ct);
         string? tierLabel = routing is null ? null : TierLabel(routing.Tier);
         string? tierBand = routing is null ? null
             : $"{profile.Currency} {routing.MinEopValue:N0} – {(routing.MaxEopValue >= 999_999_999_999m ? "above" : $"{profile.Currency} {routing.MaxEopValue:N0}")}";
@@ -135,7 +135,8 @@ public class GetRhshfCaseWorkspaceHandler : IRequestHandler<GetRhshfCaseWorkspac
             ContactPhone: profile.ContactPhone,
             CertifiedByAdmin: string.IsNullOrWhiteSpace(profile.CertifiedByAdmin) ? null : profile.CertifiedByAdmin,
             CertifiedAt: profile.CertifiedAt,
-            Financing: MapFinancing(profile));
+            Financing: MapFinancing(profile),
+            RecommendedLoanAmount: profile.CurrentRecommendedAmount);
 
         return ApplicationResult<RhshfCaseWorkspaceDto>.Success(dto);
     }

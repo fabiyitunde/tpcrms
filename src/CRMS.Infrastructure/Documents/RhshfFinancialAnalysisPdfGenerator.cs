@@ -58,7 +58,7 @@ public class RhshfFinancialAnalysisPdfGenerator : IRhshfFinancialAnalysisPdfGene
                         Kv("RC number", string.IsNullOrWhiteSpace(data.RcNumber) ? "—" : data.RcNumber);
                         Kv("Programme", string.IsNullOrWhiteSpace(data.ProgrammeName) ? "—" : data.ProgrammeName);
                         Kv("Session", string.IsNullOrWhiteSpace(data.SessionName) ? "—" : data.SessionName);
-                        Kv("Requested loan", $"{ccy} {data.Accounts.RequestedLoan:N2}");
+                        Kv("Loan in the pro forma", $"{ccy} {data.Accounts.RequestedLoan:N2} ({data.Accounts.RequestedLoanBasis})");
                         Kv("Prepared by", data.GeneratedBy);
                     });
                     col.Item().Column(c =>

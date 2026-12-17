@@ -9,7 +9,7 @@ namespace CRMS.Application.Rhshf.Commands;
 /// <summary>Risk Officer's review (design doc §3.6, Phase 4) — the distinct-actor check against
 /// that cycle's Credit Officer happens inside RhshfCreditProfile.ReviewRisk, not here. A Cleared
 /// outcome automatically circulates the case to committee (Phase 5) — resolves the committee tier
-/// from TotalEopValue (RhshfRoutingConfig, superseding the original v1 flat-committee design),
+/// from the amount under review — the recommended loan, else TotalEopValue (RhshfRoutingConfig, superseding the original v1 flat-committee design),
 /// resolves that tier's roster/quorum from the shared StandingCommittee module (the same one NAMP
 /// uses — RH-SHF's tiered committees deliberately share NAMP's exact rosters, not separate ones),
 /// and creates the RhshfCommitteeReview for this cycle right away, no separate manual "circulate"
@@ -82,10 +82,10 @@ public class ReviewRhshfRiskHandler : IRequestHandler<ReviewRhshfRiskCommand, Ap
 
         if (request.Outcome == RhshfRiskReviewOutcome.Cleared)
         {
-            var routingConfig = await _routingRepo.ResolveAsync(profile.TotalEopValue, ct);
+            var routingConfig = await _routingRepo.ResolveAsync(profile.AmountUnderReview, ct);
             if (routingConfig is null)
                 return ApplicationResult.Failure(
-                    $"No active routing config found for EOP value {profile.TotalEopValue:N2}. Please configure routing rules in Admin > RH-SHF Routing Config.");
+                    $"No active routing config found for a loan of {profile.AmountUnderReview:N2}. Please configure routing rules in Admin > RH-SHF Routing Config.");
 
             var standingCommittee = await _standingCommitteeRepo.GetByCommitteeTypeAndLocationAsync(
                 routingConfig.Tier, profile.ResolvedBranchId, ct);

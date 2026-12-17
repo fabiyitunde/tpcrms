@@ -30,7 +30,7 @@
 
             @Section("Facility and turnover")
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
-                @Fact("Loan facility (EOP value)", $"{Data.Currency} {Data.TotalEopValue:N2}")
+                @Fact(Data.IsRecommendedAmount ? "Loan facility (recommended)" : "Loan facility (EOP value)", $"{Data.Currency} {Data.AmountUnderReview:N2}")
                 @Fact("Peak annual turnover", Data.PeakTurnover is { } pt ? $"{Data.Currency} {pt:N2} ({Data.PeakTurnoverYear})" : "No audited statements captured")
                 @if (ProductTerms is { } terms)
                 {
@@ -217,11 +217,11 @@
             if (fieldOpCostPerHectare < 0 || managementOverheads < 0 || aggregationLossPercent is < 0 or >= 100) return null;
 
             var limits = Data.Thresholds.ToLimits();
-            var fees = RhshfAppraisalFacts.UpfrontFees(terms.Charges, Data.FinancedCharges, Data.TotalEopValue);
+            var fees = RhshfAppraisalFacts.UpfrontFees(terms.Charges, Data.FinancedCharges, Data.AmountUnderReview);
             var result = RhshfViabilityCalculator.ComputeBankModel(
                 new RhshfBankModelInputs(
                     Data.FarmPlans.Select(p => new RhshfCropLine(p.Hectares, p.ExpectedYieldKgPerHectare, p.ExpectedPricePerKg)).ToList(),
-                    Data.TotalEopValue, fieldOpCostPerHectare, managementOverheads, aggregationLossPercent,
+                    Data.AmountUnderReview, fieldOpCostPerHectare, managementOverheads, aggregationLossPercent,
                     terms.AnnualRatePercent, terms.TenorMonths, Data.PeakTurnover, fees),
                 limits);
             return RhshfBankAppraisalView.FromLive(result, limits, Data.CompanyName, Data.Currency,

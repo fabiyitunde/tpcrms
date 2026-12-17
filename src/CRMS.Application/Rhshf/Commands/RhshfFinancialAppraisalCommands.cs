@@ -162,7 +162,7 @@ public class SaveRhshfFinancialAppraisalHandler : IRequestHandler<SaveRhshfFinan
 
         var peak = Services.RhshfAppraisalFacts.PeakTurnover(await _statements.GetByProfileIdAsync(profile.Id, ct));
         var fees = Services.RhshfAppraisalFacts.UpfrontFees(
-            terms.Value.Charges, Services.RhshfFinancedChargeMatcher.FinancedBy(profile), profile.TotalEopValue);
+            terms.Value.Charges, Services.RhshfFinancedChargeMatcher.FinancedBy(profile), profile.AmountUnderReview);
 
         var result = profile.SaveFinancialAppraisal(
             request.UserId,

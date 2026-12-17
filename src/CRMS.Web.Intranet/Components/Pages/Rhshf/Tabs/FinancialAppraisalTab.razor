@@ -23,6 +23,21 @@ else
                 UnavailableReason="@(r is null ? "Save an appraisal to download it" : null)" />
         </div>
 
+        @if (Data.IsOutOfDate)
+        {
+            <div class="alert alert-warning" style="margin-bottom: 0;">
+                <strong>Out of date.</strong> The loan recommendation changed after this appraisal was saved. It tested
+                @Data.Currency @r!.FinancedInputCost.ToString("N2"); the amount now under review is
+                @Data.Currency @Data.AmountUnderReview.ToString("N2"). Revise the appraisal before the case can proceed.
+            </div>
+        }
+        else if (Data.IsRecommendedAmount)
+        {
+            <div style="font-size: 0.85rem; color: var(--gray-600); margin-bottom: -0.75rem;">
+                This appraisal tests the recommended loan of @Data.Currency @Data.AmountUnderReview.ToString("N2"), from the Loan Recommendation tab.
+            </div>
+        }
+
         @* ── What this tab is (mirrors Corporate's Financials requirements box) ── *@
         <div class="card" style="background: var(--primary-50); border-color: var(--primary-200); margin-bottom: 0;">
             <div class="card-body" style="padding: var(--space-4);">

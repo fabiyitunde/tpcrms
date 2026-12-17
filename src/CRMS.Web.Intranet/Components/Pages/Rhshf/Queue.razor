@@ -79,7 +79,13 @@
                         <tr style="cursor: pointer;" @onclick="() => OpenReview(item.Reference)">
                             <td><code>@item.Reference</code></td>
                             <td>@item.CompanyName</td>
-                            <td style="text-align: right;">@item.Currency @item.TotalEopValue.ToString("N2")</td>
+                            <td style="text-align: right;">
+                                @item.Currency @item.TotalEopValue.ToString("N2")
+                                @if (item.RecommendedLoanAmount is { } recommended && recommended != item.TotalEopValue)
+                                {
+                                    <div style="font-size: 0.75rem; color: var(--gray-600);">Recommended @item.Currency @recommended.ToString("N2")</div>
+                                }
+                            </td>
                             <td>@item.CurrentCycleNumber</td>
                             <td><span class="badge @StatusBadge(item.Status)">@Humanise(item.Status.ToString())</span></td>
                             <td style="font-size: 0.85rem; color: var(--gray-600);">@(item.InternalStage is null ? "—" : Humanise(item.InternalStage.ToString()!))</td>

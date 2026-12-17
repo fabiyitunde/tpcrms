@@ -44,6 +44,11 @@ public class SaveRhshfLoanRecommendationHandler : IRequestHandler<SaveRhshfLoanR
             return ApplicationResult<Guid>.Failure(created.Error);
 
         var recommendation = created.Value;
+        // The case carries the amount every later stage reads; the recommendation row is the record.
+        var recorded = profile.RecordLoanRecommendation(recommendation.RecommendedLoanAmount);
+        if (recorded.IsFailure)
+            return ApplicationResult<Guid>.Failure(recorded.Error);
+
         recommendation.SetAuditInfo(request.ActorUserId.ToString(), isNew: true);
         await _recommendations.AddAsync(recommendation, ct);
         await _uow.SaveChangesAsync(ct);

@@ -176,6 +176,12 @@ else
                 <div>
                     <div style="font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em;">Requested Amount</div>
                     <div style="font-weight: 600; margin-top: var(--space-1); color: var(--primary-600);">@workspace.Currency @workspace.TotalEopValue.ToString("N0")</div>
+                    @if (workspace.RecommendedLoanAmount is { } recommendedAmount)
+                    {
+                        <div style="font-size: var(--text-xs); color: var(--gray-600); margin-top: 2px;" title="The Credit Officer's recommendation, from the Loan Recommendation tab">
+                            Recommended: <strong>@workspace.Currency @recommendedAmount.ToString("N0")</strong>
+                        </div>
+                    }
                 </div>
                 <div>
                     <div style="font-size: var(--text-xs); color: var(--gray-500); text-transform: uppercase; letter-spacing: 0.05em;">Committee Tier</div>
@@ -481,7 +487,7 @@ else
     }
     @if (openModal == "ratification")
     {
-        <RatificationModal Intent="@modalIntent" TotalEopValue="workspace.TotalEopValue" Currency="@workspace.Currency" OfferMayBeBelowEop="offerMayBeBelowEop"
+        <RatificationModal Intent="@modalIntent" FacilityAmount="workspace.AmountUnderReview" IsRecommendedAmount="@(workspace.RecommendedLoanAmount is not null)" Currency="@workspace.Currency" OfferMayBeBelowEop="offerMayBeBelowEop"
             OnClose="CloseModal" OnConfirm="SubmitRatify" IsSubmitting="isSubmitting" ErrorMessage="@modalError"
             CompanyName="@workspace.CompanyName" Reference="@Reference" FarmerCount="workspace.FarmersFinanced"
             OfferGaps="workspace.OfferGaps"
@@ -828,6 +834,13 @@ else
         if (!result.Success)
             return result.Error ?? "Failed to save the recommendation";
         await RefreshLoanRecommendation();
+        // The amount under review moved: the header, committee tier, credit appraisal (now possibly
+        // out of date) and the pro forma all read it.
+        workspace = await AppService.GetRhshfCaseWorkspaceAsync(Reference) ?? workspace;
+        var appraisalResult = await AppService.GetRhshfFinancialAppraisalAsync(Reference);
+        financialAppraisal = appraisalResult.Data;
+        financialAppraisalError = appraisalResult.Error;
+        financialAnalysisLoaded = false;
         StateHasChanged();
         return null;
     }

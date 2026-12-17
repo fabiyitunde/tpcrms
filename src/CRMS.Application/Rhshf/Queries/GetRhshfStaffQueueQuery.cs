@@ -21,7 +21,7 @@ public class GetRhshfStaffQueueHandler : IRequestHandler<GetRhshfStaffQueueQuery
         var cases = await _repo.GetQueueAsync(request.Stage, request.BranchId, ct);
         var dtos = cases.Select(c => new RhshfQueueItemDto(
             c.Reference, c.CompanyName, c.TotalEopValue, c.Currency, c.CurrentCycleNumber, c.UpdatedAt,
-            c.Status, c.InternalStage)).ToList();
+            c.Status, c.InternalStage, c.CurrentRecommendedAmount)).ToList();
 
         return ApplicationResult<List<RhshfQueueItemDto>>.Success(dtos);
     }
@@ -43,7 +43,7 @@ public class GetRhshfAllCasesHandler : IRequestHandler<GetRhshfAllCasesQuery, Ap
         var cases = await _repo.GetAllForListAsync(request.BranchId, ct);
         var dtos = cases.Select(c => new RhshfQueueItemDto(
             c.Reference, c.CompanyName, c.TotalEopValue, c.Currency, c.CurrentCycleNumber, c.UpdatedAt,
-            c.Status, c.InternalStage)).ToList();
+            c.Status, c.InternalStage, c.CurrentRecommendedAmount)).ToList();
 
         return ApplicationResult<List<RhshfQueueItemDto>>.Success(dtos);
     }

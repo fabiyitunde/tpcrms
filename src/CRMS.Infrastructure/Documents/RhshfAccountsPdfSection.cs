@@ -19,7 +19,7 @@ internal static class RhshfAccountsPdfSection
         var counted = years.Count(y => y.Status != "Rejected");
         col.Item().Text(
                 $"{counted} of the {a.YearsRequired} years the bank asks for, keyed in from the FAC's audited accounts. "
-                + $"The pro forma column adds the requested {ccy} {a.RequestedLoan:N0} ({a.RequestedLoanBasis}) to the latest year.")
+                + $"The pro forma column adds {ccy} {a.RequestedLoan:N0} ({a.RequestedLoanBasis}) to the latest year.")
             .FontSize(8).FontColor(Colors.Grey.Darken2);
 
         if (years.Count == 0)

@@ -158,6 +158,49 @@ public class RhshfCreditProfile : AggregateRoot
     public RhshfDecisionOutcome? DecisionOutcome { get; private set; }
     public decimal? ApprovedAmount { get; private set; }
     public DateTime? DecidedAt { get; private set; }
+
+    // ── Recommended loan (December 2026) ──────────────────────────────────
+    // A copy of the cycle's latest RhshfLoanRecommendation, kept here so every stage can read the
+    // amount under review without loading the recommendation history. That table stays the record.
+
+    /// <summary>The Credit Officer's recommended loan amount, for <see cref="RecommendedForCycle"/>.</summary>
+    public decimal? RecommendedLoanAmount { get; private set; }
+    public int? RecommendedForCycle { get; private set; }
+
+    /// <summary>This cycle's recommended amount, or null if none was saved in this cycle. A
+    /// recommendation belongs to the cycle it was made in: a new cycle (a return to the FAC, an EOP
+    /// amendment) starts from the EOP again.</summary>
+    public decimal? CurrentRecommendedAmount =>
+        RecommendedForCycle == CurrentCycleNumber ? RecommendedLoanAmount : null;
+
+    /// <summary>
+    /// The loan amount the case is being assessed and approved on: this cycle's recommendation, else
+    /// the EOP total. What the credit appraisal tests, the committee tier is chosen by and ratification
+    /// approves — in place of <see cref="TotalEopValue"/>, which stays what the portal sent.
+    /// </summary>
+    public decimal AmountUnderReview => CurrentRecommendedAmount ?? TotalEopValue;
+
+    /// <summary>
+    /// Takes a recommendation saved at Appraisal as the amount under review. Only at Appraisal: once
+    /// the case has moved on, the amount it was appraised and routed on must not change.
+    /// </summary>
+    public Result RecordLoanRecommendation(decimal recommendedAmount)
+    {
+        if (Status != RhshfCaseStatus.UnderReview || InternalStage != RhshfInternalStage.Appraisal)
+            return Result.Failure("The recommendation can only be changed while the case is at Appraisal.");
+        if (recommendedAmount <= 0m || recommendedAmount > TotalEopValue)
+            return Result.Failure("The recommended amount must be more than zero and no more than the EOP total.");
+
+        RecommendedLoanAmount = recommendedAmount;
+        RecommendedForCycle = CurrentCycleNumber;
+        UpdatedAt = DateTime.UtcNow;
+        return Result.Success();
+    }
+
+    /// <summary>True when this cycle's credit appraisal was saved on a different amount from the one
+    /// now under review — the recommendation changed after it — so it must be re-run.</summary>
+    public bool IsFinancialAppraisalOutOfDate =>
+        GetCurrentCycleFinancialAppraisal() is { } report && report.FinancedInputCost != AmountUnderReview;
     public string? DecidedBy { get; private set; }
     public string? DecisionNotes { get; private set; }
     /// <summary>The reason code behind a decline (an RhshfReasonCode). Null for any other outcome and
@@ -831,6 +874,9 @@ public class RhshfCreditProfile : AggregateRoot
         // officer must always be able to reject or send back a case without first modelling it.
         if (outcome == RhshfAppraisalOutcome.Proceed && GetCurrentCycleFinancialAppraisal() is null)
             return Result.Failure("A credit appraisal must be completed before proceeding to legal clearance.");
+        if (outcome == RhshfAppraisalOutcome.Proceed && IsFinancialAppraisalOutOfDate)
+            return Result.Failure(
+                $"The loan recommendation changed after the credit appraisal was saved. Revise the credit appraisal so it tests {Currency} {AmountUnderReview:N2} before proceeding.");
 
         // BOA's documents must be checked before the case moves on towards Credit Risk. A rejected
         // file goes back to the FAC through ReturnToFac, which this guard leaves open.
@@ -1068,12 +1114,15 @@ public class RhshfCreditProfile : AggregateRoot
         if (excludedActorIds.Contains(finalApproverId))
             return Result.Failure("The Final Approver must be a different person from this cycle's appraiser, risk officer, and approving committee members.");
         // CRMS-LR-003 BK-01 (switch RhshfOfferBelowEop): the offer, not the EOP, is the credit authority, so it may be
-        // less than the EOP total, never more and never nothing.
+        // less than the EOP total, never more and never nothing. Where the Credit Officer recommended a
+        // lower amount, that recommendation is what was appraised and approved, so it is the ceiling.
+        var ceiling = AmountUnderReview;
+        var ceilingName = CurrentRecommendedAmount is null ? "the total EOP value" : "the recommended loan amount";
         if (outcome == RhshfRatificationOutcome.Ratified && offerMayBeBelowEop
-            && (approvedAmount is not > 0 || approvedAmount > TotalEopValue || decimal.Round(approvedAmount.Value, 2) != approvedAmount))
-            return Result.Failure("The approved amount must be more than zero and no more than the total EOP value.");
-        if (outcome == RhshfRatificationOutcome.Ratified && !offerMayBeBelowEop && approvedAmount != TotalEopValue)
-            return Result.Failure("Approved amount must equal the total EOP value exactly — no partial approval in v1.");
+            && (approvedAmount is not > 0 || approvedAmount > ceiling || decimal.Round(approvedAmount.Value, 2) != approvedAmount))
+            return Result.Failure($"The approved amount must be more than zero and no more than {ceilingName}.");
+        if (outcome == RhshfRatificationOutcome.Ratified && !offerMayBeBelowEop && approvedAmount != ceiling)
+            return Result.Failure($"Approved amount must equal {ceilingName} exactly — no partial approval in v1.");
 
         _ratifications.Add(new RhshfRatification(Id, CurrentCycleNumber, finalApproverId, outcome, approvedAmount, notes));
 
@@ -2232,7 +2281,7 @@ public class RhshfCreditProfile : AggregateRoot
 
     /// <summary>
     /// Saves (or re-saves) this cycle's financial appraisal. The financed input cost is always the
-    /// case's own TotalEopValue — it is not an officer-entered figure, so it cannot drift from the
+    /// amount under review (the recommended loan, else the EOP total) — it is not an officer-entered figure, so it cannot drift from the
     /// facility actually being approved.
     /// </summary>
     public Result SaveFinancialAppraisal(
@@ -2249,14 +2298,14 @@ public class RhshfCreditProfile : AggregateRoot
         if (existing is not null)
         {
             var updateResult = existing.Update(
-                preparedByUserId, assumptions, plans, TotalEopValue, thresholds,
+                preparedByUserId, assumptions, plans, AmountUnderReview, thresholds,
                 recommendation, summaryNotes, overrideJustification);
             if (updateResult.IsFailure) return updateResult;
         }
         else
         {
             var createResult = RhshfFinancialAppraisalReport.Create(
-                Id, CurrentCycleNumber, preparedByUserId, assumptions, plans, TotalEopValue,
+                Id, CurrentCycleNumber, preparedByUserId, assumptions, plans, AmountUnderReview,
                 thresholds, recommendation, summaryNotes, overrideJustification);
             if (createResult.IsFailure) return Result.Failure(createResult.Error);
 

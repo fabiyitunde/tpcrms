@@ -176,9 +176,9 @@ public class GetRhshfFinancialAnalysisHandler : IRequestHandler<GetRhshfFinancia
 
         var avgNetMargin = years.Count > 0 ? years.Average(y => y.Ratios.NetProfitMarginPercent) : 0m;
 
-        // The facility is the requested EOP value; coverage = facility ÷ turnover is the raw number the
+        // The facility is the amount under review (the recommended loan, else the EOP); coverage = facility ÷ turnover is the raw number the
         // forthcoming loan-to-turnover rule will threshold.
-        var facility = profile.TotalEopValue;
+        var facility = profile.AmountUnderReview;
         decimal? coverage = totalTurnover > 0 ? facility / totalTurnover : null;
 
         var dto = new RhshfFinancialAnalysisDto(
@@ -241,9 +241,13 @@ public class GetRhshfFinancialAnalysisHandler : IRequestHandler<GetRhshfFinancia
                 Name(s.SubmittedByUserId), s.SubmittedAt, Name(s.VerifiedByUserId), s.VerifiedAt, s.RejectionReason);
         }).ToList();
 
-        var (loan, basis) = profile.FinancedLoanAmount is { } financed && financed > 0m
-            ? (financed, "the loan amount on the EOP")
-            : (profile.TotalEopValue, "the EOP total");
+        // The Credit Officer's recommendation once there is one: like the requested loan, it is not yet
+        // approved, but it is the amount the bank is actually proposing to lend.
+        var (loan, basis) = profile.CurrentRecommendedAmount is { } recommended
+            ? (recommended, "the recommended loan")
+            : profile.FinancedLoanAmount is { } financed && financed > 0m
+                ? (financed, "the loan amount on the EOP")
+                : (profile.TotalEopValue, "the EOP total");
 
         // The latest year not rejected carries the pro forma.
         var latest = years.FirstOrDefault(y => y.Status != nameof(Domain.Enums.RhshfFinancialStatementStatus.Rejected));

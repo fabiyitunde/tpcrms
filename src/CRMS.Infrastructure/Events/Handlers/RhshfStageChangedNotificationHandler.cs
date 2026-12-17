@@ -77,7 +77,7 @@ public class RhshfStageChangedNotificationHandler : IDomainEventHandler<RhshfInt
                     { "StageName", acting.Name },
                     { "Reference", profile.Reference },
                     { "CompanyName", profile.CompanyName },
-                    { "Amount", $"NGN {profile.TotalEopValue:N2}" },
+                    { "Amount", $"NGN {profile.AmountUnderReview:N2}" },
                     { "ActionUrl", actionUrl },
                     { "Summary", $"{profile.CompanyName} is at {acting.Name} and waiting for you." },
                 };

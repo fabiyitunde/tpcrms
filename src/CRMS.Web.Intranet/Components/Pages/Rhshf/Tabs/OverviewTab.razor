@@ -133,6 +133,19 @@
                     <span class="info-label">Requested Amount</span>
                     <span class="info-value" style="color: var(--primary-600); font-weight: 600;">@Workspace.Currency @Workspace.TotalEopValue.ToString("N2")</span>
                 </div>
+                @if (Workspace.RecommendedLoanAmount is { } recommendedAmount)
+                {
+                    <div class="info-item">
+                        <span class="info-label">Recommended Amount</span>
+                        <span class="info-value" style="font-weight: 600;">
+                            @Workspace.Currency @recommendedAmount.ToString("N2")
+                            @if (recommendedAmount < Workspace.TotalEopValue)
+                            {
+                                <span style="font-size: var(--text-xs); color: var(--gray-500); font-weight: 400;"> (@((Workspace.TotalEopValue - recommendedAmount) / Workspace.TotalEopValue * 100m).ToString("0.0")% below the EOP)</span>
+                            }
+                        </span>
+                    </div>
+                }
                 @if (Workspace.ApprovedAmount.HasValue)
                 {
                     <div class="info-item">
@@ -146,7 +159,7 @@
                         @if (Workspace.CommitteeTier is not null)
                         {
                             <span class="badge badge-primary">@Workspace.CommitteeTier</span>
-                            <span style="font-size: var(--text-xs); color: var(--gray-500);"> routed by @Workspace.Currency @Workspace.TotalEopValue.ToString("N0") (@Workspace.CommitteeTierBand)</span>
+                            <span style="font-size: var(--text-xs); color: var(--gray-500);"> routed by @Workspace.Currency @Workspace.AmountUnderReview.ToString("N0") (@Workspace.CommitteeTierBand)</span>
                         }
                         else
                         {

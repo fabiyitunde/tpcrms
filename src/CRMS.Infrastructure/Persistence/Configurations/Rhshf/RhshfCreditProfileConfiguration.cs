@@ -91,6 +91,7 @@ public class RhshfCreditProfileConfiguration : IEntityTypeConfiguration<RhshfCre
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(50);
         builder.Property(x => x.CurrentStage).HasConversion<string>().HasMaxLength(50);
         builder.Property(x => x.DecisionOutcome).HasConversion<string>().HasMaxLength(50);
+        builder.Property(x => x.RecommendedLoanAmount).HasColumnType("decimal(18,2)");
         builder.Property(x => x.ApprovedAmount).HasColumnType("decimal(18,2)");
         builder.Property(x => x.DecidedBy).HasMaxLength(200);
 

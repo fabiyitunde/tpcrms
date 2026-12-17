@@ -47,13 +47,14 @@ public class GetRhshfCommitteeRoutingPreviewHandler
         if (profile is null)
             return ApplicationResult<RhshfCommitteeRoutingPreviewDto>.Failure("Case not found.");
 
-        var eop = profile.TotalEopValue;
+        // The amount under review: the Credit Officer's recommended loan, else the EOP total.
+        var eop = profile.AmountUnderReview;
 
         var routing = await _routingRepo.ResolveAsync(eop, ct);
         if (routing is null)
             return ApplicationResult<RhshfCommitteeRoutingPreviewDto>.Success(new RhshfCommitteeRoutingPreviewDto(
                 eop, profile.Currency, null, null, null, [],
-                "No routing rule matches this EOP value, so clearance will fail. Configure it under Admin > RH-SHF Routing Config."));
+                "No routing rule matches this loan amount, so clearance will fail. Configure it under Admin > RH-SHF Routing Config."));
 
         var standing = await _standingRepo.GetByCommitteeTypeAndLocationAsync(routing.Tier, profile.ResolvedBranchId, ct);
         if (standing is null)

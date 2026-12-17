@@ -165,7 +165,7 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
 
         return new AIAdvisoryRequest(
             LoanApplicationId: profile.Id,
-            RequestedAmount: profile.TotalEopValue,
+            RequestedAmount: profile.AmountUnderReview,
             // The facility is repaid in one bullet at harvest, so the crop cycle *is* the tenor.
             // Previously hard-coded to 0, which told the model the loan had no term at all.
             RequestedTenorMonths: appraisal?.CycleMonths ?? 6,
@@ -381,7 +381,7 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
             // RH-SHF security is guarantees and charges, not realisable property carrying a
             // valuation — a forced-sale figure here would be invented, so it stays zero.
             TotalForcedSaleValue: 0,
-            AverageLTV: marketValue > 0 ? (profile.TotalEopValue / marketValue) * 100 : 0,
+            AverageLTV: marketValue > 0 ? (profile.AmountUnderReview / marketValue) * 100 : 0,
             CollateralTypes: collateral.Select(c => c.Type.ToString()).Distinct().ToList(),
             HasPerfectedLiens: collateral.Any(c => c.PerfectionStatus == RhshfCollateralPerfectionStatus.Perfected));
     }
@@ -411,6 +411,9 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
                     ? $"{l.ItemDescription} ({l.QuantityDisplay} @ {l.UnitPricePerKg:N2}/unit, {l.LineValue:N0})"
                     : $"{l.ItemDescription} ({l.LineValue:N0}; per-commodity quantity not recorded by the portal)"))}.",
             $"Total EOP value: {profile.Currency} {profile.TotalEopValue:N2}.",
+            profile.CurrentRecommendedAmount is { } recommended
+                ? $"The Credit Officer recommends a lower loan of {profile.Currency} {recommended:N2}; that is the facility under assessment."
+                : "The facility under assessment is the full EOP value.",
         };
 
         // The agronomic basis. Without it the model sees a loan amount with no productive activity
@@ -483,7 +486,7 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
 
         if (threeYearTurnover > 0)
         {
-            var coverage = profile.TotalEopValue / threeYearTurnover;
+            var coverage = profile.AmountUnderReview / threeYearTurnover;
             lines.Add($"Institutional financials: {profile.Currency} {threeYearTurnover:N0} total turnover across the FAC's captured " +
                 $"financial-statement years; the requested facility is {coverage:N2}x that turnover.");
         }
