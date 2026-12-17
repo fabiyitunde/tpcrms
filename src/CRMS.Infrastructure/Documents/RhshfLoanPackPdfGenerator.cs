@@ -450,8 +450,8 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
     private static void ComposeAppraisal(ColumnDescriptor col, RhshfLoanPackData data, string ccy)
     {
         Section(col, data.FinancialAppraisal?.Report?.Bank is not null
-            ? "Financial Appraisal (BOA Credit Appraisal Calculator)"
-            : "Financial Appraisal (Crop Economics)");
+            ? "Credit Appraisal (BOA Credit Appraisal Calculator)"
+            : "Credit Appraisal (Crop Economics)");
         ComposeFinancialAppraisal(col, data.FinancialAppraisal, ccy);
     }
 
@@ -463,7 +463,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
     /// </summary>
     internal static void ComposeFinancialAppraisal(ColumnDescriptor col, RhshfFinancialAppraisalDto? fa, string ccy)
     {
-        if (fa is null || fa.Report is null) { Empty(col, "No financial appraisal has been saved for this cycle."); return; }
+        if (fa is null || fa.Report is null) { Empty(col, "No credit appraisal has been saved for this cycle."); return; }
         var r = fa.Report;
         if (r.Bank is { } bank) { ComposeBankAppraisal(col, fa, r, bank, ccy); return; }
         var t = fa.Thresholds;

@@ -219,7 +219,7 @@ public class GenerateRhshfAdvisoryHandlerTests
         await handler.Handle(new GenerateRhshfAdvisoryCommand(profile.Reference, Guid.NewGuid()));
 
         Assert.Empty(ai.Captured!.FinancialStatements);
-        Assert.Contains("No financial appraisal has been saved", ai.Captured.AdditionalContext);
+        Assert.Contains("No credit appraisal has been saved", ai.Captured.AdditionalContext);
     }
 
     [Fact]

@@ -830,7 +830,7 @@ public class RhshfCreditProfile : AggregateRoot
         // be submitted with no appraisal report at all. Decline and ReturnToFac are unguarded — an
         // officer must always be able to reject or send back a case without first modelling it.
         if (outcome == RhshfAppraisalOutcome.Proceed && GetCurrentCycleFinancialAppraisal() is null)
-            return Result.Failure("A financial appraisal must be completed before proceeding to legal clearance.");
+            return Result.Failure("A credit appraisal must be completed before proceeding to legal clearance.");
 
         // BOA's documents must be checked before the case moves on towards Credit Risk. A rejected
         // file goes back to the FAC through ReturnToFac, which this guard leaves open.

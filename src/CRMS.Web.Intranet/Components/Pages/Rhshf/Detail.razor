@@ -254,7 +254,7 @@ else
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">summarize</span>Overview
         </div>
         @* EOP Breakdown — RH-SHF peculiarity, no Corporate equivalent; sits right after Overview as the
-           defining artifact of the case (what is being financed) and the input to Financial Appraisal. *@
+           defining artifact of the case (what is being financed) and the input to Credit Appraisal. *@
         <div class="tab @(activeTab == "eop" ? "active" : "")" @onclick='() => activeTab = "eop"'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">receipt_long</span>EOP Breakdown
         </div>
@@ -264,18 +264,18 @@ else
         <div class="tab @(activeTab == "documents" ? "active" : "")" @onclick='async () => { activeTab = "documents"; await RefreshSupportingDocuments(); }'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">folder_open</span>Documents
         </div>
-        <div class="tab @(activeTab == "financialappraisal" ? "active" : "")" @onclick='() => activeTab = "financialappraisal"'>
-            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">calculate</span>Financial Appraisal
+        @* Bank Statements — pulls BOA account transactions from core banking (lazy-loaded on open) plus
+           shows uploaded other-bank statements. The bank asked for it straight after Documents. *@
+        <div class="tab @(activeTab == "statements" ? "active" : "")" @onclick='async () => { activeTab = "statements"; await EnsureBankStatementLoaded(); }'>
+            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">receipt_long</span>Bank Statements
         </div>
-        @* Financial Analysis — the FAC's multi-year financial statements + ratio analysis (institutional
-           strength), distinct from the crop-economics Financial Appraisal above. Lazy-loaded on open. *@
+        @* Financial Analysis — the FAC's multi-year audited accounts + ratio analysis (institutional
+           strength), read before the crop-economics Credit Appraisal that follows. Lazy-loaded on open. *@
         <div class="tab @(activeTab == "financialanalysis" ? "active" : "")" @onclick='async () => { activeTab = "financialanalysis"; await EnsureFinancialAnalysisLoaded(); }'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">analytics</span>Financial Analysis
         </div>
-        @* Bank Statements — pulls BOA account transactions from core banking (lazy-loaded on open) plus
-           shows uploaded other-bank statements; mirrors Corporate's position after Financial. *@
-        <div class="tab @(activeTab == "statements" ? "active" : "")" @onclick='async () => { activeTab = "statements"; await EnsureBankStatementLoaded(); }'>
-            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">receipt_long</span>Bank Statements
+        <div class="tab @(activeTab == "financialappraisal" ? "active" : "")" @onclick='() => activeTab = "financialappraisal"'>
+            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">calculate</span>Credit Appraisal
         </div>
         <div class="tab @(activeTab == "bureau" ? "active" : "")" @onclick='() => activeTab = "bureau"'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">fact_check</span>Credit Bureau

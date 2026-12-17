@@ -469,7 +469,7 @@ public class GenerateRhshfAdvisoryHandler : IRequestHandler<GenerateRhshfAdvisor
         }
         else
         {
-            lines.Add("No financial appraisal has been saved for this cycle — repayment capacity is unassessed.");
+            lines.Add("No credit appraisal has been saved for this cycle — repayment capacity is unassessed.");
         }
 
         if (profile.Directors.Count > 0)

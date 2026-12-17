@@ -5,11 +5,11 @@
 @if (Data is null)
 {
     <div class="card">
-        <div class="card-header"><h3 class="card-title">Financial Appraisal</h3></div>
+        <div class="card-header"><h3 class="card-title">Credit Appraisal</h3></div>
         <div class="empty-state">
             <div class="empty-state-icon"><span class="material-symbols-outlined">calculate</span></div>
             <div class="empty-state-title">Not available</div>
-            <div class="empty-state-text">@(LoadError ?? "The financial appraisal could not be loaded for this case.")</div>
+            <div class="empty-state-text">@(LoadError ?? "The credit appraisal could not be loaded for this case.")</div>
         </div>
     </div>
 }
@@ -135,7 +135,7 @@ else
             <div class="card">
                 <div class="card-header">
                     <div>
-                        <h3 class="card-title">@(r is null ? "Run Financial Appraisal" : "Revise Financial Appraisal")</h3>
+                        <h3 class="card-title">@(r is null ? "Run Credit Appraisal" : "Revise Credit Appraisal")</h3>
                         <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
                             Opens the calculator: the figures update as you type and are worked out again on save
                         </div>
@@ -155,7 +155,7 @@ else
                     <div class="empty-state-icon"><span class="material-symbols-outlined">calculate</span></div>
                     <div class="empty-state-title">Not yet appraised</div>
                     <div class="empty-state-text">
-                        The case cannot proceed to risk review until a financial appraisal is recorded.
+                        The case cannot proceed to risk review until a credit appraisal is recorded.
                     </div>
                 </div>
             </div>
@@ -166,7 +166,7 @@ else
             <div class="card" style="border-color: @(r.AllGatesPass ? "var(--success-500)" : "var(--warning-500)");">
                 <div class="card-header" style="background: @(r.AllGatesPass ? "var(--success-50)" : "var(--warning-50)");">
                     <div>
-                        <h3 class="card-title">Financial Appraisal Summary</h3>
+                        <h3 class="card-title">Credit Appraisal Summary</h3>
                         <div style="font-size: 0.75rem; color: var(--gray-600); margin-top: 2px;">
                             @r.PreparedByName &middot; @r.SavedAt.ToLocalTime().ToString("MMM dd, yyyy HH:mm")
                         </div>

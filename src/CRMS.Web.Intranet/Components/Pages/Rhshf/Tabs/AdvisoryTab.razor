@@ -130,7 +130,7 @@ else
                     </div>
                 </div>
                 <div class="field-chip">
-                    <div class="field-chip-label">Financial Appraisal</div>
+                    <div class="field-chip-label">Credit Appraisal</div>
                     <div class="field-chip-value">
                         @if (Report is not null) { @($"{Report.CycleMonths}-month cycle") }
                         else { <span style="color: var(--warning-600, var(--gray-500));">Not saved</span> }
@@ -302,7 +302,7 @@ else
         var missing = new List<string>();
         if (CompletedBureauCount == 0) missing.Add("any usable credit bureau data");
         if (Appraisal?.FarmPlans.Count is null or 0) missing.Add("a farm plan");
-        if (Report is null) missing.Add("a saved financial appraisal");
+        if (Report is null) missing.Add("a saved credit appraisal");
         return missing;
     }
 
