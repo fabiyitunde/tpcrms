@@ -32,4 +32,7 @@ public record RhshfLoanPackData(
     IReadOnlyList<RhshfStatusHistoryDto> StatusHistory,
     /// <summary>The FAC's audited accounts as the Financial Analysis tab shows them. Null leaves the
     /// section out.</summary>
-    RhshfAccountsAnalysisDto? AuditedAccounts = null);
+    RhshfAccountsAnalysisDto? AuditedAccounts = null,
+    /// <summary>The Loan Recommendation tab: this cycle's recommendation, if the Credit Officer saved one.
+    /// Null prints that the case is assessed on the EOP as sent.</summary>
+    RhshfLoanRecommendationDto? LoanRecommendation = null);

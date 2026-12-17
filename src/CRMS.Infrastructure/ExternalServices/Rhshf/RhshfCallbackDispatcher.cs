@@ -42,6 +42,7 @@ public class RhshfCallbackDispatcher
     private readonly ICreditFacilityRepository? _facilities;
     private readonly IFinancialSwitches? _switches;
     private readonly Application.Programmes.IProgrammeAdapterRegistry? _programmes;
+    private readonly IRhshfLoanRecommendationRepository? _recommendations;
 
     public RhshfCallbackDispatcher(
         CRMSDbContext db,
@@ -54,9 +55,11 @@ public class RhshfCallbackDispatcher
         ILogger<RhshfCallbackDispatcher> logger,
         ICreditFacilityRepository? facilities = null,
         IFinancialSwitches? switches = null,
-        Application.Programmes.IProgrammeAdapterRegistry? programmes = null)
+        Application.Programmes.IProgrammeAdapterRegistry? programmes = null,
+        IRhshfLoanRecommendationRepository? recommendations = null)
     {
         _programmes = programmes;
+        _recommendations = recommendations;
         _facilities = facilities;
         _switches = switches;
         _db = db;
@@ -282,6 +285,9 @@ public class RhshfCallbackDispatcher
         return RhshfWebhookPayloadBuilder.Build(
             profile, attempt.EventType, attempt.EventId, attempt.EventOccurredAt, offer,
             offerUrl: _urls.OfferUrl(profile.Reference), profilingUrl: _urls.ProfilingUrl(profile.Reference),
-            facility: facility, includeLoanDetails: loanDetails, bookingStatus: bookingStatus);
+            facility: facility, includeLoanDetails: loanDetails, bookingStatus: bookingStatus,
+            recommendation: _recommendations is not null && profile.CurrentRecommendedAmount is not null
+                ? await _recommendations.GetLatestAsync(profile.Id, profile.CurrentCycleNumber, ct)
+                : null);
     }
 }

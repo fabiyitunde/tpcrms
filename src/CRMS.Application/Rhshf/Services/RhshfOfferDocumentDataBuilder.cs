@@ -29,19 +29,22 @@ public class RhshfOfferDocumentDataBuilder
     private readonly IFineractDirectService _fineract;
     private readonly ILogger<RhshfOfferDocumentDataBuilder> _logger;
     private readonly CRMS.Application.Servicing.IFinancialSwitches? _switches;
+    private readonly IRhshfLoanRecommendationRepository? _recommendations;
 
     public RhshfOfferDocumentDataBuilder(
         IRhshfCollateralRepository collateralRepo,
         ILoanProductRepository loanProductRepo,
         IFineractDirectService fineract,
         ILogger<RhshfOfferDocumentDataBuilder> logger,
-        CRMS.Application.Servicing.IFinancialSwitches? switches = null)
+        CRMS.Application.Servicing.IFinancialSwitches? switches = null,
+        IRhshfLoanRecommendationRepository? recommendations = null)
     {
         _collateralRepo = collateralRepo;
         _loanProductRepo = loanProductRepo;
         _fineract = fineract;
         _logger = logger;
         _switches = switches;
+        _recommendations = recommendations;
     }
 
     /// <param name="offerVersion">The version this document will carry. Defaults to the case's
@@ -56,6 +59,7 @@ public class RhshfOfferDocumentDataBuilder
         var appraisal = profile.GetCurrentCycleFinancialAppraisal();
         var collateral = await _collateralRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
         var product = await _loanProductRepo.GetActiveRhshfProductAsync(ct);
+        var recommended = await RecommendedFiguresAsync(_recommendations, profile, ct);
 
         // A reprint states the terms the offer was issued with, even if the season's settings have
         // changed since; a new offer takes the season's current ones.
@@ -94,25 +98,40 @@ public class RhshfOfferDocumentDataBuilder
             InterestCharge: interest,
             // The farmers the facility finances, from the approved EOPs — not FarmerCount, which the
             // portal sends as everyone registered under the FAC (CRMSQA#2: 220 printed against 30).
-            FarmerCount: profile.FinancedFarmerCount ?? profile.FarmerCount,
-            PlanRows: BuildPlanRows(profile, approvedAmount),
+            FarmerCount: recommended?.FinancedFarmers ?? profile.FinancedFarmerCount ?? profile.FarmerCount,
+            PlanRows: BuildPlanRows(profile, approvedAmount, recommended),
             PlanIsItemised: profile.HasItemisedFinancing,
             ProductFees: productFees,
             SecurityDescriptions: collateral.Select(c => DescribeSecurity(c, approvedAmount)).ToList(),
             FeesAccount: FeesAccount,
             ValidityDays: validityDays,
             OfferVersion: offerVersion ?? Math.Max(profile.OfferVersion, 1),
-            RegisteredFarmerCount: profile.FinancedFarmerCount is { } financed && profile.FarmerCount is { } registered
+            RegisteredFarmerCount: (recommended?.FinancedFarmers ?? profile.FinancedFarmerCount) is { } financed && profile.FarmerCount is { } registered
                 && financed != registered ? registered : null,
-            Schedules: profile.HasItemisedFinancing ? BuildSchedules(profile) : [],
-            Summary: profile.HasItemisedFinancing ? BuildSummary(profile, approvedAmount) : [],
+            Schedules: profile.HasItemisedFinancing ? BuildSchedules(profile, recommended) : [],
+            Summary: profile.HasItemisedFinancing ? BuildSummary(profile, approvedAmount, recommended) : [],
             PerPeriodInterestWording: await CRMS.Application.Servicing.FinancialSwitchesExtensions.SwitchedOnAsync(
                 _switches, CRMS.Domain.Aggregates.Servicing.FinancialSwitchNames.ProductMethodWording, ct),
             IndicativeNotice: await CRMS.Application.Common.IndicativePreview.NoticeAsync(_switches, ct),
             RepaymentPlan: plan,
-            Instalments: instalments);
+            Instalments: instalments,
+            RecommendationNote: recommended?.Note(profile.Currency));
 
         return new RhshfOfferDocumentBuild(data, suppressed);
+    }
+
+    /// <summary>
+    /// The recommended figures the plan is printed from, when the case's current recommendation is
+    /// below the EOP and matches the amount the case carries. Null otherwise — including whenever the
+    /// repository is not available — so the documents fall back to the portal's figures.
+    /// </summary>
+    public static async Task<RhshfRecommendedFigures?> RecommendedFiguresAsync(
+        IRhshfLoanRecommendationRepository? recommendations, RhshfCreditProfile profile, CancellationToken ct)
+    {
+        if (recommendations is null || profile.CurrentRecommendedAmount is not { } amount)
+            return null;
+        var latest = await recommendations.GetLatestAsync(profile.Id, profile.CurrentCycleNumber, ct);
+        return latest?.RecommendedLoanAmount == amount ? RhshfRecommendedFigures.For(profile, latest) : null;
     }
 
     /// <summary>Records on the offer the terms its letter printed, so screens showing the offer show
@@ -130,7 +149,7 @@ public class RhshfOfferDocumentDataBuilder
     /// on a single-EOP case belongs to that EOP, and on a multi-EOP case is printed in its own group
     /// rather than guessed into one.
     /// </summary>
-    private static List<RhshfOfferEopSchedule> BuildSchedules(RhshfCreditProfile profile)
+    public static List<RhshfOfferEopSchedule> BuildSchedules(RhshfCreditProfile profile, RhshfRecommendedFigures? recommended = null)
     {
         var eops = profile.FinancingEops.ToList();
         var singleEopId = eops.Count == 1 ? eops[0].EopId
@@ -140,6 +159,8 @@ public class RhshfOfferDocumentDataBuilder
 
         var groups = profile.FinancingLines
             .Where(l => l.Amount != 0m || l.PackagingExcess != 0m)
+            // A line or EOP the bank left out is not financed, so it is not in the plan the FAC signs.
+            .Where(l => recommended?.Excludes(l) != true)
             .GroupBy(l => l.EopId ?? singleEopId)
             .ToList();
 
@@ -147,8 +168,9 @@ public class RhshfOfferDocumentDataBuilder
         foreach (var group in groups)
         {
             var eop = eops.FirstOrDefault(e => e.EopId == group.Key);
+            var recEop = eop is null ? null : recommended?.Eop(eop);
             var lines = group.ToList();
-            var farmers = eop?.Farmers ?? lines.Max(l => l.Farmers);
+            var farmers = recEop?.Farmers ?? eop?.Farmers ?? lines.Max(l => l.Farmers);
             var crop = eop?.Crop ?? lines.Select(l => l.Crop).FirstOrDefault(c => c is not null);
 
             var title = group.Key is null
@@ -166,21 +188,44 @@ public class RhshfOfferDocumentDataBuilder
 
             var rows = lines
                 .OrderBy(l => IsService(l) ? 1 : 0).ThenBy(l => l.Item)
-                .Select(l => new RhshfOfferInputRow(
-                    Input: l.Item,
-                    Product: string.IsNullOrWhiteSpace(l.SpecificInput) ? null : l.SpecificInput,
-                    Supplier: l.ResponsibleParty,
-                    PerFarmer: IsPerFarmer(l) ? l.QuantityDisplay : null,
-                    TotalQuantity: TotalQuantity(l),
-                    UnitPrice: l.UnitPrice,
-                    Amount: l.Amount,
-                    PackagingExcess: l.PackagingExcess,
-                    Farmers: IsPerFarmer(l) ? l.Farmers : null,
-                    Detail: LineDetail(l, profile.Currency)))
+                .Select(l =>
+                {
+                    var (amount, packaging) = recommended?.Amounts(l) ?? (l.Amount, l.PackagingExcess);
+                    var perFarmer = recommended?.QuantityPerFarmer(l) ?? l.QuantityPerFarmer;
+                    var lineFarmers = recommended?.Farmers(l) ?? l.Farmers;
+                    return new RhshfOfferInputRow(
+                        Input: l.Item,
+                        Product: string.IsNullOrWhiteSpace(l.SpecificInput) ? null : l.SpecificInput,
+                        Supplier: l.ResponsibleParty,
+                        PerFarmer: IsPerFarmer(l) ? QuantityDisplay(perFarmer, l.Unit) : null,
+                        TotalQuantity: TotalQuantity(l, perFarmer, lineFarmers),
+                        UnitPrice: l.UnitPrice,
+                        Amount: amount,
+                        PackagingExcess: packaging,
+                        Farmers: IsPerFarmer(l) ? lineFarmers : null,
+                        // The supplier's pack count was bought for the EOP as sent; it no longer
+                        // describes a line the bank has cut.
+                        Detail: LineDetail(l, profile.Currency, includePacks: recommended?.Unchanged(l) != false));
+                })
                 .ToList();
 
             var subtotals = new List<RhshfOfferSummaryRow>();
-            if (eop is not null)
+            decimal? approvedTotal = eop?.ApprovedTotal;
+            var packagingTotal = eop?.PackagingExcess ?? 0m;
+            if (recEop is not null)
+            {
+                // The EOP as the bank recommends it: its lines as printed above, its charges as worked out.
+                decimal ChargeOf(string code) => recEop.Charges.Where(c => c.Code == code).Sum(c => c.Amount);
+                packagingTotal = rows.Sum(r => r.PackagingExcess);
+                subtotals.Add(new("Inputs and services", rows.Sum(r => r.Amount), null, RhshfOfferSummaryRow.FinancedInLoan));
+                if (packagingTotal != 0m)
+                    subtotals.Add(new("Packaging excess (whole supplier packs)", packagingTotal, null, RhshfOfferSummaryRow.FinancedInLoan));
+                subtotals.Add(new("Insurance", ChargeOf(RhshfBasisCharge.Insurance), null, RhshfOfferSummaryRow.FinancedInLoan));
+                subtotals.Add(new("Working capital", ChargeOf(RhshfBasisCharge.WorkingCapital), null, RhshfOfferSummaryRow.FinancedInLoan));
+                subtotals.Add(new("Technology services fee", ChargeOf(RhshfBasisCharge.TechServicesFee), null, RhshfOfferSummaryRow.FinancedInLoan));
+                approvedTotal = subtotals.Sum(s => s.Amount);
+            }
+            else if (eop is not null)
             {
                 subtotals.Add(new("Inputs and services", eop.Inputs, null, RhshfOfferSummaryRow.FinancedInLoan));
                 if (eop.PackagingExcess != 0m)
@@ -190,7 +235,8 @@ public class RhshfOfferDocumentDataBuilder
                 subtotals.Add(new("Technology services fee", eop.TechServicesFee, null, RhshfOfferSummaryRow.FinancedInLoan));
             }
 
-            schedules.Add(new RhshfOfferEopSchedule(title, farmers, rows, subtotals, eop?.ApprovedTotal, CostBasis(eop, profile.Currency)));
+            schedules.Add(new RhshfOfferEopSchedule(title, farmers, rows, subtotals, approvedTotal,
+                eop is null ? null : CostBasis(farmers, approvedTotal ?? 0m, packagingTotal, profile.Currency)));
         }
 
         return schedules;
@@ -201,24 +247,28 @@ public class RhshfOfferDocumentDataBuilder
     /// and services are separated because they are fulfilled differently — a supplier delivers one, a
     /// provider performs the other — and the charges carry the portal's own wording for their basis.
     /// </summary>
-    private static List<RhshfOfferSummaryRow> BuildSummary(RhshfCreditProfile profile, decimal approvedAmount)
+    public static List<RhshfOfferSummaryRow> BuildSummary(
+        RhshfCreditProfile profile, decimal approvedAmount, RhshfRecommendedFigures? recommended = null)
     {
-        var lines = profile.FinancingLines;
+        var lines = profile.FinancingLines
+            .Select(l => (Line: l, Figures: recommended?.Amounts(l) ?? (l.Amount, l.PackagingExcess)))
+            .ToList();
         var rows = new List<RhshfOfferSummaryRow>
         {
-            new("Physical inputs", lines.Where(l => !IsService(l)).Sum(l => l.Amount), null, RhshfOfferSummaryRow.FinancedInLoan),
+            new("Physical inputs", lines.Where(l => !IsService(l.Line)).Sum(l => l.Figures.Amount), null, RhshfOfferSummaryRow.FinancedInLoan),
         };
 
-        var services = lines.Where(IsService).Sum(l => l.Amount);
+        var services = lines.Where(l => IsService(l.Line)).Sum(l => l.Figures.Amount);
         if (services != 0m)
             rows.Add(new("Services", services, null, RhshfOfferSummaryRow.FinancedInLoan));
 
-        var excess = lines.Sum(l => l.PackagingExcess);
+        var excess = lines.Sum(l => l.Figures.PackagingExcess);
         if (excess != 0m)
             rows.Add(new("Packaging excess (whole supplier packs)", excess, null, RhshfOfferSummaryRow.FinancedInLoan));
 
         rows.AddRange(profile.FinancingCharges.Select(c => new RhshfOfferSummaryRow(
-            c.Label, c.Amount, ChargeBasis(c, profile.Currency, profile.FinancedFarmerCount),
+            c.Label, recommended?.Charge(c) ?? c.Amount,
+            ChargeBasis(c, profile.Currency, recommended?.FinancedFarmers ?? profile.FinancedFarmerCount),
             c.InLoan ? RhshfOfferSummaryRow.FinancedInLoan : "Not financed")));
 
         return rows;
@@ -230,20 +280,20 @@ public class RhshfOfferDocumentDataBuilder
     /// the per-farmer figure divides to the kobo — a rounded figure that did not multiply back to
     /// the total would be worse on a contract than no figure.
     /// </summary>
-    private static string? CostBasis(RhshfFinancingEop? eop, string currency)
+    private static string? CostBasis(int? eopFarmers, decimal approvedTotal, decimal packagingExcess, string currency)
     {
-        if (eop?.Farmers is not { } farmers || farmers <= 0)
+        if (eopFarmers is not { } farmers || farmers <= 0)
             return null;
 
-        var perFarmerTotal = eop.ApprovedTotal - eop.PackagingExcess;
+        var perFarmerTotal = approvedTotal - packagingExcess;
         var perFarmer = Math.Round(perFarmerTotal / farmers, 2);
         if (perFarmer * farmers != perFarmerTotal)
             return null;
 
         var basis = $"{farmers:N0} farmers × {currency} {perFarmer:N2} per farmer";
-        if (eop.PackagingExcess != 0m)
-            basis += $" + {currency} {eop.PackagingExcess:N2} whole-pack adjustments";
-        return $"{basis} = {currency} {eop.ApprovedTotal:N2}";
+        if (packagingExcess != 0m)
+            basis += $" + {currency} {packagingExcess:N2} whole-pack adjustments";
+        return $"{basis} = {currency} {approvedTotal:N2}";
     }
 
     /// <summary>
@@ -280,10 +330,10 @@ public class RhshfOfferDocumentDataBuilder
     /// (CRMSQA#2 items 6 and 7). Null when the portal sent none of it, which is every case before its
     /// Slice B. Ids are shortened the way the letter already prints EOP ids.
     /// </summary>
-    public static string? LineDetail(RhshfFinancingLine line, string currency)
+    public static string? LineDetail(RhshfFinancingLine line, string currency, bool includePacks = true)
     {
         var parts = new List<string>();
-        if (line.PackDisplay(currency) is { } packs)
+        if (includePacks && line.PackDisplay(currency) is { } packs)
             parts.Add(packs);
         if (line.PriceVersion is { } priceVersion)
             parts.Add($"price version {priceVersion}");
@@ -301,11 +351,16 @@ public class RhshfOfferDocumentDataBuilder
 
     private static string Short(string id) => id.Length > 8 ? id[..8].ToUpperInvariant() : id.ToUpperInvariant();
 
-    private static string? TotalQuantity(RhshfFinancingLine line)
+    /// <summary>"10 Kg": the per-farmer quantity with its unit, as <see cref="RhshfFinancingLine.QuantityDisplay"/>
+    /// prints it, for a quantity the recommendation may have changed.</summary>
+    private static string? QuantityDisplay(decimal? quantity, string? unit) =>
+        quantity is null || string.IsNullOrWhiteSpace(unit) ? null : $"{quantity:#,0.###} {unit.Trim()}";
+
+    private static string? TotalQuantity(RhshfFinancingLine line, decimal? quantityPerFarmer, int? eopFarmers)
     {
-        if (line.QuantityPerFarmer is not { } perFarmer || string.IsNullOrWhiteSpace(line.Unit))
+        if (quantityPerFarmer is not { } perFarmer || string.IsNullOrWhiteSpace(line.Unit))
             return null;
-        if (!IsPerFarmer(line) || line.Farmers is not { } farmers)
+        if (!IsPerFarmer(line) || eopFarmers is not { } farmers)
             return $"{perFarmer:0.###} {line.Unit.Trim()}";
 
         // "Per Farmer" is a unit of service, not a quantity of goods: 30 farmers served, not "30 Per Farmer".
@@ -320,24 +375,31 @@ public class RhshfOfferDocumentDataBuilder
     /// amount. Public because the disbursement form shows the bank the same plan to pay suppliers
     /// from; one routine keeps the form and the letter's Schedule B identical.
     /// </summary>
-    public static List<RhshfOfferPlanRow> BuildPlanRows(RhshfCreditProfile profile, decimal approvedAmount)
+    public static List<RhshfOfferPlanRow> BuildPlanRows(
+        RhshfCreditProfile profile, decimal approvedAmount, RhshfRecommendedFigures? recommended = null)
     {
         if (profile.HasItemisedFinancing)
         {
             var rows = profile.FinancingLines
                 // A zero-amount line (an extension service bundled into another) would print as a
-                // row the borrower cannot act on, so it is left out of the plan.
+                // row the borrower cannot act on, so it is left out of the plan — as is a line the
+                // bank's recommendation left out.
                 .Where(l => l.Amount != 0m || l.PackagingExcess != 0m)
+                .Where(l => recommended?.Excludes(l) != true)
                 .OrderBy(l => l.Crop).ThenBy(l => l.Item)
-                .Select(l => new RhshfOfferPlanRow(
-                    Supplier: l.ResponsibleParty,
-                    Description: l.Description,
-                    QuantityDisplay: l.QuantityDisplay,
-                    Amount: l.Amount + l.PackagingExcess,
-                    IsCharge: false,
-                    Basis: l.PackagingExcess != 0m
-                        ? $"Includes {profile.Currency} {l.PackagingExcess:N2} of whole-pack excess"
-                        : null))
+                .Select(l =>
+                {
+                    var (amount, packaging) = recommended?.Amounts(l) ?? (l.Amount, l.PackagingExcess);
+                    return new RhshfOfferPlanRow(
+                        Supplier: l.ResponsibleParty,
+                        Description: l.Description,
+                        QuantityDisplay: recommended is null ? l.QuantityDisplay : QuantityDisplay(recommended.QuantityPerFarmer(l), l.Unit),
+                        Amount: amount + packaging,
+                        IsCharge: false,
+                        Basis: packaging != 0m
+                            ? $"Includes {profile.Currency} {packaging:N2} of whole-pack excess"
+                            : null);
+                })
                 .ToList();
 
             rows.AddRange(profile.FinancingCharges
@@ -345,7 +407,7 @@ public class RhshfOfferDocumentDataBuilder
                     Supplier: null,
                     Description: c.Label,
                     QuantityDisplay: null,
-                    Amount: c.Amount,
+                    Amount: recommended?.Charge(c) ?? c.Amount,
                     IsCharge: true,
                     Basis: c.RateBasis)));
 
@@ -354,12 +416,14 @@ public class RhshfOfferDocumentDataBuilder
 
         // The portal's contract sends eopLines as a crop-level summary with zero quantities, so a
         // quantity printed here would be "0 kg" — a placeholder a borrower reads as a real figure.
-        // Left blank instead; the note under the table says why the plan is not itemised.
+        // Left blank instead; the note under the table says why the plan is not itemised. A
+        // recommendation on such a case scaled the whole amount by farmers, so the lines scale with it.
+        var ratio = recommended?.WholeCaseRatio ?? 1m;
         var fallback = profile.EopLines
             .Select(l => new RhshfOfferPlanRow(
                 Supplier: null, Description: l.Commodity,
-                QuantityDisplay: l.QuantityKg > 0 ? l.QuantityDisplay : null,
-                Amount: l.LineValue, IsCharge: false, Basis: null))
+                QuantityDisplay: l.QuantityKg > 0 && ratio == 1m ? l.QuantityDisplay : null,
+                Amount: decimal.Round(l.LineValue * ratio, 2, MidpointRounding.AwayFromZero), IsCharge: false, Basis: null))
             .ToList();
 
         // Whatever the crop-level lines do not account for is the programme charges, which were not

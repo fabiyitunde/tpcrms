@@ -267,6 +267,8 @@ public class RhshfOfferDocumentPdfGenerator : IRhshfOfferDocumentGenerator
     {
         Heading(col, "Implementation plan");
         col.Item().Text("The approved loan will be applied in accordance with the plan below.").FontSize(9);
+        if (!string.IsNullOrWhiteSpace(data.RecommendationNote))
+            col.Item().PaddingTop(3).Text(data.RecommendationNote).FontSize(8.5f).Italic();
 
         if (data.Schedules is { Count: > 0 } schedules)
         {

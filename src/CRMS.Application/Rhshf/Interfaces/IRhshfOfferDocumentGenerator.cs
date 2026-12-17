@@ -100,7 +100,12 @@ public record RhshfOfferDocumentData(
 
     /// <summary>The CRMS's estimate of each instalment. Empty when the product's rate and interest
     /// method could not be read; the letter then states the plan without amounts.</summary>
-    IReadOnlyList<CRMS.Domain.Aggregates.Rhshf.RhshfInstalment>? Instalments = null);
+    IReadOnlyList<CRMS.Domain.Aggregates.Rhshf.RhshfInstalment>? Instalments = null,
+
+    /// <summary>Set when the bank finances less than the approved EOP (the Credit Officer's recommended loan):
+    /// says so above the plan, whose schedules then show the recommended farmers, quantities and lines.
+    /// Null when the offer finances the EOP as approved.</summary>
+    string? RecommendationNote = null);
 
 /// <summary>One approved EOP's part of the facility.</summary>
 public record RhshfOfferEopSchedule(

@@ -44,7 +44,11 @@ public record RhshfWebhookPayload(
     /// <summary>Set while the current review follows an amendment of the EOPs (CRMSQA#3); omitted otherwise.</summary>
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalAmendment? Amendment = null,
     /// <summary>The booked loan, on FACILITY_BOOKED only (CRMS-LR-003, CRMSQA#10 and #14); omitted otherwise.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalFacilityPayload? Facility = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalFacilityPayload? Facility = null,
+    /// <summary>The bank's recommended loan, where it lends less than the EOP (December 2026): each EOP's
+    /// farmers and amount, and each line, as sent and as recommended. Sent with an offer or an approval,
+    /// only when the recommendation is below the EOP; omitted otherwise.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RhshfPortalRecommendationPayload? Recommendation = null);
 
 public record RhshfWebhookDecisionPayload(
     string Outcome,
@@ -97,6 +101,30 @@ public record RhshfPortalFacilityPayload(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParticipantType = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RhshfPortalFacilityEop>? Eops = null);
 
+/// <summary>
+/// The bank's recommended loan against the EOPs. The portal's own ids are used throughout, so it can
+/// match each EOP and line to its record and adjust the EOP and supplier releases to what is financed.
+/// Every line of every EOP is listed, changed or not, so the figures foot without the portal having to
+/// fill gaps from its own copy.
+/// </summary>
+public record RhshfPortalRecommendationPayload(
+    string Currency,
+    decimal EopLoanAmount,
+    decimal RecommendedLoanAmount,
+    int? FarmersFinanced,
+    string? Rationale,
+    IReadOnlyList<RhshfPortalRecommendedEop> Eops);
+
+/// <summary>One EOP as recommended. Excluded means the bank finances none of it.</summary>
+public record RhshfPortalRecommendedEop(
+    Guid? EopId, string? EopReference, bool Excluded, int? OriginalFarmers, int? Farmers,
+    decimal OriginalLoanAmount, decimal LoanAmount, string? Reason, IReadOnlyList<RhshfPortalRecommendedLine> Lines);
+
+/// <summary>One line as recommended. Amounts include the line's packaging excess.</summary>
+public record RhshfPortalRecommendedLine(
+    Guid? LineId, string Item, bool Excluded, decimal? OriginalQuantityPerFarmer, decimal? QuantityPerFarmer,
+    decimal OriginalAmount, decimal Amount, string? Reason);
+
 /// <summary>One EOP a facility finances, with the approval snapshot the portal sent for it.</summary>
 public record RhshfPortalFacilityEop(Guid? EopId, string? EopReference, int? EopRevision, string? SnapshotHash, decimal LoanAmount);
 
@@ -117,7 +145,8 @@ public static class RhshfWebhookPayloadBuilder
     public static RhshfWebhookPayload Build(
         RhshfCreditProfile profile, RhshfCallbackEventType eventType, string eventId, DateTime eventOccurredAt,
         RhshfOffer? currentOffer = null, string? offerUrl = null, string? profilingUrl = null,
-        CreditFacility? facility = null, bool includeLoanDetails = false, string? bookingStatus = null)
+        CreditFacility? facility = null, bool includeLoanDetails = false, string? bookingStatus = null,
+        RhshfLoanRecommendation? recommendation = null)
     {
         var state = RhshfPortalStateBuilder.Build(profile, currentOffer, offerUrl, profilingUrl);
 
@@ -146,7 +175,8 @@ public static class RhshfWebhookPayloadBuilder
             Amendment: state.Amendment,
             Facility: eventType == RhshfCallbackEventType.FacilityBooked && facility is not null
                 ? BuildFacility(profile, facility, bookingStatus)
-                : null);
+                : null,
+            Recommendation: BuildRecommendation(profile, currentOffer, recommendation));
     }
 
     /// <param name="bookingStatus">The LR-006 booking status; given only while ServicingPortalLifecycleUpdates is on, and
@@ -195,6 +225,45 @@ public static class RhshfWebhookPayloadBuilder
         CreditFacilityStatus.BookingFailed => "BOOKING_FAILED",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unmapped CreditFacilityStatus."),
     };
+
+    /// <summary>
+    /// The recommendation block: only once there is an offer or an approval (the portal acts on what
+    /// was offered, not on a working figure), only for a recommendation below the EOP made in the
+    /// current cycle, and only while it is still the amount the case carries.
+    /// </summary>
+    public static RhshfPortalRecommendationPayload? BuildRecommendation(
+        RhshfCreditProfile profile, RhshfOffer? currentOffer, RhshfLoanRecommendation? recommendation)
+    {
+        if (recommendation is not { IsReduced: true }
+            || recommendation.RhshfCreditProfileId != profile.Id
+            || recommendation.CycleNumber != profile.CurrentCycleNumber
+            || profile.CurrentRecommendedAmount != recommendation.RecommendedLoanAmount)
+            return null;
+        if (currentOffer is null && profile.Status != RhshfCaseStatus.Approved)
+            return null;
+
+        var breakdown = recommendation.Breakdown;
+        var lines = profile.FinancingLines.ToDictionary(l => l.Id);
+        var eops = profile.FinancingEops.ToDictionary(e => e.Id);
+        return new RhshfPortalRecommendationPayload(
+            Currency: profile.Currency,
+            EopLoanAmount: breakdown.OriginalLoanAmount,
+            RecommendedLoanAmount: breakdown.RecommendedLoanAmount,
+            FarmersFinanced: breakdown.Eops.Where(e => !e.Excluded).Select(e => e.Farmers)
+                .Aggregate((int?)0, (sum, f) => f is null ? sum : sum + f),
+            Rationale: recommendation.Rationale,
+            Eops: breakdown.Eops.Select(e =>
+            {
+                var eop = eops.GetValueOrDefault(e.Key);
+                return new RhshfPortalRecommendedEop(
+                    eop?.EopId, eop?.EopReference, e.Excluded, e.OriginalFarmers, e.Excluded ? 0 : e.Farmers,
+                    e.OriginalLoan, e.Loan, e.Reason,
+                    e.Lines.Select(l => new RhshfPortalRecommendedLine(
+                        lines.GetValueOrDefault(l.LineId)?.LineId, lines.GetValueOrDefault(l.LineId)?.Item ?? l.Description,
+                        l.Excluded || e.Excluded, l.OriginalQuantity, l.Quantity,
+                        l.OriginalAmount, l.Amount, l.Reason)).ToList());
+            }).ToList());
+    }
 
     /// <summary>"reasons" is populated on DECLINE / INFO_REQUIRED only (brief §4.4) — DecisionNotes
     /// on an Approved outcome is an internal audit note (e.g. "Booked as Fineract loan LN-000123."),

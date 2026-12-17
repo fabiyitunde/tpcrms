@@ -37,6 +37,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                     ComposeAppliedFor(col, data, ccy);
                     ComposeDirectors(col, data);
                     ComposeAuditedAccounts(col, data, ccy);
+                    ComposeLoanRecommendation(col, data, ccy);
                     ComposeAppraisal(col, data, ccy);
                     ComposeBureau(col, data, ccy);
                     ComposeCollateral(col, data, ccy);
@@ -117,6 +118,7 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             ("Farmers financed", w.FarmersFinanced?.ToString("N0") ?? "—"),
             ("Farmers declared by portal", w.FarmerCountsDiffer ? w.FarmerCount!.Value.ToString("N0") : "Same as financed"),
             ("Total EOP value", $"{ccy} {w.TotalEopValue:N2}"),
+            ("Recommended loan", w.RecommendedLoanAmount is { } rec ? $"{ccy} {rec:N2}" : "None saved; assessed on the EOP"),
             ("Approved amount", w.ApprovedAmount is { } a ? $"{ccy} {a:N2}" : "—"),
             ("Decision", w.DecisionOutcome?.ToString() ?? "Pending"),
             ("Decided by", w.DecidedBy ?? "—"),
@@ -896,6 +898,91 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
             return;
         Section(col, "Financial Analysis — Audited Accounts");
         RhshfAccountsPdfSection.Compose(col, accounts, ccy);
+    }
+
+    /// <summary>The Loan Recommendation tab: what the bank recommends lending against the EOP, why,
+    /// and every EOP and line the Credit Officer changed.</summary>
+    private static void ComposeLoanRecommendation(ColumnDescriptor col, RhshfLoanPackData data, string ccy)
+    {
+        Section(col, "Loan Recommendation");
+        if (data.LoanRecommendation is not { } r)
+        {
+            Empty(col, $"No recommendation was saved this cycle; the case is assessed on the EOP as sent ({ccy} {data.Workspace.TotalEopValue:N2}).");
+            return;
+        }
+
+        var reduction = r.OriginalLoanAmount - r.RecommendedLoanAmount;
+        col.Item().Element(c => KeyValues(c,
+            ("EOP loan amount (as sent)", $"{ccy} {r.OriginalLoanAmount:N2}"),
+            ("Recommended loan amount", $"{ccy} {r.RecommendedLoanAmount:N2}"),
+            ("Reduction", reduction > 0m && r.OriginalLoanAmount > 0m
+                ? $"{ccy} {reduction:N2} ({reduction / r.OriginalLoanAmount * 100m:0.0}%)" : "None"),
+            ("Recommended by", $"{r.RecommendedByName}, {Wat(r.RecommendedAt):dd MMM yyyy HH:mm} (version {r.Version}, cycle {r.CycleNumber})")));
+        if (!string.IsNullOrWhiteSpace(r.Rationale))
+            Para(col, "Why this amount", r.Rationale);
+
+        var eops = r.Breakdown.Eops;
+        if (eops.Count == 0)
+            return;
+
+        col.Item().Table(table =>
+        {
+            table.ColumnsDefinition(c =>
+            {
+                c.RelativeColumn(3f);
+                c.RelativeColumn(1.2f);
+                c.RelativeColumn(1.6f);
+                c.RelativeColumn(1.6f);
+                c.RelativeColumn(3f);
+            });
+            Th(table, "EOP", left: true);
+            Th(table, "Farmers");
+            Th(table, $"Loan as sent ({ccy})");
+            Th(table, $"Recommended ({ccy})");
+            Th(table, "Reason", left: true);
+            foreach (var e in eops)
+            {
+                Td(table, e.Excluded ? $"{e.Name} (left out)" : e.Name, true);
+                Td(table, e.Farmers == e.OriginalFarmers || e.Excluded
+                    ? e.OriginalFarmers?.ToString("N0") ?? "—"
+                    : $"{e.OriginalFarmers:N0} → {e.Farmers:N0}");
+                Td(table, e.OriginalLoan.ToString("N2"));
+                Td(table, e.Loan.ToString("N2"));
+                Td(table, e.Reason ?? "", true);
+            }
+        });
+
+        var changedLines = eops.SelectMany(e => e.Lines.Where(l => l.IsChanged && !e.Excluded).Select(l => (Eop: e, Line: l))).ToList();
+        if (changedLines.Count == 0)
+            return;
+
+        Section(col, "Lines changed", sec => sec.Item().Table(table =>
+        {
+            table.ColumnsDefinition(c =>
+            {
+                c.RelativeColumn(2.6f);
+                c.RelativeColumn(1.6f);
+                c.RelativeColumn(1.5f);
+                c.RelativeColumn(1.5f);
+                c.RelativeColumn(2.8f);
+            });
+            Th(table, "Input / service", left: true);
+            Th(table, "Per farmer");
+            Th(table, $"As sent ({ccy})");
+            Th(table, $"Recommended ({ccy})");
+            Th(table, "Reason", left: true);
+            foreach (var (_, l) in changedLines)
+            {
+                var unit = string.IsNullOrWhiteSpace(l.Unit) ? "" : " " + l.Unit;
+                Td(table, l.Excluded ? $"{l.Description} (left out)" : l.Description, true);
+                Td(table, l.Excluded || l.Quantity == l.OriginalQuantity
+                    ? (l.OriginalQuantity is { } q ? $"{q:0.###}{unit}" : "—")
+                    : $"{l.OriginalQuantity:0.###} → {l.Quantity:0.###}{unit}");
+                Td(table, l.OriginalAmount.ToString("N2"));
+                Td(table, l.Amount.ToString("N2"));
+                Td(table, l.Reason ?? "", true);
+            }
+        }));
     }
 
     // ── shared helpers ───────────────────────────────────────────────────────────

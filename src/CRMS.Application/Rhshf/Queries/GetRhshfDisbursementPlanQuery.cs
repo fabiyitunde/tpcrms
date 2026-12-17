@@ -19,8 +19,13 @@ public record GetRhshfDisbursementPlanQuery(string Reference) : IRequest<Applica
 public class GetRhshfDisbursementPlanHandler : IRequestHandler<GetRhshfDisbursementPlanQuery, ApplicationResult<List<RhshfOfferPlanRow>>>
 {
     private readonly IRhshfCreditProfileRepository _repo;
+    private readonly IRhshfLoanRecommendationRepository? _recommendations;
 
-    public GetRhshfDisbursementPlanHandler(IRhshfCreditProfileRepository repo) => _repo = repo;
+    public GetRhshfDisbursementPlanHandler(IRhshfCreditProfileRepository repo, IRhshfLoanRecommendationRepository? recommendations = null)
+    {
+        _repo = repo;
+        _recommendations = recommendations;
+    }
 
     public async Task<ApplicationResult<List<RhshfOfferPlanRow>>> Handle(GetRhshfDisbursementPlanQuery request, CancellationToken ct = default)
     {
@@ -29,6 +34,8 @@ public class GetRhshfDisbursementPlanHandler : IRequestHandler<GetRhshfDisbursem
             return ApplicationResult<List<RhshfOfferPlanRow>>.Failure("Case not found.");
 
         var amount = profile.ApprovedAmount ?? profile.TotalEopValue;
-        return ApplicationResult<List<RhshfOfferPlanRow>>.Success(RhshfOfferDocumentDataBuilder.BuildPlanRows(profile, amount));
+        // The plan the offer was printed from: the bank's recommendation where it cut the EOP.
+        var recommended = await RhshfOfferDocumentDataBuilder.RecommendedFiguresAsync(_recommendations, profile, ct);
+        return ApplicationResult<List<RhshfOfferPlanRow>>.Success(RhshfOfferDocumentDataBuilder.BuildPlanRows(profile, amount, recommended));
     }
 }
