@@ -1697,7 +1697,7 @@ This section maps every role to the stages and actions it unlocks. As of the uni
 | Corporate | OfferGenerated | Upload signed offer letter and signed KFS. Record the customer's formal acceptance (date, method, KFS acknowledged). |
 | NAMP | Staging queue | View incoming applications from the PAYS portal. Recall an application, which creates the NampApplication record in Draft. |
 | NAMP | Draft | Review and verify applicant data from PAYS (name, BOA account, BVN, NIN, equipment, amounts). For Agro-Service Companies: review CAC profile, enter director BVNs. Upload documents (Financial Model required). Submit for appraisal. |
-| NAMP | OfferGenerated | Download and share the three generated documents. Upload the signed offer letter. Record the applicant's acceptance. Lapse the offer if the applicant does not respond within the SLA. |
+| NAMP | OfferGenerated | The three generated documents are emailed to the applicant automatically; check on the Offer Letter tab and send again if needed. Upload the signed offer letter. Record the applicant's acceptance. Lapse the offer if the applicant does not respond within the SLA. |
 | NAMP | LegalReturned | Resubmit to Legal after resolving the issues flagged by the Legal Officer. |
 | Both | Any | Download the Loan Pack PDF from CreditReview stage onwards (Corporate). |
 

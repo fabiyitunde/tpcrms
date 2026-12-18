@@ -10791,6 +10791,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
 
+                    b.Property<string>("Attachments")
+                        .HasColumnType("json");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("longtext");

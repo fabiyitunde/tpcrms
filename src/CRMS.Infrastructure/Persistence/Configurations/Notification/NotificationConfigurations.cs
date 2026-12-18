@@ -70,6 +70,9 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Domain.Aggrega
         builder.Property(x => x.ActionUrl)
             .HasMaxLength(500);
 
+        builder.Property(x => x.Attachments)
+            .HasColumnType("json");
+
         // The bell's two queries: unread count, and the newest page for one user.
         builder.HasIndex(x => new { x.RecipientUserId, x.Channel, x.ReadAt });
 

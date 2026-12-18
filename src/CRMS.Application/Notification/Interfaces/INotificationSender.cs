@@ -17,8 +17,12 @@ public record NotificationMessage(
     string Body,
     string? BodyHtml = null,
     NotificationPriority Priority = NotificationPriority.Normal,
-    Dictionary<string, string>? Metadata = null
+    Dictionary<string, string>? Metadata = null,
+    IReadOnlyList<NotificationMessageAttachment>? Attachments = null
 );
+
+/// <summary>A file to send with an email, read from storage for this attempt.</summary>
+public record NotificationMessageAttachment(string FileName, string ContentType, byte[] Content);
 
 public record NotificationSendResult(
     bool IsSuccess,
@@ -84,6 +88,21 @@ public interface INotificationService
         Guid? loanApplicationId = null,
         string? loanApplicationNumber = null,
         NotificationPriority priority = NotificationPriority.Normal,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Queues an email with stored files attached. The files are named by where they are stored and
+    /// read at send time, so a retry sends the same ones.
+    /// </summary>
+    Task<Guid> SendEmailWithAttachmentsAsync(
+        NotificationType type,
+        string recipientEmail,
+        string recipientName,
+        string templateCode,
+        Dictionary<string, string> variables,
+        IReadOnlyList<Domain.Aggregates.Notification.NotificationAttachment> attachments,
+        Guid? loanApplicationId = null,
+        string? loanApplicationNumber = null,
         CancellationToken ct = default);
 
     Task ProcessPendingAsync(CancellationToken ct = default);

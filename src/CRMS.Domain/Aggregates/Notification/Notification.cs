@@ -35,7 +35,19 @@ public class Notification : AggregateRoot
     /// <c>/namp/{id}</c>. Null for channels that carry their link in the body.
     /// </summary>
     public string? ActionUrl { get; private set; }
-    
+
+    /// <summary>
+    /// Files sent with an email, as JSON (<see cref="NotificationAttachment"/>). Only where they are
+    /// stored is kept, not the files: the sender reads them from storage at each attempt, so a retry
+    /// sends the same documents and the table never holds the PDFs. Null for an email with none.
+    /// </summary>
+    public string? Attachments { get; private set; }
+
+    public IReadOnlyList<NotificationAttachment> GetAttachments() =>
+        string.IsNullOrWhiteSpace(Attachments)
+            ? []
+            : System.Text.Json.JsonSerializer.Deserialize<List<NotificationAttachment>>(Attachments) ?? [];
+
     // Delivery tracking
     public DateTime? ScheduledAt { get; private set; }
     public DateTime? SentAt { get; private set; }
@@ -68,7 +80,8 @@ public class Notification : AggregateRoot
         Guid? loanApplicationId = null,
         string? loanApplicationNumber = null,
         string? contextData = null,
-        DateTime? scheduledAt = null)
+        DateTime? scheduledAt = null,
+        IReadOnlyList<NotificationAttachment>? attachments = null)
     {
         if (string.IsNullOrWhiteSpace(recipientAddress))
             return Result.Failure<Notification>("Recipient address is required");
@@ -95,7 +108,8 @@ public class Notification : AggregateRoot
             LoanApplicationId = loanApplicationId,
             LoanApplicationNumber = loanApplicationNumber,
             ContextData = contextData,
-            ScheduledAt = scheduledAt
+            ScheduledAt = scheduledAt,
+            Attachments = attachments is { Count: > 0 } ? System.Text.Json.JsonSerializer.Serialize(attachments) : null
         };
 
         notification.AddDomainEvent(new NotificationCreatedEvent(
@@ -273,3 +287,6 @@ public record NotificationDeliveredEvent(
 public record NotificationFailedEvent(
     Guid NotificationId, NotificationChannel Channel, string RecipientAddress, 
     string FailureReason) : DomainEvent;
+
+/// <summary>A stored file sent with an email: where it is kept, and the name and type it is sent under.</summary>
+public record NotificationAttachment(string StoragePath, string FileName, string ContentType);

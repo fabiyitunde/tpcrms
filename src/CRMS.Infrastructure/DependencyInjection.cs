@@ -882,6 +882,7 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<Domain.Aggregates.Rhshf.RhshfInternalStageChangedEvent>, RhshfStageChangedNotificationHandler>();
         services.AddScoped<IDomainEventHandler<Domain.Aggregates.Rhshf.RhshfCaseDecidedEvent>, RhshfCaseDecidedStaffNotificationHandler>();
         services.AddScoped<IDomainEventHandler<NampStatusChangedEvent>, NampStatusChangedNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<NampStatusChangedEvent>, NampOfferDocumentsEmailHandler>();
 
         // NAMP — Domain Event Handler (new-in-queue email when a record is staged from the webhook)
         services.AddScoped<IDomainEventHandler<NampStagingRecordReceivedEvent>, NampStagingReceivedNotificationHandler>();
@@ -900,6 +901,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Namp.Commands.RatifyNampDecisionHandler>();
         services.AddScoped<Application.Namp.Commands.DeclineNampRatificationHandler>();
         services.AddScoped<Application.Namp.Commands.RecordNampOfferAcceptanceHandler>();
+        services.AddScoped<Application.Namp.Commands.EmailNampOfferDocumentsHandler>();
+        services.AddScoped<Application.Namp.Commands.GetNampOfferDocumentEmailsHandler>();
         services.AddScoped<Application.Namp.Commands.LapseNampOfferHandler>();
         services.AddScoped<Application.Namp.Commands.GrantNampLegalClearanceHandler>();
         services.AddScoped<Application.Namp.Commands.ReturnFromNampLegalHandler>();

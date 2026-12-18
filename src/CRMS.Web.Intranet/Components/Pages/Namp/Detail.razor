@@ -2280,6 +2280,62 @@ else
                 </span>
             </div>
         }
+        @if (app.OfferLetterStoragePath != null)
+        {
+            <div class="card" style="margin-bottom: var(--space-4);">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
+                    <div style="display: flex; align-items: center; gap: var(--space-2);">
+                        <span class="material-symbols-outlined" style="font-size: 20px; color: var(--primary-600);">forward_to_inbox</span>
+                        <div>
+                            <h3 class="card-title" style="margin: 0;">Emailed to the applicant</h3>
+                            <div style="font-size: var(--text-xs); color: var(--gray-500); margin-top: 2px;">
+                                The offer letter, lease agreement and GPS consent form go as attachments to
+                                @(string.IsNullOrWhiteSpace(app.ApplicantEmail) ? "the applicant's email" : app.ApplicantEmail), automatically at ratification.
+                            </div>
+                        </div>
+                    </div>
+                    @if (app.Status == "OfferGenerated" && !string.IsNullOrWhiteSpace(app.ApplicantEmail))
+                    {
+                        <button class="btn btn-secondary btn-sm" @onclick="EmailOfferDocuments" disabled="@isEmailingOfferDocuments">
+                            <span class="material-symbols-outlined" style="font-size: 16px;">send</span>
+                            @(isEmailingOfferDocuments ? "Queuing..." : offerDocumentEmails.Count == 0 ? "Email documents to applicant" : "Send again")
+                        </button>
+                    }
+                </div>
+                <div class="card-body">
+                    @if (string.IsNullOrWhiteSpace(app.ApplicantEmail))
+                    {
+                        <div style="font-size: var(--text-sm); color: var(--warning-800);">
+                            The application has no applicant email address, so the documents could not be emailed. Download them below and share them with the applicant another way.
+                        </div>
+                    }
+                    else if (offerDocumentEmails.Count == 0)
+                    {
+                        <div style="font-size: var(--text-sm); color: var(--gray-600);">Not emailed yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var e in offerDocumentEmails)
+                        {
+                            var (label, css) = OfferEmailStatus(e.Status);
+                            <div style="display: flex; gap: var(--space-3); align-items: baseline; font-size: var(--text-sm); padding: 4px 0;">
+                                <span class="badge @css">@label</span>
+                                <span>@e.RecipientAddress</span>
+                                <span style="color: var(--gray-500);">@((e.SentAt ?? e.QueuedAt).ToLocalTime().ToString("dd MMM yyyy HH:mm"))</span>
+                                @if (!string.IsNullOrWhiteSpace(e.FailureReason) && e.Status is CRMS.Domain.Enums.NotificationStatus.Failed or CRMS.Domain.Enums.NotificationStatus.Retry)
+                                {
+                                    <span style="color: var(--danger-600);">@e.FailureReason</span>
+                                }
+                            </div>
+                        }
+                    }
+                    @if (offerEmailMessage is not null)
+                    {
+                        <div style="margin-top: var(--space-2); font-size: var(--text-sm); color: @(offerEmailFailed ? "var(--danger-600)" : "var(--success-700)");">@offerEmailMessage</div>
+                    }
+                </div>
+            </div>
+        }
         <div class="card">
             <div class="card-header">
                 <div style="display: flex; align-items: center; gap: var(--space-2);">
@@ -5209,6 +5265,37 @@ else
 
     private bool showRepaymentsTab;
 
+    // ── Offer documents emailed to the applicant ──────────────────────────
+    private List<CRMS.Application.Namp.Commands.NampOfferDocumentEmailDto> offerDocumentEmails = [];
+    private bool isEmailingOfferDocuments;
+    private string? offerEmailMessage;
+    private bool offerEmailFailed;
+
+    private async Task EmailOfferDocuments()
+    {
+        if (app is null || User is null) return;
+        isEmailingOfferDocuments = true;
+        offerEmailMessage = null;
+        try
+        {
+            var result = await AppService.EmailNampOfferDocumentsAsync(Id, User.Id);
+            offerEmailFailed = !result.Success;
+            offerEmailMessage = result.Success
+                ? $"Queued to {result.Data}. It usually goes within a minute."
+                : result.Error;
+            offerDocumentEmails = await AppService.GetNampOfferDocumentEmailsAsync(app.ApplicationNumber);
+        }
+        finally { isEmailingOfferDocuments = false; }
+    }
+
+    private static (string Label, string Css) OfferEmailStatus(CRMS.Domain.Enums.NotificationStatus status) => status switch
+    {
+        CRMS.Domain.Enums.NotificationStatus.Sent or CRMS.Domain.Enums.NotificationStatus.Delivered => ("Sent", "badge-success"),
+        CRMS.Domain.Enums.NotificationStatus.Failed => ("Failed", "badge-danger"),
+        CRMS.Domain.Enums.NotificationStatus.Retry => ("Retrying", "badge-warning"),
+        _ => ("Queued", "badge-secondary"),
+    };
+
     private async Task FetchCbsRecord()
     {
         if (app is null || string.IsNullOrEmpty(app.BoaAccountNumber)) return;
@@ -5247,6 +5334,9 @@ else
                 if (app.ReviewPassNumber > 1)
                     committeeRounds = await AppService.GetNampCommitteeRoundsAsync(
                         app.ApplicationNumber, app.CurrentCommitteeReviewId);
+
+                if (app.OfferLetterStoragePath != null)
+                    offerDocumentEmails = await AppService.GetNampOfferDocumentEmailsAsync(app.ApplicationNumber);
             }
         }
         finally { isLoading = false; }

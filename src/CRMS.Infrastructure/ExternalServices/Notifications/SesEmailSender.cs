@@ -87,6 +87,14 @@ public class SesEmailSender : INotificationSender, IDisposable
                 }
             }
         };
+        if (message.Attachments is { Count: > 0 } attachments)
+            request.Content.Simple.Attachments = attachments.Select(a => new Attachment
+            {
+                FileName = a.FileName,
+                ContentType = a.ContentType,
+                ContentDisposition = AttachmentContentDisposition.ATTACHMENT,
+                RawContent = new MemoryStream(a.Content),
+            }).ToList();
         if (_configurationSetName is not null)
             request.ConfigurationSetName = _configurationSetName;
 

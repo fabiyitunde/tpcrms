@@ -135,7 +135,7 @@ public class NampNotificationTests
     public async Task SeedData_AppliesNampWorkflowTemplates()
     {
         using var h = new Harness();
-        foreach (var code in new[] { "NAMP_NEW_IN_QUEUE", "NAMP_ACTION_REQUIRED", "NAMP_COMMITTEE_VOTE", "NAMP_DECLINED" })
+        foreach (var code in new[] { "NAMP_NEW_IN_QUEUE", "NAMP_ACTION_REQUIRED", "NAMP_COMMITTEE_VOTE", "NAMP_DECLINED", "NAMP_OFFER_DOCUMENTS" })
             Assert.True(
                 await h.Context.NotificationTemplates.AnyAsync(t => t.Code == code && t.Channel == NotificationChannel.Email),
                 $"Template '{code}' should be seeded by SeedData");

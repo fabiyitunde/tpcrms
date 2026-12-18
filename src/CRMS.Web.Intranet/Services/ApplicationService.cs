@@ -6825,6 +6825,39 @@ public partial class ApplicationService
         }
     }
 
+    /// <summary>Queues the offer documents to the applicant's email; returns the address they go to.</summary>
+    public async Task<ApiResponse<string>> EmailNampOfferDocumentsAsync(Guid id, Guid userId)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Namp.Commands.EmailNampOfferDocumentsHandler>();
+            var result = await handler.Handle(new CRMS.Application.Namp.Commands.EmailNampOfferDocumentsCommand(id, userId), CancellationToken.None);
+            return result.IsSuccess
+                ? ApiResponse<string>.Ok(result.Data!)
+                : ApiResponse<string>.Fail(result.Error ?? "Failed to email the offer documents");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error emailing NAMP offer documents {Id}", id);
+            return ApiResponse<string>.Fail($"Failed to email the offer documents: {ex.Message}");
+        }
+    }
+
+    public async Task<List<CRMS.Application.Namp.Commands.NampOfferDocumentEmailDto>> GetNampOfferDocumentEmailsAsync(string applicationNumber)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Namp.Commands.GetNampOfferDocumentEmailsHandler>();
+            var result = await handler.Handle(new CRMS.Application.Namp.Commands.GetNampOfferDocumentEmailsQuery(applicationNumber), CancellationToken.None);
+            return result.IsSuccess ? result.Data!.ToList() : [];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading NAMP offer document emails {Number}", applicationNumber);
+            return [];
+        }
+    }
+
     public async Task<ApiResponse<CRMS.Application.Namp.DTOs.NampApplicationDto>> LapseNampOfferAsync(Guid id, Guid userId)
     {
         try

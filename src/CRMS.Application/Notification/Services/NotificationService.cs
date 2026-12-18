@@ -11,20 +11,23 @@ public class NotificationOrchestrator : INotificationService
     private readonly INotificationTemplateRepository _templateRepository;
     private readonly IEnumerable<INotificationSender> _senders;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IFileStorageService? _fileStorage;
 
     public NotificationOrchestrator(
         INotificationRepository notificationRepository,
         INotificationTemplateRepository templateRepository,
         IEnumerable<INotificationSender> senders,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IFileStorageService? fileStorage = null)
     {
         _notificationRepository = notificationRepository;
         _templateRepository = templateRepository;
         _senders = senders;
         _unitOfWork = unitOfWork;
+        _fileStorage = fileStorage;
     }
 
-    public async Task<Guid> SendAsync(
+    public Task<Guid> SendAsync(
         NotificationType type,
         NotificationChannel channel,
         string recipientAddress,
@@ -36,7 +39,37 @@ public class NotificationOrchestrator : INotificationService
         string? loanApplicationNumber = null,
         NotificationPriority priority = NotificationPriority.Normal,
         DateTime? scheduledAt = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        QueueAsync(type, channel, recipientAddress, recipientName, templateCode, variables, recipientUserId,
+            loanApplicationId, loanApplicationNumber, priority, scheduledAt, null, ct);
+
+    public Task<Guid> SendEmailWithAttachmentsAsync(
+        NotificationType type,
+        string recipientEmail,
+        string recipientName,
+        string templateCode,
+        Dictionary<string, string> variables,
+        IReadOnlyList<NotificationAttachment> attachments,
+        Guid? loanApplicationId = null,
+        string? loanApplicationNumber = null,
+        CancellationToken ct = default) =>
+        QueueAsync(type, NotificationChannel.Email, recipientEmail, recipientName, templateCode, variables, null,
+            loanApplicationId, loanApplicationNumber, NotificationPriority.Normal, null, attachments, ct);
+
+    private async Task<Guid> QueueAsync(
+        NotificationType type,
+        NotificationChannel channel,
+        string recipientAddress,
+        string recipientName,
+        string templateCode,
+        Dictionary<string, string> variables,
+        Guid? recipientUserId,
+        Guid? loanApplicationId,
+        string? loanApplicationNumber,
+        NotificationPriority priority,
+        DateTime? scheduledAt,
+        IReadOnlyList<NotificationAttachment>? attachments,
+        CancellationToken ct)
     {
         // Get template
         var template = await _templateRepository.GetByCodeAsync(templateCode, channel, "en", ct);
@@ -61,7 +94,8 @@ public class NotificationOrchestrator : INotificationService
             loanApplicationId,
             loanApplicationNumber,
             System.Text.Json.JsonSerializer.Serialize(variables),
-            scheduledAt);
+            scheduledAt,
+            attachments);
 
         if (!notificationResult.IsSuccess)
             throw new InvalidOperationException(notificationResult.Error);
@@ -247,7 +281,8 @@ public class NotificationOrchestrator : INotificationService
                 notification.Subject,
                 notification.Body,
                 notification.BodyHtml,
-                notification.Priority);
+                notification.Priority,
+                Attachments: await LoadAttachmentsAsync(notification, ct));
 
             var result = await sender.SendAsync(message, ct);
 
@@ -276,5 +311,29 @@ public class NotificationOrchestrator : INotificationService
 
         _notificationRepository.Update(notification);
         await _unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Reads the email's files from storage. A file that cannot be read throws, which fails this
+    /// attempt for a retry: the email is never sent without the documents it promises.
+    /// </summary>
+    private async Task<IReadOnlyList<NotificationMessageAttachment>?> LoadAttachmentsAsync(
+        Domain.Aggregates.Notification.Notification notification, CancellationToken ct)
+    {
+        var stored = notification.GetAttachments();
+        if (stored.Count == 0)
+            return null;
+        if (_fileStorage is null)
+            throw new InvalidOperationException("File storage is not available to read the email's attachments.");
+
+        var files = new List<NotificationMessageAttachment>();
+        foreach (var a in stored)
+        {
+            var bytes = await _fileStorage.DownloadAsync(a.StoragePath, ct);
+            if (bytes is not { Length: > 0 })
+                throw new InvalidOperationException($"Attachment {a.FileName} could not be read from storage.");
+            files.Add(new NotificationMessageAttachment(a.FileName, a.ContentType, bytes));
+        }
+        return files;
     }
 }

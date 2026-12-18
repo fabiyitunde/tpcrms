@@ -314,8 +314,27 @@ public static class SeedData
             "<p style=\"margin:0 0 16px;padding:12px 16px;background:#fdf2f2;border:1px solid #f5d0d0;border-radius:8px;color:#7a1f1f;\">{{Reason}}</p>" +
             "<p style=\"margin:16px 0 0;color:#6b7280;font-size:13px;\">No further action is required unless you intend to follow up with the applicant.</p>";
 
+        // To the applicant, not staff: the applicant's name and the officer's details are free text, so
+        // they go in through their *Html variables, escaped by the sender.
+        var offerDocumentsInner =
+            "<p style=\"margin:0 0 16px;\">Dear {{RecipientNameHtml}},</p>" +
+            "<p style=\"margin:0 0 16px;\">Your NAMP loan application has been approved. Your offer letter, lease agreement and GPS consent form are attached to this email.</p>" +
+            CredBox("Application", "{{ApplicationNumber}}", "Loan amount", "{{LoanAmount}}") +
+            "<p style=\"margin:16px 0 8px;\"><strong>What to do next</strong></p>" +
+            "<p style=\"margin:0 0 16px;\">Please read the three documents carefully, sign them, and return the signed copies to your Bank of Agriculture branch within <strong>{{Sla}}</strong>. The offer lapses if it is not accepted in time.</p>" +
+            "<p style=\"margin:16px 0 0;color:#6b7280;font-size:13px;\">If you have any questions, contact {{OfficerHtml}}.</p>";
+
         var defs = new (string Code, string Name, NotificationType Type, string Subject, string Body, string Html)[]
         {
+            ("NAMP_OFFER_DOCUMENTS", "NAMP Offer Documents (Applicant)", NotificationType.ApplicationApproved,
+                "Your NAMP loan offer {{ApplicationNumber}}: documents to sign",
+                "Dear {{RecipientName}},\n\nYour NAMP loan application has been approved. Your offer letter, lease agreement and GPS consent form are attached to this email.\n\n" +
+                "Application: {{ApplicationNumber}}\nLoan amount: {{LoanAmount}}\n\n" +
+                "Please read the three documents carefully, sign them, and return the signed copies to your Bank of Agriculture branch within {{Sla}}. " +
+                "The offer lapses if it is not accepted in time.\n\n" +
+                "If you have any questions, contact {{Officer}}.\n\nRegards,\nBank of Agriculture",
+                Shell(offerDocumentsInner)),
+
             ("NAMP_NEW_IN_QUEUE", "NAMP New Application In Queue", NotificationType.WorkflowAssigned,
                 "New NAMP application {{ApplicationNumber}} in your branch queue",
                 "Dear {{RecipientName}},\n\nA new NAMP application has arrived in your branch queue and is awaiting recall and review.\n\n" +
