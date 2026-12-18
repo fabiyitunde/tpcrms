@@ -40,7 +40,9 @@ public record RhshfCaseStatusDto(
     /// <summary>Why the case is where it is; null when there is no reason to give.</summary>
     string? StatusReasonCode = null,
     /// <summary>Set while the current review follows an amendment of the EOPs; null otherwise.</summary>
-    RhshfPortalAmendment? Amendment = null);
+    RhshfPortalAmendment? Amendment = null,
+    /// <summary>The bank's recommended loan where it lends less than the EOP; same block and rules as the webhook.</summary>
+    RhshfPortalRecommendationPayload? Recommendation = null);
 
 public class GetRhshfCaseStatusHandler : IRequestHandler<GetRhshfCaseStatusQuery, ApplicationResult<RhshfCaseStatusDto>>
 {
@@ -48,15 +50,17 @@ public class GetRhshfCaseStatusHandler : IRequestHandler<GetRhshfCaseStatusQuery
     private readonly IRhshfOfferRepository _offerRepo;
     private readonly IRhshfPublicUrlProvider _urls;
     private readonly IRhshfCallbackAttemptRepository _updates;
+    private readonly IRhshfLoanRecommendationRepository? _recommendations;
 
     public GetRhshfCaseStatusHandler(
         IRhshfCreditProfileRepository repo, IRhshfOfferRepository offerRepo, IRhshfPublicUrlProvider urls,
-        IRhshfCallbackAttemptRepository updates)
+        IRhshfCallbackAttemptRepository updates, IRhshfLoanRecommendationRepository? recommendations = null)
     {
         _repo = repo;
         _offerRepo = offerRepo;
         _urls = urls;
         _updates = updates;
+        _recommendations = recommendations;
     }
 
     public async Task<ApplicationResult<RhshfCaseStatusDto>> Handle(GetRhshfCaseStatusQuery request, CancellationToken ct = default)
@@ -100,7 +104,11 @@ public class GetRhshfCaseStatusHandler : IRequestHandler<GetRhshfCaseStatusQuery
                 .FirstOrDefault()?.EventType.ToExternalEventType(),
             ActionDeadline: state.ActionDeadline,
             StatusReasonCode: state.StatusReasonCode,
-            Amendment: state.Amendment);
+            Amendment: state.Amendment,
+            Recommendation: RhshfWebhookPayloadBuilder.BuildRecommendation(profile, offer,
+                _recommendations is not null && profile.CurrentRecommendedAmount is not null
+                    ? await _recommendations.GetLatestAsync(profile.Id, profile.CurrentCycleNumber, ct)
+                    : null));
 
         return ApplicationResult<RhshfCaseStatusDto>.Success(dto);
     }

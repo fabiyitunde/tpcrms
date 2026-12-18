@@ -144,16 +144,26 @@ public class RhshfRecommendedAmountTests
     }
 
     [Fact]
-    public void BelowTheRecommendation_IsAllowedWithTheSwitch_ButNeverAboveIt()
+    public void TheFinalApprover_CannotAlterTheRecommendation_EitherWay()
     {
         var above = AtRatification(Recommended)
-            .Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, Recommended + 1m, null, null, [], offerMayBeBelowEop: true);
+            .Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, Recommended + 1m, null, null, []);
         Assert.True(above.IsFailure);
 
-        var profile = AtRatification(Recommended);
-        var below = profile.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 40_000_000m, null, null, [], offerMayBeBelowEop: true);
-        Assert.True(below.IsSuccess, below.Error);
-        Assert.Equal(40_000_000m, profile.ApprovedAmount);
+        var below = AtRatification(Recommended)
+            .Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 40_000_000m, null, null, []);
+        Assert.True(below.IsFailure);
+        Assert.Contains("recommended loan amount", below.Error);
+    }
+
+    [Fact]
+    public void WithoutARecommendation_TheFinalApprover_CannotApproveBelowTheEop()
+    {
+        var below = AtRatification(recommended: null)
+            .Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 40_000_000m, null, null, []);
+
+        Assert.True(below.IsFailure);
+        Assert.Contains("total EOP value", below.Error);
     }
 
     [Fact]

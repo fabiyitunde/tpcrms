@@ -104,8 +104,9 @@ public record RhshfPortalFacilityPayload(
 /// <summary>
 /// The bank's recommended loan against the EOPs. The portal's own ids are used throughout, so it can
 /// match each EOP and line to its record and adjust the EOP and supplier releases to what is financed.
-/// Every line of every EOP is listed, changed or not, so the figures foot without the portal having to
-/// fill gaps from its own copy.
+/// Every line and charge of every EOP is listed, changed or not, so the figures foot without the portal
+/// having to fill gaps from its own copy: an EOP's loan amount is the sum of its lines and charges that
+/// are in the loan, and the recommended loan is the sum of the EOPs plus <see cref="UnallocatedAmount"/>.
 /// </summary>
 public record RhshfPortalRecommendationPayload(
     string Currency,
@@ -113,17 +114,25 @@ public record RhshfPortalRecommendationPayload(
     decimal RecommendedLoanAmount,
     int? FarmersFinanced,
     string? Rationale,
-    IReadOnlyList<RhshfPortalRecommendedEop> Eops);
+    IReadOnlyList<RhshfPortalRecommendedEop> Eops,
+    /// <summary>Any part of the loan the portal did not attribute to an EOP, carried unchanged.</summary>
+    decimal UnallocatedAmount = 0m);
 
 /// <summary>One EOP as recommended. Excluded means the bank finances none of it.</summary>
 public record RhshfPortalRecommendedEop(
     Guid? EopId, string? EopReference, bool Excluded, int? OriginalFarmers, int? Farmers,
-    decimal OriginalLoanAmount, decimal LoanAmount, string? Reason, IReadOnlyList<RhshfPortalRecommendedLine> Lines);
+    decimal OriginalLoanAmount, decimal LoanAmount, string? Reason, IReadOnlyList<RhshfPortalRecommendedLine> Lines,
+    IReadOnlyList<RhshfPortalRecommendedCharge>? Charges = null);
 
-/// <summary>One line as recommended. Amounts include the line's packaging excess.</summary>
+/// <summary>One line as recommended. Amounts include the line's packaging excess. InLoan is false for a
+/// line the portal sent as outside the loan: it is listed but not counted in the EOP's loan amount.</summary>
 public record RhshfPortalRecommendedLine(
     Guid? LineId, string Item, bool Excluded, decimal? OriginalQuantityPerFarmer, decimal? QuantityPerFarmer,
-    decimal OriginalAmount, decimal Amount, string? Reason);
+    decimal OriginalAmount, decimal Amount, string? Reason,
+    bool InLoan = true, bool PerFarmer = true, string? Unit = null, string? Supplier = null);
+
+/// <summary>One of an EOP's charges as recommended: insurance, workingCapital or techServicesFee.</summary>
+public record RhshfPortalRecommendedCharge(string Code, string Label, decimal OriginalAmount, decimal Amount, bool InLoan);
 
 /// <summary>One EOP a facility finances, with the approval snapshot the portal sent for it.</summary>
 public record RhshfPortalFacilityEop(Guid? EopId, string? EopReference, int? EopRevision, string? SnapshotHash, decimal LoanAmount);
@@ -261,8 +270,10 @@ public static class RhshfWebhookPayloadBuilder
                     e.Lines.Select(l => new RhshfPortalRecommendedLine(
                         lines.GetValueOrDefault(l.LineId)?.LineId, lines.GetValueOrDefault(l.LineId)?.Item ?? l.Description,
                         l.Excluded || e.Excluded, l.OriginalQuantity, l.Quantity,
-                        l.OriginalAmount, l.Amount, l.Reason)).ToList());
-            }).ToList());
+                        l.OriginalAmount, l.Amount, l.Reason, l.InLoan, l.PerFarmer, l.Unit, l.Supplier)).ToList(),
+                    e.Charges.Select(c => new RhshfPortalRecommendedCharge(c.Code, c.Label, c.OriginalAmount, c.Amount, c.InLoan)).ToList());
+            }).ToList(),
+            UnallocatedAmount: breakdown.Unallocated);
     }
 
     /// <summary>"reasons" is populated on DECLINE / INFO_REQUIRED only (brief §4.4) — DecisionNotes

@@ -155,7 +155,7 @@ public class BookingLifecycleTests
     }
 
     [Fact]
-    public void BK_01_FC1_Ratification_below_the_EOP_is_refused_while_off_and_never_above_it_while_on()
+    public void BK_01_FC1_An_offer_below_the_EOP_comes_from_a_recommendation_and_ratification_never_alters_it()
     {
         static RhshfCreditProfile AtRatification()
         {
@@ -168,18 +168,13 @@ public class BookingLifecycleTests
         Assert.Equal(DrawdownTests.Offer, AtRatification().ApprovedAmount);
         Assert.Equal(DrawdownTests.Eop, AtRatification().TotalEopValue);
 
-        // The rule itself, at the ratification stage.
-        var off = RatificationStage();
-        var below = off.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 1_000m, null, null, []);
-        Assert.True(below.IsFailure);
-        Assert.Contains("equal the total EOP value", below.Error);
-        var on = RatificationStage();
-        var above = on.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, on.TotalEopValue + 1m, null, null, [], offerMayBeBelowEop: true);
-        var nothing = on.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 0m, null, null, [], offerMayBeBelowEop: true);
-        Assert.True(above.IsFailure);
-        Assert.True(nothing.IsFailure);
-        Assert.True(on.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 1_000m, null, null, [], offerMayBeBelowEop: true).IsSuccess);
-        Assert.Equal(1_000m, on.ApprovedAmount);
+        // The rule itself, at the ratification stage: the amount under review exactly, never more, less or nothing.
+        var stage = RatificationStage();
+        Assert.Contains("equal the total EOP value", stage.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 1_000m, null, null, []).Error);
+        Assert.True(stage.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, stage.TotalEopValue + 1m, null, null, []).IsFailure);
+        Assert.True(stage.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, 0m, null, null, []).IsFailure);
+        Assert.True(stage.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, stage.TotalEopValue, null, null, []).IsSuccess);
+        Assert.Equal(stage.TotalEopValue, stage.ApprovedAmount);
     }
 
     private static RhshfCreditProfile RatificationStage()

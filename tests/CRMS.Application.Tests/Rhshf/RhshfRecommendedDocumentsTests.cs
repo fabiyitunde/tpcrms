@@ -213,6 +213,70 @@ public class RhshfRecommendedDocumentsTests
         Assert.Equal(0m, extension.Amount);
     }
 
+    [Fact]
+    public void ThePortalsFigures_FootFromLinesAndCharges_ToTheRecommendation()
+    {
+        var profile = MakeProfile();
+        var recommendation = Recommend(profile);
+        var offer = RhshfOffer.Create(profile.Id, profile.CurrentCycleNumber, "offers/x.pdf").Value;
+
+        var payload = RhshfWebhookPayloadBuilder.BuildRecommendation(profile, offer, recommendation)!;
+
+        var eop = Assert.Single(payload.Eops);
+        Assert.NotNull(eop.Charges);
+        Assert.Equal(["insurance", "workingCapital", "techServicesFee"], eop.Charges!.Select(c => c.Code));
+        Assert.Equal([32_000m, 40_000m, 32_000m], eop.Charges!.Select(c => c.Amount));
+        Assert.All(eop.Lines, l => Assert.True(l.InLoan));
+        Assert.False(eop.Lines.Single(l => l.Item == "Extension Services").PerFarmer);
+        Assert.Equal("Kg", eop.Lines.Single(l => l.Item == "NPK Fertilizer").Unit);
+        Assert.Equal(eop.LoanAmount,
+            eop.Lines.Where(l => l.InLoan).Sum(l => l.Amount) + eop.Charges!.Where(c => c.InLoan).Sum(c => c.Amount));
+        Assert.Equal(eop.OriginalLoanAmount,
+            eop.Lines.Where(l => l.InLoan).Sum(l => l.OriginalAmount) + eop.Charges!.Where(c => c.InLoan).Sum(c => c.OriginalAmount));
+        Assert.Equal(0m, payload.UnallocatedAmount);
+        Assert.Equal(payload.RecommendedLoanAmount, payload.Eops.Sum(e => e.LoanAmount) + payload.UnallocatedAmount);
+    }
+
+    [Fact]
+    public async Task TheStatusCheck_CarriesTheSameRecommendation_OnceThereIsAnOffer()
+    {
+        var profile = MakeProfile();
+        var recommendation = Recommend(profile);
+        var offer = RhshfOffer.Create(profile.Id, profile.CurrentCycleNumber, "offers/x.pdf").Value;
+
+        var before = await new GetRhshfCaseStatusHandler(new FakeProfiles(profile), new FakeOffers(null),
+            new FakeRhshfPublicUrlProvider(), new FakeUpdates(), new FakeRecommendations(recommendation))
+            .Handle(new GetRhshfCaseStatusQuery(profile.Reference));
+        Assert.Null(before.Data!.Recommendation);
+
+        var after = await new GetRhshfCaseStatusHandler(new FakeProfiles(profile), new FakeOffers(offer),
+            new FakeRhshfPublicUrlProvider(), new FakeUpdates(), new FakeRecommendations(recommendation))
+            .Handle(new GetRhshfCaseStatusQuery(profile.Reference));
+        Assert.NotNull(after.Data!.Recommendation);
+        Assert.Equal(Recommended, after.Data.Recommendation!.RecommendedLoanAmount);
+    }
+
+    private class FakeOffers(RhshfOffer? offer) : IRhshfOfferRepository
+    {
+        public Task<RhshfOffer?> GetByProfileAndCycleAsync(Guid rhshfCreditProfileId, int cycleNumber, CancellationToken ct = default)
+            => Task.FromResult(offer);
+        public Task AddAsync(RhshfOffer o, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<RhshfOfferDocument?> GetDocumentByIdAsync(Guid documentId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RhshfOffer>> GetAllByProfileAsync(Guid rhshfCreditProfileId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<RhshfOffer>>([]);
+    }
+
+    private class FakeUpdates : IRhshfCallbackAttemptRepository
+    {
+        public Task<IReadOnlyList<RhshfCallbackAttempt>> GetDueAsync(DateTime asOf, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<RhshfCallbackAttempt>>([]);
+        public Task<IReadOnlyList<RhshfCallbackAttempt>> GetByProfileAsync(Guid rhshfCreditProfileId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<RhshfCallbackAttempt>>([]);
+        public Task AddAsync(RhshfCallbackAttempt attempt, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> FacilityBookedRaisedAsync(Guid rhshfCreditProfileId, Guid creditFacilityId, DateTime since, CancellationToken ct = default)
+            => Task.FromResult(false);
+    }
+
     private class FakeRecommendations(RhshfLoanRecommendation recommendation) : IRhshfLoanRecommendationRepository
     {
         public Task<RhshfLoanRecommendation?> GetLatestAsync(Guid rhshfCreditProfileId, int cycleNumber, CancellationToken ct = default)

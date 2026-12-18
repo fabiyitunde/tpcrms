@@ -358,9 +358,10 @@ public static class FinancialSwitchNames
             "Needs Servicing events to the portal on.",
             StandardDeactivation + " Nothing is raised later for changes made while off.",
             Groups.LoanBooking),
-        new(RhshfOfferBelowEop, "RH-SHF: approved amount may be below the EOP total",
-            "The Final Approver may ratify an RH-SHF case for less than its total EOP value (never more): the offer, not the EOP, is the credit authority, " +
-            "and the facility records both. Off, the approved amount must equal the EOP total, as before.",
+        new(RhshfOfferBelowEop, "RH-SHF: approved amount may be below the EOP total (retired)",
+            "Retired in December 2026 and no longer read: turning it on changes nothing. The Final Approver now always ratifies the amount " +
+            "under review exactly. To lend less than the EOP, the Credit Officer records a loan recommendation at Appraisal, which risk and " +
+            "the committee then assess and vote on. Kept in the list so its history stays readable.",
             StandardDeactivation + " Cases already ratified below the EOP keep their approved amount.",
             Groups.LoanBooking),
         new(PostingOrchestratorEnabled, "Posting to core banking",

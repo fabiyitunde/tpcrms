@@ -1106,23 +1106,21 @@ public class RhshfCreditProfile : AggregateRoot
     /// re-entry (every other path out of Ratification sets InternalStage away from Ratification).</summary>
     public Result Ratify(
         Guid finalApproverId, RhshfRatificationOutcome outcome, decimal? approvedAmount, string? notes,
-        RhshfProfilingStage? returnToStage, IReadOnlyCollection<Guid> excludedActorIds, string? reasonCode = null,
-        bool offerMayBeBelowEop = false)
+        RhshfProfilingStage? returnToStage, IReadOnlyCollection<Guid> excludedActorIds, string? reasonCode = null)
     {
         if (Status != RhshfCaseStatus.UnderReview || InternalStage != RhshfInternalStage.Ratification)
             return Result.Failure("Case is not at the ratification stage.");
         if (excludedActorIds.Contains(finalApproverId))
             return Result.Failure("The Final Approver must be a different person from this cycle's appraiser, risk officer, and approving committee members.");
-        // CRMS-LR-003 BK-01 (switch RhshfOfferBelowEop): the offer, not the EOP, is the credit authority, so it may be
-        // less than the EOP total, never more and never nothing. Where the Credit Officer recommended a
-        // lower amount, that recommendation is what was appraised and approved, so it is the ceiling.
+        // The amount under review (the Credit Officer's recommendation, or the EOP total without one) is
+        // what was appraised, vetted and voted on, so the Final Approver ratifies it exactly. Lending
+        // less than the EOP is done by a recommendation at Appraisal; a different amount here means
+        // returning the case, not altering it. (This replaced CRMS-LR-003 BK-01's RhshfOfferBelowEop
+        // switch, under which the Final Approver alone could approve below the EOP after the vote.)
         var ceiling = AmountUnderReview;
         var ceilingName = CurrentRecommendedAmount is null ? "the total EOP value" : "the recommended loan amount";
-        if (outcome == RhshfRatificationOutcome.Ratified && offerMayBeBelowEop
-            && (approvedAmount is not > 0 || approvedAmount > ceiling || decimal.Round(approvedAmount.Value, 2) != approvedAmount))
-            return Result.Failure($"The approved amount must be more than zero and no more than {ceilingName}.");
-        if (outcome == RhshfRatificationOutcome.Ratified && !offerMayBeBelowEop && approvedAmount != ceiling)
-            return Result.Failure($"Approved amount must equal {ceilingName} exactly — no partial approval in v1.");
+        if (outcome == RhshfRatificationOutcome.Ratified && approvedAmount != ceiling)
+            return Result.Failure($"Approved amount must equal {ceilingName} exactly. To lend a different amount, return the case to Appraisal for a loan recommendation.");
 
         _ratifications.Add(new RhshfRatification(Id, CurrentCycleNumber, finalApproverId, outcome, approvedAmount, notes));
 

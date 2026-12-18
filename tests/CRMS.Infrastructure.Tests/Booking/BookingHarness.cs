@@ -119,7 +119,7 @@ internal sealed class BookingHarness
         CaseReference = profile.Reference;
     }
 
-    /// <summary>The same case, ratified for less than its EOP total (BK-01) with RhshfOfferBelowEop's rule.</summary>
+    /// <summary>The same case, ratified for less than its EOP total (BK-01), as a loan recommendation allows.</summary>
     public static RhshfCreditProfile RhshfBelowEop(decimal approved)
     {
         var p = FacilityTestCases.RhshfAtDisbursement(Account);

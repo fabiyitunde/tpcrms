@@ -215,7 +215,7 @@ public static class ContractSwitchRegister
         [FinancialSwitchNames.NampPortalInstalmentAsLetter] = "NAMP portal instalment (not #1 to #4).",
         [FinancialSwitchNames.NampRequireInterestRate] = "NAMP interest rate required (not #1 to #4).",
         [FinancialSwitchNames.ProductMethodWording] = "#2 offer letter wording of the interest method (#8).",
-        [FinancialSwitchNames.RhshfOfferBelowEop] = "#2 offer: an RH-SHF offer may be below the EOP total with a reason.",
+        [FinancialSwitchNames.RhshfOfferBelowEop] = "Retired: lending below the EOP is now a loan recommendation at Appraisal, not this switch.",
         [FinancialSwitchNames.PortalInboundRequestSigning] = "#1/#3 inbound: a signed portal request is required once both teams agree.",
         [FinancialSwitchNames.PortalInboundLimits] = "#1/#3 inbound: size and rate limits on the portal's calls.",
         [FinancialSwitchNames.WebhookSigningKeyRotation] = "#1 webhook: V2 signed with the primary key and a signature set added (V1 unchanged).",

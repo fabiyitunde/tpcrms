@@ -22,7 +22,7 @@ public class DrawdownTests
     public const decimal Eop = 700_000_000m;
     public const decimal Offer = 500_000_000m;
 
-    /// <summary>An RH-SHF case whose EOP total is 700m, ratified at 500m (RhshfOfferBelowEop's rule), at disbursement.</summary>
+    /// <summary>An RH-SHF case whose EOP total is 700m, recommended and ratified at 500m, at disbursement.</summary>
     public static RhshfCreditProfile CaseWithOfferBelowEop(decimal eop = Eop, decimal offer = Offer)
     {
         var profile = RhshfCreditProfile.Create(
@@ -40,11 +40,13 @@ public class DrawdownTests
                      RhshfProfilingStage.SupportingDocuments, RhshfProfilingStage.ReviewAndSubmit,
                  })
             profile.AdvanceStageForTest(stage);
+        if (offer != eop)
+            Assert.True(profile.RecordLoanRecommendation(offer).IsSuccess);
         profile.AppraiseWithFinancials(Guid.NewGuid(), RhshfAppraisalOutcome.Proceed, null);
         profile.ClearLegalForTest();
         profile.ReviewRisk(Guid.NewGuid(), RhshfRiskReviewOutcome.Cleared, null);
         profile.AdvanceToRatification();
-        var ratified = profile.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, offer, null, null, [], offerMayBeBelowEop: true);
+        var ratified = profile.Ratify(Guid.NewGuid(), RhshfRatificationOutcome.Ratified, offer, null, null, []);
         Assert.True(ratified.IsSuccess, ratified.IsFailure ? ratified.Error : null);
         profile.AdvanceToPreDeploymentFromOffer();
         var template = RhshfPreDeploymentChecklistTemplate.Create("Gate Item", null, isMandatory: true, sortOrder: 10).Value;
