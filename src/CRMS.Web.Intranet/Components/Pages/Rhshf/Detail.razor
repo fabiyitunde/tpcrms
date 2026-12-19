@@ -374,6 +374,32 @@ else
         case "recommendation":
             <RhshfLoanRecommendationTab View="loanRecommendation" LoadError="@loanRecommendationLoadError"
                 CanEdit="CanAppraise" Currency="@workspace.Currency" OnSave="SaveLoanRecommendation" />
+            @if (CanSendTestPortalUpdate)
+            {
+                <div class="card" style="margin-top: 1.25rem; border: 1px dashed var(--warning-300, #fcd34d);">
+                    <div class="card-header">
+                        <div>
+                            <h3 class="card-title">Portal test updates <span class="badge badge-warning" style="margin-left: 0.5rem;">TEST only</span></h3>
+                            <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                                For the joint test with the portal team (CRMSQA#25). Each sends the portal one update, newer than the last,
+                                and adds a line to the case history. Not available in Production.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-body" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+                        <button class="btn btn-outline btn-sm" disabled="@sendingTestUpdate"
+                                @onclick="() => SendTestPortalUpdate(CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateMode.WrongTotals)">Send wrong totals</button>
+                        <button class="btn btn-outline btn-sm" disabled="@sendingTestUpdate"
+                                @onclick="() => SendTestPortalUpdate(CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateMode.Correct)">Send the correct block again</button>
+                        <button class="btn btn-outline btn-sm" disabled="@sendingTestUpdate"
+                                @onclick="() => SendTestPortalUpdate(CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateMode.WithoutRecommendation)">Send without the block</button>
+                        @if (testUpdateMessage is not null)
+                        {
+                            <div style="flex-basis: 100%; font-size: 0.8rem; color: @(testUpdateFailed ? "var(--danger-600)" : "var(--success-700)");">@testUpdateMessage</div>
+                        }
+                    </div>
+                </div>
+            }
             break;
         case "statements":
             <RhshfBankStatementsTab BoaAccountNumber="@workspace.BoaAccountNumber" Statement="bankStatement"
@@ -837,6 +863,26 @@ else
         financialAnalysisLoaded = false;
         StateHasChanged();
         return null;
+    }
+
+    // ── Portal test updates (TEST only, CRMSQA#25) ──
+    private bool CanSendTestPortalUpdate =>
+        !Env.IsProduction() && (AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false);
+    private bool sendingTestUpdate;
+    private string? testUpdateMessage;
+    private bool testUpdateFailed;
+
+    private async Task SendTestPortalUpdate(CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateMode mode)
+    {
+        sendingTestUpdate = true;
+        testUpdateMessage = null;
+        try
+        {
+            var result = await AppService.SendRhshfTestPortalUpdateAsync(Reference, CurrentUserId, mode);
+            testUpdateFailed = !result.Success;
+            testUpdateMessage = result.Success ? result.Data : result.Error;
+        }
+        finally { sendingTestUpdate = false; }
     }
 
     // ── Audited accounts (keyed in from the FAC's PDF) ──

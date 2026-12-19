@@ -1,4 +1,6 @@
 using CRMS.Application.Rhshf.Commands;
+using CRMS.Application.Tests.Common;
+using CRMS.Domain.Aggregates.Servicing;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
@@ -34,13 +36,33 @@ public class SaveRhshfLoanRecommendationHandlerTests
     private static RhshfRecommendationAdjustments Farmers(int farmers) =>
         new([new RhshfEopAdjustment(Guid.Empty, farmers, false, "Not all farmers verified")], []);
 
+    private static readonly TestFinancialSwitches On = new(FinancialSwitchNames.RhshfLoanRecommendations);
+
+    [Fact]
+    public async Task WithTheSwitchOff_AReductionIsRefused_ButConfirmingTheEopIsSaved()
+    {
+        var profile = MakeProfileAtAppraisal();
+        var store = new FakeRecommendations();
+        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork(), new TestFinancialSwitches());
+
+        var reduced = await handler.Handle(new SaveRhshfLoanRecommendationCommand(profile.Reference, Guid.NewGuid(), Farmers(8), "Two not verified"));
+        Assert.False(reduced.IsSuccess);
+        Assert.Contains("not switched on", reduced.Error);
+        Assert.Empty(store.Saved);
+        Assert.Null(profile.CurrentRecommendedAmount);
+
+        var asTheEop = await handler.Handle(new SaveRhshfLoanRecommendationCommand(profile.Reference, Guid.NewGuid(), new([], []), null));
+        Assert.True(asTheEop.IsSuccess, asTheEop.Error);
+        Assert.Equal(1_000_000m, Assert.Single(store.Saved).RecommendedLoanAmount);
+    }
+
     [Fact]
     public async Task AtAppraisal_EachSaveIsANewVersion_AndTheLatestIsTheAmount()
     {
         var profile = MakeProfileAtAppraisal();
         Assert.Equal(RhshfInternalStage.Appraisal, profile.InternalStage);
         var store = new FakeRecommendations();
-        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork());
+        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork(), On);
 
         var first = await handler.Handle(new SaveRhshfLoanRecommendationCommand(profile.Reference, Guid.NewGuid(), Farmers(8), "Two not verified"));
         var second = await handler.Handle(new SaveRhshfLoanRecommendationCommand(profile.Reference, Guid.NewGuid(), Farmers(9), "One not verified"));
@@ -62,7 +84,7 @@ public class SaveRhshfLoanRecommendationHandlerTests
         profile.SeedViableAppraisal(officer);
         Assert.True(profile.Appraise(officer, RhshfAppraisalOutcome.Proceed, "ok", null).IsSuccess);
         var store = new FakeRecommendations();
-        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork());
+        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork(), On);
 
         var result = await handler.Handle(new SaveRhshfLoanRecommendationCommand(profile.Reference, officer, Farmers(8), "Late change"));
 
@@ -76,7 +98,7 @@ public class SaveRhshfLoanRecommendationHandlerTests
     {
         var profile = MakeProfileAtAppraisal();
         var store = new FakeRecommendations();
-        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork());
+        var handler = new SaveRhshfLoanRecommendationHandler(new FakeProfiles(profile), store, new FakeUnitOfWork(), On);
 
         var result = await handler.Handle(new SaveRhshfLoanRecommendationCommand(profile.Reference, Guid.NewGuid(), Farmers(12), "More"));
 

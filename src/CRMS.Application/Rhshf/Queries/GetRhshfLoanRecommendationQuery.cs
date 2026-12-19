@@ -1,4 +1,5 @@
 using CRMS.Application.Common;
+using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
@@ -17,7 +18,9 @@ public record RhshfLoanRecommendationViewDto(
     RhshfRecommendationBasis Basis,
     RhshfRecommendationBreakdown? AsSent,
     RhshfLoanRecommendationDto? Current,
-    IReadOnlyList<RhshfLoanRecommendationDto> History)
+    IReadOnlyList<RhshfLoanRecommendationDto> History,
+    /// <summary>Whether a recommendation may go below the EOP here (switch RhshfLoanRecommendations, CRMSQA#25).</summary>
+    bool ReductionsEnabled = true)
 {
     /// <summary>The amount carried forward: the recommendation in force, else the EOP as sent.</summary>
     public decimal EffectiveAmount => Current?.RecommendedLoanAmount ?? Basis.OriginalLoanAmount;
@@ -36,13 +39,16 @@ public class GetRhshfLoanRecommendationHandler : IRequestHandler<GetRhshfLoanRec
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IRhshfLoanRecommendationRepository _recommendations;
     private readonly IUserNameResolver _names;
+    private readonly IFinancialSwitches? _switches;
 
     public GetRhshfLoanRecommendationHandler(
-        IRhshfCreditProfileRepository repo, IRhshfLoanRecommendationRepository recommendations, IUserNameResolver names)
+        IRhshfCreditProfileRepository repo, IRhshfLoanRecommendationRepository recommendations, IUserNameResolver names,
+        IFinancialSwitches? switches = null)
     {
         _repo = repo;
         _recommendations = recommendations;
         _names = names;
+        _switches = switches;
     }
 
     public async Task<ApplicationResult<RhshfLoanRecommendationViewDto>> Handle(GetRhshfLoanRecommendationQuery request, CancellationToken ct = default)
@@ -67,6 +73,7 @@ public class GetRhshfLoanRecommendationHandler : IRequestHandler<GetRhshfLoanRec
             profile.Status == RhshfCaseStatus.UnderReview && profile.InternalStage == RhshfInternalStage.Appraisal,
             basis, asSent.IsSuccess ? asSent.Value : null,
             dtos.FirstOrDefault(d => d.CycleNumber == profile.CurrentCycleNumber),
-            dtos));
+            dtos,
+            await _switches.SwitchedOnAsync(Domain.Aggregates.Servicing.FinancialSwitchNames.RhshfLoanRecommendations, ct)));
     }
 }

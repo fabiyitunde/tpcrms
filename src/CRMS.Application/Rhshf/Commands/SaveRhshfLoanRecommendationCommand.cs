@@ -1,4 +1,5 @@
 using CRMS.Application.Common;
+using CRMS.Application.Servicing;
 using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
@@ -19,13 +20,16 @@ public class SaveRhshfLoanRecommendationHandler : IRequestHandler<SaveRhshfLoanR
     private readonly IRhshfCreditProfileRepository _repo;
     private readonly IRhshfLoanRecommendationRepository _recommendations;
     private readonly IUnitOfWork _uow;
+    private readonly IFinancialSwitches? _switches;
 
     public SaveRhshfLoanRecommendationHandler(
-        IRhshfCreditProfileRepository repo, IRhshfLoanRecommendationRepository recommendations, IUnitOfWork uow)
+        IRhshfCreditProfileRepository repo, IRhshfLoanRecommendationRepository recommendations, IUnitOfWork uow,
+        IFinancialSwitches? switches = null)
     {
         _repo = repo;
         _recommendations = recommendations;
         _uow = uow;
+        _switches = switches;
     }
 
     public async Task<ApplicationResult<Guid>> Handle(SaveRhshfLoanRecommendationCommand request, CancellationToken ct = default)
@@ -44,6 +48,14 @@ public class SaveRhshfLoanRecommendationHandler : IRequestHandler<SaveRhshfLoanR
             return ApplicationResult<Guid>.Failure(created.Error);
 
         var recommendation = created.Value;
+        // Until the portal reads the recommendation block (CRMSQA#25), a reduced loan would reach a portal that
+        // releases supply at the full EOP. Confirming the EOP stays open.
+        if (recommendation.IsReduced
+            && !await _switches.SwitchedOnAsync(Domain.Aggregates.Servicing.FinancialSwitchNames.RhshfLoanRecommendations, ct))
+            return ApplicationResult<Guid>.Failure(
+                "Loan recommendations below the EOP are not switched on in this environment yet, because the portal cannot read them. " +
+                "The recommendation can only confirm the EOP for now.");
+
         // The case carries the amount every later stage reads; the recommendation row is the record.
         var recorded = profile.RecordLoanRecommendation(recommendation.RecommendedLoanAmount);
         if (recorded.IsFailure)

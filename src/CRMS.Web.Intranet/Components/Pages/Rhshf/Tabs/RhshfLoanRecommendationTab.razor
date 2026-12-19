@@ -69,6 +69,14 @@ else
                 </div>
             </div>
 
+            @if (!v.ReductionsEnabled && v.IsAtAppraisal)
+            {
+                <div style="margin: 0 1.25rem 1rem; padding: 0.6rem 0.9rem; background: var(--warning-50, #fffbeb); border: 1px solid var(--warning-200, #fde68a); border-radius: 6px; font-size: 0.8rem; color: var(--warning-800, #92400e);">
+                    Recommendations below the EOP are not switched on in this environment yet, because the portal cannot read them.
+                    For now a recommendation can only confirm the EOP.
+                </div>
+            }
+
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; padding: 0 1.25rem 1.25rem;">
                 @Figure("EOP loan amount (as sent)", $"{Currency} {original:N2}", null)
                 @Figure(editing ? "Recommended (preview)" : "Recommended loan amount", $"{Currency} {recommended:N2}", difference > 0 ? "var(--warning-700, #b45309)" : null)

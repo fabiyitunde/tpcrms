@@ -255,7 +255,9 @@ public class RhshfCallbackDispatcher
         return doc.RootElement.Clone();
     }
 
-    private async Task<object> CaseStatusPayloadAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt,
+    /// <summary>The case-status update for an attempt, built from the case as it stands now. Public for the TEST-only
+    /// test sender (CRMSQA#25), which sends what a real update would carry and then alters it.</summary>
+    public async Task<Application.Rhshf.Webhooks.RhshfWebhookPayload> CaseStatusPayloadAsync(Domain.Aggregates.Rhshf.RhshfCallbackAttempt attempt,
         Domain.Aggregates.Rhshf.RhshfCreditProfile profile, CancellationToken ct)
     {
         // URLs resolved here rather than in the builder: the public host is Infrastructure

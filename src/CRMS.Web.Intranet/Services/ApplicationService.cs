@@ -8914,6 +8914,23 @@ public partial class ApplicationService
         }
     }
 
+    /// <summary>TEST only (CRMSQA#25): sends the portal a hand-made update for the recommendation block's joint test.</summary>
+    public async Task<ApiResponse<string>> SendRhshfTestPortalUpdateAsync(
+        string reference, Guid userId, CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateMode mode)
+    {
+        try
+        {
+            var sender = _sp.GetRequiredService<CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateSender>();
+            var result = await sender.SendAsync(reference, userId, mode, CancellationToken.None);
+            return result.IsSuccess ? ApiResponse<string>.Ok(result.Value) : ApiResponse<string>.Fail(result.Error);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error sending RH-SHF test portal update for {Reference}", reference);
+            return ApiResponse<string>.Fail($"Test update failed: {ex.Message}");
+        }
+    }
+
     /// <summary>Every update sent (or being sent) to the portal for a case, newest first.</summary>
     public async Task<List<CRMS.Application.Rhshf.Queries.RhshfPortalUpdateDto>> GetRhshfPortalUpdatesAsync(string reference)
     {

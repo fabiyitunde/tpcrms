@@ -2350,6 +2350,18 @@ public class RhshfCreditProfile : AggregateRoot
             AddDomainEvent(new RhshfInternalStageChangedEvent(Id, stage, actorUserId, note));
     }
 
+    /// <summary>
+    /// Marks a hand-sent test update to the portal in the case's history (CRMSQA#25, the joint test on TEST).
+    /// The history row is what moves the portal's stateVersion on, so each test update is newer than the
+    /// last and a real update after it is newer still. Only the test sender calls this, and it refuses in
+    /// Production; nothing about the case itself changes.
+    /// </summary>
+    public void RecordTestPortalUpdate(Guid actorUserId, string description)
+    {
+        RecordTransition($"Test update sent to the portal (TEST only): {description}", actorUserId);
+        UpdatedAt = DateTime.UtcNow;
+    }
+
     private void RecordTransition(string action, Guid? actorUserId, string? actorLabel = null, string? note = null,
         string? reasonCode = null)
     {

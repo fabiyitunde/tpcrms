@@ -1102,6 +1102,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Queries.GetRhshfPortalUpdatesHandler>();
         services.AddScoped<Application.Rhshf.Commands.ResendRhshfPortalUpdateHandler>();
         services.AddScoped<RhshfCallbackDispatcher>();
+        services.AddScoped<RhshfTestPortalUpdateSender>();
         services.AddHostedService<RhshfCallbackBackgroundService>();
 
         services.AddScoped<Application.Rhshf.Queries.GetRhshfCaseStatusHandler>();

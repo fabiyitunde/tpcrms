@@ -64,6 +64,7 @@ public static class FinancialSwitchNames
     public const string FacilityBookingReconciliation = nameof(FacilityBookingReconciliation);
     public const string FacilityBookingEvents = nameof(FacilityBookingEvents);
     public const string RhshfOfferBelowEop = nameof(RhshfOfferBelowEop);
+    public const string RhshfLoanRecommendations = nameof(RhshfLoanRecommendations);
 
     // Core banking / GL posting and confirmation (CRMS-LR-013, CRMSQA#17).
     public const string PostingOrchestratorEnabled = nameof(PostingOrchestratorEnabled);
@@ -124,7 +125,7 @@ public static class FinancialSwitchNames
         // Read per request or per delivery, before any facility is known.
         PortalInboundRequestSigning, PortalInboundLimits, WebhookSigningKeyRotation, WebhookV1SignatureRetired,
         // Read at ratification and on the staff dashboard, before or apart from any one facility.
-        RhshfOfferBelowEop, FacilityBookingReconciliation, FacilityBookingReadinessGate,
+        RhshfOfferBelowEop, RhshfLoanRecommendations, FacilityBookingReconciliation, FacilityBookingReadinessGate,
         // A statement is imported and matched before any one facility is known (CRMS-LR-010).
         CashCollectionAccountRoute,
         // Portfolio reporting reads the whole portfolio, and the portal's attribute feed arrives before any facility is checked (CRMS-LR-017).
@@ -324,6 +325,14 @@ public static class FinancialSwitchNames
             "Updates to the RH-SHF portal stop carrying the older body-only signature (X-CRMS-Signature) once the configured dual-signing period has ended; " +
             "only the timestamped V2 signature is sent. Turn on only after both teams confirm the portal checks V2 on every update.",
             StandardDeactivation + " V1 is sent again from the next update.",
+            Groups.PortalContract),
+        new(RhshfLoanRecommendations, "RH-SHF: loan recommendations below the EOP",
+            "The Credit Officer may recommend an RH-SHF loan below the EOP (fewer farmers, less per farmer, a line or an EOP left out), and the " +
+            "offer, approval and the portal's updates then carry the reduced figures in the recommendation block. Turn on only once the portal " +
+            "release that reads the block is live in this environment (CRMSQA#25): a portal that ignores it would release supply at the full EOP. " +
+            "Off, a recommendation can only confirm the EOP, so no new case carries a recommendation block.",
+            StandardDeactivation + " A case already recommended below the EOP keeps its reduced amount and keeps sending its block, since the portal " +
+            "would otherwise read the loan as financed in full; no new recommendation can be saved below the EOP.",
             Groups.PortalContract),
 
         new(FacilityBookingMakerChecker, "Booking: request and independent approval",

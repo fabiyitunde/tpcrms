@@ -215,9 +215,9 @@ public class FinancialSwitchTests
         // the two schedule switches (CRMSQA#8), the seven portal-contract and webhook-security switches (CRMSQA#10)
         // the six loan-booking switches (CRMSQA#7, CRMS-LR-003), the two posting switches (CRMSQA#17), the three
         // warehouse receipt and commodity valuation switches (CRMSQA#12), the three cash repayment switches (CRMSQA#14)
-        // and the FAC dashboard and statements switch (CRMSQA#20).
-        Assert.Equal(51, FinancialSwitchNames.All.Count);
-        Assert.Equal(51, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
+        // the FAC dashboard and statements switch (CRMSQA#20) and the RH-SHF loan recommendations switch (CRMSQA#25).
+        Assert.Equal(52, FinancialSwitchNames.All.Count);
+        Assert.Equal(52, FinancialSwitchNames.All.Select(d => d.Name).Distinct().Count());
         Assert.All(FinancialSwitchNames.All, d =>
         {
             Assert.False(string.IsNullOrWhiteSpace(d.Label));
@@ -261,7 +261,7 @@ public class FinancialSwitchTests
             FinancialSwitchNames.IndicativePreviewMarking,
             FinancialSwitchNames.PortalInboundRequestSigning, FinancialSwitchNames.PortalInboundLimits,
             FinancialSwitchNames.WebhookSigningKeyRotation, FinancialSwitchNames.WebhookV1SignatureRetired,
-            FinancialSwitchNames.RhshfOfferBelowEop, FinancialSwitchNames.FacilityBookingReconciliation, FinancialSwitchNames.FacilityBookingReadinessGate,
+            FinancialSwitchNames.RhshfOfferBelowEop, FinancialSwitchNames.RhshfLoanRecommendations, FinancialSwitchNames.FacilityBookingReconciliation, FinancialSwitchNames.FacilityBookingReadinessGate,
             FinancialSwitchNames.CashCollectionAccountRoute,
             // CRMS-LR-017: the portfolio is read whole, and the portal feed before any facility is checked.
             FinancialSwitchNames.PortfolioFinancialReportingEnabled,
