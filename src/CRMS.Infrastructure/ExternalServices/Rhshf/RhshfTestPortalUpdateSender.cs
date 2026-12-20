@@ -3,7 +3,7 @@ using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Common;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
-using Microsoft.Extensions.Hosting;
+using CRMS.Application.Servicing;
 using Microsoft.Extensions.Logging;
 
 namespace CRMS.Infrastructure.ExternalServices.Rhshf;
@@ -25,7 +25,7 @@ public enum RhshfTestPortalUpdateMode
 /// or no block (it should go back to the full EOP). The CRMS never sends the first or the last on its
 /// own, so the test needs a way to.
 /// <para>
-/// Refused in Production. Each send first adds a line to the case's history, which moves stateVersion on,
+/// Refused outside a test environment. Each send first adds a line to the case's history, which moves stateVersion on,
 /// so every test update is newer than the one before and a real update afterwards is newer still. The
 /// update is built exactly as a real one, signed the same way and posted to the case's callback address
 /// once, with no retries: a retry would be rebuilt from the case and lose the alteration.
@@ -38,29 +38,41 @@ public class RhshfTestPortalUpdateSender
     private readonly RhshfCallbackDispatcher _dispatcher;
     private readonly IRhshfCallbackService _callbacks;
     private readonly IUnitOfWork _uow;
-    private readonly IHostEnvironment _env;
+    private readonly IServicingEnvironment _environment;
     private readonly ILogger<RhshfTestPortalUpdateSender> _logger;
 
     public RhshfTestPortalUpdateSender(
         IRhshfCreditProfileRepository profiles, IRhshfCallbackAttemptRepository attempts, RhshfCallbackDispatcher dispatcher,
-        IRhshfCallbackService callbacks, IUnitOfWork uow, IHostEnvironment env, ILogger<RhshfTestPortalUpdateSender> logger)
+        IRhshfCallbackService callbacks, IUnitOfWork uow, IServicingEnvironment environment, ILogger<RhshfTestPortalUpdateSender> logger)
     {
         _profiles = profiles;
         _attempts = attempts;
         _dispatcher = dispatcher;
         _callbacks = callbacks;
         _uow = uow;
-        _env = env;
+        _environment = environment;
         _logger = logger;
     }
 
-    public bool IsAvailable => !_env.IsProduction();
+    /// <summary>
+    /// The environments the test updates may be sent from, by the name switches are approved for
+    /// (Servicing:EnvironmentName). Not the host environment: TEST runs as ASP.NET "Production" too, so that
+    /// cannot tell the two apart. A host with no name of its own, or any other name, is treated as production.
+    /// </summary>
+    private static readonly HashSet<string> TestEnvironments = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TEST", "UAT", "Staging", "Development", "Local",
+    };
+
+    public static bool AllowedIn(string environmentName) => TestEnvironments.Contains(environmentName);
+
+    public bool IsAvailable => AllowedIn(_environment.Name);
 
     /// <returns>What was sent and how the portal answered, in words for the officer.</returns>
     public async Task<Result<string>> SendAsync(string reference, Guid actorUserId, RhshfTestPortalUpdateMode mode, CancellationToken ct = default)
     {
         if (!IsAvailable)
-            return Result.Failure<string>("Test updates to the portal cannot be sent in Production.");
+            return Result.Failure<string>($"Test updates to the portal can only be sent from a test environment, not {_environment.Name}.");
 
         var profile = await _profiles.GetByReferenceAsync(reference, ct);
         if (profile is null)

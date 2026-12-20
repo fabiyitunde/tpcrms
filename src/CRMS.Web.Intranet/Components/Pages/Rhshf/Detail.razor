@@ -13,6 +13,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Env
+@inject CRMS.Application.Servicing.IServicingEnvironment ServicingEnvironment
 
 <PageTitle>RH-SHF @Reference - CRMS</PageTitle>
 
@@ -867,7 +868,8 @@ else
 
     // ── Portal test updates (TEST only, CRMSQA#25) ──
     private bool CanSendTestPortalUpdate =>
-        !Env.IsProduction() && (AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false);
+        CRMS.Infrastructure.ExternalServices.Rhshf.RhshfTestPortalUpdateSender.AllowedIn(ServicingEnvironment.Name)
+        && (AuthService.CurrentUser?.HasAnyRole("SystemAdmin") ?? false);
     private bool sendingTestUpdate;
     private string? testUpdateMessage;
     private bool testUpdateFailed;

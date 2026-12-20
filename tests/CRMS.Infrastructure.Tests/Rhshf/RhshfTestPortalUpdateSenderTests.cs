@@ -5,8 +5,7 @@ using CRMS.Infrastructure.ExternalServices.Rhshf;
 using CRMS.Infrastructure.Persistence;
 using CRMS.Infrastructure.Persistence.Repositories.Rhshf;
 using CRMS.Infrastructure.Tests.Servicing;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
+using CRMS.Application.Servicing;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CRMS.Infrastructure.Tests.Rhshf;
@@ -27,12 +26,9 @@ public class RhshfTestPortalUpdateSenderTests
         }
     }
 
-    private sealed class Env(string name) : IHostEnvironment
+    private sealed class Env(string name) : IServicingEnvironment
     {
-        public string EnvironmentName { get; set; } = name;
-        public string ApplicationName { get; set; } = "CRMS";
-        public string ContentRootPath { get; set; } = "";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string Name => name;
     }
 
     /// <summary>A whole-case EOP recommended at 1,000 of its 1,200 farmers, ratified at that amount, with an offer.</summary>
@@ -68,7 +64,7 @@ public class RhshfTestPortalUpdateSenderTests
     }
 
     private static async Task<(RhshfTestPortalUpdateSender Sender, CapturingCallbacks Callbacks, CRMSDbContext Db)> Harness(
-        RhshfCreditProfile profile, RhshfLoanRecommendation? recommendation, string environment = "Test")
+        RhshfCreditProfile profile, RhshfLoanRecommendation? recommendation, string environment = "TEST")
     {
         var db = FacilityTestCases.NewDb("TestPortalUpdate");
         db.RhshfCreditProfiles.Add(profile);
@@ -121,11 +117,21 @@ public class RhshfTestPortalUpdateSenderTests
         Assert.Equal(recommendation.RecommendedLoanAmount, profile.ApprovedAmount);
     }
 
+    [Theory]
+    [InlineData("TEST", true)]
+    [InlineData("test", true)]
+    [InlineData("UAT", true)]
+    [InlineData("Production", false)]
+    [InlineData("PROD", false)]
+    [InlineData("", false)]
+    public void OnlyNamedTestEnvironments_MaySend(string environment, bool allowed) =>
+        Assert.Equal(allowed, RhshfTestPortalUpdateSender.AllowedIn(environment));
+
     [Fact]
     public async Task InProduction_NothingIsSent()
     {
         var (profile, recommendation) = ReducedAndOffered();
-        var (sender, callbacks, db) = await Harness(profile, recommendation, Environments.Production);
+        var (sender, callbacks, db) = await Harness(profile, recommendation, "Production");
         await using var _ = db;
         var before = profile.StatusHistory.Count;
 
@@ -133,7 +139,7 @@ public class RhshfTestPortalUpdateSenderTests
 
         Assert.False(sender.IsAvailable);
         Assert.True(result.IsFailure);
-        Assert.Contains("Production", result.Error);
+        Assert.Contains("only be sent from a test environment", result.Error);
         Assert.Empty(callbacks.Sent);
         Assert.Equal(before, profile.StatusHistory.Count);
     }
