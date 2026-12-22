@@ -72,11 +72,13 @@ else
                     <dt class="col-sm-4">Total repayable (estimate)</dt>
                     <dd class="col-sm-8"><strong>@(string.IsNullOrWhiteSpace(Model.Offer.Currency) ? Model.Workspace.Currency : Model.Offer.Currency) @Model.Offer.AmountDueAtHarvest.Value.ToString("N2")</strong></dd>
                 }
-                @if (Model.Workspace.FarmersFinanced.HasValue)
+                @if (Model.FarmersFinanced.HasValue)
                 {
-                    <dt class="col-sm-4">Farmers financed</dt><dd class="col-sm-8">@Model.Workspace.FarmersFinanced.Value.ToString("N0")</dd>
+                    <dt class="col-sm-4">Farmers financed</dt><dd class="col-sm-8">@Model.FarmersFinanced.Value.ToString("N0")</dd>
                 }
-                @if (Model.Workspace.FinancedFarmerCount is { } financedFarmers && Model.Workspace.FarmerCount is { } registered && registered != financedFarmers)
+                @* Same rule as the offer letter: shown only when the portal sent a financed count. *@
+                @if (Model.Workspace.FinancedFarmerCount is not null && Model.FarmersFinanced is { } financedFarmers
+                     && Model.Workspace.FarmerCount is { } registered && registered != financedFarmers)
                 {
                     <dt class="col-sm-4">Farmers registered with the FAC</dt><dd class="col-sm-8">@registered.ToString("N0")</dd>
                 }
@@ -88,8 +90,59 @@ else
                 {
                     <dt class="col-sm-4">Location</dt><dd class="col-sm-8">@location</dd>
                 }
-                <dt class="col-sm-4">Offer generated</dt><dd class="col-sm-8">@Model.Offer.GeneratedAt.ToLocalTime().ToString("MMM dd, yyyy")</dd>
+                <dt class="col-sm-4">Offer generated</dt><dd class="col-sm-8">@OfferModel.Wat(Model.Offer.GeneratedAt, "MMM dd, yyyy")</dd>
             </dl>
+
+            @if (Model.Reduction is { } reduction)
+            {
+                var currency = string.IsNullOrWhiteSpace(Model.Offer.Currency) ? Model.Workspace.Currency : Model.Offer.Currency;
+                <div class="border rounded p-3 mb-3 bg-light">
+                    <h6 class="mb-2">How this offer differs from your EOPs</h6>
+                    <p class="mb-2">
+                        Your EOPs came to @currency @reduction.OriginalLoanAmount.ToString("N2"). The bank is offering
+                        @currency @reduction.RecommendedLoanAmount.ToString("N2"), which is @currency @reduction.Reduction.ToString("N2") less.
+                    </p>
+                    @foreach (var eop in reduction.Eops.Where(e => e.IsChanged))
+                    {
+                        <div class="mb-2">
+                            <strong>@eop.Name</strong>:
+                            @if (eop.Excluded)
+                            {
+                                <span>not financed (was @currency @eop.OriginalLoan.ToString("N2")).</span>
+                            }
+                            else
+                            {
+                                @if (eop.Farmers != eop.OriginalFarmers)
+                                {
+                                    <span>@(eop.OriginalFarmers?.ToString("N0") ?? "–") farmers down to @(eop.Farmers?.ToString("N0") ?? "–");</span>
+                                }
+                                <span>@currency @eop.OriginalLoan.ToString("N2") down to @currency @eop.Loan.ToString("N2").</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(eop.Reason))
+                            {
+                                <div class="text-muted small">Reason: @eop.Reason</div>
+                            }
+                            @if (!eop.Excluded)
+                            {
+                                <ul class="small mb-0">
+                                    @foreach (var line in eop.Lines.Where(l => l.IsChanged))
+                                    {
+                                        <li>
+                                            @line.Description@(string.IsNullOrWhiteSpace(line.Supplier) ? "" : $" ({line.Supplier})"):
+                                            @(line.Excluded ? "left out of the loan" : $"{line.OriginalQuantity:0.##} down to {line.Quantity:0.##} per farmer"),
+                                            @currency @line.OriginalAmount.ToString("N2") to @currency @line.Amount.ToString("N2").
+                                            @if (!string.IsNullOrWhiteSpace(line.Reason))
+                                            {
+                                                <span class="text-muted">Reason: @line.Reason</span>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    }
+                </div>
+            }
 
             <div class="d-flex gap-2 mb-3 flex-wrap">
                 <a class="btn btn-outline-success" href="@Url.Page("Offer", "Download", new { reference = Model.Workspace.Reference })">
@@ -107,7 +160,7 @@ else
             {
                 <div class="alert alert-info">
                     You @(Model.Offer.Status == RhshfOfferStatus.Accepted ? "accepted" : "declined") this offer
-                    on @Model.Offer.FacRespondedAt?.ToLocalTime().ToString("MMM dd, yyyy HH:mm").
+                    on @(Model.Offer.FacRespondedAt is { } respondedAt ? OfferModel.Wat(respondedAt, "MMM dd, yyyy HH:mm") : "").
                 </div>
             }
             else if (!Model.CanAccept)

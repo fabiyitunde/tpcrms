@@ -1,6 +1,7 @@
 using CRMS.Application.Rhshf.Commands;
 using CRMS.Application.Rhshf.DTOs;
 using CRMS.Application.Rhshf.Queries;
+using CRMS.Domain.Aggregates.Rhshf;
 using CRMS.Domain.Enums;
 using CRMS.Domain.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -21,6 +22,7 @@ public class OfferModel : RhshfPublicPageModel
     private readonly DownloadRhshfOfferDocumentHandler _downloadSignedHandler;
     private readonly AcceptRhshfOfferHandler _acceptHandler;
     private readonly RejectRhshfOfferHandler _rejectHandler;
+    private readonly GetRhshfLoanRecommendationHandler _recommendationHandler;
     private readonly IFileStorageService _fileStorage;
 
     public OfferModel(
@@ -32,9 +34,11 @@ public class OfferModel : RhshfPublicPageModel
         DownloadRhshfOfferDocumentHandler downloadSignedHandler,
         AcceptRhshfOfferHandler acceptHandler,
         RejectRhshfOfferHandler rejectHandler,
+        GetRhshfLoanRecommendationHandler recommendationHandler,
         IFileStorageService fileStorage)
         : base(verifyHandler)
     {
+        _recommendationHandler = recommendationHandler;
         _workspaceHandler = workspaceHandler;
         _offerHandler = offerHandler;
         _uploadHandler = uploadHandler;
@@ -47,6 +51,21 @@ public class OfferModel : RhshfPublicPageModel
 
     public RhshfCaseWorkspaceDto? Workspace { get; private set; }
     public RhshfOfferDto? Offer { get; private set; }
+
+    /// <summary>The bank's reduction of the EOPs, when the offer is for the reduced amount; null when
+    /// the offer is for the EOP as sent. The FAC accepts here, so it sees what changed and why
+    /// (CRMSQA#25).</summary>
+    public RhshfRecommendationBreakdown? Reduction { get; private set; }
+
+    /// <summary>The farmers this offer finances: the recommendation's when the EOPs were reduced, as
+    /// the offer letter prints them, else the portal's count (CRMSQA#25).</summary>
+    public int? FarmersFinanced => Reduction is { } r
+        ? r.Eops.Where(e => !e.Excluded).Select(e => e.Farmers).Aggregate((int?)0, (sum, f) => f is null ? sum : sum + f)
+        : Workspace?.FarmersFinanced;
+
+    /// <summary>Nigeria keeps West Africa Time all year (UTC+1, no daylight saving). The host runs on
+    /// UTC, so ToLocalTime() showed the FAC a time an hour behind the portal's (CRMSQA#25).</summary>
+    public static string Wat(DateTime utc, string format) => utc.AddHours(1).ToString(format) + " WAT";
 
     // Display-state flags, kept here so the Razor page stays free of code-block logic.
     public bool KfsIssued => !string.IsNullOrEmpty(Offer?.KfsDocumentPath);
@@ -201,5 +220,14 @@ public class OfferModel : RhshfPublicPageModel
 
         var offerResult = await _offerHandler.Handle(new GetRhshfOfferQuery(reference), ct);
         Offer = offerResult.IsSuccess ? offerResult.Data : null;
+
+        // Only the recommendation the offer was made on: reduced, and for the amount offered.
+        if (Offer is null)
+            return;
+        var recommendationResult = await _recommendationHandler.Handle(new GetRhshfLoanRecommendationQuery(reference), ct);
+        if (recommendationResult.IsSuccess
+            && recommendationResult.Data!.Current is { IsReduced: true } current
+            && current.RecommendedLoanAmount == Offer.ApprovedAmount)
+            Reduction = current.Breakdown;
     }
 }
