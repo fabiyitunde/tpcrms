@@ -1,0 +1,218 @@
+using CRMS.Domain.Aggregates.Rhshf;
+using S = CRMS.Domain.Aggregates.Rhshf.RhshfCreditPaperSections;
+
+namespace CRMS.Domain.Tests.Aggregates.Rhshf;
+
+public class RhshfCreditPaperTests
+{
+    private static readonly Guid Officer = Guid.NewGuid();
+
+    /// <summary>Every standard section, empty, with the given ones replaced.</summary>
+    internal static RhshfCreditPaperContent Paper(params RhshfPaperSection[] sections) => new(
+        RhshfCreditPaperContent.CurrentSchema,
+        S.All.Select(d => sections.FirstOrDefault(s => s.Key == d.Key)
+            ?? new RhshfPaperSection(d.Key, d.Title, false, false, RhshfDelta.Empty, null, [])).ToList());
+
+    internal static RhshfPaperSection Section(string key, string? starter, params RhshfPaperTable[] tables) =>
+        new(key, S.TitleOf(key), false, false, RhshfDelta.FromPlainText(starter), starter, tables);
+
+    private static RhshfCreditPaper Started() => RhshfCreditPaper.Start(Guid.NewGuid(), 1, 1, Officer, Paper()).Value;
+
+    [Fact]
+    public void A_new_paper_is_a_draft_at_revision_one()
+    {
+        var paper = Started();
+
+        Assert.Equal(RhshfCreditPaperStatus.Draft, paper.Status);
+        Assert.Equal(1, paper.Revision);
+        Assert.Equal(S.All.Count, paper.Content().Sections.Count);
+    }
+
+    [Fact]
+    public void Saving_moves_the_revision_on_and_keeps_the_content()
+    {
+        var paper = Started();
+        var edited = Paper(Section(S.Summary, null) with { Narrative = RhshfDelta.FromPlainText("Officer's summary") });
+
+        var result = paper.Save(Officer, edited, expectedRevision: 1);
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error : null);
+        Assert.Equal(2, paper.Revision);
+        Assert.Equal("Officer's summary", RhshfDelta.ToPlainText(paper.Content().Section(S.Summary)!.Narrative));
+    }
+
+    [Fact]
+    public void A_save_from_an_older_revision_is_refused()
+    {
+        var paper = Started();
+        paper.Save(Officer, Paper(), 1);
+
+        var result = paper.Save(Officer, Paper(), expectedRevision: 1);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(2, paper.Revision);
+    }
+
+    [Fact]
+    public void The_standard_sections_cannot_be_dropped_or_reordered()
+    {
+        var paper = Started();
+        var content = Paper();
+
+        var dropped = content with { Sections = content.Sections.Where(s => s.Key != S.Risks).ToList() };
+        var reordered = content with { Sections = content.Sections.Reverse().ToList() };
+
+        Assert.True(paper.Save(Officer, dropped, 1).IsFailure);
+        Assert.True(paper.Save(Officer, reordered, 1).IsFailure);
+    }
+
+    [Fact]
+    public void The_officer_can_add_a_section_and_hide_one()
+    {
+        var paper = Started();
+        var content = Paper();
+        var sections = content.Sections.Select(s => s.Key == S.Environment ? s with { Hidden = true } : s).ToList();
+        sections.Insert(5, new RhshfPaperSection("custom-1", "Site visit", true, false, RhshfDelta.FromPlainText("Visited."), null, []));
+
+        var result = paper.Save(Officer, content with { Sections = sections }, 1);
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error : null);
+    }
+
+    [Fact]
+    public void Content_round_trips_through_json()
+    {
+        var content = Paper(Section(S.Terms, "Starter",
+            new RhshfPaperTable("t", "Title", ["A", "B"],
+                [new RhshfPaperRow("r1", [RhshfPaperCell.Label("Amount"), RhshfPaperCell.Crms("loan/amount", "NGN 10.00")])],
+                RowsFromCrms: true, ExcludedRowKeys: ["gone"])));
+
+        var back = RhshfCreditPaperContent.FromJson(content.ToJson());
+
+        var cell = back.Section(S.Terms)!.Tables[0].Rows[0].Cells[1];
+        Assert.Equal("loan/amount", cell.SourceKey);
+        Assert.Equal("NGN 10.00", cell.Prefilled);
+        Assert.Equal(["gone"], back.Section(S.Terms)!.Tables[0].ExcludedRowKeys!);
+        Assert.Equal("Starter", RhshfDelta.ToPlainText(back.Section(S.Terms)!.Narrative));
+    }
+
+    [Fact]
+    public void Plain_text_paragraphs_survive_the_delta_round_trip()
+    {
+        const string text = "First paragraph.\n\nSecond, with \"quotes\" and ₦.";
+
+        Assert.Equal(text, RhshfDelta.ToPlainText(RhshfDelta.FromPlainText(text)));
+        Assert.Equal("", RhshfDelta.ToPlainText(RhshfDelta.Empty));
+    }
+}
+
+public class RhshfCreditPaperComparerTests
+{
+    private static RhshfPaperTable Directors(params (string Id, string Name)[] rows) => new("holders", null, ["Name"],
+        rows.Select(r => new RhshfPaperRow($"director/{r.Id}", [RhshfPaperCell.Crms($"director/{r.Id}/name", r.Name)])).ToList(),
+        RowsFromCrms: true);
+
+    private static RhshfPaperTable Amount(string text) => new("terms", null, ["Item", "Details"],
+        [new RhshfPaperRow("terms/0", [RhshfPaperCell.Label("Amount"), RhshfPaperCell.Crms("loan/amount", text)])]);
+
+    private static RhshfCreditPaperContent With(params RhshfPaperSection[] s) => RhshfCreditPaperTests.Paper(s);
+    private static RhshfPaperSection Sec(string key, string? starter, params RhshfPaperTable[] t) => RhshfCreditPaperTests.Section(key, starter, t);
+
+    [Fact]
+    public void Nothing_is_flagged_when_the_crms_has_not_moved()
+    {
+        var paper = With(Sec(S.Terms, "Loan of NGN 10", Amount("NGN 10.00")));
+
+        Assert.Empty(RhshfCreditPaperComparer.Compare(paper, paper));
+    }
+
+    [Fact]
+    public void An_officer_edit_is_not_a_change_in_the_crms()
+    {
+        var fresh = With(Sec(S.Terms, null, Amount("NGN 10.00")));
+        var paper = With(Sec(S.Terms, null, Amount("NGN 10.00") with
+        {
+            Rows = [new RhshfPaperRow("terms/0", [RhshfPaperCell.Label("Amount"), RhshfPaperCell.Crms("loan/amount", "NGN 10.00") with { Text = "Ten naira" }])],
+        }));
+
+        Assert.Empty(RhshfCreditPaperComparer.Compare(paper, fresh));
+    }
+
+    [Fact]
+    public void A_changed_crms_figure_is_flagged_with_both_values()
+    {
+        var paper = With(Sec(S.Terms, null, Amount("NGN 10.00")));
+        var fresh = With(Sec(S.Terms, null, Amount("NGN 8.00")));
+
+        var flag = Assert.Single(RhshfCreditPaperComparer.Compare(paper, fresh));
+
+        Assert.Equal(RhshfPaperStaleKind.Changed, flag.Kind);
+        Assert.Equal("loan/amount", flag.SourceKey);
+        Assert.Equal("NGN 10.00", flag.PaperValue);
+        Assert.Equal("NGN 8.00", flag.CrmsValue);
+    }
+
+    [Fact]
+    public void Removed_and_added_records_are_flagged()
+    {
+        var paper = With(Sec(S.Shareholding, null, Directors(("a", "Ade"), ("b", "Bola"))));
+        var fresh = With(Sec(S.Shareholding, null, Directors(("a", "Ade"), ("c", "Chidi"))));
+
+        var flags = RhshfCreditPaperComparer.Compare(paper, fresh);
+
+        Assert.Contains(flags, f => f.Kind == RhshfPaperStaleKind.Removed && f.SourceKey == "director/b/name");
+        Assert.Contains(flags, f => f.Kind == RhshfPaperStaleKind.RowAdded && f.SourceKey == "director/c");
+    }
+
+    [Fact]
+    public void A_changed_starter_text_is_flagged()
+    {
+        var flag = Assert.Single(RhshfCreditPaperComparer.Compare(
+            With(Sec(S.Summary, "Loan of NGN 10")), With(Sec(S.Summary, "Loan of NGN 8"))));
+
+        Assert.Equal(RhshfPaperStaleKind.StarterText, flag.Kind);
+    }
+
+    [Fact]
+    public void A_hidden_section_is_not_compared()
+    {
+        var paper = With(Sec(S.Terms, null, Amount("NGN 10.00")) with { Hidden = true });
+
+        Assert.Empty(RhshfCreditPaperComparer.Compare(paper, With(Sec(S.Terms, null, Amount("NGN 8.00")))));
+    }
+
+    [Fact]
+    public void Refreshing_a_section_takes_the_crms_values_and_keeps_the_officers_own_rows()
+    {
+        var mine = new RhshfPaperRow("mine", [RhshfPaperCell.Label("Added by me")], IsCustom: true);
+        var paper = With(Sec(S.Shareholding, "Old", Directors(("a", "Ade")) with
+        {
+            Rows = [.. Directors(("a", "Ade")).Rows, mine],
+        }));
+        var fresh = With(Sec(S.Shareholding, "New", Directors(("a", "Adeola"), ("c", "Chidi"))));
+
+        var refreshed = RhshfCreditPaperComparer.RefreshSection(paper, fresh, S.Shareholding);
+
+        var section = refreshed.Section(S.Shareholding)!;
+        Assert.Equal(["director/a", "director/c", "mine"], section.Tables[0].Rows.Select(r => r.Key));
+        Assert.Equal("Adeola", section.Tables[0].Rows[0].Cells[0].Text);
+        Assert.Equal("New", RhshfDelta.ToPlainText(section.Narrative));
+        Assert.Empty(RhshfCreditPaperComparer.Compare(refreshed, fresh));
+    }
+
+    [Fact]
+    public void Keeping_the_papers_values_settles_every_flag_without_changing_the_text()
+    {
+        var paper = With(Sec(S.Shareholding, "Old", Directors(("a", "Ade"), ("b", "Bola"))));
+        var fresh = With(Sec(S.Shareholding, "New", Directors(("a", "Adeola"), ("c", "Chidi"))));
+
+        var kept = RhshfCreditPaperComparer.KeepPaperValues(paper, fresh, S.Shareholding);
+
+        var table = kept.Section(S.Shareholding)!.Tables[0];
+        Assert.Equal(["Ade", "Bola"], table.Rows.Select(r => r.Cells[0].Text));
+        Assert.Null(table.Rows[1].Cells[0].SourceKey);             // Bola is now the officer's own text
+        Assert.Equal(["director/c"], table.ExcludedRowKeys!);      // Chidi left out on purpose
+        Assert.Equal("Old", RhshfDelta.ToPlainText(kept.Section(S.Shareholding)!.Narrative));
+        Assert.Empty(RhshfCreditPaperComparer.Compare(kept, fresh));
+    }
+}

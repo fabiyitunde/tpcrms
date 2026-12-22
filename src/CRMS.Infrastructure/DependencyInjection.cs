@@ -1384,6 +1384,7 @@ public static class DependencyInjection
 
         // RH-SHF — Collateral (S/N 16), per RSHSF_Programme_Details.docx
         services.AddScoped<IRhshfCollateralRepository, RhshfCollateralRepository>();
+        services.AddScoped<IRhshfCreditPaperRepository, RhshfCreditPaperRepository>();
 
         // RH-SHF — per-case comment thread (mirrors Corporate's Comments tab)
         services.AddScoped<IRhshfCommentRepository, RhshfCommentRepository>();
@@ -1417,6 +1418,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Commands.RecordRhshfCollateralHandler>();
         services.AddScoped<Application.Rhshf.Commands.AssertRhshfCollateralPerfectionHandler>();
         services.AddScoped<Application.Rhshf.Commands.RecordRhshfCollateralValuationHandler>();
+        services.AddScoped<Application.Rhshf.Services.RhshfCreditPaperSourceLoader>();
+        services.AddScoped<Application.Rhshf.Commands.StartRhshfCreditPaperHandler>();
+        services.AddScoped<Application.Rhshf.Commands.SaveRhshfCreditPaperHandler>();
+        services.AddScoped<Application.Rhshf.Queries.GetRhshfCreditPaperHandler>();
         services.AddScoped<Application.Rhshf.Commands.AddRhshfProfilingCollateralHandler>();
         services.AddScoped<Application.Rhshf.Commands.RemoveRhshfProfilingCollateralHandler>();
         services.AddScoped<Application.Rhshf.Commands.UploadRhshfProfilingCollateralDocumentHandler>();

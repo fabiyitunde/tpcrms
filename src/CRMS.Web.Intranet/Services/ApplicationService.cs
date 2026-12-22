@@ -8419,6 +8419,60 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<CRMS.Application.Rhshf.Queries.RhshfCreditPaperViewDto?> GetRhshfCreditPaperAsync(string reference)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Queries.GetRhshfCreditPaperHandler>();
+            var result = await handler.Handle(new CRMS.Application.Rhshf.Queries.GetRhshfCreditPaperQuery(reference), CancellationToken.None);
+            return result.IsSuccess ? result.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading RH-SHF credit paper for {Reference}", reference);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse> StartRhshfCreditPaperAsync(string reference, Guid userId)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.StartRhshfCreditPaperHandler>();
+            var result = await handler.Handle(
+                new CRMS.Application.Rhshf.Commands.StartRhshfCreditPaperCommand(reference, userId), CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Starting the credit paper failed");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error starting RH-SHF credit paper for {Reference}", reference);
+            return ApiResponse.Fail(ex.Message);
+        }
+    }
+
+    public async Task<ApiResponse> SaveRhshfCreditPaperAsync(
+        string reference, Guid userId, CRMS.Domain.Aggregates.Rhshf.RhshfCreditPaperContent content, int expectedRevision)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.SaveRhshfCreditPaperHandler>();
+            var result = await handler.Handle(
+                new CRMS.Application.Rhshf.Commands.SaveRhshfCreditPaperCommand(reference, userId, content, expectedRevision),
+                CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Saving the credit paper failed");
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+        {
+            return ApiResponse.Fail(
+                "The credit paper was saved from another window at the same moment. Reload it to see those changes before saving.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving RH-SHF credit paper for {Reference}", reference);
+            return ApiResponse.Fail(ex.Message);
+        }
+    }
+
     public async Task<ApiResponse> RecordRhshfCollateralValuationAsync(
         CRMS.Application.Rhshf.Commands.RecordRhshfCollateralValuationCommand command)
     {
