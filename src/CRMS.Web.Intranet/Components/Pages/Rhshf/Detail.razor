@@ -301,6 +301,11 @@ else
         <div class="tab @(activeTab == "advisory" ? "active" : "")" @onclick='() => activeTab = "advisory"'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">psychology_alt</span>AI Advisory
         </div>
+        @* Credit Paper — the MCC paper the Credit Officer prepares at appraisal from a prefilled draft;
+           the last piece of appraisal work, and what the stages after it read. Loads itself on open. *@
+        <div class="tab @(activeTab == "creditpaper" ? "active" : "")" @onclick='() => activeTab = "creditpaper"'>
+            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">description</span>Credit Paper
+        </div>
         @* ── Stage block (mirrors Corporate: decisions are actioned from the top action bar and the
              full decision history, incl. appraisal & risk review with their notes, lives in the
              Workflow tab — so no standalone per-stage history tabs). ── *@
@@ -461,6 +466,10 @@ else
         case "advisory":
             <AdvisoryTab Advisory="advisory" IsGenerating="isGeneratingAdvisory" CanGenerate="CanGenerateAdvisory" OnGenerate="GenerateAdvisory"
                 BureauReports="bureauReports" Appraisal="financialAppraisal" Currency="@workspace.Currency" />
+            break;
+        case "creditpaper":
+            <CreditPaperTab Reference="@Reference" CanEdit="CanEditCreditPaper" CurrentUserId="CurrentUserId"
+                BoaAccountNumber="@workspace.BoaAccountNumber" />
             break;
         case "comments":
             <RhshfCommentsTab Comments="comments" OnAddComment="AddComment" IsSubmitting="isAddingComment" SubmitError="@commentError" />
@@ -667,6 +676,8 @@ else
     // Only editable while the case actually sits at Appraisal — the domain enforces the same rule,
     // this just keeps the buttons honest.
     private bool CanEditFinancialAppraisal => CanAppraise && workspace!.InternalStage == RhshfInternalStage.Appraisal;
+    // The credit paper is the Credit Officer's, prepared at appraisal; everyone else reads it.
+    private bool CanEditCreditPaper => CanAppraise && workspace?.InternalStage == RhshfInternalStage.Appraisal;
     // No SystemAdmin bypass here, deliberately — a committee vote is a credit decision, and this
     // codebase's maker-checker floor allows no single-actor exceptions, admins included.
     private bool CanActuallyVote => !(committeeReview?.Votes.Any(v => v.UserId == CurrentUserId) ?? false)
