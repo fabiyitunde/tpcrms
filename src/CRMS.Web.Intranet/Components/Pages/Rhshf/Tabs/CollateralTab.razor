@@ -5,9 +5,10 @@
 @* Mirrors Corporate's CollateralTab idiom: a single "Collateral" card with a table (Type, details,
    value, status, recorded, actions) and a totals footer, plus a View-details modal like Corporate's
    ViewCollateralModal. RH-SHF collateral is heterogeneous (bank guarantee / NIRSAL CRG / legal
-   mortgage) with no valuation / approval / FSV / LTV lifecycle, so those columns and the
-   edit/delete/valuation/approve actions Corporate carries are deliberately absent — the detail
-   modal shows the type-specific fields instead. *@
+   mortgage) with no approval / LTV lifecycle, so those columns and the edit/delete/approve
+   actions Corporate carries are deliberately absent — the detail modal shows the type-specific
+   fields instead. A legal mortgage does carry a valuation (open market, forced sale, the share the
+   bank accepts), recorded by an officer from the valuer's report because the credit paper states it. *@
 
 <div class="card">
     <div class="card-header">
@@ -165,9 +166,24 @@
                     else if (_selected.Type == RhshfCollateralType.LegalMortgage)
                     {
                         @FieldChip("Property", _selected.PropertyDescription)
-                        @FieldChip("Value", _selected.PropertyValue?.ToString("N2"))
+                        @FieldChip("Value Declared by FAC", _selected.PropertyValue?.ToString("N2"))
                         @FieldChip("Title Reference", _selected.TitleReferenceNumber)
                         @FieldChip("Registration Authority", _selected.RegistrationAuthority)
+                        @if (_selected.Valuation is { } val)
+                        {
+                            @FieldChip("Open Market Value", val.OpenMarketValue.ToString("N2"))
+                            @FieldChip("Forced Sale Value", val.ForcedSaleValue.ToString("N2"))
+                            @FieldChip($"Accepted Value ({val.AcceptedPercentOfForcedSale:0.##}% of FSV)", val.AcceptedValue.ToString("N2"))
+                            @FieldChip("Registered Owner", string.IsNullOrEmpty(val.RegisteredOwnerRelationship)
+                                ? val.RegisteredOwnerName : $"{val.RegisteredOwnerName} ({val.RegisteredOwnerRelationship})")
+                            @FieldChip("Valuer", val.ValuerName)
+                            @FieldChip("Valuation Date", val.ValuationDate?.ToString("MMM dd, yyyy"))
+                            @FieldChip("Valuation Recorded By", $"{val.RecordedByName} · {val.RecordedAt.ToLocalTime():MMM dd, yyyy HH:mm}")
+                        }
+                        else
+                        {
+                            @FieldChip("Valuation", "Not yet recorded")
+                        }
                     }
                     @FieldChip("Perfection", _selected.PerfectionStatus?.ToString() ?? "Not yet asserted")
                     @if (_selected.PerfectedAt.HasValue)
@@ -221,6 +237,58 @@
                         </table>
                     }
                 </div>
+                @if (CanRecordValuation && _selected.Type == RhshfCollateralType.LegalMortgage)
+                {
+                    <div style="margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--gray-100);">
+                        <div class="field-chip-label" style="margin-bottom: 0.5rem;">Valuation, from the valuer's report</div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                            <div>
+                                <label class="form-label">Open market value</label>
+                                <input type="number" step="0.01" class="form-control" @bind="_omv" />
+                            </div>
+                            <div>
+                                <label class="form-label">Forced sale value</label>
+                                <input type="number" step="0.01" class="form-control" @bind="_fsv" />
+                            </div>
+                            <div>
+                                <label class="form-label">Accepted % of forced sale value</label>
+                                <input type="number" step="0.01" class="form-control" @bind="_acceptedPercent" />
+                            </div>
+                            <div>
+                                <label class="form-label">Accepted value</label>
+                                <div class="form-control" style="background: var(--gray-50);">
+                                    @(_fsv is { } f && _acceptedPercent is { } p ? Math.Round(f * p / 100m, 2, MidpointRounding.AwayFromZero).ToString("N2") : "—")
+                                </div>
+                            </div>
+                            <div>
+                                <label class="form-label">Registered owner</label>
+                                <input class="form-control" @bind="_ownerName" />
+                            </div>
+                            <div>
+                                <label class="form-label">Owner's relationship to the FAC</label>
+                                <input class="form-control" placeholder="e.g. Director, third party" @bind="_ownerRelationship" />
+                            </div>
+                            <div>
+                                <label class="form-label">Valuer</label>
+                                <input class="form-control" @bind="_valuerName" />
+                            </div>
+                            <div>
+                                <label class="form-label">Valuation date</label>
+                                <input type="date" class="form-control" @bind="_valuationDate" />
+                            </div>
+                        </div>
+                        @if ((_valuationFormError ?? ValuationError) is { Length: > 0 } valuationError)
+                        {
+                            <div class="alert alert-danger" style="margin-top: 0.5rem;">@valuationError</div>
+                        }
+                        <div style="display: flex; justify-content: flex-end; margin-top: 0.5rem;">
+                            <button class="btn btn-primary btn-sm" disabled="@IsRecordingValuation" @onclick="RecordValuation">
+                                @if (IsRecordingValuation) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                                Save valuation
+                            </button>
+                        </div>
+                    </div>
+                }
                 @if (CanAssertPerfection)
                 {
                     @* Legal's own assertion, made before the case is circulated for voting. Any title
@@ -299,6 +367,40 @@
     [Parameter] public bool IsAssertingPerfection { get; set; }
     [Parameter] public string? PerfectionError { get; set; }
 
+    /// <summary>The Credit Officer at appraisal, or the Legal Officer at legal clearance.</summary>
+    [Parameter] public bool CanRecordValuation { get; set; }
+    [Parameter] public EventCallback<ValuationInput> OnRecordValuation { get; set; }
+    [Parameter] public bool IsRecordingValuation { get; set; }
+    [Parameter] public string? ValuationError { get; set; }
+
+    public record ValuationInput(
+        Guid CollateralId, decimal OpenMarketValue, decimal ForcedSaleValue, decimal AcceptedPercentOfForcedSale,
+        string RegisteredOwnerName, string? RegisteredOwnerRelationship, string? ValuerName, DateTime? ValuationDate);
+
+    private decimal? _omv;
+    private decimal? _fsv;
+    private decimal? _acceptedPercent;
+    private string? _ownerName;
+    private string? _ownerRelationship;
+    private string? _valuerName;
+    private DateTime? _valuationDate;
+    private string? _valuationFormError;
+
+    private async Task RecordValuation()
+    {
+        if (_selected is null) return;
+        // The domain re-checks all of this; these only stop an empty box from posting as zero.
+        if (_omv is null || _fsv is null || _acceptedPercent is null || string.IsNullOrWhiteSpace(_ownerName))
+        {
+            _valuationFormError = "Enter the open market value, the forced sale value, the accepted percentage and the registered owner.";
+            return;
+        }
+        _valuationFormError = null;
+        await OnRecordValuation.InvokeAsync(new ValuationInput(
+            _selected.Id, _omv.Value, _fsv.Value, _acceptedPercent.Value, _ownerName,
+            _ownerRelationship, _valuerName, _valuationDate));
+    }
+
     private string? _perfectionTitleReference;
     private string? _perfectionRegistrationAuthority;
     private string? _perfectionNote;
@@ -325,7 +427,26 @@
 
     private RhshfCollateralDto? _selected;
 
-    private void View(RhshfCollateralDto c) => _selected = c;
+    // After a save the page reloads the records; keep the open instrument pointing at the fresh copy
+    // so the modal shows what was just recorded rather than the snapshot it was opened on.
+    protected override void OnParametersSet()
+    {
+        if (_selected is not null)
+            _selected = Records.FirstOrDefault(r => r.Id == _selected.Id) ?? _selected;
+    }
+
+    private void View(RhshfCollateralDto c)
+    {
+        _selected = c;
+        _omv = c.Valuation?.OpenMarketValue;
+        _fsv = c.Valuation?.ForcedSaleValue;
+        _acceptedPercent = c.Valuation?.AcceptedPercentOfForcedSale;
+        _ownerName = c.Valuation?.RegisteredOwnerName;
+        _ownerRelationship = c.Valuation?.RegisteredOwnerRelationship;
+        _valuerName = c.Valuation?.ValuerName;
+        _valuationDate = c.Valuation?.ValuationDate;
+        _valuationFormError = null;
+    }
     private void Close() => _selected = null;
 
     private static string FormatType(RhshfCollateralType type) => type switch
@@ -348,7 +469,9 @@
     private static decimal? SecuredValue(RhshfCollateralDto r) => r.Type switch
     {
         RhshfCollateralType.BankGuarantee => r.GuaranteeAmount,
-        RhshfCollateralType.LegalMortgage => r.PropertyValue,
+        // Once valued, what the bank counts is the accepted share of the forced sale value, not the
+        // FAC's declared figure.
+        RhshfCollateralType.LegalMortgage => r.Valuation?.AcceptedValue ?? r.PropertyValue,
         _ => null, // NIRSAL CRG is expressed as a coverage %, not a standalone secured amount
     };
 

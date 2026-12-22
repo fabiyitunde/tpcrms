@@ -8419,6 +8419,22 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<ApiResponse> RecordRhshfCollateralValuationAsync(
+        CRMS.Application.Rhshf.Commands.RecordRhshfCollateralValuationCommand command)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.RecordRhshfCollateralValuationHandler>();
+            var result = await handler.Handle(command, CancellationToken.None);
+            return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Recording the valuation failed");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error recording RH-SHF collateral valuation for {Reference}", command.Reference);
+            return ApiResponse.Fail(ex.Message);
+        }
+    }
+
     public async Task<ApiResponse> AddRhshfCollateralDocumentAsync(Guid collateralId, string fileName, string contentType, byte[] content)
     {
         try

@@ -222,7 +222,8 @@
                 new RhshfBankModelInputs(
                     Data.FarmPlans.Select(p => new RhshfCropLine(p.Hectares, p.ExpectedYieldKgPerHectare, p.ExpectedPricePerKg)).ToList(),
                     Data.AmountUnderReview, fieldOpCostPerHectare, managementOverheads, aggregationLossPercent,
-                    terms.AnnualRatePercent, terms.TenorMonths, Data.PeakTurnover, fees),
+                    terms.AnnualRatePercent, terms.TenorMonths, Data.PeakTurnover, fees,
+                    terms.EstimatedInterest(Data.AmountUnderReview)),
                 limits);
             return RhshfBankAppraisalView.FromLive(result, limits, Data.CompanyName, Data.Currency,
                 terms.TenorMonths, terms.AnnualRatePercent, terms.Plan);

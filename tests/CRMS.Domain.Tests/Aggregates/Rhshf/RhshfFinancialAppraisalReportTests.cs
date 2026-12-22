@@ -95,6 +95,62 @@ public class RhshfFinancialAppraisalReportTests
     }
 
     [Fact]
+    public void Save_ChargesTheRepaymentSchedulesInterest_NotTheWholeAmountForTheWholeTenor()
+    {
+        // 6 months, 4 months' grace, 2 equal instalments on a reducing balance: interest falls once
+        // the first instalment is paid, so it is less than 12% on the full amount for 6 months.
+        var profile = ProfileAtAppraisal();
+        AddPlan(profile, 50m, 3_000m, 100m);
+        var schedule = new RhshfRepaymentPlan(RhshfSeason.Dry, 6, 4)
+            .Estimate(TotalEopValue, 12m, flatInterest: false, equalInstalments: true);
+        var scheduleInterest = schedule.Sum(i => i.Interest);
+
+        var result = profile.SaveFinancialAppraisal(
+            Guid.NewGuid(),
+            new RhshfAppraisalAssumptions(30_000m, 200_000m, 0m, 6, 12m, TotalEopValue, 2025, 100_000m, null,
+                GraceMonths: 4, EstimatedInterest: scheduleInterest),
+            RhshfAppraisalTestExtensions.DefaultThresholds(), RhshfCreditRecommendation.Pass, null, null);
+
+        Assert.True(result.IsSuccess, result.IsFailure ? result.Error : null);
+        var report = profile.GetCurrentCycleFinancialAppraisal()!;
+        Assert.Equal(scheduleInterest, report.InterestCharge);
+        Assert.Equal(TotalEopValue + scheduleInterest, report.AmountDueAtHarvest);
+        Assert.True(report.InterestCharge < TotalEopValue * 0.12m * 6m / 12m);
+    }
+
+    [Fact]
+    public void A_flat_rate_schedule_charges_the_whole_amount_for_the_whole_tenor()
+    {
+        // On a flat product every month carries interest on the full amount, so the schedule and the
+        // fallback agree: that is the one case where the old figure was right.
+        var schedule = new RhshfRepaymentPlan(RhshfSeason.Dry, 6, 4)
+            .Estimate(TotalEopValue, 12m, flatInterest: true, equalInstalments: true);
+
+        Assert.InRange(schedule.Sum(i => i.Interest) - TotalEopValue * 0.12m * 6m / 12m, -0.02m, 0.02m);
+    }
+
+    [Fact]
+    public void ModelInputs_ReRunsTheSavedReportToItsOwnFigures()
+    {
+        var profile = ProfileAtAppraisal();
+        AddPlan(profile, 50m, 3_000m, 100m);
+        profile.SaveFinancialAppraisal(
+            Guid.NewGuid(),
+            new RhshfAppraisalAssumptions(30_000m, 200_000m, 0m, 6, 12m, TotalEopValue, 2025, 100_000m, null,
+                GraceMonths: 4, EstimatedInterest: 250_000m),
+            RhshfAppraisalTestExtensions.DefaultThresholds(), RhshfCreditRecommendation.Pass, null, null);
+        var report = profile.GetCurrentCycleFinancialAppraisal()!;
+
+        var rerun = RhshfViabilityCalculator.ComputeBankModel(
+            report.ModelInputs(profile.GetCurrentCycleFarmPlans())!, report.SnapshotLimits()!);
+
+        Assert.Equal(250_000m, rerun.Interest);
+        Assert.Equal(report.GrossMargin, rerun.NetProfit);
+        Assert.Equal(report.Dscr, rerun.Dscr);
+        Assert.Equal(report.SuggestedVerdict, rerun.Verdict);
+    }
+
+    [Fact]
     public void Save_PassRecommendationWithFailingCriteria_IsRejectedWithoutJustification()
     {
         // NAMP accepts Pass with every metric failing. Here it is refused.

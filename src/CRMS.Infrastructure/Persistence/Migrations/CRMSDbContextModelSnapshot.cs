@@ -15652,6 +15652,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<decimal?>("AcceptedPercentOfForcedSale")
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -15667,6 +15670,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("ExpiryDate")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<decimal?>("ForcedSaleValue")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal?>("GuaranteeAmount")
                         .HasColumnType("decimal(18,2)");
@@ -15689,6 +15695,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Notes")
                         .HasColumnType("longtext");
+
+                    b.Property<decimal?>("OpenMarketValue")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime?>("PerfectedAt")
                         .HasColumnType("datetime(6)");
@@ -15719,6 +15728,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("RegisteredOwnerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("RegisteredOwnerRelationship")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<string>("RegistrationAuthority")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
@@ -15734,6 +15751,19 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<DateTime?>("ValuationDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ValuationRecordedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("ValuationRecordedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ValuerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
 
                     b.HasKey("Id");
 

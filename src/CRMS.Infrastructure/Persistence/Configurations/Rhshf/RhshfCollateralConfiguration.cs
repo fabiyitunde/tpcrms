@@ -26,6 +26,13 @@ public class RhshfCollateralConfiguration : IEntityTypeConfiguration<RhshfCollat
         builder.Property(x => x.PerfectedByUserId);
         builder.Property(x => x.PerfectedAt);
         builder.Property(x => x.PerfectionNote).HasColumnType("longtext");
+        builder.Property(x => x.OpenMarketValue).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.ForcedSaleValue).HasColumnType("decimal(18,2)");
+        builder.Property(x => x.AcceptedPercentOfForcedSale).HasColumnType("decimal(5,2)");
+        builder.Property(x => x.RegisteredOwnerName).HasMaxLength(200);
+        builder.Property(x => x.RegisteredOwnerRelationship).HasMaxLength(200);
+        builder.Property(x => x.ValuerName).HasMaxLength(200);
+        builder.Ignore(x => x.AcceptedValue);
 
         builder.HasIndex(x => new { x.RhshfCreditProfileId, x.CycleNumber });
 

@@ -419,7 +419,9 @@ else
             <CollateralTab Records="collateralRecords" CanUpload="CanClearLegally" LegalClearance="currentLegalClearance"
                 OnUploadDocument="UploadCollateralDocument" OnDownloadDocument="DownloadCollateralDocument"
                 CanAssertPerfection="CanAssertPerfection" OnAssertPerfection="SubmitCollateralPerfection"
-                IsAssertingPerfection="isSubmitting" PerfectionError="@perfectionError" />
+                IsAssertingPerfection="isSubmitting" PerfectionError="@perfectionError"
+                CanRecordValuation="CanRecordValuation" OnRecordValuation="SubmitCollateralValuation"
+                IsRecordingValuation="isSubmitting" ValuationError="@valuationError" />
             break;
         case "documents":
             <DocumentsTab Documents="workspace.SupportingDocuments" OnDownload="DownloadSupportingDocument"
@@ -1245,6 +1247,31 @@ else
             Reference, input.CollateralId, CurrentUserId, input.Status, input.TitleReference, input.RegistrationAuthority, input.Note);
         isSubmitting = false;
         if (!result.Success) { perfectionError = result.Error; return; }
+        await LoadAllAsync();
+    }
+
+    /// <summary>The credit paper states a mortgage's valuation, so the Credit Officer records it at
+    /// appraisal; Legal may correct it at legal clearance, before the case is circulated.</summary>
+    private bool CanRecordValuation => workspace?.InternalStage switch
+    {
+        RhshfInternalStage.Appraisal => CanAppraise,
+        RhshfInternalStage.LegalClearance => CanClearLegally,
+        _ => false,
+    };
+
+    private string? valuationError;
+
+    private async Task SubmitCollateralValuation(CollateralTab.ValuationInput input)
+    {
+        isSubmitting = true;
+        valuationError = null;
+        var result = await AppService.RecordRhshfCollateralValuationAsync(
+            new CRMS.Application.Rhshf.Commands.RecordRhshfCollateralValuationCommand(
+                Reference, input.CollateralId, CurrentUserId,
+                input.OpenMarketValue, input.ForcedSaleValue, input.AcceptedPercentOfForcedSale,
+                input.RegisteredOwnerName, input.RegisteredOwnerRelationship, input.ValuerName, input.ValuationDate));
+        isSubmitting = false;
+        if (!result.Success) { valuationError = result.Error; return; }
         await LoadAllAsync();
     }
 
