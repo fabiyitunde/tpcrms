@@ -139,7 +139,12 @@ public class ProfilingModel : RhshfPublicPageModel
             return Page();
         }
 
-        if (Session!.CurrentStage == RhshfProfilingStage.CreditBureauCheck
+        // Profiling is finished and there is an offer: that is the page the FAC needs, accepted or not
+        // (CRMSQA#25). A correction reopens a stage, so this never hides one.
+        if (Session!.CurrentStage is null && Session.HasOffer)
+            return RedirectToPage("Offer", new { reference });
+
+        if (Session.CurrentStage == RhshfProfilingStage.CreditBureauCheck
             && Session.BureauCheckOutcome == RhshfBureauOutcome.NotRun)
         {
             await _bureauHandler.Handle(new EnsureRhshfBureauCheckCommand(reference), ct);

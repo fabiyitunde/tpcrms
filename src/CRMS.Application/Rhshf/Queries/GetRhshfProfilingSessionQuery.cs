@@ -136,6 +136,7 @@ public class GetRhshfProfilingSessionHandler : IRequestHandler<GetRhshfProfiling
                     c.Documents.Select(d => new RhshfProfilingCollateralDocumentDto(d.Id, d.FileName, d.SizeBytes, d.ContentType)).ToList()))
                 .ToList(),
             IsAwaitingOfferAcceptance: await IsAwaitingOfferAcceptanceAsync(profile, ct),
+            HasOffer: await _offerRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct) is not null,
             DeclaredShareholdingTotal: profile.DeclaredShareholdingTotal,
             RemainingShareholding: profile.RemainingShareholding(),
             ReturnReason: outstandingReturn?.Note,

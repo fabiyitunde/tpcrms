@@ -137,6 +137,15 @@ else
                                             }
                                         </li>
                                     }
+                                    @* The charges follow the inputs and farmers, so without them the lines alone
+                                       don't account for the whole drop (CRMSQA#25). *@
+                                    @foreach (var charge in eop.Charges.Where(c => c.InLoan && c.Amount != c.OriginalAmount))
+                                    {
+                                        <li>
+                                            @charge.Label: @currency @charge.OriginalAmount.ToString("N2") to @currency @charge.Amount.ToString("N2"),
+                                            as it follows the changes above.
+                                        </li>
+                                    }
                                 </ul>
                             }
                         </div>

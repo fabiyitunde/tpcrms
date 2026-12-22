@@ -48,6 +48,10 @@ public record RhshfProfilingSessionDto(
     /// offer sits waiting. Lets the completed panel link through to the offer page.
     /// </summary>
     bool IsAwaitingOfferAcceptance = false,
+    /// <summary>True when the current cycle has an offer, whatever the FAC did with it. The portal's
+    /// "Continue on CRMS" always opens the profiling page, so once there is an offer the page sends the
+    /// FAC on to it instead of saying the case is under review (CRMSQA#25).</summary>
+    bool HasOffer = false,
     /// <summary>Total shareholding declared across the directors, and what is left of 100%. Drives
     /// the running total, the input ceiling, and the over-/under-allocated messages — all computed
     /// on the aggregate so the page and the server agree on the arithmetic.</summary>
