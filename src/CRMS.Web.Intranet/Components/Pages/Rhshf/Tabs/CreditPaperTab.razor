@@ -81,6 +81,10 @@ else
                 </div>
             </div>
             <div style="display: flex; gap: 8px; align-items: center;">
+                <button class="btn btn-outline btn-sm" disabled="@(_busy || _printing)" @onclick="PreviewPdf"
+                        title="See the printed paper here, without saving a file">
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">visibility</span> Preview
+                </button>
                 <button class="btn btn-outline btn-sm" disabled="@(_busy || _printing)" @onclick="DownloadPdf"
                         title="@(IsDraft ? "The paper as saved, marked as a draft" : "The paper as frozen, with its sign-off")">
                     @if (_printing) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
@@ -326,6 +330,30 @@ else
     </div>
 }
 
+@* The printed paper, shown in the browser's own PDF viewer without saving a file. *@
+@if (_previewUrl is not null)
+{
+    <div class="modal-backdrop show" @onclick="ClosePreview">
+        <div class="modal" style="max-width: 92vw; width: 92vw; height: 92vh; display: flex; flex-direction: column;" @onclick:stopPropagation>
+            <div class="modal-header" style="flex-shrink: 0;">
+                <h3 class="modal-title" style="font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 160px);">
+                    <span class="material-symbols-outlined" style="font-size: 18px; vertical-align: middle; margin-right: var(--space-2);">picture_as_pdf</span>
+                    @_previewName
+                </h3>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <button class="btn btn-outline btn-sm" disabled="@_printing" @onclick="DownloadPdf">Download</button>
+                    <button class="btn btn-ghost btn-sm" title="Close" @onclick="ClosePreview">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
+                </div>
+            </div>
+            <div style="flex: 1; overflow: hidden; padding: 0;">
+                <iframe src="@_previewUrl" title="Credit paper preview" style="width: 100%; height: 100%; border: none; display: block;"></iframe>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     [Parameter, EditorRequired] public string Reference { get; set; } = string.Empty;
     /// <summary>The Credit Officer while the case is at appraisal. Computed in Detail.razor.</summary>
@@ -348,6 +376,8 @@ else
     private string? _confirm;
     private DotNetObjectReference<CreditPaperTab>? _selfRef;
     private bool _printing;
+    private string? _previewUrl;
+    private string? _previewName;
 
     /// <summary>An earlier version being read, in place of the current paper. Never editable.</summary>
     private RhshfCreditPaperDto? _viewing;
@@ -473,9 +503,29 @@ else
         await LoadAsync();
     }
 
-    /// <summary>The paper on screen as a PDF. Unsaved edits are saved first, since the PDF is printed
+    private Task DownloadPdf() => PrintPdf(async (bytes, fileName) =>
+        await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, "application/pdf", bytes));
+
+    /// <summary>Opens the printed paper in a window on the page, so the reader sees exactly what the
+    /// committee gets without saving a file.</summary>
+    private Task PreviewPdf() => PrintPdf(async (bytes, fileName) =>
+    {
+        await ClosePreview();
+        _previewUrl = await JS.InvokeAsync<string>("createBlobUrl", bytes, "application/pdf");
+        _previewName = fileName;
+    });
+
+    private async Task ClosePreview()
+    {
+        if (_previewUrl is null) return;
+        var url = _previewUrl;
+        _previewUrl = null;
+        await JS.InvokeVoidAsync("revokeBlobUrl", url);
+    }
+
+    /// <summary>Prints the paper on screen. Unsaved edits are saved first, since the PDF is printed
     /// from the saved paper.</summary>
-    private async Task DownloadPdf()
+    private async Task PrintPdf(Func<byte[], string, Task> deliver)
     {
         if (await SaveIfDirtyAsync() is { } problem) { _error = problem; return; }
         var shown = ShownPaper;
@@ -486,8 +536,7 @@ else
         {
             var result = await AppService.GenerateRhshfCreditPaperPdfAsync(Reference, shown.Id, CurrentUserName);
             if (result.Success && result.Data is not null)
-                await JS.InvokeVoidAsync("downloadFileFromBytes",
-                    $"CreditPaper_{Reference}_v{shown.Version}_{DateTime.Now:yyyyMMdd_HHmm}.pdf", "application/pdf", result.Data);
+                await deliver(result.Data, $"CreditPaper_{Reference}_v{shown.Version}_{DateTime.Now:yyyyMMdd_HHmm}.pdf");
             else
                 _error = result.Error ?? "The credit paper could not be printed.";
         }
@@ -755,6 +804,7 @@ else
                 await AppService.SaveRhshfCreditPaperAsync(Reference, CurrentUserId, _content!, _view.Paper.Revision);
             }
             await JS.InvokeVoidAsync("crmsCreditPaper.destroy", EditorHostId);
+            await ClosePreview();
         }
         catch (JSDisconnectedException) { /* the circuit has gone; nothing left to save from */ }
         catch (TaskCanceledException) { }
