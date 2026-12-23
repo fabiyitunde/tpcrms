@@ -36,8 +36,9 @@ public static partial class RhshfCreditPaperPdfComposer
         {
             number++;
             // A section that does not fit moves whole to the next page when too little room is left
-            // for its heading and some of its content, so a heading never ends a page on its own.
-            col.Item().EnsureSpace(80).Column(sec =>
+            // for its heading and some of its content, so a heading never ends a page on its own. The
+            // sign-off block is read as one, so it needs room for all of its rows.
+            col.Item().EnsureSpace(section.Key == S.SignOff ? 300 : 80).Column(sec =>
             {
                 sec.Spacing(6);
                 sec.Item().Column(h =>
