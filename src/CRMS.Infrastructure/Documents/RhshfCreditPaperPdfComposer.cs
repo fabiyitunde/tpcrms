@@ -268,6 +268,13 @@ public class RhshfCreditPaperPdfGenerator : CRMS.Application.Rhshf.Interfaces.IR
                     text.TotalPages();
                 });
             });
+        })
+        // Shown as the title by PDF viewers, including the in-page preview, in place of a file id.
+        .WithMetadata(new DocumentMetadata
+        {
+            Title = $"Credit Paper — {print.CompanyName} ({print.Reference}), version {print.Version}",
+            Author = print.BankName,
+            Subject = "Management Credit Committee credit paper",
         });
     }
 }
