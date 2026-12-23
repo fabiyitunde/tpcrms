@@ -73,22 +73,57 @@ public class GetRhshfCreditPaperHandler : IRequestHandler<GetRhshfCreditPaperQue
         IReadOnlyList<RhshfPaperStaleFlag> flags = [];
         if (paper is not null)
         {
-            var content = paper.Content();
-            var ids = new List<Guid> { paper.PreparedByUserId, paper.LastEditedByUserId };
-            if (paper.FrozenByUserId is { } frozenBy) ids.Add(frozenBy);
-            var names = await _names.ResolveManyAsync(ids, ct);
-            string Name(Guid id) => names.TryGetValue(id, out var n) ? n : "—";
-
-            dto = new RhshfCreditPaperDto(
-                paper.Id, paper.CycleNumber, paper.Version, paper.Status, paper.Revision, content,
-                Name(paper.PreparedByUserId), Name(paper.LastEditedByUserId), paper.LastEditedAt,
-                paper.FrozenByUserId is { } fb ? Name(fb) : null, paper.FrozenAt);
-
+            dto = await ToDtoAsync(paper, _names, ct);
             if (paper.Status == RhshfCreditPaperStatus.Draft && fresh is not null)
-                flags = RhshfCreditPaperComparer.Compare(content, fresh);
+                flags = RhshfCreditPaperComparer.Compare(dto.Content, fresh);
         }
 
         return ApplicationResult<RhshfCreditPaperViewDto>.Success(new RhshfCreditPaperViewDto(
             profile.CurrentCycleNumber, isAtAppraisal, dto, fresh, flags, earlier));
+    }
+
+    internal static async Task<RhshfCreditPaperDto> ToDtoAsync(RhshfCreditPaper paper, IUserNameResolver namesResolver, CancellationToken ct)
+    {
+        var ids = new List<Guid> { paper.PreparedByUserId, paper.LastEditedByUserId };
+        if (paper.FrozenByUserId is { } frozenBy) ids.Add(frozenBy);
+        var names = await namesResolver.ResolveManyAsync(ids, ct);
+        string Name(Guid id) => names.TryGetValue(id, out var n) ? n : "—";
+
+        return new RhshfCreditPaperDto(
+            paper.Id, paper.CycleNumber, paper.Version, paper.Status, paper.Revision, paper.Content(),
+            Name(paper.PreparedByUserId), Name(paper.LastEditedByUserId), paper.LastEditedAt,
+            paper.FrozenByUserId is { } fb ? Name(fb) : null, paper.FrozenAt);
+    }
+}
+
+/// <summary>One of the case's credit papers by id, to read an earlier version. Read-only: an earlier
+/// cycle's paper is frozen, or was left as a draft when the case went back to the FAC.</summary>
+public record GetRhshfCreditPaperVersionQuery(string Reference, Guid PaperId) : IRequest<ApplicationResult<RhshfCreditPaperDto>>;
+
+public class GetRhshfCreditPaperVersionHandler : IRequestHandler<GetRhshfCreditPaperVersionQuery, ApplicationResult<RhshfCreditPaperDto>>
+{
+    private readonly IRhshfCreditProfileRepository _repo;
+    private readonly IRhshfCreditPaperRepository _papers;
+    private readonly IUserNameResolver _names;
+
+    public GetRhshfCreditPaperVersionHandler(IRhshfCreditProfileRepository repo, IRhshfCreditPaperRepository papers, IUserNameResolver names)
+    {
+        _repo = repo;
+        _papers = papers;
+        _names = names;
+    }
+
+    public async Task<ApplicationResult<RhshfCreditPaperDto>> Handle(GetRhshfCreditPaperVersionQuery request, CancellationToken ct = default)
+    {
+        var profile = await _repo.GetByReferenceAsync(request.Reference, ct);
+        if (profile is null)
+            return ApplicationResult<RhshfCreditPaperDto>.Failure("Case not found.");
+
+        // Looked up among this case's papers, so an id from another case is not found.
+        var paper = (await _papers.GetByProfileAsync(profile.Id, ct)).FirstOrDefault(p => p.Id == request.PaperId);
+        if (paper is null)
+            return ApplicationResult<RhshfCreditPaperDto>.Failure("That credit paper is not on this case.");
+
+        return ApplicationResult<RhshfCreditPaperDto>.Success(await GetRhshfCreditPaperHandler.ToDtoAsync(paper, _names, ct));
     }
 }

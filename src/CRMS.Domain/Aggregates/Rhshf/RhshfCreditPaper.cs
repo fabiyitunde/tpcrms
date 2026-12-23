@@ -79,6 +79,48 @@ public class RhshfCreditPaper : AggregateRoot
         return Result.Success();
     }
 
+    /// <summary>Freezes the paper as the case leaves appraisal, whichever way it goes. From then on it is
+    /// the record the later stages read; a new cycle starts a new paper rather than reopening this one.</summary>
+    public Result Freeze(Guid userId)
+    {
+        if (userId == Guid.Empty)
+            return Result.Failure("The officer freezing the paper is required.");
+        if (Status != RhshfCreditPaperStatus.Draft)
+            return Result.Failure("This credit paper is already frozen.");
+
+        Status = RhshfCreditPaperStatus.Frozen;
+        FrozenByUserId = userId;
+        FrozenAt = DateTime.UtcNow;
+        return Result.Success();
+    }
+
+    /// <summary>Why the case cannot proceed on this paper, or null when it can: every figure the CRMS
+    /// filled must agree with the case as it now stands, or have been kept knowingly by the officer.</summary>
+    /// <param name="paper">The current cycle's paper, if started.</param>
+    /// <param name="fresh">The paper as the CRMS would fill it now. Null when the case could not be read.</param>
+    /// <param name="termsError">Why core banking could not give the loan's terms, when it could not. The
+    /// terms cells would then compare as blank, so the paper cannot be checked until it answers.</param>
+    public static string? ProceedProblem(RhshfCreditPaper? paper, RhshfCreditPaperContent? fresh, string? termsError)
+    {
+        if (paper is null)
+            return "Prepare the credit paper on the Credit Paper tab before proceeding.";
+        if (paper.Status != RhshfCreditPaperStatus.Draft)
+            return null;
+        if (fresh is null)
+            return "The case could not be read to check the credit paper against it. Try again.";
+        if (termsError is not null)
+            return $"Core banking could not be reached to check the loan's terms in the credit paper ({termsError}). Try again shortly.";
+
+        var flags = RhshfCreditPaperComparer.Compare(paper.Content(), fresh);
+        if (flags.Count == 0)
+            return null;
+
+        var sections = flags.Select(f => f.SectionKey).Distinct().Select(RhshfCreditPaperSections.TitleOf).ToList();
+        return $"The case has changed since the credit paper was filled: {flags.Count} item{(flags.Count == 1 ? "" : "s")} in "
+            + $"{string.Join(", ", sections)}. On the Credit Paper tab, refresh each flagged section or keep the paper's values, "
+            + "save, then proceed.";
+    }
+
     /// <summary>The CRMS's fixed sections must all stay, once each, in the catalogue's order; the officer
     /// may hide one, and add sections of their own.</summary>
     private static string? Validate(RhshfCreditPaperContent content)

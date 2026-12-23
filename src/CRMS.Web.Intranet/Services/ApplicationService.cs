@@ -8434,13 +8434,29 @@ public partial class ApplicationService
         }
     }
 
-    public async Task<ApiResponse> StartRhshfCreditPaperAsync(string reference, Guid userId)
+    public async Task<CRMS.Application.Rhshf.Queries.RhshfCreditPaperDto?> GetRhshfCreditPaperVersionAsync(string reference, Guid paperId)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Queries.GetRhshfCreditPaperVersionHandler>();
+            var result = await handler.Handle(
+                new CRMS.Application.Rhshf.Queries.GetRhshfCreditPaperVersionQuery(reference, paperId), CancellationToken.None);
+            return result.IsSuccess ? result.Data : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error loading RH-SHF credit paper {PaperId} for {Reference}", paperId, reference);
+            return null;
+        }
+    }
+
+    public async Task<ApiResponse> StartRhshfCreditPaperAsync(string reference, Guid userId, bool startFresh = false)
     {
         try
         {
             var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.StartRhshfCreditPaperHandler>();
             var result = await handler.Handle(
-                new CRMS.Application.Rhshf.Commands.StartRhshfCreditPaperCommand(reference, userId), CancellationToken.None);
+                new CRMS.Application.Rhshf.Commands.StartRhshfCreditPaperCommand(reference, userId, startFresh), CancellationToken.None);
             return result.IsSuccess ? ApiResponse.Ok() : ApiResponse.Fail(result.Error ?? "Starting the credit paper failed");
         }
         catch (Exception ex)

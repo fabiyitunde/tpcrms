@@ -133,10 +133,17 @@ that does not apply (shown as "Not applicable" in the PDF rather than silently d
 - `Appraise(Proceed)` fails unless the current cycle has a paper whose CRMS-sourced figures have no
   unresolved stale flags. This uses the same pattern as the existing `IsFinancialAppraisalOutOfDate`
   check. Decline and Return to FAC stay ungated.
-- On Proceed, the draft is **frozen**: status Frozen, version number set, no further edits.
-- When a case comes back (returned to the FAC and resubmitted, which starts a new cycle), the new
-  cycle's draft starts as a copy of the last frozen paper, with every figure re-checked and flagged
-  where it has changed. Version 2, 3 and so on stay visible in a version list.
+- The check compares the paper with a fresh prefill. When core banking cannot give the loan's terms,
+  the terms cells would compare as blank, so Proceed waits for core banking rather than pass an
+  unchecked paper (unlike the appraisal's interest check, which is skipped in that case).
+- The draft is **frozen** whichever way the case leaves appraisal (Proceed, Return to FAC, Decline),
+  in the same save as the decision. A case only enters appraisal at the start of a new cycle, so a
+  frozen paper is never reopened.
+- When a case comes back (returned to the FAC and resubmitted, or EOPs amended, which starts a new
+  cycle), the new cycle's paper starts as a copy of the previous cycle's paper, and the tab flags every
+  figure the case has moved past. The officer can choose to start from the CRMS alone instead.
+  Earlier versions open read-only from a list on the tab.
+- The case page saves the tab's unsaved edits before an appraisal decision and reloads the tab after.
 
 ## Phase 5: who reads it, the PDF, and sign-off
 

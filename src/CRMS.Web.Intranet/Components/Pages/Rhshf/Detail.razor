@@ -468,7 +468,7 @@ else
                 BureauReports="bureauReports" Appraisal="financialAppraisal" Currency="@workspace.Currency" />
             break;
         case "creditpaper":
-            <CreditPaperTab Reference="@Reference" CanEdit="CanEditCreditPaper" CurrentUserId="CurrentUserId"
+            <CreditPaperTab @ref="creditPaperTab" Reference="@Reference" CanEdit="CanEditCreditPaper" CurrentUserId="CurrentUserId"
                 BoaAccountNumber="@workspace.BoaAccountNumber" />
             break;
         case "comments":
@@ -638,6 +638,9 @@ else
     private RhshfFarmPlanDto? editingFarmPlan;
 
     private string activeTab = "overview";
+    // Only meaningful while the Credit Paper tab is the one shown; the reference outlives the component.
+    private CreditPaperTab? creditPaperTab;
+    private CreditPaperTab? ShownCreditPaperTab => activeTab == "creditpaper" ? creditPaperTab : null;
     private bool showRepaymentsTab;
     private bool isLoading = true;
     private bool isSubmitting;
@@ -1181,11 +1184,20 @@ else
     {
         isSubmitting = true;
         modalError = null;
+        // The decision freezes the credit paper, so edits still unsaved on its tab go in first.
+        if (ShownCreditPaperTab is { } paperTab && await paperTab.SaveIfDirtyAsync() is { } paperProblem)
+        {
+            isSubmitting = false;
+            modalError = paperProblem;
+            return;
+        }
         var result = await AppService.AppraiseRhshfCaseAsync(Reference, CurrentUserId, input.Outcome, input.Notes, input.ReturnToStage, input.ReasonCode);
         isSubmitting = false;
         if (!result.Success) { modalError = result.Error; return; }
         CloseModal();
         await LoadAllAsync();
+        if (ShownCreditPaperTab is { } frozenTab)
+            await frozenTab.ReloadAsync();
     }
 
     private async Task SubmitRiskReview((RhshfRiskReviewOutcome Outcome, string? Notes, RhshfProfilingStage? ReturnToStage, string? ReasonCode) input)

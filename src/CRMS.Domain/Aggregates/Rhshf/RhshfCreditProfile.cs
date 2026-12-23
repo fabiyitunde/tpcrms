@@ -892,7 +892,7 @@ public class RhshfCreditProfile : AggregateRoot
     /// §3.6). One per CycleNumber; a second call for the same cycle fails (no re-appraising).</summary>
     public Result Appraise(Guid creditOfficerId, RhshfAppraisalOutcome outcome, string? notes, RhshfProfilingStage? returnToStage = null,
         string? reasonCode = null, IEnumerable<RhshfDocumentRequirement>? documentRequirements = null,
-        RhshfRepaymentPlan? currentPlan = null, decimal? scheduleInterest = null)
+        RhshfRepaymentPlan? currentPlan = null, decimal? scheduleInterest = null, string? creditPaperProblem = null)
     {
         if (Status != RhshfCaseStatus.UnderReview)
             return Result.Failure("Case is not under review.");
@@ -923,6 +923,11 @@ public class RhshfCreditProfile : AggregateRoot
                     "All mandatory documents must be verified before proceeding, and none may be rejected: " +
                     string.Join("; ", blockers) + ". Return the case to the FAC to replace a rejected document.");
         }
+
+        // The credit paper is what the committee reads, so it must exist and agree with the case. The
+        // paper is its own aggregate; the Application layer works out the problem (RhshfCreditPaper.ProceedProblem).
+        if (outcome == RhshfAppraisalOutcome.Proceed && creditPaperProblem is not null)
+            return Result.Failure(creditPaperProblem);
 
         _appraisals.Add(new RhshfAppraisal(Id, CurrentCycleNumber, creditOfficerId, outcome, notes));
 

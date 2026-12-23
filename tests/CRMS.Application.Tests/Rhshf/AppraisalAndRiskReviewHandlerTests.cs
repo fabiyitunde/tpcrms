@@ -72,6 +72,63 @@ public class AppraisalAndRiskReviewHandlerTests
         Assert.Empty(profile.Appraisals);
     }
 
+    private static RhshfCreditPaper DraftPaper(RhshfCreditProfile profile) => RhshfCreditPaper.Start(
+        profile.Id, profile.CurrentCycleNumber, 1, Guid.NewGuid(),
+        new RhshfCreditPaperContent(RhshfCreditPaperContent.CurrentSchema,
+            RhshfCreditPaperSections.All.Select(d => new RhshfPaperSection(d.Key, d.Title, false, false, RhshfDelta.Empty, null, [])).ToList())).Value;
+
+    [Fact]
+    public async Task Appraise_Proceed_WithoutACreditPaper_IsRefused()
+    {
+        var profile = MakeProfileUnderReview();
+        var creditOfficerId = Guid.NewGuid();
+        profile.SeedViableAppraisal(creditOfficerId);
+        var handler = new AppraiseRhshfCaseHandler(new FakeRepository(profile), new FakeUnitOfWork(), papers: new FakePaperRepository(null));
+
+        var result = await handler.Handle(new AppraiseRhshfCaseCommand(profile.Reference, creditOfficerId, RhshfAppraisalOutcome.Proceed, "ok", null));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Prepare the credit paper", result.Error);
+        Assert.Empty(profile.Appraisals);
+    }
+
+    [Fact]
+    public async Task Appraise_Decline_FreezesTheDraftPaper()
+    {
+        var profile = MakeProfileUnderReview();
+        var paper = DraftPaper(profile);
+        var creditOfficerId = Guid.NewGuid();
+        var handler = new AppraiseRhshfCaseHandler(new FakeRepository(profile), new FakeUnitOfWork(), papers: new FakePaperRepository(paper));
+
+        var result = await handler.Handle(new AppraiseRhshfCaseCommand(profile.Reference, creditOfficerId, RhshfAppraisalOutcome.Decline, "Not viable", null));
+
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(RhshfCreditPaperStatus.Frozen, paper.Status);
+        Assert.Equal(creditOfficerId, paper.FrozenByUserId);
+    }
+
+    [Fact]
+    public async Task Appraise_RefusedProceed_LeavesThePaperADraft()
+    {
+        var profile = MakeProfileUnderReview(); // no credit appraisal, so Proceed is refused
+        var paper = DraftPaper(profile);
+        var handler = new AppraiseRhshfCaseHandler(new FakeRepository(profile), new FakeUnitOfWork(), papers: new FakePaperRepository(paper));
+
+        var result = await handler.Handle(new AppraiseRhshfCaseCommand(profile.Reference, Guid.NewGuid(), RhshfAppraisalOutcome.Proceed, "ok", null));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(RhshfCreditPaperStatus.Draft, paper.Status);
+    }
+
+    private class FakePaperRepository(RhshfCreditPaper? paper) : IRhshfCreditPaperRepository
+    {
+        public Task<RhshfCreditPaper?> GetByProfileAndCycleAsync(Guid rhshfCreditProfileId, int cycleNumber, CancellationToken ct = default) =>
+            Task.FromResult(paper);
+        public Task<IReadOnlyList<RhshfCreditPaper>> GetByProfileAsync(Guid rhshfCreditProfileId, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<RhshfCreditPaper>>(paper is null ? [] : [paper]);
+        public Task AddAsync(RhshfCreditPaper p, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
     [Fact]
     public async Task ReviewRisk_SameUserAsAppraiser_PropagatesDomainFailure()
     {

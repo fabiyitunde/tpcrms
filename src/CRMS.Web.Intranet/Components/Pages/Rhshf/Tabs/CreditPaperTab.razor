@@ -19,21 +19,38 @@ else if (_view is null)
 {
     <div class="alert alert-danger">The credit paper could not be loaded. @_error</div>
 }
-else if (_view.Paper is null)
+else if (ShownPaper is null)
 {
+    var previous = _view.EarlierVersions.OrderByDescending(v => v.CycleNumber).FirstOrDefault();
     <div class="card">
         <div class="card-body">
             <div class="empty-state">
                 <div class="empty-state-icon"><span class="material-symbols-outlined">description</span></div>
-                <div class="empty-state-title">No credit paper yet</div>
-                @if (CanEdit)
+                <div class="empty-state-title">No credit paper for this review yet</div>
+                @if (CanEdit && previous is not null)
+                {
+                    <div class="empty-state-text">
+                        This case has a paper from an earlier review (version @previous.Version). Start from it to keep
+                        what was written; every figure the case has moved past since is then flagged for you to refresh
+                        or keep. Or start a new paper filled from the CRMS alone.
+                    </div>
+                    @if (!string.IsNullOrEmpty(_error)) { <div class="alert alert-danger">@_error</div> }
+                    <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+                        <button class="btn btn-primary" disabled="@_busy" @onclick="() => Start(false)">
+                            @if (_busy) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                            Start from version @previous.Version
+                        </button>
+                        <button class="btn btn-outline" disabled="@_busy" @onclick="() => Start(true)">Start from the CRMS only</button>
+                    </div>
+                }
+                else if (CanEdit)
                 {
                     <div class="empty-state-text">
                         Start the paper and the CRMS fills in everything it already holds on this case. You can then
                         edit any part of it and write the sections the CRMS cannot fill.
                     </div>
                     @if (!string.IsNullOrEmpty(_error)) { <div class="alert alert-danger">@_error</div> }
-                    <button class="btn btn-primary" disabled="@_busy" @onclick="Start">
+                    <button class="btn btn-primary" disabled="@_busy" @onclick="() => Start(false)">
                         @if (_busy) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
                         Start the credit paper
                     </button>
@@ -44,11 +61,12 @@ else if (_view.Paper is null)
                 }
             </div>
         </div>
+        @VersionsList
     </div>
 }
 else
 {
-    var paper = _view.Paper;
+    var paper = ShownPaper;
     <div class="card" style="margin-bottom: var(--space-4);">
         <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
             <div>
@@ -104,6 +122,20 @@ else
                     <button class="btn btn-outline btn-sm" @onclick='() => _confirm = "refresh-all"'>Refresh all flagged sections</button>
                 }
             </div>
+        }
+        @if (_viewing is not null)
+        {
+            <div style="padding: 10px 16px; background: var(--primary-50); border-top: 1px solid var(--gray-100); font-size: var(--text-sm); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span>
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">history</span>
+                    You are reading version @_viewing.Version, from review @_viewing.CycleNumber. It cannot be edited.
+                </span>
+                <button class="btn btn-outline btn-sm" @onclick="BackToCurrent">Back to @(_view.Paper is null ? "this review" : "the current paper")</button>
+            </div>
+        }
+        else
+        {
+            @VersionsList
         }
         @if (Editable)
         {
@@ -310,8 +342,12 @@ else
     private string? _confirm;
     private DotNetObjectReference<CreditPaperTab>? _selfRef;
 
-    private bool IsDraft => _view?.Paper?.Status == RhshfCreditPaperStatus.Draft;
-    private bool Editable => CanEdit && IsDraft;
+    /// <summary>An earlier version being read, in place of the current paper. Never editable.</summary>
+    private RhshfCreditPaperDto? _viewing;
+
+    private RhshfCreditPaperDto? ShownPaper => _viewing ?? _view?.Paper;
+    private bool IsDraft => ShownPaper?.Status == RhshfCreditPaperStatus.Draft;
+    private bool Editable => CanEdit && _viewing is null && IsDraft;
     private RhshfPaperSection? Selected => _content?.Section(_selectedKey ?? string.Empty);
 
     /// <summary>The flags against the working copy, so a refresh or keep clears them before saving.</summary>
@@ -329,6 +365,7 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
+        _viewing = null;
         _view = await AppService.GetRhshfCreditPaperAsync(Reference);
         _content = _view?.Paper?.Content;
         if (_content is not null && (_selectedKey is null || _content.Section(_selectedKey) is null))
@@ -372,14 +409,78 @@ else
         _editorNeedsInit = true;
     }
 
-    private async Task Start()
+    private async Task Start(bool fresh)
     {
         _busy = true;
         _error = null;
-        var result = await AppService.StartRhshfCreditPaperAsync(Reference, CurrentUserId);
+        var result = await AppService.StartRhshfCreditPaperAsync(Reference, CurrentUserId, fresh);
         _busy = false;
         if (!result.Success) { _error = result.Error; return; }
         await LoadAsync();
+    }
+
+    // ── Versions ────────────────────────────────────────────────────────
+
+    /// <summary>Earlier reviews' papers, newest first, each opening read-only.</summary>
+    private RenderFragment VersionsList => __builder =>
+    {
+        if (_view is not { EarlierVersions.Count: > 0 }) return;
+        <div style="padding: 8px 16px; border-top: 1px solid var(--gray-100); font-size: var(--text-sm); display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <span style="color: var(--gray-600);">Earlier versions:</span>
+            @foreach (var v in _view.EarlierVersions.OrderByDescending(v => v.CycleNumber))
+            {
+                var version = v;
+                <button class="btn btn-ghost btn-sm" disabled="@_busy" @onclick="() => ViewVersion(version.Id)"
+                        title="@(version.FrozenAt is { } f ? $"Frozen {f.ToLocalTime():dd MMM yyyy HH:mm}" : "Left as a draft when the case went back to the FAC")">
+                    Version @version.Version · review @version.CycleNumber@(version.Status == RhshfCreditPaperStatus.Frozen ? "" : " (draft)")
+                </button>
+            }
+        </div>
+    };
+
+    private async Task ViewVersion(Guid paperId)
+    {
+        // Unsaved edits are saved first, since reading another version replaces the working copy.
+        if (await SaveIfDirtyAsync() is { } problem) { _error = problem; return; }
+        _busy = true;
+        _error = null;
+        _message = null;
+        var version = await AppService.GetRhshfCreditPaperVersionAsync(Reference, paperId);
+        _busy = false;
+        if (version is null) { _error = "That version could not be loaded."; return; }
+        _viewing = version;
+        _content = version.Content;
+        _selectedKey = _content.Sections[0].Key;
+        _confirm = null;
+        _editorNeedsInit = true;
+    }
+
+    private async Task BackToCurrent()
+    {
+        _message = null;
+        await LoadAsync();
+    }
+
+    // ── Called by the case page around an appraisal decision ────────────
+
+    /// <summary>Saves unsaved edits, so a decision taken from this tab acts on the paper as shown.
+    /// Returns why it could not, or null when there was nothing to save or it saved.</summary>
+    public async Task<string?> SaveIfDirtyAsync()
+    {
+        if (!_dirty || !Editable || _view?.Paper is null) return null;
+        await CaptureNarrative();
+        var result = await AppService.SaveRhshfCreditPaperAsync(Reference, CurrentUserId, _content!, _view.Paper.Revision);
+        if (!result.Success) return $"The credit paper's unsaved changes could not be saved: {result.Error}";
+        await LoadAsync();
+        StateHasChanged();
+        return null;
+    }
+
+    /// <summary>Re-reads the paper after the case has moved, e.g. frozen by an appraisal decision.</summary>
+    public async Task ReloadAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
     }
 
     private async Task Save()

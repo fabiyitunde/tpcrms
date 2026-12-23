@@ -7,10 +7,12 @@ using CRMS.Domain.Interfaces;
 namespace CRMS.Application.Rhshf.Commands;
 
 /// <summary>
-/// Starts the credit paper for the case's current cycle: a draft the CRMS prefills with everything it
-/// holds, for the Credit Officer to edit. Only at appraisal, and only once per cycle.
+/// Starts the credit paper for the case's current cycle, for the Credit Officer to edit. Only at
+/// appraisal, and only once per cycle. The first paper is prefilled by the CRMS. A later cycle's paper
+/// starts as a copy of the previous one, so the officer's writing carries over; the tab then flags every
+/// figure the case has moved past. <paramref name="StartFresh"/> prefills it from the CRMS instead.
 /// </summary>
-public record StartRhshfCreditPaperCommand(string Reference, Guid UserId) : IRequest<ApplicationResult>;
+public record StartRhshfCreditPaperCommand(string Reference, Guid UserId, bool StartFresh = false) : IRequest<ApplicationResult>;
 
 public class StartRhshfCreditPaperHandler : IRequestHandler<StartRhshfCreditPaperCommand, ApplicationResult>
 {
@@ -41,13 +43,20 @@ public class StartRhshfCreditPaperHandler : IRequestHandler<StartRhshfCreditPape
         if (existing.Any(p => p.CycleNumber == profile.CurrentCycleNumber))
             return ApplicationResult.Failure("This cycle already has a credit paper.");
 
-        var sources = await _sources.LoadAsync(profile, ct);
-        if (sources is null)
-            return ApplicationResult.Failure("The case could not be read to prefill the credit paper.");
+        var previous = existing.OrderByDescending(p => p.CycleNumber).FirstOrDefault();
+        RhshfCreditPaperContent content;
+        if (previous is not null && !request.StartFresh)
+            content = previous.Content();
+        else
+        {
+            var sources = await _sources.LoadAsync(profile, ct);
+            if (sources is null)
+                return ApplicationResult.Failure("The case could not be read to prefill the credit paper.");
+            content = RhshfCreditPaperPrefill.Build(sources);
+        }
 
         var version = existing.Count == 0 ? 1 : existing.Max(p => p.Version) + 1;
-        var paper = RhshfCreditPaper.Start(
-            profile.Id, profile.CurrentCycleNumber, version, request.UserId, RhshfCreditPaperPrefill.Build(sources));
+        var paper = RhshfCreditPaper.Start(profile.Id, profile.CurrentCycleNumber, version, request.UserId, content);
         if (paper.IsFailure)
             return ApplicationResult.Failure(paper.Error);
 

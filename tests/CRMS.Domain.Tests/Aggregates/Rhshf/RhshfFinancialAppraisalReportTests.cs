@@ -184,6 +184,27 @@ public class RhshfFinancialAppraisalReportTests
     }
 
     [Fact]
+    public void Proceed_is_refused_on_a_credit_paper_problem_but_decline_is_not()
+    {
+        var profile = SavedOn(6, 4, 275_000m);
+        const string problem = "Prepare the credit paper on the Credit Paper tab before proceeding.";
+
+        var proceed = profile.Appraise(Guid.NewGuid(), RhshfAppraisalOutcome.Proceed, null, currentPlan: Dry, creditPaperProblem: problem);
+        Assert.True(proceed.IsFailure);
+        Assert.Equal(problem, proceed.Error);
+
+        Assert.True(profile.Appraise(Guid.NewGuid(), RhshfAppraisalOutcome.Decline, "No", currentPlan: Dry, creditPaperProblem: problem).IsSuccess);
+    }
+
+    [Fact]
+    public void Proceed_goes_ahead_with_no_credit_paper_problem()
+    {
+        var profile = SavedOn(6, 4, 275_000m);
+
+        Assert.True(profile.Appraise(Guid.NewGuid(), RhshfAppraisalOutcome.Proceed, null, currentPlan: Dry).IsSuccess);
+    }
+
+    [Fact]
     public void ModelInputs_ReRunsTheSavedReportToItsOwnFigures()
     {
         var profile = ProfileAtAppraisal();

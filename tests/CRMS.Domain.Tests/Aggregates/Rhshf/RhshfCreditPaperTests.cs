@@ -97,6 +97,60 @@ public class RhshfCreditPaperTests
     }
 
     [Fact]
+    public void A_frozen_paper_cannot_be_edited_or_frozen_again()
+    {
+        var paper = Started();
+
+        Assert.True(paper.Freeze(Officer).IsSuccess);
+
+        Assert.Equal(RhshfCreditPaperStatus.Frozen, paper.Status);
+        Assert.Equal(Officer, paper.FrozenByUserId);
+        Assert.NotNull(paper.FrozenAt);
+        Assert.True(paper.Save(Officer, Paper(), paper.Revision).IsFailure);
+        Assert.True(paper.Freeze(Officer).IsFailure);
+    }
+
+    private static RhshfPaperTable AmountTable(string text) => new("terms", null, ["Item", "Details"],
+        [new RhshfPaperRow("terms/0", [RhshfPaperCell.Label("Amount"), RhshfPaperCell.Crms("loan/amount", text)])]);
+
+    private static RhshfCreditPaper StartedWith(string amount) =>
+        RhshfCreditPaper.Start(Guid.NewGuid(), 1, 1, Officer, Paper(Section(S.Terms, null, AmountTable(amount)))).Value;
+
+    [Fact]
+    public void Proceeding_needs_a_paper()
+    {
+        Assert.Contains("Prepare the credit paper", RhshfCreditPaper.ProceedProblem(null, Paper(), null));
+    }
+
+    [Fact]
+    public void Proceeding_needs_a_paper_that_agrees_with_the_case()
+    {
+        var problem = RhshfCreditPaper.ProceedProblem(
+            StartedWith("NGN 10.00"), Paper(Section(S.Terms, null, AmountTable("NGN 8.00"))), null);
+
+        Assert.NotNull(problem);
+        Assert.Contains("1 item in Facility Terms and Conditions", problem);
+    }
+
+    [Fact]
+    public void A_paper_that_agrees_with_the_case_lets_it_proceed()
+    {
+        var fresh = Paper(Section(S.Terms, null, AmountTable("NGN 10.00")));
+
+        Assert.Null(RhshfCreditPaper.ProceedProblem(StartedWith("NGN 10.00"), fresh, null));
+    }
+
+    [Fact]
+    public void A_paper_cannot_be_checked_while_core_banking_is_unreachable_or_the_case_unread()
+    {
+        var paper = StartedWith("NGN 10.00");
+        var fresh = Paper(Section(S.Terms, null, AmountTable("NGN 10.00")));
+
+        Assert.Contains("Core banking", RhshfCreditPaper.ProceedProblem(paper, fresh, "timed out"));
+        Assert.Contains("could not be read", RhshfCreditPaper.ProceedProblem(paper, null, null));
+    }
+
+    [Fact]
     public void Plain_text_paragraphs_survive_the_delta_round_trip()
     {
         const string text = "First paragraph.\n\nSecond, with \"quotes\" and ₦.";

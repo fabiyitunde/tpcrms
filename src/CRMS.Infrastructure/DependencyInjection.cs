@@ -1422,6 +1422,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Rhshf.Commands.StartRhshfCreditPaperHandler>();
         services.AddScoped<Application.Rhshf.Commands.SaveRhshfCreditPaperHandler>();
         services.AddScoped<Application.Rhshf.Queries.GetRhshfCreditPaperHandler>();
+        services.AddScoped<Application.Rhshf.Queries.GetRhshfCreditPaperVersionHandler>();
         services.AddScoped<Application.Rhshf.Commands.AddRhshfProfilingCollateralHandler>();
         services.AddScoped<Application.Rhshf.Commands.RemoveRhshfProfilingCollateralHandler>();
         services.AddScoped<Application.Rhshf.Commands.UploadRhshfProfilingCollateralDocumentHandler>();
