@@ -25,7 +25,10 @@ public sealed record RhshfCreditPaperSources(
     IReadOnlyList<RhshfGuarantorDto> Guarantors,
     RhshfAdvisoryDto? Advisory,
     RhshfProductTerms? Terms,
-    string? TermsError);
+    string? TermsError,
+    /// <summary>Why the saved appraisal no longer tests the loan as it stands (a changed amount, tenor
+    /// or interest); null when it does. Its figures are still shown, with this said beside them.</summary>
+    string? AppraisalProblem = null);
 
 /// <summary>
 /// Builds the credit paper as the CRMS would fill it today. Pure: the same sources always give the
@@ -193,7 +196,7 @@ public static class RhshfCreditPaperPrefill
             var reports = _s.Bureau;
             var rows = reports.Select(r => Row($"bureau/{r.Id}",
                 Crms($"bureau/{r.Id}/subject", r.SubjectName),
-                Crms($"bureau/{r.Id}/type", r.SubjectType),
+                Crms($"bureau/{r.Id}/type", SubjectLabel(r.SubjectType)),
                 Crms($"bureau/{r.Id}/status", r.Status),
                 Crms($"bureau/{r.Id}/score", JoinNonBlank(" ", r.CreditScore?.ToString(Inv), r.ScoreGrade is { } g ? $"({g})" : null)),
                 Crms($"bureau/{r.Id}/active", r.ActiveLoans.ToString(Inv)),
@@ -203,13 +206,28 @@ public static class RhshfCreditPaperPrefill
                 Crms($"bureau/{r.Id}/legal", r.HasLegalActions ? "Yes" : "No"),
                 Crms($"bureau/{r.Id}/date", r.CreatedAt.ToString("dd MMM yyyy", Inv)))).ToList();
 
+            // Only a completed search says anything about a subject's facilities. "Not found" is the
+            // bureau holding no record, and a failed search says nothing at all, so each is stated as
+            // what it is rather than counted as a clean result.
             string? text = null;
             if (reports.Count > 0)
             {
-                var delinquent = reports.Where(r => r.DelinquentFacilities > 0 || r.TotalOverdue > 0).ToList();
-                text = delinquent.Count == 0
-                    ? $"None of the {reports.Count} subject{Plural(reports.Count)} searched on the credit bureau has a delinquent or overdue facility."
-                    : $"{JoinWords(delinquent.Select(r => r.SubjectName))} {(delinquent.Count == 1 ? "has" : "have")} delinquent or overdue facilities on the credit bureau.";
+                var completed = reports.Where(r => r.Status == "Completed").ToList();
+                var delinquent = completed.Where(r => r.DelinquentFacilities > 0 || r.TotalOverdue > 0).ToList();
+                var notFound = reports.Where(r => r.Status == "NotFound").ToList();
+                var failed = reports.Where(r => r.Status is not ("Completed" or "NotFound")).ToList();
+                var parts = new List<string>();
+                if (delinquent.Count > 0)
+                    parts.Add($"{JoinWords(delinquent.Select(r => r.SubjectName))} {(delinquent.Count == 1 ? "has" : "have")} delinquent or overdue facilities on the credit bureau.");
+                else if (completed.Count > 0)
+                    parts.Add($"{(completed.Count == 1 ? completed[0].SubjectName + " has" : $"None of the {completed.Count} subjects with a bureau report has")} "
+                        + $"{(completed.Count == 1 ? "no" : "a")} delinquent or overdue facility.");
+                if (notFound.Count > 0)
+                    parts.Add($"The bureau holds no credit record for {JoinWords(notFound.Select(r => r.SubjectName))}.");
+                if (failed.Count > 0)
+                    parts.Add($"The search on {JoinWords(failed.Select(r => r.SubjectName))} did not complete ({string.Join(", ", failed.Select(r => r.Status).Distinct())}), "
+                        + $"so {(failed.Count == 1 ? "that subject has" : "those subjects have")} not been checked.");
+                text = string.Join(" ", parts);
             }
             return Make(S.Bureau, text, Table("reports", null,
                 ["Subject", "Type", "Result", "Score", "Active loans", $"Outstanding ({_cur})", $"Overdue ({_cur})",
@@ -396,7 +414,7 @@ public static class RhshfCreditPaperPrefill
                 var rows = e.Lines.Select(l => Row($"{k}/line/{l.LineId}",
                     Crms($"{k}/line/{l.LineId}/item", l.Description + (l.Excluded ? " (left out)" : "")),
                     Crms($"{k}/line/{l.LineId}/supplier", l.Supplier ?? ""),
-                    Crms($"{k}/line/{l.LineId}/qty", l.Quantity is { } q ? $"{q:0.##}{(l.Unit is { } u ? " " + u : "")}{(l.PerFarmer ? " per farmer" : "")}" : ""),
+                    Crms($"{k}/line/{l.LineId}/qty", l.Quantity is { } q ? Quantity(q, l.Unit, l.PerFarmer) : ""),
                     Crms($"{k}/line/{l.LineId}/amount", Amount(l.Amount)))).ToList();
                 rows.AddRange(e.Charges.Select(c => Row($"{k}/charge/{c.Code}",
                     Crms($"{k}/charge/{c.Code}/item", c.Label), Text(""), Text(""),
@@ -469,7 +487,7 @@ public static class RhshfCreditPaperPrefill
         {
             if (_model is not { } r) return NoAppraisal(S.CashFlow);
             var cf = RhshfAppraisalProjections.CashFlow(r);
-            return Make(S.CashFlow, null, Facts("cashflow",
+            return Make(S.CashFlow, Financial(null), Facts("cashflow",
                 ("Revenue from sales", Crms("cashflow/revenue", Amount(cf.RevenueFromSales))),
                 ("Bank loan", Crms("cashflow/loan", Amount(cf.LoanProceeds))),
                 ("FAC and farmers' contribution", Crms("cashflow/equity", Amount(cf.BorrowerContribution))),
@@ -488,7 +506,7 @@ public static class RhshfCreditPaperPrefill
         {
             if (_model is not { } r) return NoAppraisal(S.ProfitAndLoss);
             var pl = RhshfAppraisalProjections.ProfitAndLoss(r);
-            return Make(S.ProfitAndLoss, null, Facts("pnl",
+            return Make(S.ProfitAndLoss, Financial(null), Facts("pnl",
                 ("Revenue from sales", Crms("pnl/revenue", Amount(pl.Revenue))),
                 ("Direct costs (inputs and field costs)", Crms("pnl/direct", Amount(pl.DirectCost))),
                 ("Gross profit", Crms("pnl/gross", Amount(pl.GrossProfit))),
@@ -508,7 +526,7 @@ public static class RhshfCreditPaperPrefill
                 Crms($"gate/{i}/name", g.Name), Crms($"gate/{i}/actual", g.Actual),
                 Crms($"gate/{i}/benchmark", g.Benchmark), Crms($"gate/{i}/result", g.Pass ? "COMPLIANT" : "BREACH"))).ToList();
             var text = Report?.VerdictNarrative(_ws.CompanyName, _cur);
-            return Make(S.Viability, text,
+            return Make(S.Viability, Financial(text),
                 Table("criteria", "Risk acceptance criteria", ["Criterion", "Result", "Benchmark", "Status"], gates),
                 Facts("figures",
                     ("Net present value", Crms("viability/npv", $"{_cur} {r.Npv:N2} at {limits.HurdleRatePercent:0.##}%")),
@@ -529,7 +547,7 @@ public static class RhshfCreditPaperPrefill
                 Crms($"sensitivity/{i}/profit", Amount(x.NetProfit)),
                 Crms($"sensitivity/{i}/dscr", $"{x.Dscr:N2}x"),
                 Crms($"sensitivity/{i}/verdict", RhshfAppraisalNarrative.Headline(x.Verdict)))).ToList();
-            return Make(S.Sensitivity, "Each scenario re-runs the appraisal with every crop's yield and price reduced as shown; the loan, its interest, the field costs and the overheads stay as planned.",
+            return Make(S.Sensitivity, Financial("Each scenario re-runs the appraisal with every crop's yield and price reduced as shown; the loan, its interest, the field costs and the overheads stay as planned."),
                 Table("scenarios", null, ["Scenario", "Assumption", $"Revenue ({_cur})", $"Net profit ({_cur})", "DSCR", "Outcome"], rows));
         }
 
@@ -579,11 +597,17 @@ public static class RhshfCreditPaperPrefill
             return Make(S.Justification, parts.Count == 0 ? null : string.Join(" ", parts));
         }
 
+        // "Recommended" only when the Credit Officer recommended Pass on the appraisal; otherwise the
+        // paper presents the facility without claiming a recommendation nobody made.
         private RhshfPaperSection Recommendation()
         {
             var t = _s.Terms;
+            var recommended = Report?.CreditOfficerRecommendation == RhshfCreditRecommendation.Pass;
             return Make(S.Recommendation,
-                $"In view of the above, a facility of {_cur} {Loan:N2} for {_ws.CompanyName} is recommended for Management's consideration on the following terms.",
+                recommended
+                    ? $"In view of the above, a facility of {_cur} {Loan:N2} for {_ws.CompanyName} is recommended for Management's consideration on the following terms."
+                    : $"A facility of {_cur} {Loan:N2} for {_ws.CompanyName} is presented for Management's consideration on the following terms."
+                      + (Report is null ? "" : " The Credit Officer did not recommend it on the credit appraisal."),
                 Facts("terms",
                     ("Loan amount", Crms("loan/amount", Money(Loan))),
                     ("Tenor and repayment", Crms("terms/tenor", t?.Plan.Describe() ?? Report?.RepaymentTerms ?? "")),
@@ -609,6 +633,28 @@ public static class RhshfCreditPaperPrefill
         }
 
         // ── Pieces ───────────────────────────────────────────────────────
+
+        /// <summary>A financial section's starter text, led by the reason the saved appraisal is out of
+        /// date when it is, so its figures are never read as the loan's without that warning.</summary>
+        private string? Financial(string? text) => _s.AppraisalProblem is { } problem
+            ? $"These figures come from a credit appraisal that is out of date. {problem}" + (text is null ? "" : "\n\n" + text)
+            : text;
+
+        private static string SubjectLabel(string partyType) => partyType switch
+        {
+            "RhshfCompany" => "Company",
+            "RhshfDirector" => "Director",
+            "RhshfGuarantor" => "Guarantor",
+            _ => partyType.StartsWith("Rhshf", StringComparison.Ordinal) ? partyType["Rhshf".Length..] : partyType,
+        };
+
+        /// <summary>"10 Kg per farmer". The portal sometimes sends the unit as "Per Farmer" itself, which
+        /// is not repeated.</summary>
+        private static string Quantity(decimal quantity, string? unit, bool perFarmer)
+        {
+            var text = quantity.ToString("0.##", Inv) + (string.IsNullOrWhiteSpace(unit) ? "" : " " + unit.Trim());
+            return perFarmer && !text.Contains("farmer", StringComparison.OrdinalIgnoreCase) ? text + " per farmer" : text;
+        }
 
         private RhshfPaperSection NoAppraisal(string key) =>
             Make(key, "The credit appraisal has not been saved yet. Save it on the Credit Appraisal tab, then refresh this section.");

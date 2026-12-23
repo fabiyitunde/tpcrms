@@ -158,6 +158,83 @@ public class RhshfCreditPaperPrefillTests
         Assert.Equal("Kote Ali", Fact(content, S.Promoter, "Name"));
     }
 
+    private static RhshfBureauReportDto Report(string name, string type, string status, int delinquent = 0) => new(
+        Guid.NewGuid(), name, type, null, status, null, null, delinquent, 0, 0, 0m, 0m, 0, false, null, null, null, null, DateTime.UtcNow);
+
+    [Fact]
+    public void The_bureau_summary_says_what_each_search_actually_found()
+    {
+        // As on TEST case Iveren Agro: the company and a guarantor not on the bureau, two directors' searches failed.
+        var content = RhshfCreditPaperPrefill.Build(Sources() with
+        {
+            Bureau =
+            [
+                Report("Iveren Agro LTD", "RhshfCompany", "NotFound"),
+                Report("ABDUL & Co", "RhshfGuarantor", "NotFound"),
+                Report("Abubakar Nuru", "RhshfDirector", "Failed"),
+                Report("Musa Dikko", "RhshfDirector", "Failed"),
+            ],
+        });
+
+        var text = content.Section(S.Bureau)!.StarterText!;
+        Assert.DoesNotContain("None of the", text);
+        Assert.Contains("no credit record for Iveren Agro LTD and ABDUL & Co", text);
+        Assert.Contains("Abubakar Nuru and Musa Dikko did not complete", text);
+        Assert.Equal(["Company", "Guarantor", "Director", "Director"],
+            content.Section(S.Bureau)!.Tables[0].Rows.Select(r => r.Cells[1].Text));
+    }
+
+    [Fact]
+    public void A_clean_completed_search_is_reported_as_clean_and_a_delinquent_one_is_named()
+    {
+        var clean = RhshfCreditPaperPrefill.Build(Sources() with { Bureau = [Report("Kote Ali", "RhshfDirector", "Completed")] });
+        var flagged = RhshfCreditPaperPrefill.Build(Sources() with
+        {
+            Bureau = [Report("Kote Ali", "RhshfDirector", "Completed"), Report("Ade Musa", "RhshfDirector", "Completed", delinquent: 2)],
+        });
+
+        Assert.Equal("Kote Ali has no delinquent or overdue facility.", clean.Section(S.Bureau)!.StarterText);
+        Assert.StartsWith("Ade Musa has delinquent or overdue facilities", flagged.Section(S.Bureau)!.StarterText);
+    }
+
+    [Fact]
+    public void A_unit_that_already_says_per_farmer_is_not_repeated()
+    {
+        var line = (string unit) => new RhshfRecommendedLine(Guid.NewGuid(), "Item", "Supplier", PerFarmer: true, unit,
+            10m, 10m, false, null, 1_000m, 1_000m, true);
+        var breakdown = new RhshfRecommendationBreakdown(
+            [new RhshfRecommendedEop(Guid.NewGuid(), "Maize", 10, 10, false, null, [line("Per Farmer"), line("Kg")], [], Loan, Loan)],
+            0m, Loan, Loan);
+        var content = RhshfCreditPaperPrefill.Build(Sources() with
+        {
+            Recommendation = new RhshfLoanRecommendationViewDto("NGN", 1, true,
+                new RhshfRecommendationBasis(Loan, [], true), breakdown, null, []),
+        });
+
+        var quantities = content.Section(S.Eop)!.Tables[0].Rows.Take(2).Select(r => r.Cells[2].Text);
+        Assert.Equal(["10 Per Farmer", "10 Kg per farmer"], quantities);
+    }
+
+    [Fact]
+    public void Without_the_officers_pass_the_facility_is_presented_not_recommended()
+    {
+        var text = RhshfCreditPaperPrefill.Build(Sources()).Section(S.Recommendation)!.StarterText!;
+
+        Assert.StartsWith("A facility of NGN 500,000,000.00", text);
+        Assert.DoesNotContain("is recommended", text);
+    }
+
+    [Fact]
+    public void An_out_of_date_appraisal_is_said_so_beside_its_figures()
+    {
+        var content = RhshfCreditPaperPrefill.Build(Sources() with { AppraisalProblem = "Re-save the credit appraisal." });
+
+        foreach (var key in new[] { S.CashFlow, S.ProfitAndLoss, S.Viability, S.Sensitivity })
+            Assert.StartsWith("These figures come from a credit appraisal that is out of date. Re-save the credit appraisal.",
+                content.Section(key)!.StarterText);
+        Assert.Null(RhshfCreditPaperPrefill.Build(Sources()).Section(S.CashFlow)!.StarterText);
+    }
+
     [Fact]
     public void A_change_in_the_case_is_flagged_against_a_saved_paper()
     {

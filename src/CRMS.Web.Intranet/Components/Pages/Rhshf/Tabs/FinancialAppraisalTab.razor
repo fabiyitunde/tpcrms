@@ -31,6 +31,12 @@ else
                 @Data.Currency @Data.AmountUnderReview.ToString("N2"). Revise the appraisal before the case can proceed.
             </div>
         }
+        else if (Data.TermsProblem is { } termsProblem)
+        {
+            <div class="alert alert-warning" style="margin-bottom: 0;">
+                <strong>Out of date.</strong> @termsProblem The case cannot proceed until it is.
+            </div>
+        }
         else if (Data.IsRecommendedAmount)
         {
             <div style="font-size: 0.85rem; color: var(--gray-600); margin-bottom: -0.75rem;">

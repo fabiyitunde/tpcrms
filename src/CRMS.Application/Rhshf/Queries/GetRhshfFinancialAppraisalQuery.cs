@@ -34,6 +34,9 @@ public record RhshfFinancialAppraisalDto(
     public bool IsRecommendedAmount { get; init; }
     /// <summary>The saved appraisal tested a different amount from the one now under review.</summary>
     public bool IsOutOfDate { get; init; }
+    /// <summary>Why the saved appraisal no longer tests the loan's current tenor and grace; null when it
+    /// does. The interest is compared at Proceed and in the credit paper, where core banking is read.</summary>
+    public string? TermsProblem { get; init; }
 }
 
 public record RhshfFarmPlanDto(
@@ -152,11 +155,13 @@ public class GetRhshfFinancialAppraisalHandler
     private readonly IRhshfAppraisalThresholdsRepository _thresholdsRepo;
     private readonly IUserNameResolver _names;
     private readonly IRhshfFinancialStatementRepository _statements;
+    private readonly ILoanProductRepository? _products;
 
     public GetRhshfFinancialAppraisalHandler(
         IRhshfCreditProfileRepository repo, IRhshfAppraisalThresholdsRepository thresholdsRepo, IUserNameResolver names,
-        IRhshfFinancialStatementRepository statements)
+        IRhshfFinancialStatementRepository statements, ILoanProductRepository? products = null)
     {
+        _products = products;
         _repo = repo;
         _thresholdsRepo = thresholdsRepo;
         _names = names;
@@ -202,6 +207,9 @@ public class GetRhshfFinancialAppraisalHandler
             AmountUnderReview = profile.AmountUnderReview,
             IsRecommendedAmount = profile.CurrentRecommendedAmount is not null,
             IsOutOfDate = profile.IsFinancialAppraisalOutOfDate,
+            TermsProblem = _products is null ? null
+                : profile.FinancialAppraisalTermsProblem(
+                    (await _products.GetActiveRhshfProductAsync(ct))?.RhshfRepaymentPlanFor(profile.Season), null),
             PeakTurnover = peak?.Amount,
             PeakTurnoverYear = peak?.Year,
             FinancedCharges = Services.RhshfFinancedChargeMatcher.FinancedBy(profile),

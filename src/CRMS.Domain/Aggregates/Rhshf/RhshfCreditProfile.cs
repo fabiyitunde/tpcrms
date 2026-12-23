@@ -201,6 +201,38 @@ public class RhshfCreditProfile : AggregateRoot
     /// now under review — the recommendation changed after it — so it must be re-run.</summary>
     public bool IsFinancialAppraisalOutOfDate =>
         GetCurrentCycleFinancialAppraisal() is { } report && report.FinancedInputCost != AmountUnderReview;
+
+    /// <summary>
+    /// Why this cycle's credit appraisal no longer matches the loan's terms, or null when it does (or
+    /// there is none). An appraisal saved before the season set the terms was worked on a single
+    /// payment at the end of the product's tenor; one saved before the appraisal took the schedule's
+    /// interest charged the whole amount for the whole tenor. Either way its interest, DSCR and profit
+    /// are not the loan's, and the credit paper built on it would contradict its own schedule.
+    /// </summary>
+    /// <param name="currentPlan">The tenor and grace the case's season now gives. Null when not known.</param>
+    /// <param name="scheduleInterest">The interest the loan's schedule charges on the amount under
+    /// review. Null when core banking could not be read for it.</param>
+    public string? FinancialAppraisalTermsProblem(RhshfRepaymentPlan? currentPlan, decimal? scheduleInterest)
+    {
+        if (GetCurrentCycleFinancialAppraisal() is not { IsBankModel: true } report)
+            return null;
+
+        if (currentPlan is not null)
+        {
+            var saved = report.RepaymentPlanStated();
+            if (saved.TenorMonths != currentPlan.TenorMonths || saved.GraceMonths != currentPlan.GraceMonths)
+                return $"The credit appraisal was saved on {saved.Describe()}; the loan's terms are now {currentPlan.Describe()}. "
+                    + "Re-save the credit appraisal so it tests the current terms.";
+        }
+
+        // A few kobo apart is rounding; anything more is a different interest figure.
+        if (scheduleInterest is { } interest && report.FinancedInputCost == AmountUnderReview
+            && Math.Abs(report.InterestCharge - interest) > 1m)
+            return $"The credit appraisal charges {Currency} {report.InterestCharge:N2} interest; the loan's repayment schedule gives "
+                + $"{Currency} {interest:N2}. Re-save the credit appraisal so its figures match the schedule.";
+
+        return null;
+    }
     public string? DecidedBy { get; private set; }
     public string? DecisionNotes { get; private set; }
     /// <summary>The reason code behind a decline (an RhshfReasonCode). Null for any other outcome and
@@ -859,7 +891,8 @@ public class RhshfCreditProfile : AggregateRoot
     /// <summary>Credit Officer's appraisal — first stage of the post-profiling pipeline (design doc
     /// §3.6). One per CycleNumber; a second call for the same cycle fails (no re-appraising).</summary>
     public Result Appraise(Guid creditOfficerId, RhshfAppraisalOutcome outcome, string? notes, RhshfProfilingStage? returnToStage = null,
-        string? reasonCode = null, IEnumerable<RhshfDocumentRequirement>? documentRequirements = null)
+        string? reasonCode = null, IEnumerable<RhshfDocumentRequirement>? documentRequirements = null,
+        RhshfRepaymentPlan? currentPlan = null, decimal? scheduleInterest = null)
     {
         if (Status != RhshfCaseStatus.UnderReview)
             return Result.Failure("Case is not under review.");
@@ -877,6 +910,8 @@ public class RhshfCreditProfile : AggregateRoot
         if (outcome == RhshfAppraisalOutcome.Proceed && IsFinancialAppraisalOutOfDate)
             return Result.Failure(
                 $"The loan recommendation changed after the credit appraisal was saved. Revise the credit appraisal so it tests {Currency} {AmountUnderReview:N2} before proceeding.");
+        if (outcome == RhshfAppraisalOutcome.Proceed && FinancialAppraisalTermsProblem(currentPlan, scheduleInterest) is { } termsProblem)
+            return Result.Failure(termsProblem);
 
         // BOA's documents must be checked before the case moves on towards Credit Risk. A rejected
         // file goes back to the FAC through ReturnToFac, which this guard leaves open.

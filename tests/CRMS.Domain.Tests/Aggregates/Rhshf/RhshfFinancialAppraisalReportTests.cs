@@ -129,6 +129,60 @@ public class RhshfFinancialAppraisalReportTests
         Assert.InRange(schedule.Sum(i => i.Interest) - TotalEopValue * 0.12m * 6m / 12m, -0.02m, 0.02m);
     }
 
+    private static RhshfCreditProfile SavedOn(int tenor, int? grace, decimal interest)
+    {
+        var profile = ProfileAtAppraisal();
+        AddPlan(profile, 50m, 3_000m, 100m);
+        profile.SaveFinancialAppraisal(
+            Guid.NewGuid(),
+            new RhshfAppraisalAssumptions(30_000m, 200_000m, 0m, tenor, 12m, TotalEopValue, 2025, 100_000m, null,
+                GraceMonths: grace, EstimatedInterest: interest),
+            RhshfAppraisalTestExtensions.DefaultThresholds(), RhshfCreditRecommendation.Pass, null, null);
+        return profile;
+    }
+
+    private static readonly RhshfRepaymentPlan Dry = new(RhshfSeason.Dry, 6, 4);
+
+    [Fact]
+    public void An_appraisal_on_the_current_terms_and_interest_is_current()
+    {
+        Assert.Null(SavedOn(6, 4, 275_000m).FinancialAppraisalTermsProblem(Dry, 275_000m));
+    }
+
+    [Fact]
+    public void An_appraisal_saved_before_the_season_set_the_terms_is_out_of_date()
+    {
+        // Saved as one payment at the end of a 9-month tenor, as every appraisal before 16 December was.
+        var problem = SavedOn(9, null, 450_000m).FinancialAppraisalTermsProblem(Dry, null);
+
+        Assert.NotNull(problem);
+        Assert.Contains("9 months, repaid in one payment", problem);
+        Assert.Contains("6 months: no repayment for the first 4 months", problem);
+    }
+
+    [Fact]
+    public void An_appraisal_charging_other_interest_than_the_schedule_is_out_of_date()
+    {
+        // Saved on the right tenor but with interest on the whole amount for the whole tenor.
+        var problem = SavedOn(6, 4, 300_000m).FinancialAppraisalTermsProblem(Dry, 275_000m);
+
+        Assert.NotNull(problem);
+        Assert.Contains("300,000.00", problem);
+        Assert.Contains("275,000.00", problem);
+    }
+
+    [Fact]
+    public void Proceed_is_refused_on_an_out_of_date_appraisal_but_return_and_decline_are_not()
+    {
+        var profile = SavedOn(9, null, 450_000m);
+
+        var proceed = profile.Appraise(Guid.NewGuid(), RhshfAppraisalOutcome.Proceed, null, currentPlan: Dry);
+        Assert.True(proceed.IsFailure);
+        Assert.Contains("Re-save the credit appraisal", proceed.Error);
+
+        Assert.True(profile.Appraise(Guid.NewGuid(), RhshfAppraisalOutcome.Decline, "No", currentPlan: Dry).IsSuccess);
+    }
+
     [Fact]
     public void ModelInputs_ReRunsTheSavedReportToItsOwnFigures()
     {

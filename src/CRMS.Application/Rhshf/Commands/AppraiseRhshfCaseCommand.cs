@@ -20,12 +20,18 @@ public class AppraiseRhshfCaseHandler : IRequestHandler<AppraiseRhshfCaseCommand
     private readonly IRhshfReasonCodeRepository? _reasonCodes;
     private readonly IRhshfCollateralRepository? _collateral;
     private readonly IRhshfDocumentRequirementRepository? _documentRequirements;
+    private readonly ILoanProductRepository? _products;
+    private readonly RhshfProductTermsResolver? _terms;
 
     public AppraiseRhshfCaseHandler(IRhshfCreditProfileRepository repo, IUnitOfWork uow,
         IRhshfReasonCodeRepository? reasonCodes = null,
         IRhshfCollateralRepository? collateral = null,
-        IRhshfDocumentRequirementRepository? documentRequirements = null)
+        IRhshfDocumentRequirementRepository? documentRequirements = null,
+        ILoanProductRepository? products = null,
+        RhshfProductTermsResolver? terms = null)
     {
+        _products = products;
+        _terms = terms;
         _collateral = collateral;
         _documentRequirements = documentRequirements;
         _repo = repo;
@@ -55,8 +61,22 @@ public class AppraiseRhshfCaseHandler : IRequestHandler<AppraiseRhshfCaseCommand
             ? await _documentRequirements.GetActiveAsync(ct)
             : null;
 
+        // Proceed also needs the credit appraisal to test the loan as it now stands: the season's tenor
+        // and grace (from the product), and the schedule's interest when core banking answers. Core
+        // banking being down must not stop a case whose appraisal is otherwise current, so a failed
+        // read only skips the interest comparison.
+        Domain.Aggregates.Rhshf.RhshfRepaymentPlan? currentPlan = null;
+        decimal? scheduleInterest = null;
+        if (request.Outcome == RhshfAppraisalOutcome.Proceed)
+        {
+            if (_products is not null)
+                currentPlan = (await _products.GetActiveRhshfProductAsync(ct))?.RhshfRepaymentPlanFor(profile.Season);
+            if (_terms is not null && await _terms.ResolveAsync(profile.Season, ct) is { IsSuccess: true } resolved)
+                scheduleInterest = resolved.Value.EstimatedInterest(profile.AmountUnderReview);
+        }
+
         var result = profile.Appraise(request.CreditOfficerId, request.Outcome, request.Notes, request.ReturnToStage, reasonCode,
-            documentRequirements);
+            documentRequirements, currentPlan, scheduleInterest);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 

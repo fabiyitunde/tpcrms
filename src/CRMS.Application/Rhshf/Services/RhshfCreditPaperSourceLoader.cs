@@ -68,11 +68,17 @@ public class RhshfCreditPaperSourceLoader
 
         var report = profile.GetCurrentCycleFinancialAppraisal();
         var plans = profile.GetCurrentCycleFarmPlans();
+        var currentTerms = terms.IsSuccess ? terms.Value : null;
+
+        var appraisalProblem = profile.IsFinancialAppraisalOutOfDate && report is not null
+            ? $"It tested {profile.Currency} {report.FinancedInputCost:N2}; the loan now under review is {profile.Currency} {profile.AmountUnderReview:N2}. "
+              + "Re-save the credit appraisal so it tests the current amount."
+            : profile.FinancialAppraisalTermsProblem(currentTerms?.Plan, currentTerms?.EstimatedInterest(profile.AmountUnderReview));
 
         return new RhshfCreditPaperSources(
             workspace.Data, directors, bureau, appraisal,
             report?.ModelInputs(plans), report?.SnapshotLimits(),
             accounts, recommendation, collateral, guarantors, advisory,
-            terms.IsSuccess ? terms.Value : null, terms.IsFailure ? terms.Error : null);
+            currentTerms, terms.IsFailure ? terms.Error : null, appraisalProblem);
     }
 }
