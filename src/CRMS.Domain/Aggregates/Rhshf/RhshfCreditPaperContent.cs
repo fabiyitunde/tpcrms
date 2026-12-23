@@ -114,7 +114,7 @@ public enum RhshfPaperStaleKind
     Removed,
     /// <summary>The CRMS has a record the table has no row for.</summary>
     RowAdded,
-    /// <summary>The starter text would now read differently, because a figure it quotes changed.</summary>
+    /// <summary>The starter text would now read differently: a figure it quotes changed, or a note was added or dropped.</summary>
     StarterText,
 }
 
@@ -153,8 +153,9 @@ public static class RhshfCreditPaperComparer
                         string.Join(" | ", row.Cells.Select(c => c.Text))));
             }
 
-            if (section.StarterText is not null && freshSection.StarterText is not null
-                && section.StarterText != freshSection.StarterText)
+            // Either side may be empty: a note the CRMS now adds, or one it has dropped, matters as much
+            // as a changed figure.
+            if (Blank(section.StarterText) != Blank(freshSection.StarterText))
                 flags.Add(new(section.Key, RhshfPaperStaleKind.StarterText, null, section.StarterText, freshSection.StarterText));
         }
 
@@ -222,10 +223,12 @@ public static class RhshfCreditPaperComparer
 
         return paper.WithSection(current with
         {
-            StarterText = freshSection?.StarterText ?? current.StarterText,
+            StarterText = freshSection is null ? current.StarterText : freshSection.StarterText,
             Tables = tables,
         });
     }
+
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
 
     private static Dictionary<string, string> FreshCells(RhshfCreditPaperContent fresh) =>
         fresh.Sections

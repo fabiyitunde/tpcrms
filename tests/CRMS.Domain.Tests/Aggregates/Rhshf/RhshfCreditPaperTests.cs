@@ -173,6 +173,29 @@ public class RhshfCreditPaperComparerTests
         Assert.Equal(RhshfPaperStaleKind.StarterText, flag.Kind);
     }
 
+    [Theory]
+    [InlineData(null, "These figures come from a credit appraisal that is out of date.")]
+    [InlineData("These figures come from a credit appraisal that is out of date.", null)]
+    public void A_starter_text_added_or_dropped_is_flagged(string? filledWith, string? now)
+    {
+        var flag = Assert.Single(RhshfCreditPaperComparer.Compare(
+            With(Sec(S.CashFlow, filledWith)), With(Sec(S.CashFlow, now))));
+
+        Assert.Equal(RhshfPaperStaleKind.StarterText, flag.Kind);
+        Assert.Equal(now, flag.CrmsValue);
+    }
+
+    [Fact]
+    public void Keeping_the_papers_values_settles_a_dropped_starter_text()
+    {
+        var paper = With(Sec(S.CashFlow, "Out of date."));
+        var fresh = With(Sec(S.CashFlow, null));
+
+        var kept = RhshfCreditPaperComparer.KeepPaperValues(paper, fresh, S.CashFlow);
+
+        Assert.Empty(RhshfCreditPaperComparer.Compare(kept, fresh));
+    }
+
     [Fact]
     public void A_hidden_section_is_not_compared()
     {

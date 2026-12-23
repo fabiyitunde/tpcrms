@@ -203,7 +203,7 @@ else
                             <ul style="margin: 0; padding-left: 18px;">
                                 @foreach (var f in sectionFlags)
                                 {
-                                    <li>@Describe(f)</li>
+                                    <li style="white-space: pre-wrap;">@Describe(f)</li>
                                 }
                             </ul>
                         </div>
@@ -214,16 +214,20 @@ else
                     @foreach (var t in sel.Tables)
                     {
                         var table = t;
+                        var widths = ColumnWidths(table);
                         <div style="margin-bottom: var(--space-4);">
                             @if (!string.IsNullOrEmpty(table.Title))
                             {
                                 <div style="font-weight: 600; color: var(--gray-700); margin-bottom: 6px;">@table.Title</div>
                             }
                             <div style="overflow-x: auto;">
-                                <table class="table" style="font-size: var(--text-sm);">
+                                <table class="table" style="font-size: var(--text-sm); table-layout: auto;">
                                     <thead>
                                         <tr>
-                                            @foreach (var col in table.Columns) { <th>@col</th> }
+                                            @for (var hi = 0; hi < table.Columns.Count; hi++)
+                                            {
+                                                <th style="min-width: @(widths[hi])px;">@table.Columns[hi]</th>
+                                            }
                                             @if (Editable) { <th style="width: 36px;"></th> }
                                         </tr>
                                     </thead>
@@ -238,10 +242,10 @@ else
                                                     var cellIndex = ci;
                                                     var cell = ci < row.Cells.Count ? row.Cells[ci] : RhshfPaperCell.Label("");
                                                     var stale = cell.SourceKey is { } k && sectionFlags.Any(f => f.SourceKey == k);
-                                                    <td style="@(stale ? "background: var(--warning-50, #fffbeb);" : "") min-width: 90px;">
+                                                    <td style="@(stale ? "background: var(--warning-50, #fffbeb);" : "") min-width: @(widths[ci])px;">
                                                         @if (Editable)
                                                         {
-                                                            <textarea class="form-control" rows="1" style="font-size: var(--text-sm); min-height: 32px; resize: vertical;"
+                                                            <textarea class="form-control credit-paper-cell" rows="@CellRows(cell.Text, widths[ci])"
                                                                       value="@cell.Text"
                                                                       @onchange="e => EditCell(sel.Key, table.Key, rowIndex, cellIndex, e.Value?.ToString() ?? string.Empty)"></textarea>
                                                         }
@@ -548,22 +552,57 @@ else
         RhshfPaperStaleKind.Changed => $"{CellLabel(f.SourceKey)}: the paper was filled with \"{PrefilledOf(f.SourceKey)}\"; the CRMS now says \"{f.CrmsValue}\".",
         RhshfPaperStaleKind.Removed => $"{CellLabel(f.SourceKey)}: \"{f.PaperValue}\" is no longer on the case.",
         RhshfPaperStaleKind.RowAdded => $"New on the case, not in the paper: {f.CrmsValue}.",
-        RhshfPaperStaleKind.StarterText => "The CRMS's starter text for this section would now read differently, because a figure it quotes changed.",
+        RhshfPaperStaleKind.StarterText when string.IsNullOrWhiteSpace(f.CrmsValue) =>
+            $"The CRMS no longer opens this section with the note the paper was filled with:\n\"{f.PaperValue}\"",
+        RhshfPaperStaleKind.StarterText when string.IsNullOrWhiteSpace(f.PaperValue) =>
+            $"The CRMS would now open this section with:\n\"{f.CrmsValue}\"",
+        RhshfPaperStaleKind.StarterText => $"The CRMS's opening text for this section would now read:\n\"{f.CrmsValue}\"",
         _ => f.Kind.ToString(),
     };
+
+    // Rough character width at the table's font size, for sizing cells to what they hold.
+    private const double CharPx = 7.2;
+    private const int CellPaddingPx = 30;
+
+    /// <summary>Each column's minimum width, from its header and its longest line, so a name or a
+    /// sentence is readable without the officer widening anything; long text wraps past the cap.</summary>
+    private static int[] ColumnWidths(RhshfPaperTable table) =>
+        table.Columns.Select((header, i) =>
+        {
+            var longest = table.Rows
+                .Select(r => i < r.Cells.Count ? r.Cells[i].Text ?? "" : "")
+                .SelectMany(text => text.Split('\n'))
+                .Select(line => line.Length)
+                .DefaultIfEmpty(0).Max();
+            var chars = Math.Max(Math.Min(longest, 42), Math.Min(header.Length, 18));
+            return Math.Clamp((int)(chars * CharPx) + CellPaddingPx, 96, 340);
+        }).ToArray();
+
+    /// <summary>Rows a cell needs to show its text whole at the column's width.</summary>
+    private static int CellRows(string? text, int widthPx)
+    {
+        var perLine = Math.Max(1, (int)((widthPx - CellPaddingPx) / CharPx));
+        var lines = (text ?? "").Split('\n').Sum(line => Math.Max(1, (int)Math.Ceiling(line.Length / (double)perLine)));
+        return Math.Clamp(lines, 1, 12);
+    }
 
     private string? PrefilledOf(string? sourceKey) => _content?.Sections
         .SelectMany(s => s.Tables).SelectMany(t => t.Rows).SelectMany(r => r.Cells)
         .FirstOrDefault(c => c.SourceKey == sourceKey)?.Prefilled;
 
-    /// <summary>The row label beside a flagged cell (a fact's label, or the row's first cell).</summary>
+    /// <summary>The row label beside a flagged cell (a fact's label, or the row's first cell), led by
+    /// the table's title when the section has several, so "Extension Services" says which EOP.</summary>
     private string CellLabel(string? sourceKey)
     {
-        foreach (var row in Selected?.Tables.SelectMany(t => t.Rows) ?? [])
+        var tables = Selected?.Tables ?? [];
+        foreach (var table in tables)
         {
-            var i = row.Cells.ToList().FindIndex(c => c.SourceKey == sourceKey);
-            if (i > 0) return row.Cells[0].Text;
-            if (i == 0) return row.Cells[0].Text;
+            foreach (var row in table.Rows)
+            {
+                if (!row.Cells.Any(c => c.SourceKey == sourceKey)) continue;
+                var label = row.Cells[0].Text;
+                return tables.Count > 1 && !string.IsNullOrEmpty(table.Title) ? $"{table.Title}, {label}" : label;
+            }
         }
         return "A figure";
     }
