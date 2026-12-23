@@ -1366,8 +1366,8 @@ a:hover {
 }
 .notification-panel-footer:hover { background: var(--gray-50); }
 
-/* Credit paper table cells: sized to their text, growing as the officer types (field-sizing where
-   the browser supports it; the rows the page sets are the fallback). */
+/* Credit paper table cells: the page sizes each to its text; credit-paper.js grows it as the
+   officer types. */
 .credit-paper-cell {
     font-family: inherit;
     font-size: var(--text-sm);
@@ -1376,5 +1376,4 @@ a:hover {
     min-height: 36px;
     resize: vertical;
     overflow-wrap: break-word;
-    field-sizing: content;
 }

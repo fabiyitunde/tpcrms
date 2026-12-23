@@ -50,5 +50,14 @@ window.crmsCreditPaper = (function () {
         if (host) host.innerHTML = '';
     }
 
+    // Table cells grow taller as the officer types, keeping their column width. (CSS field-sizing
+    // widens the box instead, because the table may grow sideways.)
+    document.addEventListener('input', function (e) {
+        const cell = e.target;
+        if (!cell.classList || !cell.classList.contains('credit-paper-cell')) return;
+        cell.style.height = 'auto';
+        cell.style.height = cell.scrollHeight + 2 + 'px';
+    });
+
     return { create: create, getContents: getContents, destroy: destroy };
 })();
