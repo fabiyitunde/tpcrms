@@ -469,6 +469,7 @@ else
             break;
         case "creditpaper":
             <CreditPaperTab @ref="creditPaperTab" Reference="@Reference" CanEdit="CanEditCreditPaper" CurrentUserId="CurrentUserId"
+                CurrentUserName="@(AuthService.CurrentUser?.FullName ?? "System")"
                 BoaAccountNumber="@workspace.BoaAccountNumber" />
             break;
         case "comments":

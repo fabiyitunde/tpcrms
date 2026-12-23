@@ -42,7 +42,9 @@ public record UpdateRhshfAppraisalThresholdsCommand(
     Guid UserId, string UserName,
     // Audited accounts pass marks; null leaves them as they are.
     decimal? MinCurrentRatio = null, decimal? MinQuickRatio = null,
-    decimal? MinNetMarginPercent = null, decimal? MaxGearing = null) : IRequest<ApplicationResult>;
+    decimal? MinNetMarginPercent = null, decimal? MaxGearing = null,
+    // The credit paper's Minister line; null leaves it as it is.
+    decimal? MinisterApprovalThreshold = null) : IRequest<ApplicationResult>;
 
 public class UpdateRhshfAppraisalThresholdsHandler : IRequestHandler<UpdateRhshfAppraisalThresholdsCommand, ApplicationResult>
 {
@@ -88,6 +90,9 @@ public class UpdateRhshfAppraisalThresholdsHandler : IRequestHandler<UpdateRhshf
             if (set.IsFailure)
                 return ApplicationResult.Failure(set.Error);
         }
+
+        if (request.MinisterApprovalThreshold is { } minister && t.SetMinisterApprovalThreshold(minister) is { IsFailure: true } ministerSet)
+            return ApplicationResult.Failure(ministerSet.Error);
 
         t.SetAuditInfo(request.UserName);
         _repo.Update(t);

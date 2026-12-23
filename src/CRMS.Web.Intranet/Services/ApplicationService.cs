@@ -8450,6 +8450,24 @@ public partial class ApplicationService
         }
     }
 
+    public async Task<ApiResponse<byte[]>> GenerateRhshfCreditPaperPdfAsync(string reference, Guid? paperId, string userName)
+    {
+        try
+        {
+            var handler = _sp.GetRequiredService<CRMS.Application.Rhshf.Commands.GenerateRhshfCreditPaperPdfHandler>();
+            var result = await handler.Handle(new CRMS.Application.Rhshf.Commands.GenerateRhshfCreditPaperPdfCommand(
+                reference, paperId, userName, _bankSettings.BankName), CancellationToken.None);
+            return result.IsSuccess
+                ? ApiResponse<byte[]>.Ok(result.Data!)
+                : ApiResponse<byte[]>.Fail(result.Error ?? "The credit paper could not be printed.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error printing RH-SHF credit paper for {Reference}", reference);
+            return ApiResponse<byte[]>.Fail($"The credit paper could not be printed: {ex.Message}");
+        }
+    }
+
     public async Task<ApiResponse> StartRhshfCreditPaperAsync(string reference, Guid userId, bool startFresh = false)
     {
         try

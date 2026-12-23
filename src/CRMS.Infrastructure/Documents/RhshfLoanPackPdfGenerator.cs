@@ -33,6 +33,14 @@ public class RhshfLoanPackPdfGenerator : IRhshfLoanPackGenerator
                     col.Spacing(14);
                     // Same order as the tabs on the case page, so the pack reads the way the case is worked.
                     ComposeOverview(col, data);
+                    // The frozen credit paper is what the committee decides on, so it comes first, whole,
+                    // on its own pages; the dossier behind it follows.
+                    if (data.CreditPaper is { } paper)
+                    {
+                        col.Item().PageBreak();
+                        RhshfCreditPaperPdfComposer.ComposeBody(col, paper);
+                        col.Item().PageBreak();
+                    }
                     ComposeCaseSummary(col, data, ccy);
                     ComposeAppliedFor(col, data, ccy);
                     ComposeDirectors(col, data);

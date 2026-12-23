@@ -160,6 +160,57 @@ public class RhshfCreditPaperTests
     }
 }
 
+public class RhshfDeltaBlockTests
+{
+    [Fact]
+    public void Headings_paragraphs_lists_and_inline_formats_come_through_and_blank_lines_drop()
+    {
+        const string delta = """
+            {"ops":[
+              {"insert":"Background"},{"insert":"\n","attributes":{"header":3}},
+              {"insert":"Plain and "},{"insert":"bold","attributes":{"bold":true}},{"insert":" text.\n\nFirst point"},
+              {"insert":"\n","attributes":{"list":"bullet"}},
+              {"insert":"Step one","attributes":{"italic":true,"underline":true}},{"insert":"\n","attributes":{"list":"ordered"}}
+            ]}
+            """;
+
+        var blocks = RhshfDelta.ToBlocks(delta);
+
+        Assert.Equal(
+            [RhshfDeltaBlockKind.Heading, RhshfDeltaBlockKind.Paragraph, RhshfDeltaBlockKind.Bullet, RhshfDeltaBlockKind.Numbered],
+            blocks.Select(b => b.Kind));
+        Assert.Equal("Plain and bold text.", string.Concat(blocks[1].Runs.Select(r => r.Text)));
+        Assert.True(blocks[1].Runs.Single(r => r.Text == "bold").Bold);
+        Assert.False(blocks[1].Runs[0].Bold);
+        Assert.True(blocks[3].Runs[0].Italic && blocks[3].Runs[0].Underline);
+    }
+
+    [Fact]
+    public void Plain_text_prefill_reads_as_paragraphs()
+    {
+        var blocks = RhshfDelta.ToBlocks(RhshfDelta.FromPlainText("One.\n\nTwo."));
+
+        Assert.Equal(["One.", "Two."], blocks.Select(b => b.Runs.Single().Text));
+        Assert.Empty(RhshfDelta.ToBlocks(RhshfDelta.Empty));
+    }
+}
+
+public class RhshfMinisterThresholdTests
+{
+    [Fact]
+    public void The_threshold_defaults_to_zero_and_refuses_a_negative_amount()
+    {
+        var t = RhshfAppraisalThresholds.Create(1.0m, 0m, 10m, 0m, 0m).Value;
+
+        Assert.Equal(0m, t.MinisterApprovalThresholdOrDefault);
+        Assert.True(t.SetMinisterApprovalThreshold(-1m).IsFailure);
+        Assert.True(t.SetMinisterApprovalThreshold(500_000_000m).IsSuccess);
+        Assert.Equal(500_000_000m, t.MinisterApprovalThresholdOrDefault);
+        t.SetMinisterApprovalThreshold(0m);
+        Assert.Null(t.MinisterApprovalThreshold);
+    }
+}
+
 public class RhshfCreditPaperComparerTests
 {
     private static RhshfPaperTable Directors(params (string Id, string Name)[] rows) => new("holders", null, ["Name"],

@@ -32,6 +32,7 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
     private readonly IRhshfLoanPackGenerator _generator;
     private readonly GetRhshfFinancialAnalysisHandler? _financialAnalysis;
     private readonly GetRhshfLoanRecommendationHandler? _recommendation;
+    private readonly Services.RhshfCreditPaperPrintLoader? _creditPaper;
 
     public GenerateRhshfLoanPackHandler(
         GetRhshfCaseWorkspaceHandler workspace,
@@ -47,8 +48,10 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
         GetRhshfStatusHistoryHandler history,
         IRhshfLoanPackGenerator generator,
         GetRhshfFinancialAnalysisHandler? financialAnalysis = null,
-        GetRhshfLoanRecommendationHandler? recommendation = null)
+        GetRhshfLoanRecommendationHandler? recommendation = null,
+        Services.RhshfCreditPaperPrintLoader? creditPaper = null)
     {
+        _creditPaper = creditPaper;
         _financialAnalysis = financialAnalysis;
         _recommendation = recommendation;
         _workspace = workspace;
@@ -87,6 +90,8 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
             : (await _financialAnalysis.Handle(new GetRhshfFinancialAnalysisQuery(request.Reference), ct)).Data?.Accounts;
         var recommendation = _recommendation is null ? null
             : (await _recommendation.Handle(new GetRhshfLoanRecommendationQuery(request.Reference), ct)).Data?.Current;
+        var creditPaper = _creditPaper is null ? null
+            : await _creditPaper.LoadAsync(request.Reference, null, frozenOnly: true, request.GeneratedByUserName, request.BankName, ct);
 
         var data = new RhshfLoanPackData(
             BankName: request.BankName,
@@ -104,7 +109,8 @@ public class GenerateRhshfLoanPackHandler : IRequestHandler<GenerateRhshfLoanPac
             Advisory: advisory,
             StatusHistory: history,
             AuditedAccounts: accounts,
-            LoanRecommendation: recommendation);
+            LoanRecommendation: recommendation,
+            CreditPaper: creditPaper);
 
         var bytes = await _generator.GenerateAsync(data, ct);
         return ApplicationResult<byte[]>.Success(bytes);

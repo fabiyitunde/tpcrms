@@ -59,6 +59,9 @@ public record RhshfAppraisalThresholdsDto(
     public decimal MinNetMarginPercent { get; init; } = RhshfAppraisalThresholds.DefaultMinNetMarginPercent;
     public decimal MaxGearing { get; init; } = RhshfAppraisalThresholds.DefaultMaxGearing;
 
+    /// <summary>The credit paper prints the Minister's approval line from this loan amount; 0 always.</summary>
+    public decimal MinisterApprovalThreshold { get; init; }
+
     public RhshfBankModelLimits ToLimits() => new(
         MinBorrowerEquityPercent, MaxLoanToPeakTurnoverPercent, ObligorLimit, MinBcr, MinDscr,
         HurdleRatePercent, BankChargesPercent);
@@ -75,6 +78,7 @@ public record RhshfAppraisalThresholdsDto(
             MinQuickRatio = t.AccountsPassMarks.MinQuickRatio,
             MinNetMarginPercent = t.AccountsPassMarks.MinNetMarginPercent,
             MaxGearing = t.AccountsPassMarks.MaxGearing,
+            MinisterApprovalThreshold = t.MinisterApprovalThresholdOrDefault,
         };
 }
 

@@ -80,17 +80,22 @@ else
                     }
                 </div>
             </div>
-            @if (Editable)
-            {
-                <div style="display: flex; gap: 8px; align-items: center;">
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <button class="btn btn-outline btn-sm" disabled="@(_busy || _printing)" @onclick="DownloadPdf"
+                        title="@(IsDraft ? "The paper as saved, marked as a draft" : "The paper as frozen, with its sign-off")">
+                    @if (_printing) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">picture_as_pdf</span> Download PDF
+                </button>
+                @if (Editable)
+                {
                     @if (_dirty) { <span class="badge badge-warning">Unsaved changes</span> }
                     <button class="btn btn-outline btn-sm" disabled="@_busy" @onclick="Reload">Reload</button>
                     <button class="btn btn-primary btn-sm" disabled="@(_busy || !_dirty)" @onclick="Save">
                         @if (_busy) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
                         Save
                     </button>
-                </div>
-            }
+                }
+            </div>
         </div>
         @if (!string.IsNullOrEmpty(_error))
         {
@@ -326,6 +331,7 @@ else
     /// <summary>The Credit Officer while the case is at appraisal. Computed in Detail.razor.</summary>
     [Parameter] public bool CanEdit { get; set; }
     [Parameter] public Guid CurrentUserId { get; set; }
+    [Parameter] public string CurrentUserName { get; set; } = "System";
     [Parameter] public string? BoaAccountNumber { get; set; }
 
     private const string EditorHostId = "credit-paper-editor";
@@ -341,6 +347,7 @@ else
     private string? _message;
     private string? _confirm;
     private DotNetObjectReference<CreditPaperTab>? _selfRef;
+    private bool _printing;
 
     /// <summary>An earlier version being read, in place of the current paper. Never editable.</summary>
     private RhshfCreditPaperDto? _viewing;
@@ -360,6 +367,11 @@ else
     {
         _selfRef = DotNetObjectReference.Create(this);
         await LoadAsync();
+
+        // A review that skipped appraisal (EOPs amended from legal clearance) has no paper of its own;
+        // readers then see the latest earlier one rather than an empty tab.
+        if (!CanEdit && _view is { Paper: null, EarlierVersions.Count: > 0 })
+            await ViewVersion(_view.EarlierVersions.MaxBy(v => v.CycleNumber)!.Id);
     }
 
     private async Task LoadAsync()
@@ -459,6 +471,30 @@ else
     {
         _message = null;
         await LoadAsync();
+    }
+
+    /// <summary>The paper on screen as a PDF. Unsaved edits are saved first, since the PDF is printed
+    /// from the saved paper.</summary>
+    private async Task DownloadPdf()
+    {
+        if (await SaveIfDirtyAsync() is { } problem) { _error = problem; return; }
+        var shown = ShownPaper;
+        if (shown is null) return;
+        _printing = true;
+        _error = null;
+        try
+        {
+            var result = await AppService.GenerateRhshfCreditPaperPdfAsync(Reference, shown.Id, CurrentUserName);
+            if (result.Success && result.Data is not null)
+                await JS.InvokeVoidAsync("downloadFileFromBytes",
+                    $"CreditPaper_{Reference}_v{shown.Version}_{DateTime.Now:yyyyMMdd_HHmm}.pdf", "application/pdf", result.Data);
+            else
+                _error = result.Error ?? "The credit paper could not be printed.";
+        }
+        finally
+        {
+            _printing = false;
+        }
     }
 
     // ── Called by the case page around an appraisal decision ────────────

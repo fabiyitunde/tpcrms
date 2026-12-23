@@ -87,6 +87,20 @@ else
         </div>
     </div>
 
+    <div class="card" style="margin-bottom: 1rem;">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Credit paper</h3>
+                <div style="font-size: 0.75rem; color: var(--gray-500); margin-top: 2px;">
+                    What the printed credit paper's sign-off block shows.
+                </div>
+            </div>
+        </div>
+        <div class="card-body" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+            @Field("Minister's approval line from (NGN)", "The paper prints a signature line for the Hon. Minister, FMAFS, when the loan is at least this amount. At 0 it is always printed.", () => ministerThreshold, v => ministerThreshold = v, "1000000")
+        </div>
+    </div>
+
     <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
         <span style="font-size: 0.8rem; color: var(--gray-500);">
             @(current.ModifiedAt is { } at
@@ -113,6 +127,7 @@ else
 
     private decimal minEquity, maxLtt, obligor, minBcr, minDscr, hurdle, bankCharges, minMargin, minYield, minPrice;
     private decimal minCurrent, minQuick, minNetMargin, maxGearing;
+    private decimal ministerThreshold;
 
     protected override async Task OnInitializedAsync() => await Load();
 
@@ -141,6 +156,7 @@ else
         minQuick = v.MinQuickRatio;
         minNetMargin = v.MinNetMarginPercent;
         maxGearing = v.MaxGearing;
+        ministerThreshold = v.MinisterApprovalThreshold;
         message = null;
     }
 
@@ -154,7 +170,7 @@ else
         {
             var result = await AppService.UpdateRhshfAppraisalThresholdsAsync(new UpdateRhshfAppraisalThresholdsCommand(
                 minDscr, hurdle, minEquity, maxLtt, obligor, minBcr, bankCharges, minMargin, minYield, minPrice,
-                user.Id, user.FullName, minCurrent, minQuick, minNetMargin, maxGearing));
+                user.Id, user.FullName, minCurrent, minQuick, minNetMargin, maxGearing, ministerThreshold));
             if (result.Success)
             {
                 await Load();

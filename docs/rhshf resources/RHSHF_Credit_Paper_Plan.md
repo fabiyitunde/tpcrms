@@ -151,8 +151,10 @@ that does not apply (shown as "Not applicable" in the PDF rather than silently d
   Final Approver and anyone else who can open the case. A download button gives the PDF.
 - **PDF** (QuestPDF, BOA branding): renders the frozen sections in order, Delta narrative to formatted
   paragraphs and lists, tables as tables.
-- **Loan Pack**: the frozen paper replaces the short credit memo heading the pack prints today. The rest
-  of the pack is unchanged.
+- **Loan Pack**: the latest frozen paper is printed whole, on its own pages, straight after the pack's
+  overview (the pack had no credit memo section to replace). The rest of the pack is unchanged.
+- The tab's Download PDF works for every viewer and for a draft too, marked DRAFT. A review with no
+  paper of its own (EOPs amended from legal clearance) shows readers the latest earlier version.
 - **Sign-off block**, filled at print time from the recorded actors, with names and dates:
   - Prepared by: Credit Officer (appraisal)
   - Supervised by: name typed by the officer on the cover block (no CRMS role exists for it)

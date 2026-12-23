@@ -96,7 +96,62 @@ public static class RhshfDelta
             .Select(op => op.GetProperty("insert").GetString()));
         return text.TrimEnd('\n');
     }
+
+    /// <summary>
+    /// The Delta as printable blocks: paragraphs, headings and list items, each a run of text with
+    /// its bold, italic and underline. Quill puts a line's own format (heading, list) on the newline
+    /// that ends it, and inline formats on the text. Blank lines are left out; the printer spaces blocks.
+    /// </summary>
+    public static IReadOnlyList<RhshfDeltaBlock> ToBlocks(string? delta)
+    {
+        var blocks = new List<RhshfDeltaBlock>();
+        if (string.IsNullOrWhiteSpace(delta)) return blocks;
+        using var doc = JsonDocument.Parse(delta);
+        if (!doc.RootElement.TryGetProperty("ops", out var ops) || ops.ValueKind != JsonValueKind.Array)
+            return blocks;
+
+        var line = new List<RhshfDeltaRun>();
+        foreach (var op in ops.EnumerateArray())
+        {
+            if (!op.TryGetProperty("insert", out var insert) || insert.ValueKind != JsonValueKind.String)
+                continue;
+            op.TryGetProperty("attributes", out var attributes);
+            var parts = insert.GetString()!.Split('\n');
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (parts[i].Length > 0)
+                    line.Add(new RhshfDeltaRun(parts[i], Flag(attributes, "bold"), Flag(attributes, "italic"), Flag(attributes, "underline")));
+                if (i == parts.Length - 1) break;
+
+                // A newline ends the line, carrying the line's format in this op's attributes.
+                if (line.Any(r => r.Text.Trim().Length > 0))
+                    blocks.Add(new RhshfDeltaBlock(LineKind(attributes), line));
+                line = [];
+            }
+        }
+        if (line.Any(r => r.Text.Trim().Length > 0))
+            blocks.Add(new RhshfDeltaBlock(RhshfDeltaBlockKind.Paragraph, line));
+        return blocks;
+    }
+
+    private static bool Flag(JsonElement attributes, string name) =>
+        attributes.ValueKind == JsonValueKind.Object && attributes.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    private static RhshfDeltaBlockKind LineKind(JsonElement attributes)
+    {
+        if (attributes.ValueKind != JsonValueKind.Object) return RhshfDeltaBlockKind.Paragraph;
+        if (attributes.TryGetProperty("header", out var h) && h.ValueKind == JsonValueKind.Number) return RhshfDeltaBlockKind.Heading;
+        if (attributes.TryGetProperty("list", out var l) && l.ValueKind == JsonValueKind.String)
+            return l.GetString() == "ordered" ? RhshfDeltaBlockKind.Numbered : RhshfDeltaBlockKind.Bullet;
+        return RhshfDeltaBlockKind.Paragraph;
+    }
 }
+
+public enum RhshfDeltaBlockKind { Paragraph, Heading, Bullet, Numbered }
+
+public sealed record RhshfDeltaRun(string Text, bool Bold, bool Italic, bool Underline);
+
+public sealed record RhshfDeltaBlock(RhshfDeltaBlockKind Kind, IReadOnlyList<RhshfDeltaRun> Runs);
 
 /// <summary>One difference between the paper and what the CRMS says now.</summary>
 public sealed record RhshfPaperStaleFlag(

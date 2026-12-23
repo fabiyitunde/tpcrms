@@ -91,6 +91,21 @@ public class RhshfAppraisalThresholds : AggregateRoot
         return Result.Success();
     }
 
+    /// <summary>The loan amount from which the credit paper prints the line for the Hon. Minister's
+    /// approval. Null is the default of 0, so the line is always printed (as on both sample papers)
+    /// until BOA gives the threshold.</summary>
+    public decimal? MinisterApprovalThreshold { get; private set; }
+
+    public decimal MinisterApprovalThresholdOrDefault => MinisterApprovalThreshold ?? 0m;
+
+    public Result SetMinisterApprovalThreshold(decimal amount)
+    {
+        if (amount < 0)
+            return Result.Failure("The Minister's approval threshold cannot be negative.");
+        MinisterApprovalThreshold = amount == 0 ? null : amount;
+        return Result.Success();
+    }
+
     public bool IsActive { get; private set; }
 
     protected RhshfAppraisalThresholds() { }

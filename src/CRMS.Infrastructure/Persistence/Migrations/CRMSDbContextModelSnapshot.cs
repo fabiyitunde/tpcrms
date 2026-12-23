@@ -15567,6 +15567,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("MinYieldHeadroomPercent")
                         .HasColumnType("decimal(10,4)");
 
+                    b.Property<decimal?>("MinisterApprovalThreshold")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime(6)");
 
