@@ -1369,11 +1369,12 @@ a:hover {
 /* Credit paper table cells: sized to their text, growing as the officer types (field-sizing where
    the browser supports it; the rows the page sets are the fallback). */
 .credit-paper-cell {
+    font-family: inherit;
     font-size: var(--text-sm);
     line-height: 1.45;
     padding: 6px 8px;
     min-height: 36px;
     resize: vertical;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     field-sizing: content;
 }

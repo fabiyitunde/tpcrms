@@ -221,7 +221,7 @@ else
                                 <div style="font-weight: 600; color: var(--gray-700); margin-bottom: 6px;">@table.Title</div>
                             }
                             <div style="overflow-x: auto;">
-                                <table class="table" style="font-size: var(--text-sm); table-layout: auto;">
+                                <table class="table" style="font-size: var(--text-sm); table-layout: auto; width: max-content; min-width: 100%;">
                                     <thead>
                                         <tr>
                                             @for (var hi = 0; hi < table.Columns.Count; hi++)
@@ -242,10 +242,10 @@ else
                                                     var cellIndex = ci;
                                                     var cell = ci < row.Cells.Count ? row.Cells[ci] : RhshfPaperCell.Label("");
                                                     var stale = cell.SourceKey is { } k && sectionFlags.Any(f => f.SourceKey == k);
-                                                    <td style="@(stale ? "background: var(--warning-50, #fffbeb);" : "") min-width: @(widths[ci])px;">
+                                                    <td style="@(stale ? "background: var(--warning-50, #fffbeb);" : "")">
                                                         @if (Editable)
                                                         {
-                                                            <textarea class="form-control credit-paper-cell" rows="@CellRows(cell.Text, widths[ci])"
+                                                            <textarea class="form-control credit-paper-cell" rows="@CellRows(cell.Text, widths[ci])" style="width: 100%; min-width: @(widths[ci])px;"
                                                                       value="@cell.Text"
                                                                       @onchange="e => EditCell(sel.Key, table.Key, rowIndex, cellIndex, e.Value?.ToString() ?? string.Empty)"></textarea>
                                                         }
