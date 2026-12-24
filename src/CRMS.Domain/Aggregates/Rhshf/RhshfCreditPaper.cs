@@ -98,8 +98,10 @@ public class RhshfCreditPaper : AggregateRoot
     /// filled must agree with the case as it now stands, or have been kept knowingly by the officer.</summary>
     /// <param name="paper">The current cycle's paper, if started.</param>
     /// <param name="fresh">The paper as the CRMS would fill it now. Null when the case could not be read.</param>
-    /// <param name="termsError">Why core banking could not give the loan's terms, when it could not. The
-    /// terms cells would then compare as blank, so the paper cannot be checked until it answers.</param>
+    /// <param name="termsError">Why core banking could not give the loan's terms, when it could not. As
+    /// with the appraisal's own check, an outage does not stop the case: the terms the paper took from core
+    /// banking when it was filled stand, and everything else is still checked. A paper filled during an
+    /// outage has no terms to stand on, so it waits for core banking.</param>
     public static string? ProceedProblem(RhshfCreditPaper? paper, RhshfCreditPaperContent? fresh, string? termsError)
     {
         if (paper is null)
@@ -108,10 +110,15 @@ public class RhshfCreditPaper : AggregateRoot
             return null;
         if (fresh is null)
             return "The case could not be read to check the credit paper against it. Try again.";
-        if (termsError is not null)
-            return $"Core banking could not be reached to check the loan's terms in the credit paper ({termsError}). Try again shortly.";
 
-        var flags = RhshfCreditPaperComparer.Compare(paper.Content(), fresh);
+        var content = paper.Content();
+        if (termsError is not null && !HasCoreBankingTerms(content))
+            return $"The credit paper has no loan terms from core banking, and core banking cannot be reached ({termsError}). "
+                + "Try again shortly, then refresh Facility Terms and Conditions on the Credit Paper tab.";
+
+        var flags = RhshfCreditPaperComparer.Compare(content, fresh);
+        if (termsError is not null)
+            flags = flags.Where(f => !FromCoreBankingTerms(f)).ToList();
         if (flags.Count == 0)
             return null;
 
@@ -120,6 +127,20 @@ public class RhshfCreditPaper : AggregateRoot
             + $"{string.Join(", ", sections)}. On the Credit Paper tab, refresh each flagged section or keep the paper's values, "
             + "save, then proceed.";
     }
+
+    // The cells the prefill fills from core banking's loan terms (RhshfCreditPaperPrefill); the repayment
+    // schedule section is worked out from them entirely.
+    private static readonly HashSet<string> CoreBankingTermKeys = ["terms/tenor", "terms/rate", "terms/fees", "terms/early"];
+
+    private static bool FromCoreBankingTerms(RhshfPaperStaleFlag flag) =>
+        flag.SectionKey == RhshfCreditPaperSections.Schedule
+        || (flag.SourceKey is not null && CoreBankingTermKeys.Contains(flag.SourceKey))
+        || (flag.SectionKey == RhshfCreditPaperSections.Terms && flag.Kind == RhshfPaperStaleKind.StarterText);
+
+    // The rate is only filled when core banking gave the terms.
+    private static bool HasCoreBankingTerms(RhshfCreditPaperContent content) =>
+        content.Section(RhshfCreditPaperSections.Terms)?.Tables.SelectMany(t => t.Rows).SelectMany(r => r.Cells)
+            .Any(c => c.SourceKey == "terms/rate" && !string.IsNullOrWhiteSpace(c.Prefilled)) == true;
 
     /// <summary>The CRMS's fixed sections must all stay, once each, in the catalogue's order; the officer
     /// may hide one, and add sections of their own.</summary>

@@ -141,13 +141,50 @@ public class RhshfCreditPaperTests
     }
 
     [Fact]
-    public void A_paper_cannot_be_checked_while_core_banking_is_unreachable_or_the_case_unread()
+    public void A_paper_cannot_be_checked_when_the_case_is_unread()
     {
-        var paper = StartedWith("NGN 10.00");
-        var fresh = Paper(Section(S.Terms, null, AmountTable("NGN 10.00")));
+        Assert.Contains("could not be read", RhshfCreditPaper.ProceedProblem(StartedWith("NGN 10.00"), null, null));
+    }
 
-        Assert.Contains("Core banking", RhshfCreditPaper.ProceedProblem(paper, fresh, "timed out"));
-        Assert.Contains("could not be read", RhshfCreditPaper.ProceedProblem(paper, null, null));
+    private static RhshfPaperTable TermsTable(string amount, string rate) => new("terms", null, ["Item", "Details"],
+    [
+        new RhshfPaperRow("terms/0", [RhshfPaperCell.Label("Amount"), RhshfPaperCell.Crms("loan/amount", amount)]),
+        new RhshfPaperRow("terms/1", [RhshfPaperCell.Label("Interest rate"), RhshfPaperCell.Crms("terms/rate", rate)]),
+    ]);
+
+    private static RhshfCreditPaper StartedWithTerms(string amount, string rate) =>
+        RhshfCreditPaper.Start(Guid.NewGuid(), 1, 1, Officer, Paper(Section(S.Terms, null, TermsTable(amount, rate)))).Value;
+
+    // What the prefill gives while core banking is down: no rate, a note in its place, no schedule.
+    private static RhshfCreditPaperContent FreshWithoutTerms(string amount) => Paper(
+        Section(S.Terms, "The loan's terms could not be read from core banking: timed out", TermsTable(amount, "")),
+        Section(S.Schedule, "The repayment schedule could not be worked out: timed out."));
+
+    [Fact]
+    public void A_core_banking_outage_lets_a_paper_with_terms_proceed()
+    {
+        var paper = StartedWithTerms("NGN 10.00", "9% per annum");
+
+        Assert.Null(RhshfCreditPaper.ProceedProblem(paper, FreshWithoutTerms("NGN 10.00"), "timed out"));
+    }
+
+    [Fact]
+    public void A_core_banking_outage_still_checks_everything_but_the_terms()
+    {
+        var paper = StartedWithTerms("NGN 10.00", "9% per annum");
+
+        var problem = RhshfCreditPaper.ProceedProblem(paper, FreshWithoutTerms("NGN 8.00"), "timed out");
+
+        Assert.NotNull(problem);
+        Assert.Contains("1 item in Facility Terms and Conditions", problem);
+    }
+
+    [Fact]
+    public void A_paper_filled_during_an_outage_waits_for_core_banking()
+    {
+        var paper = StartedWithTerms("NGN 10.00", "");
+
+        Assert.Contains("no loan terms from core banking", RhshfCreditPaper.ProceedProblem(paper, FreshWithoutTerms("NGN 10.00"), "timed out"));
     }
 
     [Fact]

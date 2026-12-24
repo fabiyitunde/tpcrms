@@ -134,8 +134,9 @@ that does not apply (shown as "Not applicable" in the PDF rather than silently d
   unresolved stale flags. This uses the same pattern as the existing `IsFinancialAppraisalOutOfDate`
   check. Decline and Return to FAC stay ungated.
 - The check compares the paper with a fresh prefill. When core banking cannot give the loan's terms,
-  the terms cells would compare as blank, so Proceed waits for core banking rather than pass an
-  unchecked paper (unlike the appraisal's interest check, which is skipped in that case).
+  Proceed goes ahead on the terms the paper already took from core banking, and everything else is
+  still checked (as the appraisal's interest check is skipped in that case). A paper filled during an
+  outage has no terms, so its Proceed waits for core banking.
 - The draft is **frozen** whichever way the case leaves appraisal (Proceed, Return to FAC, Decline),
   in the same save as the decision. A case only enters appraisal at the start of a new cycle, so a
   frozen paper is never reopened.
