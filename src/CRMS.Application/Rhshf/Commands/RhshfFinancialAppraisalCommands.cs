@@ -169,7 +169,8 @@ public class SaveRhshfFinancialAppraisalHandler : IRequestHandler<SaveRhshfFinan
             new RhshfAppraisalAssumptions(
                 request.FieldOpCostPerHectare, request.ManagementOverheads, request.AggregationLossPercent,
                 terms.Value.TenorMonths, terms.Value.AnnualRatePercent,
-                peak?.Amount, peak?.Year, fees, request.AssumptionBasisNote, terms.Value.GraceMonths),
+                peak?.Amount, peak?.Year, fees, request.AssumptionBasisNote, terms.Value.GraceMonths,
+                terms.Value.EstimatedInterest(profile.AmountUnderReview)),
             thresholds, recommendation, request.SummaryNotes, request.OverrideJustification);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);

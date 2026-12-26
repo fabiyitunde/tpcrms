@@ -141,6 +141,8 @@ public class RhshfAppraisalThresholdsConfiguration : IEntityTypeConfiguration<Rh
         builder.Property(x => x.MinQuickRatio).HasColumnType("decimal(10,4)");
         builder.Property(x => x.MinNetMarginPercent).HasColumnType("decimal(10,4)");
         builder.Property(x => x.MaxGearing).HasColumnType("decimal(10,4)");
+        builder.Property(x => x.MinisterApprovalThreshold).HasColumnType("decimal(18,2)");
+        builder.Ignore(x => x.MinisterApprovalThresholdOrDefault);
 
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.ModifiedBy).HasMaxLength(100);

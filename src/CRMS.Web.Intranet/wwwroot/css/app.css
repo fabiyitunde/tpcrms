@@ -1365,3 +1365,15 @@ a:hover {
     text-decoration: none;
 }
 .notification-panel-footer:hover { background: var(--gray-50); }
+
+/* Credit paper table cells: the page sizes each to its text; credit-paper.js grows it as the
+   officer types. */
+.credit-paper-cell {
+    font-family: inherit;
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    padding: 6px 8px;
+    min-height: 36px;
+    resize: vertical;
+    overflow-wrap: break-word;
+}

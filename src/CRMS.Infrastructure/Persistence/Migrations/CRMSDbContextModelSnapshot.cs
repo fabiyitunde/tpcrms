@@ -15567,6 +15567,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("MinYieldHeadroomPercent")
                         .HasColumnType("decimal(10,4)");
 
+                    b.Property<decimal?>("MinisterApprovalThreshold")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime(6)");
 
@@ -15652,6 +15655,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("char(36)");
 
+                    b.Property<decimal?>("AcceptedPercentOfForcedSale")
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -15667,6 +15673,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime?>("ExpiryDate")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<decimal?>("ForcedSaleValue")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal?>("GuaranteeAmount")
                         .HasColumnType("decimal(18,2)");
@@ -15689,6 +15698,9 @@ namespace CRMS.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Notes")
                         .HasColumnType("longtext");
+
+                    b.Property<decimal?>("OpenMarketValue")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime?>("PerfectedAt")
                         .HasColumnType("datetime(6)");
@@ -15719,6 +15731,14 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
+                    b.Property<string>("RegisteredOwnerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("RegisteredOwnerRelationship")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
                     b.Property<string>("RegistrationAuthority")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
@@ -15734,6 +15754,19 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<DateTime?>("ValuationDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ValuationRecordedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("ValuationRecordedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ValuerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
 
                     b.HasKey("Id");
 
@@ -15936,6 +15969,70 @@ namespace CRMS.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("RhshfCommitteeVotes", (string)null);
+                });
+
+            modelBuilder.Entity("CRMS.Domain.Aggregates.Rhshf.RhshfCreditPaper", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<int>("CycleNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("FrozenAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("FrozenByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("LastEditedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("LastEditedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("longtext");
+
+                    b.Property<Guid>("PreparedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("RhshfCreditProfileId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RhshfCreditProfileId", "CycleNumber")
+                        .IsUnique();
+
+                    b.ToTable("RhshfCreditPapers", (string)null);
                 });
 
             modelBuilder.Entity("CRMS.Domain.Aggregates.Rhshf.RhshfCreditProfile", b =>

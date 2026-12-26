@@ -35,4 +35,7 @@ public record RhshfLoanPackData(
     RhshfAccountsAnalysisDto? AuditedAccounts = null,
     /// <summary>The Loan Recommendation tab: this cycle's recommendation, if the Credit Officer saved one.
     /// Null prints that the case is assessed on the EOP as sent.</summary>
-    RhshfLoanRecommendationDto? LoanRecommendation = null);
+    RhshfLoanRecommendationDto? LoanRecommendation = null,
+    /// <summary>The latest frozen credit paper, printed in full near the front of the pack. Null
+    /// (no paper frozen yet) leaves it out.</summary>
+    Services.RhshfCreditPaperPrint? CreditPaper = null);

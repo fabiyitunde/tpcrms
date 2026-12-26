@@ -1,0 +1,813 @@
+@inject CRMS.Web.Intranet.Services.ApplicationService AppService
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@using CRMS.Application.Rhshf.Queries
+@using CRMS.Domain.Aggregates.Rhshf
+@using S = CRMS.Domain.Aggregates.Rhshf.RhshfCreditPaperSections
+
+@* The MCC credit paper. The Credit Officer starts it at appraisal from a draft the CRMS prefills, and
+   edits any part of it: section text in a rich-text editor (Quill, limited to what the PDF prints),
+   tables cell by cell. Figures the CRMS filled are marked, and flagged when the CRMS has since moved;
+   each section is settled by refreshing it or keeping the paper's values. Everyone else reads it.
+   One section is open at a time, so there is only ever one editor on the page. *@
+
+@if (_loading)
+{
+    <div class="card"><div class="card-body"><span class="spinner"></span> Loading the credit paper…</div></div>
+}
+else if (_view is null)
+{
+    <div class="alert alert-danger">The credit paper could not be loaded. @_error</div>
+}
+else if (ShownPaper is null)
+{
+    var previous = _view.EarlierVersions.OrderByDescending(v => v.CycleNumber).FirstOrDefault();
+    <div class="card">
+        <div class="card-body">
+            <div class="empty-state">
+                <div class="empty-state-icon"><span class="material-symbols-outlined">description</span></div>
+                <div class="empty-state-title">No credit paper for this review yet</div>
+                @if (CanEdit && previous is not null)
+                {
+                    <div class="empty-state-text">
+                        This case has a paper from an earlier review (version @previous.Version). Start from it to keep
+                        what was written; every figure the case has moved past since is then flagged for you to refresh
+                        or keep. Or start a new paper filled from the CRMS alone.
+                    </div>
+                    @if (!string.IsNullOrEmpty(_error)) { <div class="alert alert-danger">@_error</div> }
+                    <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+                        <button class="btn btn-primary" disabled="@_busy" @onclick="() => Start(false)">
+                            @if (_busy) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                            Start from version @previous.Version
+                        </button>
+                        <button class="btn btn-outline" disabled="@_busy" @onclick="() => Start(true)">Start from the CRMS only</button>
+                    </div>
+                }
+                else if (CanEdit)
+                {
+                    <div class="empty-state-text">
+                        Start the paper and the CRMS fills in everything it already holds on this case. You can then
+                        edit any part of it and write the sections the CRMS cannot fill.
+                    </div>
+                    @if (!string.IsNullOrEmpty(_error)) { <div class="alert alert-danger">@_error</div> }
+                    <button class="btn btn-primary" disabled="@_busy" @onclick="() => Start(false)">
+                        @if (_busy) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                        Start the credit paper
+                    </button>
+                }
+                else
+                {
+                    <div class="empty-state-text">The Credit Officer prepares the credit paper at appraisal.</div>
+                }
+            </div>
+        </div>
+        @VersionsList
+    </div>
+}
+else
+{
+    var paper = ShownPaper;
+    <div class="card" style="margin-bottom: var(--space-4);">
+        <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <div>
+                <h3 class="card-title" style="margin: 0;">Credit Paper</h3>
+                <div style="font-size: var(--text-sm); color: var(--gray-600); margin-top: 2px;">
+                    <span class="badge @(IsDraft ? "badge-warning" : "badge-success")">@(IsDraft ? "Draft" : "Frozen") · version @paper.Version</span>
+                    Prepared by @paper.PreparedByName · last saved by @paper.LastEditedByName, @paper.LastEditedAt.ToLocalTime().ToString("dd MMM yyyy HH:mm")
+                    @if (paper.FrozenAt is { } frozenAt)
+                    {
+                        <span> · frozen @frozenAt.ToLocalTime().ToString("dd MMM yyyy HH:mm") by @paper.FrozenByName</span>
+                    }
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <button class="btn btn-outline btn-sm" disabled="@(_busy || _printing)" @onclick="PreviewPdf"
+                        title="See the printed paper here, without saving a file">
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">visibility</span> Preview
+                </button>
+                <button class="btn btn-outline btn-sm" disabled="@(_busy || _printing)" @onclick="DownloadPdf"
+                        title="@(IsDraft ? "The paper as saved, marked as a draft" : "The paper as frozen, with its sign-off")">
+                    @if (_printing) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">picture_as_pdf</span> Download PDF
+                </button>
+                @if (Editable)
+                {
+                    @if (_dirty) { <span class="badge badge-warning">Unsaved changes</span> }
+                    <button class="btn btn-outline btn-sm" disabled="@_busy" @onclick="Reload">Reload</button>
+                    <button class="btn btn-primary btn-sm" disabled="@(_busy || !_dirty)" @onclick="Save">
+                        @if (_busy) { <span class="spinner" style="width: 14px; height: 14px;"></span> }
+                        Save
+                    </button>
+                }
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger" style="margin: 12px 16px;">@_error</div>
+        }
+        @if (!string.IsNullOrEmpty(_message))
+        {
+            <div class="alert alert-success" style="margin: 12px 16px;">@_message</div>
+        }
+        @if (Editable && Flags.Count > 0)
+        {
+            <div style="padding: 10px 16px; background: var(--warning-50, #fffbeb); border-top: 1px solid var(--gray-100); font-size: var(--text-sm); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span>
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; color: var(--warning-600, #d97706);">warning</span>
+                    The case has changed since the paper was filled: @Flags.Count item@(Flags.Count == 1 ? "" : "s") in
+                    @Flags.Select(f => f.SectionKey).Distinct().Count() section@(Flags.Select(f => f.SectionKey).Distinct().Count() == 1 ? "" : "s").
+                    Open each flagged section to refresh it or keep the paper's values.
+                </span>
+                @if (_confirm == "refresh-all")
+                {
+                    <span style="display: flex; gap: 6px; align-items: center;">
+                        Replace every flagged section with the CRMS's version, including its text?
+                        <button class="btn btn-warning btn-sm" @onclick="RefreshAllFlagged">Yes, refresh them</button>
+                        <button class="btn btn-ghost btn-sm" @onclick="() => _confirm = null">Cancel</button>
+                    </span>
+                }
+                else
+                {
+                    <button class="btn btn-outline btn-sm" @onclick='() => _confirm = "refresh-all"'>Refresh all flagged sections</button>
+                }
+            </div>
+        }
+        @if (_viewing is not null)
+        {
+            <div style="padding: 10px 16px; background: var(--primary-50); border-top: 1px solid var(--gray-100); font-size: var(--text-sm); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span>
+                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">history</span>
+                    You are reading version @_viewing.Version, from review @_viewing.CycleNumber. It cannot be edited.
+                </span>
+                <button class="btn btn-outline btn-sm" @onclick="BackToCurrent">Back to @(_view.Paper is null ? "this review" : "the current paper")</button>
+            </div>
+        }
+        else
+        {
+            @VersionsList
+        }
+        @if (Editable)
+        {
+            <div style="padding: 6px 16px; font-size: var(--text-xs); color: var(--gray-500); border-top: 1px solid var(--gray-100);">
+                Changes are saved when you press Save, and also when you leave this tab.
+            </div>
+        }
+    </div>
+
+    <div style="display: grid; grid-template-columns: 260px 1fr; gap: var(--space-4); align-items: start;">
+        @* Outline *@
+        <div class="card" style="position: sticky; top: 12px;">
+            <div class="card-body" style="padding: 6px;">
+                @foreach (var s in _content!.Sections)
+                {
+                    var outlined = s;
+                    var count = Flags.Count(f => f.SectionKey == outlined.Key);
+                    <div @onclick="() => Select(outlined.Key)"
+                         style="padding: 7px 10px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+                                background: @(outlined.Key == _selectedKey ? "var(--primary-50)" : "transparent");
+                                color: @(outlined.Hidden ? "var(--gray-400)" : "var(--gray-800)");
+                                font-weight: @(outlined.Key == _selectedKey ? "600" : "400"); font-size: var(--text-sm);">
+                        <span style="@(outlined.Hidden ? "text-decoration: line-through;" : "")">
+                            @if (outlined.IsCustom) { <span class="material-symbols-outlined" style="font-size: 14px; vertical-align: middle;">edit_note</span> }
+                            @outlined.Title
+                        </span>
+                        @if (count > 0) { <span class="badge badge-warning">@count</span> }
+                    </div>
+                }
+                @if (Editable)
+                {
+                    <button class="btn btn-ghost btn-sm" style="width: 100%; margin-top: 6px;" @onclick="AddSection">
+                        <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">add</span> Add a section after this one
+                    </button>
+                }
+            </div>
+        </div>
+
+        @* Selected section *@
+        @if (Selected is { } sel)
+        {
+            var sectionFlags = Flags.Where(f => f.SectionKey == sel.Key).ToList();
+            <div class="card">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    @if (Editable && sel.IsCustom)
+                    {
+                        <input class="form-control" style="max-width: 420px; font-weight: 600;" value="@sel.Title"
+                               @onchange="e => RenameSection(sel.Key, e.Value?.ToString())" />
+                    }
+                    else
+                    {
+                        <h3 class="card-title" style="margin: 0;">@sel.Title</h3>
+                    }
+                    @if (Editable)
+                    {
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            @if (!sel.IsCustom && _view.Fresh is not null)
+                            {
+                                @if (_confirm == "refresh")
+                                {
+                                    <span style="font-size: var(--text-sm); align-self: center;">Replace this section with the CRMS's version, including its text?</span>
+                                    <button class="btn btn-warning btn-sm" @onclick="() => RefreshSection(sel.Key)">Yes, refresh</button>
+                                    <button class="btn btn-ghost btn-sm" @onclick="() => _confirm = null">Cancel</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-outline btn-sm" @onclick='() => _confirm = "refresh"'>Refresh from CRMS</button>
+                                }
+                                @if (sectionFlags.Count > 0)
+                                {
+                                    <button class="btn btn-outline btn-sm" @onclick="() => KeepPaperValues(sel.Key)">Keep the paper's values</button>
+                                }
+                            }
+                            @if (sel.Key == S.BankStatement)
+                            {
+                                <button class="btn btn-outline btn-sm" disabled="@_busy" @onclick="ImportBankStatement">Import BOA statement (12 months)</button>
+                            }
+                            <button class="btn btn-ghost btn-sm" @onclick="() => ToggleHidden(sel.Key)">
+                                @(sel.Hidden ? "Include this section" : "Mark not applicable")
+                            </button>
+                            @if (sel.IsCustom)
+                            {
+                                <button class="btn btn-ghost btn-sm" style="color: var(--danger-color);" @onclick="() => RemoveSection(sel.Key)">Remove section</button>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="card-body">
+                    @if (sel.Hidden)
+                    {
+                        <div class="alert alert-info">Marked not applicable. The printed paper shows this section's title with "Not applicable".</div>
+                    }
+                    @if (Editable && sectionFlags.Count > 0)
+                    {
+                        <div class="alert alert-warning" style="font-size: var(--text-sm);">
+                            <div style="font-weight: 600; margin-bottom: 4px;">The CRMS has moved since this section was filled</div>
+                            <ul style="margin: 0; padding-left: 18px;">
+                                @foreach (var f in sectionFlags)
+                                {
+                                    <li style="white-space: pre-wrap;">@Describe(f)</li>
+                                }
+                            </ul>
+                        </div>
+                    }
+
+                    <div @key="sel.Key" id="@EditorHostId" class="credit-paper-editor" style="margin-bottom: var(--space-4);"></div>
+
+                    @foreach (var t in sel.Tables)
+                    {
+                        var table = t;
+                        var widths = ColumnWidths(table);
+                        <div style="margin-bottom: var(--space-4);">
+                            @if (!string.IsNullOrEmpty(table.Title))
+                            {
+                                <div style="font-weight: 600; color: var(--gray-700); margin-bottom: 6px;">@table.Title</div>
+                            }
+                            <div style="overflow-x: auto;">
+                                <table class="table" style="font-size: var(--text-sm); table-layout: auto; width: max-content; min-width: 100%;">
+                                    <thead>
+                                        <tr>
+                                            @for (var hi = 0; hi < table.Columns.Count; hi++)
+                                            {
+                                                <th style="min-width: @(widths[hi])px;">@table.Columns[hi]</th>
+                                            }
+                                            @if (Editable) { <th style="width: 36px;"></th> }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for (var ri = 0; ri < table.Rows.Count; ri++)
+                                        {
+                                            var rowIndex = ri;
+                                            var row = table.Rows[ri];
+                                            <tr>
+                                                @for (var ci = 0; ci < table.Columns.Count; ci++)
+                                                {
+                                                    var cellIndex = ci;
+                                                    var cell = ci < row.Cells.Count ? row.Cells[ci] : RhshfPaperCell.Label("");
+                                                    var stale = cell.SourceKey is { } k && sectionFlags.Any(f => f.SourceKey == k);
+                                                    <td style="@(stale ? "background: var(--warning-50, #fffbeb);" : "")">
+                                                        @if (Editable)
+                                                        {
+                                                            <textarea class="form-control credit-paper-cell" rows="@CellRows(cell.Text, widths[ci])" style="width: 100%; min-width: @(widths[ci])px;"
+                                                                      value="@cell.Text"
+                                                                      @onchange="e => EditCell(sel.Key, table.Key, rowIndex, cellIndex, e.Value?.ToString() ?? string.Empty)"></textarea>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span style="white-space: pre-wrap;">@cell.Text</span>
+                                                        }
+                                                        @if (Editable && cell.IsFromCrms)
+                                                        {
+                                                            <div style="font-size: 10px; color: @(cell.EditedByOfficer ? "var(--warning-600, #d97706)" : "var(--gray-400)"); margin-top: 2px;"
+                                                                 title="@($"The CRMS filled this with: {cell.Prefilled}")">
+                                                                @(cell.EditedByOfficer ? "edited · CRMS: " + cell.Prefilled : "from CRMS")
+                                                            </div>
+                                                        }
+                                                    </td>
+                                                }
+                                                @if (Editable)
+                                                {
+                                                    <td>
+                                                        <button class="btn btn-ghost btn-sm" title="Remove this row" @onclick="() => RemoveRow(sel.Key, table.Key, rowIndex)">
+                                                            <span class="material-symbols-outlined" style="font-size: 16px;">close</span>
+                                                        </button>
+                                                    </td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                            @if (Editable)
+                            {
+                                <button class="btn btn-ghost btn-sm" @onclick="() => AddRow(sel.Key, table.Key)">
+                                    <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">add</span> Add a row
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@* The printed paper, shown in the browser's own PDF viewer without saving a file. *@
+@if (_previewUrl is not null)
+{
+    <div class="modal-backdrop show" @onclick="ClosePreview">
+        <div class="modal" style="max-width: 92vw; width: 92vw; height: 92vh; display: flex; flex-direction: column;" @onclick:stopPropagation>
+            <div class="modal-header" style="flex-shrink: 0;">
+                <h3 class="modal-title" style="font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 160px);">
+                    <span class="material-symbols-outlined" style="font-size: 18px; vertical-align: middle; margin-right: var(--space-2);">picture_as_pdf</span>
+                    @_previewName
+                </h3>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <button class="btn btn-outline btn-sm" disabled="@_printing" @onclick="DownloadPdf">Download</button>
+                    <button class="btn btn-ghost btn-sm" title="Close" @onclick="ClosePreview">
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
+                </div>
+            </div>
+            <div style="flex: 1; overflow: hidden; padding: 0;">
+                <iframe src="@_previewUrl" title="Credit paper preview" style="width: 100%; height: 100%; border: none; display: block;"></iframe>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Reference { get; set; } = string.Empty;
+    /// <summary>The Credit Officer while the case is at appraisal. Computed in Detail.razor.</summary>
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public Guid CurrentUserId { get; set; }
+    [Parameter] public string CurrentUserName { get; set; } = "System";
+    [Parameter] public string? BoaAccountNumber { get; set; }
+
+    private const string EditorHostId = "credit-paper-editor";
+
+    private RhshfCreditPaperViewDto? _view;
+    private RhshfCreditPaperContent? _content;
+    private string? _selectedKey;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _dirty;
+    private bool _editorNeedsInit;
+    private string? _error;
+    private string? _message;
+    private string? _confirm;
+    private DotNetObjectReference<CreditPaperTab>? _selfRef;
+    private bool _printing;
+    private string? _previewUrl;
+    private string? _previewName;
+
+    /// <summary>An earlier version being read, in place of the current paper. Never editable.</summary>
+    private RhshfCreditPaperDto? _viewing;
+
+    private RhshfCreditPaperDto? ShownPaper => _viewing ?? _view?.Paper;
+    private bool IsDraft => ShownPaper?.Status == RhshfCreditPaperStatus.Draft;
+    private bool Editable => CanEdit && _viewing is null && IsDraft;
+    private RhshfPaperSection? Selected => _content?.Section(_selectedKey ?? string.Empty);
+
+    /// <summary>The flags against the working copy, so a refresh or keep clears them before saving.</summary>
+    private IReadOnlyList<RhshfPaperStaleFlag> Flags =>
+        Editable && _content is not null && _view?.Fresh is not null
+            ? RhshfCreditPaperComparer.Compare(_content, _view.Fresh)
+            : [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _selfRef = DotNetObjectReference.Create(this);
+        await LoadAsync();
+
+        // A review that skipped appraisal (EOPs amended from legal clearance) has no paper of its own;
+        // readers then see the latest earlier one rather than an empty tab.
+        if (!CanEdit && _view is { Paper: null, EarlierVersions.Count: > 0 })
+            await ViewVersion(_view.EarlierVersions.MaxBy(v => v.CycleNumber)!.Id);
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _viewing = null;
+        _view = await AppService.GetRhshfCreditPaperAsync(Reference);
+        _content = _view?.Paper?.Content;
+        if (_content is not null && (_selectedKey is null || _content.Section(_selectedKey) is null))
+            _selectedKey = _content.Sections[0].Key;
+        _dirty = false;
+        _loading = false;
+        _editorNeedsInit = _content is not null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_editorNeedsInit || Selected is not { } section) return;
+        _editorNeedsInit = false;
+        await JS.InvokeAsync<bool>("crmsCreditPaper.create", EditorHostId, section.Narrative, !Editable, _selfRef);
+    }
+
+    [JSInvokable]
+    public Task NarrativeEdited()
+    {
+        _dirty = true;
+        _message = null;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Copies the open editor's text into the working copy. Called before anything that
+    /// switches section, replaces content or saves.</summary>
+    private async Task CaptureNarrative()
+    {
+        if (!Editable || Selected is not { } section) return;
+        var delta = await JS.InvokeAsync<string?>("crmsCreditPaper.getContents", EditorHostId);
+        if (delta is not null && delta != section.Narrative)
+            _content = _content!.WithSection(section with { Narrative = delta });
+    }
+
+    private async Task Select(string key)
+    {
+        if (key == _selectedKey) return;
+        await CaptureNarrative();
+        _selectedKey = key;
+        _confirm = null;
+        _editorNeedsInit = true;
+    }
+
+    private async Task Start(bool fresh)
+    {
+        _busy = true;
+        _error = null;
+        var result = await AppService.StartRhshfCreditPaperAsync(Reference, CurrentUserId, fresh);
+        _busy = false;
+        if (!result.Success) { _error = result.Error; return; }
+        await LoadAsync();
+    }
+
+    // ── Versions ────────────────────────────────────────────────────────
+
+    /// <summary>Earlier reviews' papers, newest first, each opening read-only.</summary>
+    private RenderFragment VersionsList => __builder =>
+    {
+        if (_view is not { EarlierVersions.Count: > 0 }) return;
+        <div style="padding: 8px 16px; border-top: 1px solid var(--gray-100); font-size: var(--text-sm); display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <span style="color: var(--gray-600);">Earlier versions:</span>
+            @foreach (var v in _view.EarlierVersions.OrderByDescending(v => v.CycleNumber))
+            {
+                var version = v;
+                <button class="btn btn-ghost btn-sm" disabled="@_busy" @onclick="() => ViewVersion(version.Id)"
+                        title="@(version.FrozenAt is { } f ? $"Frozen {f.ToLocalTime():dd MMM yyyy HH:mm}" : "Left as a draft when the case went back to the FAC")">
+                    Version @version.Version · review @version.CycleNumber@(version.Status == RhshfCreditPaperStatus.Frozen ? "" : " (draft)")
+                </button>
+            }
+        </div>
+    };
+
+    private async Task ViewVersion(Guid paperId)
+    {
+        // Unsaved edits are saved first, since reading another version replaces the working copy.
+        if (await SaveIfDirtyAsync() is { } problem) { _error = problem; return; }
+        _busy = true;
+        _error = null;
+        _message = null;
+        var version = await AppService.GetRhshfCreditPaperVersionAsync(Reference, paperId);
+        _busy = false;
+        if (version is null) { _error = "That version could not be loaded."; return; }
+        _viewing = version;
+        _content = version.Content;
+        _selectedKey = _content.Sections[0].Key;
+        _confirm = null;
+        _editorNeedsInit = true;
+    }
+
+    private async Task BackToCurrent()
+    {
+        _message = null;
+        await LoadAsync();
+    }
+
+    private Task DownloadPdf() => PrintPdf(async (bytes, fileName) =>
+        await JS.InvokeVoidAsync("downloadFileFromBytes", fileName, "application/pdf", bytes));
+
+    /// <summary>Opens the printed paper in a window on the page, so the reader sees exactly what the
+    /// committee gets without saving a file.</summary>
+    private Task PreviewPdf() => PrintPdf(async (bytes, fileName) =>
+    {
+        await ClosePreview();
+        _previewUrl = await JS.InvokeAsync<string>("createBlobUrl", bytes, "application/pdf");
+        _previewName = fileName;
+    });
+
+    private async Task ClosePreview()
+    {
+        if (_previewUrl is null) return;
+        var url = _previewUrl;
+        _previewUrl = null;
+        await JS.InvokeVoidAsync("revokeBlobUrl", url);
+    }
+
+    /// <summary>Prints the paper on screen. Unsaved edits are saved first, since the PDF is printed
+    /// from the saved paper.</summary>
+    private async Task PrintPdf(Func<byte[], string, Task> deliver)
+    {
+        if (await SaveIfDirtyAsync() is { } problem) { _error = problem; return; }
+        var shown = ShownPaper;
+        if (shown is null) return;
+        _printing = true;
+        _error = null;
+        try
+        {
+            var result = await AppService.GenerateRhshfCreditPaperPdfAsync(Reference, shown.Id, CurrentUserName);
+            if (result.Success && result.Data is not null)
+                await deliver(result.Data, $"CreditPaper_{Reference}_v{shown.Version}_{DateTime.Now:yyyyMMdd_HHmm}.pdf");
+            else
+                _error = result.Error ?? "The credit paper could not be printed.";
+        }
+        finally
+        {
+            _printing = false;
+        }
+    }
+
+    // ── Called by the case page around an appraisal decision ────────────
+
+    /// <summary>Saves unsaved edits, so a decision taken from this tab acts on the paper as shown.
+    /// Returns why it could not, or null when there was nothing to save or it saved.</summary>
+    public async Task<string?> SaveIfDirtyAsync()
+    {
+        if (!_dirty || !Editable || _view?.Paper is null) return null;
+        await CaptureNarrative();
+        var result = await AppService.SaveRhshfCreditPaperAsync(Reference, CurrentUserId, _content!, _view.Paper.Revision);
+        if (!result.Success) return $"The credit paper's unsaved changes could not be saved: {result.Error}";
+        await LoadAsync();
+        StateHasChanged();
+        return null;
+    }
+
+    /// <summary>Re-reads the paper after the case has moved, e.g. frozen by an appraisal decision.</summary>
+    public async Task ReloadAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task Save()
+    {
+        if (!Editable || _view?.Paper is null) return;
+        await CaptureNarrative();
+        _busy = true;
+        _error = null;
+        var result = await AppService.SaveRhshfCreditPaperAsync(Reference, CurrentUserId, _content!, _view.Paper.Revision);
+        _busy = false;
+        if (!result.Success) { _error = result.Error; return; }
+        await LoadAsync();
+        _message = "Saved.";
+    }
+
+    private async Task Reload()
+    {
+        if (_dirty && _confirm != "reload")
+        {
+            _confirm = "reload";
+            _error = "You have unsaved changes. Press Reload again to discard them.";
+            return;
+        }
+        _confirm = null;
+        _error = null;
+        _message = null;
+        await LoadAsync();
+    }
+
+    // ── Section actions ─────────────────────────────────────────────────
+
+    private async Task RefreshSection(string key)
+    {
+        await CaptureNarrative();
+        _content = RhshfCreditPaperComparer.RefreshSection(_content!, _view!.Fresh!, key);
+        Changed(reinitEditor: true);
+    }
+
+    private async Task KeepPaperValues(string key)
+    {
+        await CaptureNarrative();
+        _content = RhshfCreditPaperComparer.KeepPaperValues(_content!, _view!.Fresh!, key);
+        Changed();
+    }
+
+    private async Task RefreshAllFlagged()
+    {
+        await CaptureNarrative();
+        foreach (var key in Flags.Select(f => f.SectionKey).Distinct().ToList())
+            _content = RhshfCreditPaperComparer.RefreshSection(_content!, _view!.Fresh!, key);
+        Changed(reinitEditor: true);
+    }
+
+    private void ToggleHidden(string key)
+    {
+        var s = _content!.Section(key)!;
+        _content = _content.WithSection(s with { Hidden = !s.Hidden });
+        Changed();
+    }
+
+    private async Task AddSection()
+    {
+        await CaptureNarrative();
+        var sections = _content!.Sections.ToList();
+        var at = Math.Max(0, sections.FindIndex(s => s.Key == _selectedKey)) + 1;
+        var key = $"custom-{Guid.NewGuid():N}"[..15];
+        sections.Insert(at, new RhshfPaperSection(key, "New section", IsCustom: true, Hidden: false, RhshfDelta.Empty, null, []));
+        _content = _content with { Sections = sections };
+        _selectedKey = key;
+        Changed(reinitEditor: true);
+    }
+
+    private void RenameSection(string key, string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return;
+        var s = _content!.Section(key)!;
+        _content = _content.WithSection(s with { Title = title.Trim() });
+        Changed();
+    }
+
+    private async Task RemoveSection(string key)
+    {
+        var sections = _content!.Sections.ToList();
+        var index = sections.FindIndex(s => s.Key == key);
+        sections.RemoveAt(index);
+        _content = _content with { Sections = sections };
+        _selectedKey = sections[Math.Max(0, index - 1)].Key;
+        Changed(reinitEditor: true);
+        await Task.CompletedTask;
+    }
+
+    // ── Table edits ─────────────────────────────────────────────────────
+
+    private void EditCell(string sectionKey, string tableKey, int rowIndex, int cellIndex, string text) =>
+        UpdateTable(sectionKey, tableKey, t =>
+        {
+            var rows = t.Rows.ToList();
+            var cells = rows[rowIndex].Cells.ToList();
+            while (cells.Count <= cellIndex) cells.Add(RhshfPaperCell.Label(""));
+            cells[cellIndex] = cells[cellIndex] with { Text = text };
+            rows[rowIndex] = rows[rowIndex] with { Cells = cells };
+            return t with { Rows = rows };
+        });
+
+    private void AddRow(string sectionKey, string tableKey) =>
+        UpdateTable(sectionKey, tableKey, t => t with
+        {
+            Rows = t.Rows.Append(new RhshfPaperRow($"custom-{Guid.NewGuid():N}"[..15],
+                t.Columns.Select(_ => RhshfPaperCell.Label("")).ToList(), IsCustom: true)).ToList(),
+        });
+
+    /// <summary>A CRMS row the officer removes is remembered as left out, so it is not flagged as missing.</summary>
+    private void RemoveRow(string sectionKey, string tableKey, int rowIndex) =>
+        UpdateTable(sectionKey, tableKey, t =>
+        {
+            var row = t.Rows[rowIndex];
+            var excluded = t.ExcludedRowKeys ?? [];
+            if (t.RowsFromCrms && !row.IsCustom) excluded = excluded.Append(row.Key).Distinct().ToList();
+            return t with { Rows = t.Rows.Where((_, i) => i != rowIndex).ToList(), ExcludedRowKeys = excluded.Count == 0 ? null : excluded };
+        });
+
+    private void UpdateTable(string sectionKey, string tableKey, Func<RhshfPaperTable, RhshfPaperTable> change)
+    {
+        var s = _content!.Section(sectionKey)!;
+        _content = _content.WithSection(s with { Tables = s.Tables.Select(t => t.Key == tableKey ? change(t) : t).ToList() });
+        Changed();
+    }
+
+    // The statement changes daily, so it is pulled when the officer asks and kept as the paper's text.
+    private async Task ImportBankStatement()
+    {
+        if (string.IsNullOrWhiteSpace(BoaAccountNumber)) { _error = "The case has no BOA account number."; return; }
+        _busy = true;
+        _error = null;
+        var to = DateTime.UtcNow;
+        var (statement, error) = await AppService.GetRhshfBankStatementAsync(BoaAccountNumber, to.AddMonths(-12), to);
+        _busy = false;
+        if (statement is null) { _error = error ?? "Core banking returned no statement."; return; }
+
+        UpdateTable(S.BankStatement, "statements", t =>
+        {
+            var rows = t.Rows.ToList();
+            var i = rows.FindIndex(r => r.Key == "boa");
+            var row = new RhshfPaperRow("boa",
+            [
+                RhshfPaperCell.Label("Bank of Agriculture"),
+                i >= 0 ? rows[i].Cells[1] : RhshfPaperCell.Label(BoaAccountNumber),
+                RhshfPaperCell.Label($"{statement.FromDate.ToLocalTime():dd MMM yyyy} to {statement.ToDate.ToLocalTime():dd MMM yyyy}"),
+                RhshfPaperCell.Label(statement.OpeningBalance.ToString("N2")),
+                RhshfPaperCell.Label(statement.TotalCredits.ToString("N2")),
+                RhshfPaperCell.Label(statement.TotalDebits.ToString("N2")),
+                RhshfPaperCell.Label(statement.ClosingBalance.ToString("N2")),
+            ]);
+            if (i >= 0) rows[i] = row; else rows.Insert(0, row);
+            return t with { Rows = rows };
+        });
+        _message = "BOA statement imported. Check it, then save.";
+    }
+
+    private void Changed(bool reinitEditor = false)
+    {
+        _dirty = true;
+        _message = null;
+        _confirm = null;
+        if (reinitEditor) _editorNeedsInit = true;
+    }
+
+    private string Describe(RhshfPaperStaleFlag f) => f.Kind switch
+    {
+        RhshfPaperStaleKind.Changed => $"{CellLabel(f.SourceKey)}: the paper was filled with \"{PrefilledOf(f.SourceKey)}\"; the CRMS now says \"{f.CrmsValue}\".",
+        RhshfPaperStaleKind.Removed => $"{CellLabel(f.SourceKey)}: \"{f.PaperValue}\" is no longer on the case.",
+        RhshfPaperStaleKind.RowAdded => $"New on the case, not in the paper: {f.CrmsValue}.",
+        RhshfPaperStaleKind.StarterText when string.IsNullOrWhiteSpace(f.CrmsValue) =>
+            $"The CRMS no longer opens this section with the note the paper was filled with:\n\"{f.PaperValue}\"",
+        RhshfPaperStaleKind.StarterText when string.IsNullOrWhiteSpace(f.PaperValue) =>
+            $"The CRMS would now open this section with:\n\"{f.CrmsValue}\"",
+        RhshfPaperStaleKind.StarterText => $"The CRMS's opening text for this section would now read:\n\"{f.CrmsValue}\"",
+        _ => f.Kind.ToString(),
+    };
+
+    // Rough character width at the table's font size, for sizing cells to what they hold.
+    private const double CharPx = 7.2;
+    private const int CellPaddingPx = 30;
+
+    /// <summary>Each column's minimum width, from its header and its longest line, so a name or a
+    /// sentence is readable without the officer widening anything; long text wraps past the cap.</summary>
+    private static int[] ColumnWidths(RhshfPaperTable table) =>
+        table.Columns.Select((header, i) =>
+        {
+            var longest = table.Rows
+                .Select(r => i < r.Cells.Count ? r.Cells[i].Text ?? "" : "")
+                .SelectMany(text => text.Split('\n'))
+                .Select(line => line.Length)
+                .DefaultIfEmpty(0).Max();
+            var chars = Math.Max(Math.Min(longest, 42), Math.Min(header.Length, 18));
+            return Math.Clamp((int)(chars * CharPx) + CellPaddingPx, 96, 340);
+        }).ToArray();
+
+    /// <summary>Rows a cell needs to show its text whole at the column's width.</summary>
+    private static int CellRows(string? text, int widthPx)
+    {
+        var perLine = Math.Max(1, (int)((widthPx - CellPaddingPx) / CharPx));
+        var lines = (text ?? "").Split('\n').Sum(line => Math.Max(1, (int)Math.Ceiling(line.Length / (double)perLine)));
+        return Math.Clamp(lines, 1, 12);
+    }
+
+    private string? PrefilledOf(string? sourceKey) => _content?.Sections
+        .SelectMany(s => s.Tables).SelectMany(t => t.Rows).SelectMany(r => r.Cells)
+        .FirstOrDefault(c => c.SourceKey == sourceKey)?.Prefilled;
+
+    /// <summary>The row label beside a flagged cell (a fact's label, or the row's first cell), led by
+    /// the table's title when the section has several, so "Extension Services" says which EOP.</summary>
+    private string CellLabel(string? sourceKey)
+    {
+        var tables = Selected?.Tables ?? [];
+        foreach (var table in tables)
+        {
+            foreach (var row in table.Rows)
+            {
+                if (!row.Cells.Any(c => c.SourceKey == sourceKey)) continue;
+                var label = row.Cells[0].Text;
+                return tables.Count > 1 && !string.IsNullOrEmpty(table.Title) ? $"{table.Title}, {label}" : label;
+            }
+        }
+        return "A figure";
+    }
+
+    /// <summary>Leaving the tab must not lose work: a draft with unsaved changes is saved on the way out.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_dirty && Editable && _view?.Paper is not null)
+            {
+                await CaptureNarrative();
+                await AppService.SaveRhshfCreditPaperAsync(Reference, CurrentUserId, _content!, _view.Paper.Revision);
+            }
+            await JS.InvokeVoidAsync("crmsCreditPaper.destroy", EditorHostId);
+            await ClosePreview();
+        }
+        catch (JSDisconnectedException) { /* the circuit has gone; nothing left to save from */ }
+        catch (TaskCanceledException) { }
+        _selfRef?.Dispose();
+    }
+}

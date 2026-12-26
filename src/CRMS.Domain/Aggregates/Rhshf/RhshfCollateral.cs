@@ -36,6 +36,27 @@ public class RhshfCollateral : AggregateRoot
     public string? TitleReferenceNumber { get; private set; }
     public string? RegistrationAuthority { get; private set; }
 
+    // ── Valuation (Legal Mortgage) ────────────────────────────────────────
+    // The figures the credit paper states for a mortgaged property: "Open Market ₦3.15B, Forced Sale
+    // ₦2.205B, 80% = ₦1.764B". Recorded by an officer from the valuation report, never by the FAC,
+    // and kept apart from PropertyValue, which is the FAC's own declared figure.
+    public decimal? OpenMarketValue { get; private set; }
+    public decimal? ForcedSaleValue { get; private set; }
+    /// <summary>The share of the forced sale value the bank counts as security, e.g. 80.</summary>
+    public decimal? AcceptedPercentOfForcedSale { get; private set; }
+    public string? RegisteredOwnerName { get; private set; }
+    /// <summary>Who the owner is to the FAC — a director, a shareholder, a third party.</summary>
+    public string? RegisteredOwnerRelationship { get; private set; }
+    public string? ValuerName { get; private set; }
+    public DateTime? ValuationDate { get; private set; }
+    public Guid? ValuationRecordedByUserId { get; private set; }
+    public DateTime? ValuationRecordedAt { get; private set; }
+
+    /// <summary>The forced sale value at the accepted percentage: the amount the bank counts.</summary>
+    public decimal? AcceptedValue => ForcedSaleValue is { } fsv && AcceptedPercentOfForcedSale is { } pct
+        ? Math.Round(fsv * pct / 100m, 2, MidpointRounding.AwayFromZero)
+        : null;
+
     // ── Perfection ────────────────────────────────────────────────────────
     // Deliberately NOT settable at creation: whoever declares an instrument (the FAC on the profiling
     // form, or an officer) must not be able to assert that it is perfected. Only the Legal Officer
@@ -125,6 +146,16 @@ public class RhshfCollateral : AggregateRoot
             PropertyValue = PropertyValue,
             TitleReferenceNumber = TitleReferenceNumber,
             RegistrationAuthority = RegistrationAuthority,
+            // The valuation describes the property, not the cycle's review, so it carries over.
+            OpenMarketValue = OpenMarketValue,
+            ForcedSaleValue = ForcedSaleValue,
+            AcceptedPercentOfForcedSale = AcceptedPercentOfForcedSale,
+            RegisteredOwnerName = RegisteredOwnerName,
+            RegisteredOwnerRelationship = RegisteredOwnerRelationship,
+            ValuerName = ValuerName,
+            ValuationDate = ValuationDate,
+            ValuationRecordedByUserId = ValuationRecordedByUserId,
+            ValuationRecordedAt = ValuationRecordedAt,
         };
         foreach (var document in _documents)
             copy.AddDocument(document.FileName, document.ContentType, document.StoragePath, document.SizeBytes);
@@ -136,6 +167,41 @@ public class RhshfCollateral : AggregateRoot
         var document = new RhshfCollateralDocument(Id, fileName, contentType, storagePath, sizeBytes);
         _documents.Add(document);
         return document;
+    }
+
+    /// <summary>
+    /// The valuation of a mortgaged property, from the valuer's report. Recording it again replaces
+    /// the previous figures; who recorded it and when move with them.
+    /// </summary>
+    public Result RecordValuation(
+        Guid recordedByUserId, decimal openMarketValue, decimal forcedSaleValue, decimal acceptedPercentOfForcedSale,
+        string registeredOwnerName, string? registeredOwnerRelationship, string? valuerName, DateTime? valuationDate)
+    {
+        if (recordedByUserId == Guid.Empty)
+            return Result.Failure("The recording officer is required.");
+        if (Type != RhshfCollateralType.LegalMortgage)
+            return Result.Failure("Only a legal mortgage carries a property valuation.");
+        if (openMarketValue <= 0 || forcedSaleValue <= 0)
+            return Result.Failure("The open market value and the forced sale value must both be greater than zero.");
+        if (forcedSaleValue > openMarketValue)
+            return Result.Failure("The forced sale value cannot be more than the open market value.");
+        if (acceptedPercentOfForcedSale is <= 0 or > 100)
+            return Result.Failure("The accepted percentage of the forced sale value must be more than 0 and at most 100.");
+        if (string.IsNullOrWhiteSpace(registeredOwnerName))
+            return Result.Failure("The registered owner of the property is required.");
+        if (valuationDate is { } date && date.Date > DateTime.UtcNow.Date)
+            return Result.Failure("The valuation date cannot be in the future.");
+
+        OpenMarketValue = openMarketValue;
+        ForcedSaleValue = forcedSaleValue;
+        AcceptedPercentOfForcedSale = acceptedPercentOfForcedSale;
+        RegisteredOwnerName = registeredOwnerName.Trim();
+        RegisteredOwnerRelationship = string.IsNullOrWhiteSpace(registeredOwnerRelationship) ? null : registeredOwnerRelationship.Trim();
+        ValuerName = string.IsNullOrWhiteSpace(valuerName) ? null : valuerName.Trim();
+        ValuationDate = valuationDate;
+        ValuationRecordedByUserId = recordedByUserId;
+        ValuationRecordedAt = DateTime.UtcNow;
+        return Result.Success();
     }
 
     /// <summary>

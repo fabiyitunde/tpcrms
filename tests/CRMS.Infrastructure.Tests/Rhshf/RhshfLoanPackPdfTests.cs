@@ -18,7 +18,7 @@ public class RhshfLoanPackPdfTests
     private static bool IsPdf(byte[] bytes) =>
         bytes.Length > 1000 && Encoding.ASCII.GetString(bytes, 0, 5) == "%PDF-";
 
-    private static RhshfCaseWorkspaceDto Workspace(bool withLines) => new(
+    internal static RhshfCaseWorkspaceDto Workspace(bool withLines) => new(
         Reference: "RHSHF-2026-000777",
         SubmissionId: Guid.NewGuid(),
         Status: RhshfCaseStatus.UnderReview,

@@ -40,6 +40,16 @@ public sealed record RhshfRepaymentPlan(RhshfSeason Season, int TenorMonths, int
               + $"then {InstalmentCount} monthly instalments ({months})";
     }
 
+    /// <summary>
+    /// The bank (2026-12-21): the instalments are the contract, but an FAC that repays everything in
+    /// one payment within the tenor is fine. Null when the plan is already a single payment. Kept out
+    /// of <see cref="Describe"/>, which the offer letter and KFS print, until it is settled whether the
+    /// core banking product charges anything for paying early.
+    /// </summary>
+    public string? EarlyRepaymentNote() => InstalmentCount > 1
+        ? $"The FAC may instead repay the whole amount in one payment at any time within the {TenorMonths}-month tenor."
+        : null;
+
     public static Result Validate(int tenorMonths, int graceMonths)
     {
         if (tenorMonths is < 1 or > MaxTenorMonths)

@@ -49,7 +49,8 @@ public class AssertRhshfCollateralPerfectionHandler : IRequestHandler<AssertRhsh
             return ApplicationResult.Failure("That instrument belongs to an earlier review cycle.");
 
         var result = collateral.AssertPerfection(
-            request.LegalOfficerId, request.Status, request.TitleReferenceNumber, request.RegistrationAuthority);
+            request.LegalOfficerId, request.Status, request.TitleReferenceNumber, request.RegistrationAuthority,
+            request.PerfectionNote);
         if (result.IsFailure)
             return ApplicationResult.Failure(result.Error);
 

@@ -143,6 +143,26 @@ public class RhshfFinancialAppraisalReport : Entity
             ThresholdObligorLimit ?? 0m, ThresholdMinBcr ?? 0m, ThresholdMinDscr, ThresholdHurdleRatePercent, currency)
         : CrmsModelGates();
 
+    /// <summary>The bank's limits as they stood when this report was saved. Null on a version 1
+    /// report, which was not measured against them.</summary>
+    public RhshfBankModelLimits? SnapshotLimits() => IsBankModel
+        ? new RhshfBankModelLimits(
+            ThresholdMinBorrowerEquityPercent ?? 0m, ThresholdMaxLoanToPeakTurnoverPercent ?? 0m,
+            ThresholdObligorLimit ?? 0m, ThresholdMinBcr ?? 0m, ThresholdMinDscr, ThresholdHurdleRatePercent,
+            BankChargesPercent ?? 0m)
+        : null;
+
+    /// <summary>What this report was computed from, against the farm plans given, so the credit
+    /// paper can re-run the same model (sensitivity) or lay its figures out again (cash flow, P&amp;L).
+    /// Null on a version 1 report. Re-running gives this report's own figures only while the farm
+    /// plans and the loan amount are the ones it was saved on.</summary>
+    public RhshfBankModelInputs? ModelInputs(IReadOnlyList<RhshfFarmPlan> farmPlans) => IsBankModel
+        ? new RhshfBankModelInputs(
+            farmPlans.Select(p => new RhshfCropLine(p.Hectares, p.ExpectedYieldKgPerHectare, p.ExpectedPricePerKg)).ToList(),
+            FinancedInputCost, FieldOpCostPerHectare ?? 0m, ManagementOverheads ?? 0m, AggregationLossPercent ?? 0m,
+            InterestRatePercent, CycleMonths, PeakTurnover, UpfrontFees ?? 0m, InterestCharge)
+        : null;
+
     public bool AllGatesPass => Gates().All(g => g.Pass);
     public int GatesPassed => Gates().Count(g => g.Pass);
     public int GateCount => Gates().Count;
@@ -241,7 +261,7 @@ public class RhshfFinancialAppraisalReport : Entity
             new RhshfBankModelInputs(
                 farmPlans.Select(p => new RhshfCropLine(p.Hectares, p.ExpectedYieldKgPerHectare, p.ExpectedPricePerKg)).ToList(),
                 financedInputCost, a.FieldOpCostPerHectare, a.ManagementOverheads, a.AggregationLossPercent,
-                a.InterestRatePercent, a.TenorMonths, a.PeakTurnover, a.UpfrontFees),
+                a.InterestRatePercent, a.TenorMonths, a.PeakTurnover, a.UpfrontFees, a.EstimatedInterest),
             limits);
 
         // Thresholds are enforced, not decorative. NAMP lets an officer record Pass with every metric
@@ -363,4 +383,6 @@ public record RhshfAppraisalAssumptions(
     int? PeakTurnoverYear,
     decimal UpfrontFees,
     string? AssumptionBasisNote,
-    int? GraceMonths = null);
+    int? GraceMonths = null,
+    // The repayment schedule's interest on the loan (RhshfProductTerms.EstimatedInterest).
+    decimal? EstimatedInterest = null);

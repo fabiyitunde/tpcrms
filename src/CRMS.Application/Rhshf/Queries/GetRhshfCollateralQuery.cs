@@ -16,7 +16,14 @@ public record RhshfCollateralDto(
     string? PropertyDescription, decimal? PropertyValue, string? TitleReferenceNumber,
     string? RegistrationAuthority, RhshfCollateralPerfectionStatus? PerfectionStatus,
     Guid? PerfectedByUserId, string? PerfectedByName, DateTime? PerfectedAt, string? PerfectionNote,
-    List<RhshfCollateralDocumentDto> Documents);
+    List<RhshfCollateralDocumentDto> Documents,
+    RhshfCollateralValuationDto? Valuation = null);
+
+/// <summary>A mortgaged property's valuation, as recorded from the valuer's report. Null until one is.</summary>
+public record RhshfCollateralValuationDto(
+    decimal OpenMarketValue, decimal ForcedSaleValue, decimal AcceptedPercentOfForcedSale, decimal AcceptedValue,
+    string RegisteredOwnerName, string? RegisteredOwnerRelationship, string? ValuerName, DateTime? ValuationDate,
+    string RecordedByName, DateTime RecordedAt);
 
 public class GetRhshfCollateralHandler : IRequestHandler<GetRhshfCollateralQuery, ApplicationResult<List<RhshfCollateralDto>>>
 {
@@ -40,7 +47,9 @@ public class GetRhshfCollateralHandler : IRequestHandler<GetRhshfCollateralQuery
 
         var records = await _collateralRepo.GetByProfileAndCycleAsync(profile.Id, profile.CurrentCycleNumber, ct);
         var names = await _names.ResolveManyAsync(
-            records.Select(c => c.RecordedBy).Concat(records.Where(c => c.PerfectedByUserId.HasValue).Select(c => c.PerfectedByUserId!.Value)), ct);
+            records.Select(c => c.RecordedBy)
+                .Concat(records.Where(c => c.PerfectedByUserId.HasValue).Select(c => c.PerfectedByUserId!.Value))
+                .Concat(records.Where(c => c.ValuationRecordedByUserId.HasValue).Select(c => c.ValuationRecordedByUserId!.Value)), ct);
         var dto = records.Select(c => new RhshfCollateralDto(
             c.Id, c.Type, c.ReferenceNumber, c.IssuedDate, c.ExpiryDate,
             c.RecordedBy, names.TryGetValue(c.RecordedBy, out var n) ? n : "—", c.RecordedAt, c.Notes,
@@ -50,9 +59,20 @@ public class GetRhshfCollateralHandler : IRequestHandler<GetRhshfCollateralQuery
             c.PerfectedByUserId,
             c.PerfectedByUserId.HasValue && names.TryGetValue(c.PerfectedByUserId.Value, out var pn) ? pn : null,
             c.PerfectedAt, c.PerfectionNote,
-            c.Documents.Select(d => new RhshfCollateralDocumentDto(d.Id, d.FileName, d.SizeBytes, d.UploadedAt)).ToList()))
+            c.Documents.Select(d => new RhshfCollateralDocumentDto(d.Id, d.FileName, d.SizeBytes, d.UploadedAt)).ToList(),
+            Valuation(c, names)))
             .ToList();
 
         return ApplicationResult<List<RhshfCollateralDto>>.Success(dto);
     }
+
+    private static RhshfCollateralValuationDto? Valuation(
+        CRMS.Domain.Aggregates.Rhshf.RhshfCollateral c, IReadOnlyDictionary<Guid, string> names) =>
+        c is { OpenMarketValue: { } omv, ForcedSaleValue: { } fsv, AcceptedPercentOfForcedSale: { } pct,
+               AcceptedValue: { } accepted, RegisteredOwnerName: { } owner,
+               ValuationRecordedByUserId: { } by, ValuationRecordedAt: { } at }
+            ? new RhshfCollateralValuationDto(
+                omv, fsv, pct, accepted, owner, c.RegisteredOwnerRelationship, c.ValuerName, c.ValuationDate,
+                names.TryGetValue(by, out var name) ? name : "—", at)
+            : null;
 }

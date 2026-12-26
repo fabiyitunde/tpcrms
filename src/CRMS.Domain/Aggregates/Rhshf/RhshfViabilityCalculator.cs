@@ -11,9 +11,10 @@ namespace CRMS.Domain.Aggregates.Rhshf;
 /// Three deliberate departures from the bank's HTML, decided when it was adopted (2026-11-30) and
 /// raised with the bank for confirmation:
 /// <list type="bullet">
-/// <item>The loan's terms are the core banking product's (a single bullet at the product's rate and
-/// tenor), not the template's hard-coded 6 months with 4 months' grace. The product paper and the
-/// product agree with each other; the template does not.</item>
+/// <item>The loan's terms are the core banking product's rate, interest method and repayment style,
+/// over the tenor and grace period the case's season sets, not the template's hard-coded 6 months
+/// with 4 months' grace. The interest is the repayment schedule's (see <see cref="RhshfBankModelInputs.Interest"/>),
+/// which is how the template itself works the months out.</item>
 /// <item>DSCR counts the loan principal once. The template deducts it as a project cost and then
 /// divides by a repayment that includes it again, so its own sample case — ₦1.28B net profit,
 /// revenue covering the repayment 4.7 times — scores 0.71 and is declined.</item>
@@ -44,9 +45,10 @@ public static class RhshfViabilityCalculator
         var overheads = input.ManagementOverheads;
         var bankCharges = grossRevenue * limits.BankChargesPercent / 100m;
 
-        // Simple interest over the tenor: one bullet repayment, so there is no reducing balance.
-        // The same estimate RhshfProductTerms gives the offer letter.
-        var interest = input.FinancedCost * input.InterestRatePercent / 100m * tenorYears;
+        // The schedule's interest when the caller has it (every appraisal does: RhshfProductTerms gives
+        // the same estimate the offer letter prints). Without one, interest on the whole amount for the
+        // whole tenor, which is right only for a single payment at the end or a flat-rate product.
+        var interest = input.Interest ?? input.FinancedCost * input.InterestRatePercent / 100m * tenorYears;
         var amountDue = input.FinancedCost + interest;
 
         var netProfit = grossRevenue - directCost - overheads - interest - bankCharges;
@@ -237,6 +239,9 @@ public record RhshfCropLine(decimal Hectares, decimal YieldKgPerHectare, decimal
 
 /// <summary>What the appraisal is computed from. The loan amount, rate and tenor are the case's and
 /// the product's; the officer supplies only the cost and loss assumptions.</summary>
+/// <param name="Interest">The interest the loan's repayment schedule charges over the tenor
+/// (<c>RhshfProductTerms.EstimatedInterest</c>): on a reducing balance it falls as each instalment is
+/// paid. Null falls back to the whole amount for the whole tenor.</param>
 public record RhshfBankModelInputs(
     IReadOnlyList<RhshfCropLine> Crops,
     decimal FinancedCost,
@@ -246,7 +251,8 @@ public record RhshfBankModelInputs(
     decimal InterestRatePercent,
     int TenorMonths,
     decimal? PeakTurnover,
-    decimal UpfrontFees);
+    decimal UpfrontFees,
+    decimal? Interest = null);
 
 /// <summary>The bank's acceptance criteria and the two rates the model depends on.</summary>
 public record RhshfBankModelLimits(

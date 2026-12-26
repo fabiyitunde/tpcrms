@@ -301,6 +301,11 @@ else
         <div class="tab @(activeTab == "advisory" ? "active" : "")" @onclick='() => activeTab = "advisory"'>
             <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">psychology_alt</span>AI Advisory
         </div>
+        @* Credit Paper — the MCC paper the Credit Officer prepares at appraisal from a prefilled draft;
+           the last piece of appraisal work, and what the stages after it read. Loads itself on open. *@
+        <div class="tab @(activeTab == "creditpaper" ? "active" : "")" @onclick='() => activeTab = "creditpaper"'>
+            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle; margin-right: 4px;">description</span>Credit Paper
+        </div>
         @* ── Stage block (mirrors Corporate: decisions are actioned from the top action bar and the
              full decision history, incl. appraisal & risk review with their notes, lives in the
              Workflow tab — so no standalone per-stage history tabs). ── *@
@@ -419,7 +424,9 @@ else
             <CollateralTab Records="collateralRecords" CanUpload="CanClearLegally" LegalClearance="currentLegalClearance"
                 OnUploadDocument="UploadCollateralDocument" OnDownloadDocument="DownloadCollateralDocument"
                 CanAssertPerfection="CanAssertPerfection" OnAssertPerfection="SubmitCollateralPerfection"
-                IsAssertingPerfection="isSubmitting" PerfectionError="@perfectionError" />
+                IsAssertingPerfection="isSubmitting" PerfectionError="@perfectionError"
+                CanRecordValuation="CanRecordValuation" OnRecordValuation="SubmitCollateralValuation"
+                IsRecordingValuation="isSubmitting" ValuationError="@valuationError" />
             break;
         case "documents":
             <DocumentsTab Documents="workspace.SupportingDocuments" OnDownload="DownloadSupportingDocument"
@@ -459,6 +466,11 @@ else
         case "advisory":
             <AdvisoryTab Advisory="advisory" IsGenerating="isGeneratingAdvisory" CanGenerate="CanGenerateAdvisory" OnGenerate="GenerateAdvisory"
                 BureauReports="bureauReports" Appraisal="financialAppraisal" Currency="@workspace.Currency" />
+            break;
+        case "creditpaper":
+            <CreditPaperTab @ref="creditPaperTab" Reference="@Reference" CanEdit="CanEditCreditPaper" CurrentUserId="CurrentUserId"
+                CurrentUserName="@(AuthService.CurrentUser?.FullName ?? "System")"
+                BoaAccountNumber="@workspace.BoaAccountNumber" />
             break;
         case "comments":
             <RhshfCommentsTab Comments="comments" OnAddComment="AddComment" IsSubmitting="isAddingComment" SubmitError="@commentError" />
@@ -627,6 +639,9 @@ else
     private RhshfFarmPlanDto? editingFarmPlan;
 
     private string activeTab = "overview";
+    // Only meaningful while the Credit Paper tab is the one shown; the reference outlives the component.
+    private CreditPaperTab? creditPaperTab;
+    private CreditPaperTab? ShownCreditPaperTab => activeTab == "creditpaper" ? creditPaperTab : null;
     private bool showRepaymentsTab;
     private bool isLoading = true;
     private bool isSubmitting;
@@ -665,6 +680,8 @@ else
     // Only editable while the case actually sits at Appraisal — the domain enforces the same rule,
     // this just keeps the buttons honest.
     private bool CanEditFinancialAppraisal => CanAppraise && workspace!.InternalStage == RhshfInternalStage.Appraisal;
+    // The credit paper is the Credit Officer's, prepared at appraisal; everyone else reads it.
+    private bool CanEditCreditPaper => CanAppraise && workspace?.InternalStage == RhshfInternalStage.Appraisal;
     // No SystemAdmin bypass here, deliberately — a committee vote is a credit decision, and this
     // codebase's maker-checker floor allows no single-actor exceptions, admins included.
     private bool CanActuallyVote => !(committeeReview?.Votes.Any(v => v.UserId == CurrentUserId) ?? false)
@@ -1168,11 +1185,20 @@ else
     {
         isSubmitting = true;
         modalError = null;
+        // The decision freezes the credit paper, so edits still unsaved on its tab go in first.
+        if (ShownCreditPaperTab is { } paperTab && await paperTab.SaveIfDirtyAsync() is { } paperProblem)
+        {
+            isSubmitting = false;
+            modalError = paperProblem;
+            return;
+        }
         var result = await AppService.AppraiseRhshfCaseAsync(Reference, CurrentUserId, input.Outcome, input.Notes, input.ReturnToStage, input.ReasonCode);
         isSubmitting = false;
         if (!result.Success) { modalError = result.Error; return; }
         CloseModal();
         await LoadAllAsync();
+        if (ShownCreditPaperTab is { } frozenTab)
+            await frozenTab.ReloadAsync();
     }
 
     private async Task SubmitRiskReview((RhshfRiskReviewOutcome Outcome, string? Notes, RhshfProfilingStage? ReturnToStage, string? ReasonCode) input)
@@ -1245,6 +1271,31 @@ else
             Reference, input.CollateralId, CurrentUserId, input.Status, input.TitleReference, input.RegistrationAuthority, input.Note);
         isSubmitting = false;
         if (!result.Success) { perfectionError = result.Error; return; }
+        await LoadAllAsync();
+    }
+
+    /// <summary>The credit paper states a mortgage's valuation, so the Credit Officer records it at
+    /// appraisal; Legal may correct it at legal clearance, before the case is circulated.</summary>
+    private bool CanRecordValuation => workspace?.InternalStage switch
+    {
+        RhshfInternalStage.Appraisal => CanAppraise,
+        RhshfInternalStage.LegalClearance => CanClearLegally,
+        _ => false,
+    };
+
+    private string? valuationError;
+
+    private async Task SubmitCollateralValuation(CollateralTab.ValuationInput input)
+    {
+        isSubmitting = true;
+        valuationError = null;
+        var result = await AppService.RecordRhshfCollateralValuationAsync(
+            new CRMS.Application.Rhshf.Commands.RecordRhshfCollateralValuationCommand(
+                Reference, input.CollateralId, CurrentUserId,
+                input.OpenMarketValue, input.ForcedSaleValue, input.AcceptedPercentOfForcedSale,
+                input.RegisteredOwnerName, input.RegisteredOwnerRelationship, input.ValuerName, input.ValuationDate));
+        isSubmitting = false;
+        if (!result.Success) { valuationError = result.Error; return; }
         await LoadAllAsync();
     }
 
